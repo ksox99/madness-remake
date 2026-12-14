@@ -178,6 +178,8 @@ class Game {
       if (k === 'n') { this.spawnRandomEnemy(); return; }
     }
     if (!pl || !pl.alive) return;
+    // knocked down: mash W to get back up
+    if (k === 'w' && (pl.state === 'down' || pl.state === 'falling')) { pl.getupMash = Math.min(1, (pl.getupMash || 0) + 0.17); if (pl.getupMash > 0.99) pl.getupMash = 1; this.getupPulse = 1; return; }
     if (this.mode !== 'sandbox' && k.length === 1 && k >= '1' && k <= '9') this.switchWeapon(+k - 1);
     if ((k === 'tab' || k === 'q') && !this.wheel) this.openWheel();
     // Space: jump (wall jump, double jump) - or, wearing the jetpack, light it / cut it
@@ -725,11 +727,11 @@ class Game {
     this.view[key] = !this.view[key];
     localStorage.setItem('bleedout.view', JSON.stringify(this.view));
     this.renderView();
-    if (this.running) this.msg(`${{ laser: 'LASER', reticle: 'AIM DOT', shake: 'SCREEN SHAKE' }[key]} ${this.view[key] ? 'ON' : 'OFF'}`);
+    if (this.running) this.msg(`${{ laser: 'LASER', reticle: 'CURSOR DOT', shake: 'SCREEN SHAKE' }[key]} ${this.view[key] ? 'ON' : 'OFF'}`);
   }
   renderView() {
     $('viewlaser').textContent = `LASER: ${this.view.laser ? 'ON' : 'OFF'}`;
-    $('viewreticle').textContent = `AIM DOT: ${this.view.reticle ? 'ON' : 'OFF'}`;
+    $('viewreticle').textContent = `CURSOR DOT: ${this.view.reticle ? 'ON' : 'OFF'}`;
     $('viewshake').textContent = `SHAKE: ${this.view.shake ? 'ON' : 'OFF'}`;
     $('dotsizeval').textContent = `${this.view.dot}px`;
     const d = $('dot'); d.style.width = d.style.height = `${this.view.dot}px`;
@@ -979,7 +981,7 @@ class Game {
       pos.setXYZ(0, m.x, m.y, m.z); pos.setXYZ(1, pl.aimPoint.x, pl.aimPoint.y, m.z); pos.needsUpdate = true;
       this.laser.visible = this.view.laser; this.aimDot.visible = this.view.laser; this.aimDot.position.set(pl.aimPoint.x, pl.aimPoint.y, m.z);
     } else { this.laser.visible = false; this.aimDot.visible = false; }
-    // the aim dot: a plain dot on the cursor (the system cursor is hidden while playing)
+    // the cursor dot: replaces the system cursor (hidden while playing); K hides it, the slider sizes it
     {
       const ingame = this.running && !this.paused && !this.over;
       document.body.classList.toggle('ingame', ingame);
@@ -1007,6 +1009,29 @@ class Game {
     $('hpval').textContent = `${Math.max(0, Math.ceil(frac * 100))}%`;
     $('hr').textContent = pl.alive ? Math.round(pl.hr) : '--';
     $('lowhp').textContent = pl.alive && frac < 0.25 ? 'FIND A MEDKIT' : '';
+    // the get-up prompt: a W key that fills as you mash it
+    const downed = pl.alive && (pl.state === 'down' || (pl.state === 'falling' && pl.stateTime > 0.3));
+    const gu = $('getup');
+    gu.style.display = downed ? 'flex' : 'none';
+    if (!downed) this.getupShown = false;
+    if (downed) {
+      this.getupPulse = Math.max(0, (this.getupPulse || 0) - real * 6);
+      $('getupfill').style.height = `${Math.round((pl.getupMash || 0) * 100)}%`;
+      $('getupkey').style.transform = `scale(${1 + this.getupPulse * 0.12})`;
+      // hung in the air over the body: half a metre above its highest point, following it as it rolls
+      // the target jumps around as limbs flail, so the anchor eases after it rather than snapping to it
+      let top = -Infinity, sx = 0, n = 0;
+      for (const pt of pl.particles) { if (pt.detached) continue; top = Math.max(top, pt.p.y); sx += pt.p.x; n++; }
+      _v2.set(sx / Math.max(1, n), top + 0.55, pl.pelvis.z);
+      const A = this.getupAnchor || (this.getupAnchor = new THREE.Vector3());
+      if (!this.getupShown || !Number.isFinite(A.x)) A.copy(_v2);
+      else A.lerp(_v2, 1 - Math.exp(-real * 5));
+      this.getupShown = true;
+      _v.copy(A); _v.y += Math.sin(performance.now() * 0.004) * 0.04;
+      _v.project(this.camera);
+      gu.style.left = `${(_v.x * 0.5 + 0.5) * window.innerWidth}px`;
+      gu.style.top = `${(-_v.y * 0.5 + 0.5) * window.innerHeight}px`;
+    }
     $('slowbar').style.width = `${this.slowmo / 5 * 100}%`;
     $('wave').textContent = this.mode === 'sandbox' ? 'EXPERIMENTAL' : `WAVE ${this.wave}`;
     $('kills').textContent = `${this.stats.kills} KILLS`;

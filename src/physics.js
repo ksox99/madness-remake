@@ -112,18 +112,8 @@ export class Env {
     if (p.z < -lz) { p.z = -lz; pt.o.z += (p.z - pt.o.z) * 0.3; }
     for (const b of this.boxes) {
       if (p.x < b.min.x - r || p.x > b.max.x + r || p.y < b.min.y - r || p.y > b.max.y + r || p.z < b.min.z - r || p.z > b.max.z + r) continue;
-      if (b.oneWay) {
-        // catwalks: solid only from above, for things that were above the deck last step
-        if (pt.noOneWay || pt.o.y - r < b.max.y - 0.04 || p.x < b.min.x || p.x > b.max.x) continue;
-        if (p.y - r < b.max.y) {
-          p.y = b.max.y + r;
-          const f = pt.friction;
-          pt.o.x += (p.x - pt.o.x) * f; pt.o.z += (p.z - pt.o.z) * f;
-          if (pt.o.y > p.y) pt.o.y = p.y;
-          pt.grounded = true;
-        }
-        continue;
-      }
+      // catwalks are solid from every side; only a body dropping through on purpose (S) passes
+      if (b.oneWay && pt.noOneWay) continue;
       const cx = Math.max(b.min.x, Math.min(p.x, b.max.x));
       const cy = Math.max(b.min.y, Math.min(p.y, b.max.y));
       const cz = Math.max(b.min.z, Math.min(p.z, b.max.z));
@@ -157,6 +147,16 @@ export class Env {
     return g;
   }
 
+  // The underside of whatever is overhead at (x,z): the lowest box bottom at or above y (Infinity if open).
+  ceilingAt(x, z, y, r = 0.2) {
+    let c = Infinity;
+    for (const b of this.boxes) {
+      if (b.min.y < y || b.min.y >= c || x < b.min.x - r || x > b.max.x + r || z < b.min.z || z > b.max.z) continue;
+      c = b.min.y;
+    }
+    return c;
+  }
+
   // A ledge to grab: the nearest edge of a box top ahead of x (in direction dir = ±1), within
   // `reach` horizontally, whose top lies between yLo and yHi. Returns {x: edge, top, box} or null.
   ledgeAt(x, z, dir, yLo, yHi, reach = 0.5) {
@@ -176,12 +176,12 @@ export class Env {
 
   // 2D circle collision for character controllers (xz plane), mutates v (Vector3 with x,z).
   // y0..y1 is the controller's body height: only solid boxes overlapping it block (catwalks never do).
-  collideCircle(v, r, y0 = 0, y1 = 1.8) {
+  collideCircle(v, r, y0 = 0, y1 = 1.8, dropping = false) {
     const lx = this.hx - r, lz = this.hz - r;
     v.x = Math.max(-lx, Math.min(lx, v.x));
     v.z = Math.max(-lz, Math.min(lz, v.z));
     for (const b of this.boxes) {
-      if (b.oneWay || b.max.y < y0 + 0.4 || b.min.y > y1) continue;
+      if ((b.oneWay && dropping) || b.max.y < y0 + 0.4 || b.min.y > y1) continue;
       if (b.full) { // spans the whole lane depth: a wall in side view, push out along x only
         if (v.x > b.min.x - r && v.x < b.max.x + r) v.x = v.x < (b.min.x + b.max.x) / 2 ? b.min.x - r : b.max.x + r;
         continue;

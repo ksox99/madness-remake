@@ -82,7 +82,7 @@ function shell(group, hx, hz, height, lampStep) {
   key.shadow.mapSize.set(4096, 1024);
   const sc = key.shadow.camera; sc.left = -hx - 2; sc.right = hx + 2; sc.top = height + 3; sc.bottom = -8; sc.near = 1; sc.far = 60;
   sc.updateProjectionMatrix();
-  key.shadow.bias = -0.0005; key.shadow.normalBias = 0.02;
+  key.shadow.bias = -0.0005; key.shadow.normalBias = 0.035;
   key.target.position.set(0, 0, 0);
   group.add(key); group.add(key.target);
   const lamps = [];
@@ -99,7 +99,8 @@ function shell(group, hx, hz, height, lampStep) {
 
 function boxAdder(group, boxes) {
   return (cx, cz, w, h, d, mat, y0 = 0, flags = {}) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    // pulled in a hair from the lane's back wall so faces never sit in the same plane (z-fighting)
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, flags.full ? d - 0.03 : d), mat);
     m.position.set(cx, y0 + h / 2, cz); m.castShadow = true; m.receiveShadow = true; group.add(m);
     const b = { min: new THREE.Vector3(cx - w / 2, y0, cz - d / 2), max: new THREE.Vector3(cx + w / 2, y0 + h, cz + d / 2), ...flags };
     boxes.push(b);

@@ -409,7 +409,7 @@ export class Character {
   }
   // emergency: rebuild a blown-up body in its rest pose at (x, y), at rest
   rebuild(x, y, z = 0) {
-    const sc = this.scale || 1;
+    const sc = this.sc || 1;
     this.particles.forEach((pt, i) => { const r = REST[i]; pt.p.set(x + r[2] * sc, y + r[1] * sc, z + r[0] * sc); pt.o.copy(pt.p); });
     this.root.set(x, 0, z); this.rootPrev.copy(this.root); this.rootY = y; this.rootVel.set(0, 0, 0);
     this.vy = 0; this.mantle = null; if (this.rappel) this.endRappel();
@@ -626,7 +626,8 @@ export class Character {
     this.state = this.alive ? 'falling' : 'dead';
     this.stateTime = 0;
     this.downTime = 0;
-    this.getupDelay = this.isPlayer ? 1.1 : rand(2.5, 5.5);
+    this.getupDelay = this.isPlayer ? 6 : rand(2.5, 5.5);   // the player mashes W to get up sooner
+    this.getupMash = 0;
     if (this.hasGun && !this.isPlayer && Math.random() < 0.35) this.dropWeapon();
     this.game.onFall?.(this, why);
   }
@@ -679,7 +680,7 @@ export class Character {
     if (!this.rappel) this.root.addScaledVector(this.rootVel, dt);
     this.root.z += (this.laneZ - this.root.z) * Math.min(1, dt * 2.5);
     const bx = this.root.x;
-    env.collideCircle(this.root, 0.28 * sc, this.rootY, this.rootY + 1.7 * sc);
+    env.collideCircle(this.root, 0.28 * sc, this.rootY, this.rootY + 1.7 * sc, this.dropT > 0);
     this.wallSide = Math.abs(this.root.x - bx) > 1e-5 ? Math.sign(bx - this.root.x) : 0;
     if (this.wallSide && Math.sign(this.rootVel.x) === this.wallSide) this.rootVel.x = 0;
 
@@ -724,6 +725,14 @@ export class Character {
       }
       if (this.rootY > env.height - 2.0 && this.vy > 0) this.vy = 0;
       this.rootY += this.vy * dt;
+      // head into the underside of a catwalk or block: stop there
+      if (this.vy > 0) {
+        const tall = 1.75 * sc, ceil = env.ceilingAt(this.root.x, this.root.z, prevY + tall - 0.05, 0.18);
+        if (this.rootY + tall > ceil) {
+          this.rootY = ceil - tall; this.vy = 0; this.jetLift = 0;
+          this.game.audio.play('thud', 0.35, this.root);
+        }
+      }
       this.peakY = Math.max(this.peakY ?? this.rootY, this.rootY);
       // catch a ledge on the way: mantle up onto it
       const dir = Math.sign(this.moveIntent.x) || this.wallSide;
@@ -1142,6 +1151,8 @@ export class Character {
   updateDown(dt) {
     const p = this.particles, sc = this.sc;
     this.downTime += dt;
+    // stop mashing and it drains; fill it and it holds until you're up
+    if (this.getupMash >= 0.999) this.getupMash = 1; else if (this.getupMash > 0) this.getupMash = Math.max(0, this.getupMash - dt * 0.5);
     if (!this.conscious) return;
     const f = this.frame();
     const t = this.stateTime;
@@ -1198,7 +1209,7 @@ export class Character {
     }
     // get back up?
     const legsOk = !this.legOut[0] && !this.legOut[1] && !this.severed.has('lThigh') && !this.severed.has('rThigh') && !this.severed.has('lShin') && !this.severed.has('rShin');
-    if (legsOk && this.blood > 0.7 * this.bloodMax && this.shock < 30 && this.shockT <= 0 && this.downTime > this.getupDelay && !this.grabbedBy && this.alive) {
+    if (legsOk && this.blood > 0.7 * this.bloodMax && this.shock < 30 && this.shockT <= 0 && (this.downTime > this.getupDelay || (this.getupMash >= 0.999 && this.downTime > 0.35)) && !this.grabbedBy && this.alive) {
       this.state = 'getup'; this.stateTime = 0;
       this.root.set(p[P.PELV].p.x, 0, p[P.PELV].p.z);
       this.rootY = this.game.env.groundAt(this.root.x, this.root.z, p[P.PELV].p.y);

@@ -13,7 +13,7 @@ The GitHub Actions workflow `build-desktop` builds both when run by hand or on a
 
 ## Controls
 **Movement**
-- A/D move · Space jumps (again in the air: double jump, or wall jump off a wall you're touching) · S crouches, or fast-falls in the air · S+Space drops through a catwalk
+- A/D move · Space jumps (again in the air: double jump, or wall jump off a wall you're touching) · S crouches, or fast-falls in the air · S+Space drops through a catwalk (catwalks are solid otherwise: get onto one from its end, or mantle up its edge)
 - Jetpack (from the wheel): Space lights it and Space again cuts it. While it's lit, W climbs, S sinks, letting go hovers, and A/D fly you along. Touching down cuts it.
 - Push into a wall mid-air to slide down it and break the fall. Jumping at a ledge, or walking into a waist-high block, mantles over it.
 - Falls hurt: land from more than about 3.7 m and you take damage, and a big drop knocks you down. To get down safely, hold F and walk off any ledge to rappel. On the rope, W climbs, S lets it run, Space plus a push away from the wall kicks off, and letting go of F drops you. Holding F just after jumping off a ledge also catches the rope. A tap of F kicks.
@@ -24,11 +24,11 @@ The GitHub Actions workflow `build-desktop` builds both when run by hand or on a
 - Hold right click to focus: both hands on the weapon, the camera tightens in, and aim and recoil steady (you move slower). Middle click toggles a two-handed grip for looks only.
 - G lets go of your weapon. Mid-swing, that's a throw. E picks up a weapon, or grabs and drags a body.
 - Hold Tab or Q for the weapon wheel (time nearly stops). Point at a category, then scroll or click to cycle within it. 1–9 or the scroll wheel quick-switch.
-- Hold Shift for slow motion · L toggles the laser sight, K the aim reticle (also in the pause menu, remembered) · P pauses
+- Hold Shift for slow motion · L toggles the laser sight, K the cursor dot (it replaces the mouse cursor; size slider in the pause menu), J screen shake · Esc/P pauses (resume, fullscreen, quit to title)
 
-**Waves** take place on a newly generated map each wave: crate stacks, tall blocks, catwalk tiers and high walkways. Enemies are placed across every level and climb or drop to reach you. Weapon pickups (yellow markers) are scattered around the map, along with a medkit or two. Enemies sometimes drop one when they die. Walk over a medkit to heal 45% of your health; it's only picked up when you're hurt. Clearing a wave moves you to the next map.
+**Waves** take place on a newly generated map each wave: crate stacks, tall blocks, catwalk tiers and high walkways. Enemies are placed across every level and climb or drop to reach you. Weapon pickups float and spin around the map, along with a medkit or two. Enemies sometimes drop one when they die. Walk over a medkit to heal 45% of your health; it's only picked up when you're hurt. Clearing a wave moves you to the next map.
 
-**You** have one health pool, four times what it takes to put an enemy down through the body, and medkits are the only way to get it back. You don't bleed out, your limbs don't give out, and bullets and blows don't stagger you. Only explosions knock you around.
+**You** have one health pool, four times what it takes to put an enemy down through the body, and medkits are the only way to get it back. You don't bleed out, your limbs don't give out, and bullets and blows don't stagger you. Only explosions knock you around. When you're down, mash W to fill the key and get back up (you get up on your own after a few seconds anyway).
 
 **Experimental mode** is a flat hall with no waves and no pickups. N spawns an enemy with a random weapon, and the wheel holds every weapon.
 

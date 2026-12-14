@@ -18,6 +18,11 @@
   .bar>div{height:100%;width:100%;background:#b3121e;transition:width .1s}
   #row{display:flex;justify-content:space-between;align-items:flex-end}
   #hr{font-size:26px;font-weight:bold;color:#7dff9a}
+  #getup{position:fixed;left:50%;top:62%;transform:translate(-50%,-100%);display:none;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
+  #getupkey{position:relative;width:54px;height:54px;border:2px solid #e8e4da;border-radius:8px;overflow:hidden;background:rgba(10,10,12,.6);box-shadow:0 0 12px rgba(0,0,0,.6)}
+  #getupfill{position:absolute;left:0;right:0;bottom:0;height:0;background:#d4a017;transition:height .06s linear}
+  #getupkey span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:bold 26px monospace;color:#fff;text-shadow:0 0 3px #000,0 0 2px #000,0 1px 0 #000}
+  #getup .lbl{color:#e8e4da;font-size:11px;letter-spacing:3px}
   #lowhp{color:#ff5a4a;font-size:13px;letter-spacing:1px;height:16px;animation:blink .5s infinite}
   @keyframes blink{50%{opacity:.25}}
   #ecg{display:block;margin-top:2px}
@@ -113,6 +118,7 @@
   <div class="row"><span class="lbl" style="margin:0">DOT SIZE</span><input id="dotsize" type="range" min="2" max="24" step="1"><span id="dotsizeval" class="lbl" style="margin:0"></span></div>
 </div>
 <div id="dot"></div>
+<div id="getup"><div id="getupkey"><div id="getupfill"></div><span>W</span></div><div class="lbl">MASH TO GET UP</div></div>
 <div id="fade"></div>
 <div class="hud" id="sandboxhint">N spawn enemy · TAB / Q weapon wheel (every weapon, scroll to cycle) · R reset</div>
 
@@ -135,7 +141,7 @@
     <b>E</b><span>pick up a weapon · grab &amp; drag a body</span>
     <b>MEDKITS</b><span>walk over one to heal (wave mode)</span>
     <b>HOLD SHIFT</b><span>slow motion</span>
-    <b>L / K / J</b><span>laser sight · aim dot · screen shake (on/off; dot size in the menu)</span>
+    <b>L / K / J</b><span>laser sight · cursor dot · screen shake (on/off; dot size in the pause menu)</span>
     <b>M</b><span>next music track (pick a music folder here or in the pause menu)</span>
     <b>P / ESC</b><span>pause</span>
   </div>

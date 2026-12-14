@@ -21,8 +21,8 @@ export class Brain {
     char.laneZ = rand(-0.5, 0.4);
   }
 
-  // Vertical pathing: if the target is up a level, pick a surface to get onto (jump up through a
-  // catwalk from underneath, or run at a block's edge, jump, double-jump and mantle). If they're
+  // Vertical pathing: if the target is up a level, pick a surface to get onto (walk out from
+  // under a catwalk to its end, or run at a block's edge, jump, double-jump and mantle). If they're
   // below, just head their way and drop off whatever we're standing on.
   navigate(target, move, eager) {
     const c = this.c, env = this.game.env;
@@ -46,19 +46,19 @@ export class Brain {
       }
       if (!best) return false;
       const { b, edge, under } = best;
-      if (under && b.max.y > c.rootY + 2.0) {
-        // too high to jump up through from underneath: walk out past the nearer end, then climb the edge
+      if (under) {
+        // catwalks are solid from below: walk out past the nearer end, then climb the edge
         if (!c.airborne) {
-          const end = c.root.x - b.min.x < b.max.x - c.root.x ? b.min.x - 0.7 : b.max.x + 0.7;
+          // the nearer end with room to stand and climb (not flush against a wall or a block)
+          const open = (x) => Math.abs(x) < env.hx - 0.5 && env.groundAt(x, c.root.z, c.rootY + 0.5) < c.rootY + 0.4;
+          const lo = b.min.x - 0.7, hi = b.max.x + 0.7;
+          const okLo = open(lo), okHi = open(hi);
+          const end = okLo && okHi ? (c.root.x - b.min.x < b.max.x - c.root.x ? lo : hi) : okLo ? lo : hi;
           move.x = Math.sign(end - c.root.x);
         }
         return true;
       }
-      if (under) {
-        move.x *= 0.3;
-        if (!c.airborne) c.jump();
-        else if (c.vy < 1 && c.airJumps > 0 && b.max.y > c.rootY + 0.8) c.jump();
-      } else {
+      {
         const d = Math.abs(edge - c.root.x);
         move.x = Math.sign(edge - c.root.x);
         const high = b.max.y > c.rootY + 2.0;
