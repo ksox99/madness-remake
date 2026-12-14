@@ -112,7 +112,7 @@ export class Effects {
   fireGrenade(owner, pos, dir) {
     const mesh = new THREE.Mesh(this.grenadeGeo, this.projMat);
     mesh.position.copy(pos); this.game.scene.add(mesh);
-    this.projectiles.push({ kind: 'grenade', owner, p: pos.clone(), v: dir.clone().multiplyScalar(13).add(_v.set(0, 1.2, 0)), t: 0, mesh });
+    this.projectiles.push({ kind: 'grenade', owner, p: pos.clone(), v: dir.clone().multiplyScalar(7.5).add(_v.set(0, 1, 0)), t: 0, mesh });
     for (let i = 0; i < 4; i++) this.smokeAt(pos, _v.copy(dir).multiplyScalar(rand(0.3, 1)), 0.8, 0.2, 0.4);
   }
   // the flamethrower squirts a rod of fuel that lights a hand's width past the nozzle: the

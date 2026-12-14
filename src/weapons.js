@@ -96,7 +96,7 @@ export const WEAPONS = {
   rpg: { name: 'RPG', cat: 'explosives', kind: 'rocket', dmg: 0, cd: 1.8, spread: 0.01, impulse: 0, range: 60, sound: 'rocket', shake: 0.3, twoHanded: true, len: 0.72, bash: 24, weight: 1.4, ai: [7, 12], minFire: 3.2,
     model: [['c', 0.045, 1.0, 0, 0.08, 0.2, 'O'], ['c', 0.05, 0.08, 0, 0.08, -0.26, 'K', 0.07], ['c', 0.075, 0.16, 0, 0.08, 0.78, 'O', 0.012, 'warhead'],
       ['b', 0.028, 0.09, 0.04, 0, 0.0, 0.0, 'K', -0.2], ['b', 0.028, 0.08, 0.04, 0, 0.0, 0.28, 'K', 0.2], ['b', 0.02, 0.05, 0.05, 0.05, 0.13, 0.12, 'K']] },
-  gl: { name: 'GRENADE LAUNCHER', cat: 'explosives', kind: 'grenade', dmg: 0, cd: 0.7, spread: 0.02, impulse: 0, range: 40, sound: 'gl', shake: 0.2, twoHanded: true, len: 0.46, bash: 20, weight: 1.2, ai: [6, 11], minFire: 3,
+  gl: { name: 'GRENADE LAUNCHER', cat: 'explosives', kind: 'grenade', dmg: 0, cd: 0.7, spread: 0.02, impulse: 0, range: 12, sound: 'gl', shake: 0.2, twoHanded: true, len: 0.46, bash: 20, weight: 1.2, ai: [3, 5.5], minFire: 2,
     model: [['c', 0.03, 0.3, 0, 0.06, 0.3, 'K'], ['c', 0.065, 0.13, 0, 0.04, 0.1, 'G'], ['b', 0.02, 0.03, 0.4, 0, 0.11, 0.2, 'K'],
       ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'K', -0.2], ['b', 0.026, 0.08, 0.04, 0, 0.0, 0.3, 'K', 0.2], ['b', 0.034, 0.07, 0.24, 0, 0.04, -0.18, 'K']] },
   bomb: { name: 'SUICIDE BOMB', cat: 'explosives', kind: 'bomb', dmg: 0, cd: 2, impulse: 0, sound: 'beep', len: 0.12, noAI: true,

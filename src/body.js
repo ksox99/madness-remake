@@ -1513,7 +1513,11 @@ export class Character {
     const point = new THREE.Vector3().copy(hit.bone.a.p).lerp(hit.bone.b.p, hit.t);
     const scale = clamp(speed / 9, 0.3, 1.6);
     let wpn = w.melee ? w : bashOf(w);
-    const sinks = !wpn.blunt && speed > 4 && !hit.bone.a.detached;
+    // a blade cuts and carries on through; it only sinks in and stays on a real stab: driven
+    // hard, point first
+    const sharp = !wpn.blunt;
+    const pointFirst = dir.dot(this.gunDir) > 0.6;
+    const sinks = sharp && pointFirst && speed > 8.5 && !hit.bone.a.detached;
     if (sinks) wpn = stabOf(wpn); // a blade that sinks in carries the body with it instead of knocking it away
     this.meleeHits.set(v, 0.28);
     const res = v.applyHit({ bone: hit.bone, s: hit.t, point, char: v }, dir, wpn, scale);
@@ -1522,9 +1526,11 @@ export class Character {
     if (this.isPlayer) this.game.shake = Math.max(this.game.shake, 0.12 * scale);
     // a blade driven in hard enough stays in
     if (sinks && !res.severed) {
-      this.embed = { victim: v, bone: hit.bone, s: hit.t, L: Math.max(0.12, ha.p.distanceTo(point)), pull: 0 };
+      // it holds a moment, then their weight slides them off it
+      this.embed = { victim: v, bone: hit.bone, s: hit.t, L: Math.max(0.12, ha.p.distanceTo(point)), pull: 0, t: 0, hold: rand(0.8, 1.2) };
       this.game.audio.play('stab', 0.8, point);
-    } else ha.addVel(-dir.x * speed * 0.25, -dir.y * speed * 0.25, -dir.z * speed * 0.25); // the blow jars the arm
+    } else if (!sharp) ha.addVel(-dir.x * speed * 0.25, -dir.y * speed * 0.25, -dir.z * speed * 0.25); // a blunt blow jars the arm
+    else ha.addVel(-dir.x * speed * 0.04, -dir.y * speed * 0.04, -dir.z * speed * 0.04);          // a blade just drags a little
     // breakables: a hard enough blow shatters it down to its next stage
     if (w.shatter && speed > SHATTER_SPEED) this.shatterWeapon(point, dir);
   }
@@ -1564,9 +1570,11 @@ export class Character {
     const rel = _v3.subVectors(ha.t, ha.p);           // where the player wants the hand, relative to it
     const back = -rel.dot(blade);                      // drawing back along the blade
     const side = rel.addScaledVector(blade, back).length();
-    const wantAway = back > 0.22 || side > 0.6 || !this.standing;
+    const wantAway = back > 0.1 || side > 0.35 || !this.standing;
     e.pull = wantAway ? e.pull + dt : Math.max(0, e.pull - dt);
-    if (e.pull > 0.12) this.ripOut();
+    e.t += dt;
+    // pull it back and it comes free; leave it and they slide off it after a second anyway
+    if (e.pull > 0.05 || e.t > e.hold) this.ripOut();
   }
 
   ripOut() {
@@ -1993,6 +2001,14 @@ export class Prop {
       if (this.stuck.kind === 'body') {
         const st = this.stuck, v = st.victim;
         if (v.removed) { this.stuck = null; return; }
+        // a thrown blade works loose and drops out after a moment
+        st.t = (st.t || 0) + dt;
+        if (st.t > (st.hold || (st.hold = rand(1.2, 2)))) {
+          this.stuck = null;
+          this.a.o.copy(this.a.p); this.b.o.copy(this.b.p);
+          this.hitCool.set(v, 1);
+          return;
+        }
         const ax = new THREE.Vector3(), bx = new THREE.Vector3(), by = new THREE.Vector3();
         v.frame(); v.boneAxisFrame(st.bone, ax, bx, by);
         const d = ax.multiplyScalar(st.l[0]).addScaledVector(bx, st.l[1]).addScaledVector(by, st.l[2]).normalize();
