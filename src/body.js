@@ -777,15 +777,19 @@ export class Character {
     if (this.rappel) this.rappelPose();
   }
 
-  // Touchdown. Hard landings hurt: past ~8.5 m/s (a 3.7 m drop) the legs take damage; much harder
-  // and they give way, or break.
+  // Touchdown. Hard landings hurt, judged by how far you actually fell (from the top of the jump),
+  // not how fast: slamming down with S isn't punished. Past ~7.3 m the legs take damage; much
+  // further and they give way, or break.
   land(g) {
     const impact = -this.vy;
+    const drop = Math.max(0, (this.peakY ?? g) - g);
+    const fallSpeed = Math.sqrt(2 * 9.81 * drop);   // what that drop would hit at under plain gravity
     this.rootY = g; this.airborne = false; this.airJumps = 1; this.wallSliding = false; this.leftAt = null;
     if (this.jetOn) { this.jetOn = false; this.game.audio.play('switch', 0.4, this.root); }   // touching down cuts the engine
     this.landT = 0.18 + Math.min(0.25, impact * 0.03);
     this.game.audio.play('thud', Math.min(1, 0.25 + impact * 0.05), this.root);
-    const excess = impact - 8.5;
+    const excess = fallSpeed - 12;
+    this.peakY = g;
     if (excess > 0 && !this.jetpack && this.isPlayer) {
       this.hurt(excess * 60 + (excess > 4 ? excess * 30 : 0), 'fall');
       this.game.onFallDamage?.(this, excess);

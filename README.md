@@ -16,7 +16,7 @@ The GitHub Actions workflow `build-desktop` builds both when run by hand or on a
 - A/D move · Space jumps (again in the air: double jump, or wall jump off a wall you're touching) · S crouches, or fast-falls in the air · S+Space drops through a catwalk (catwalks are solid otherwise: get onto one from its end, or mantle up its edge)
 - Jetpack (from the wheel): Space lights it and Space again cuts it. While it's lit, W climbs, S sinks, letting go hovers, and A/D fly you along. Touching down cuts it.
 - Push into a wall mid-air to slide down it and break the fall. Jumping at a ledge, or walking into a waist-high block, mantles over it.
-- Falls hurt: land from more than about 3.7 m and you take damage, and a big drop knocks you down. To get down safely, hold F and walk off any ledge to rappel. On the rope, W climbs, S lets it run, Space plus a push away from the wall kicks off, and letting go of F drops you. Holding F just after jumping off a ledge also catches the rope. A tap of F kicks.
+- Falls hurt: fall more than about 7 m and you take damage (it counts the height you fell, so slamming down with S is free), and a big drop knocks you down. To get down safely, hold F and walk off any ledge to rappel. On the rope, W climbs, S lets it run, Space plus a push away from the wall kicks off, and letting go of F drops you. Holding F just after jumping off a ledge also catches the rope. A tap of F kicks.
 
 **Weapons**
 - You face the way you move. The mouse is your weapon hand: the hand goes straight to the cursor (as far as your arm reaches), whatever your body is doing. Let go mid-swing and the weapon flies the way you flung the mouse. The camera stays on you and doesn't drift toward the cursor. Enemies only open fire once they're on screen.
