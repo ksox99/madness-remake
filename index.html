@@ -46,11 +46,17 @@
   #paused{display:none}
   button.alt{background:#2b2f35}
   button.alt:hover{background:#3c424a}
-  #wheel{display:none;position:fixed;left:50%;top:50%;width:0;height:0;pointer-events:none}
-  #wheel::before{content:"";position:absolute;left:-200px;top:-200px;width:400px;height:400px;border-radius:50%;background:radial-gradient(circle,rgba(10,10,12,.25) 20%,rgba(10,10,12,.75) 70%,rgba(10,10,12,0) 72%)}
-  #wheel .wi{position:absolute;transform:translate(-50%,-50%);font-size:13px;letter-spacing:2px;padding:7px 10px;background:rgba(20,20,24,.85);border:1px solid #444;color:#9a958a;white-space:nowrap}
-  #wheel .wi.on{color:#111;background:#d4a017;border-color:#d4a017}
-  #wheelname{position:absolute;transform:translate(-50%,-50%);font-size:18px;letter-spacing:4px;color:#e6e1d5}
+  #wheel{display:none;position:fixed;left:50%;top:50%;width:460px;height:460px;transform:translate(-50%,-50%);pointer-events:none}
+  #wheel svg{position:absolute;inset:0;filter:drop-shadow(0 4px 18px rgba(0,0,0,.6))}
+  #wheel .rim{fill:rgba(8,9,11,.55);stroke:rgba(230,225,213,.12);stroke-width:2}
+  #wheel .hub{fill:rgba(8,9,11,.7)}
+  #wheel .slice{fill:rgba(28,30,34,.78);stroke:rgba(230,225,213,.08);transition:fill .08s}
+  #wheel .icon{fill:#b9b4a8;color:#b9b4a8}
+  #wheel .seg.held .slice{fill:rgba(60,52,30,.85)}
+  #wheel .seg.on .slice{fill:rgba(212,160,23,.92)}
+  #wheel .seg.on .icon{fill:#111;color:#111}
+  #wheelname{position:absolute;left:50%;top:50%;transform:translate(-50%,-62%);font-size:17px;letter-spacing:3px;color:#e6e1d5;text-align:center;white-space:nowrap}
+  #wheelsub{position:absolute;left:50%;top:50%;transform:translate(-50%,80%);font-size:10px;letter-spacing:3px;color:#9a958a}
   #sandboxhint{left:50%;bottom:18px;transform:translateX(-50%);font-size:12px;letter-spacing:2px;color:#9a958a;display:none}
 </style>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>

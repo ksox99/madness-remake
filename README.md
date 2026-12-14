@@ -1,10 +1,15 @@
 # BLEEDOUT
 
-A side-scrolling 3D shooter with active ragdolls and simulated bleeding. It's plain ES modules with three.js vendored in `vendor/`, so there's no build step.
+A side-scrolling 3D shooter with active ragdolls and simulated bleeding, shipped as a desktop app for Linux and Windows (Electron).
 
+## Run / build
 ```bash
-python3 -m http.server 8000   # then open http://localhost:8000
+npm install
+npm start              # play from source
+npm run dist           # executables in dist/: BLEEDOUT-linux-x64/BLEEDOUT and BLEEDOUT-win32-x64/BLEEDOUT.exe
 ```
+Each build folder is self-contained: copy the whole folder and run the executable inside it. F11 toggles fullscreen.
+The GitHub Actions workflow `build-desktop` builds both when run by hand or on a `v*` tag.
 
 ## Controls
 - A/D move · W jumps · S crouches (or fast-falls in the air)

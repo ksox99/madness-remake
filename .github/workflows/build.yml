@@ -1,0 +1,29 @@
+# Builds the Linux and Windows executables. Runs only when started by hand (Actions tab → Run workflow)
+# or when a version tag like v0.1.0 is pushed; the zipped builds are attached to the run as artifacts.
+name: build-desktop
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            script: dist:linux
+            folder: BLEEDOUT-linux-x64
+          - os: windows-latest
+            script: dist:win
+            folder: BLEEDOUT-win32-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run ${{ matrix.script }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.folder }}
+          path: dist/${{ matrix.folder }}

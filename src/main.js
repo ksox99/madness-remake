@@ -5,6 +5,7 @@ import { BloodSystem } from './blood.js';
 import { buildLevel } from './level.js';
 import { Gunfire, WEAPONS, PLAYER_ARSENAL, ALL_WEAPONS, pickupKey } from './weapons.js';
 import { Brain } from './ai.js';
+import { ICONS } from './icons.js';
 import { Audio } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -177,13 +178,21 @@ class Game {
   wheelItems() { return this.mode === 'sandbox' ? ALL_WEAPONS : [...this.inventory, 'fists']; }
   openWheel() {
     const items = this.wheelItems();
-    const el = $('wheel');
-    const R = 150;
-    el.innerHTML = '<div id="wheelname"></div>' + items.map((k, i) => {
-      const a = i / items.length * Math.PI * 2 - Math.PI / 2;
-      return `<div class="wi" style="left:${Math.cos(a) * R}px;top:${Math.sin(a) * R}px">${WEAPONS[k].name}</div>`;
+    const n = items.length, R0 = 92, R1 = 215, C = 230, gap = 0.012;
+    const pt = (r, a) => `${(C + Math.cos(a) * r).toFixed(1)} ${(C + Math.sin(a) * r).toFixed(1)}`;
+    const segs = items.map((k, i) => {
+      const a0 = (i - 0.5) / n * Math.PI * 2 - Math.PI / 2 + gap, a1 = (i + 0.5) / n * Math.PI * 2 - Math.PI / 2 - gap;
+      const am = (a0 + a1) / 2, large = a1 - a0 > Math.PI ? 1 : 0;
+      const d = `M${pt(R0, a0)} L${pt(R1, a0)} A${R1} ${R1} 0 ${large} 1 ${pt(R1, a1)} L${pt(R0, a1)} A${R0} ${R0} 0 ${large} 0 ${pt(R0, a0)}Z`;
+      const ix = C + Math.cos(am) * (R0 + R1) / 2, iy = C + Math.sin(am) * (R0 + R1) / 2;
+      const held = this.player.weapon === WEAPONS[k];
+      return `<g class="seg${held ? ' held' : ''}" data-i="${i}"><path class="slice" d="${d}"/>` +
+        `<g class="icon" transform="translate(${(ix - 43).toFixed(1)} ${(iy - 17).toFixed(1)}) scale(0.86)">${ICONS[k] || ''}</g></g>`;
     }).join('');
-    el.style.display = 'block';
+    $('wheel').innerHTML = `<svg width="${C * 2}" height="${C * 2}" viewBox="0 0 ${C * 2} ${C * 2}">` +
+      `<circle cx="${C}" cy="${C}" r="${R1 + 8}" class="rim"/>${segs}<circle cx="${C}" cy="${C}" r="${R0 - 8}" class="hub"/></svg>` +
+      `<div id="wheelname"></div><div id="wheelsub"></div>`;
+    $('wheel').style.display = 'block';
     this.wheel = { items, sel: -1, cx: window.innerWidth / 2, cy: window.innerHeight / 2 };
     this.updateWheel();
   }
@@ -193,9 +202,10 @@ class Game {
       let a = Math.atan2(dy, dx) + Math.PI / 2; if (a < 0) a += Math.PI * 2;
       w.sel = Math.round(a / (Math.PI * 2) * w.items.length) % w.items.length;
     }
-    const nodes = $('wheel').querySelectorAll('.wi');
-    nodes.forEach((n, i) => n.classList.toggle('on', i === w.sel));
-    $('wheelname').textContent = w.sel >= 0 ? WEAPONS[w.items[w.sel]].name : '';
+    $('wheel').querySelectorAll('.seg').forEach((n, i) => n.classList.toggle('on', i === w.sel));
+    const key = w.sel >= 0 ? w.items[w.sel] : null;
+    $('wheelname').textContent = key ? WEAPONS[key].name : this.player.weapon.name;
+    $('wheelsub').textContent = key ? (WEAPONS[key].melee ? (WEAPONS[key].blunt ? 'BLUNT' : 'BLADE') : WEAPONS[key].auto ? 'AUTOMATIC' : WEAPONS[key].pellets > 1 ? 'SCATTER' : 'SEMI-AUTO') : 'HOLDING';
   }
   closeWheel() {
     const w = this.wheel; this.wheel = null;
