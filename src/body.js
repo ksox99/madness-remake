@@ -1,0 +1,1142 @@
+// Active ragdoll characters: a Verlet skeleton driven by muscles toward procedural poses,
+// with balance/stagger/fall/brace/clutch/crawl/get-up behaviours, wounds, physiology
+// (blood volume, heart rate, consciousness) and dismemberment.
+import * as THREE from 'three';
+import { Particle, Constraint, integrate, applyMuscles, rayCapsule, segSeg, H } from './physics.js';
+
+export const P = { HEAD: 0, NECK: 1, LSH: 2, LEL: 3, LHA: 4, RSH: 5, REL: 6, RHA: 7, PELV: 8, LHIP: 9, LKN: 10, LFT: 11, RHIP: 12, RKN: 13, RFT: 14 };
+// rest pose, character facing +z, its left is +x
+const REST = [
+  [0, 1.70, 0.02], [0, 1.47, 0],
+  [0.19, 1.43, 0], [0.23, 1.15, -0.03], [0.25, 0.89, 0.02],
+  [-0.19, 1.43, 0], [-0.23, 1.15, -0.03], [-0.25, 0.89, 0.02],
+  [0, 1.0, 0],
+  [0.1, 0.93, 0], [0.11, 0.5, 0.04], [0.12, 0.065, 0],
+  [-0.1, 0.93, 0], [-0.11, 0.5, 0.04], [-0.12, 0.065, 0],
+];
+const MASS = [5, 9, 3.5, 2, 1, 3.5, 2, 1, 11, 5, 4, 1.5, 5, 4, 1.5];
+const RAD = [0.12, 0.11, 0.08, 0.055, 0.05, 0.08, 0.055, 0.05, 0.13, 0.09, 0.07, 0.065, 0.09, 0.07, 0.065];
+// active muscle strengths
+const K_ACTIVE = [0.1, 0.2, 0.15, 0.07, 0.08, 0.15, 0.07, 0.08, 0.26, 0.2, 0.15, 0.35, 0.2, 0.15, 0.35];
+
+export const STYLES = {
+  player:   { body: 0xe6e1d5, limb: 0xd9d3c5, head: 0xefebe2, visor: 0x101010, accent: 0xd4a017, coat: 0xbfb7a6, joint: 0x8a6d1c, scale: 1.0, hp: 1.0 },
+  drone:    { body: 0xaaa69c, limb: 0x9d998f, head: 0xc4c0b6, visor: 0x18181a, scale: 1.0, hp: 1.0 },
+  enforcer: { joint: 0x22272c, body: 0x66737f, limb: 0x58646f, head: 0xb9bcbd, visor: 0xff7a1a, glow: true, band: 0xd8d2c4, scale: 1.03, hp: 1.3 },
+  brute:    { joint: 0x5a1f1a, body: 0xd2cabb, limb: 0xc5bdac, head: 0xd8d2c4, visor: 0x2a2522, vertical: true, strap: 0x2a2522, scale: 1.14, hp: 2.0 },
+};
+
+const BLOOD_COL = new THREE.Color(0x5a0208);
+const UP = new THREE.Vector3(0, 1, 0);
+const rand = (a, b) => a + Math.random() * (b - a);
+const clamp = THREE.MathUtils.clamp;
+const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _m = new THREE.Matrix4();
+
+let uid = 0;
+
+export class Character {
+  constructor(game, kind, x, z, heading, weapon) {
+    this.game = game; this.kind = kind; this.id = uid++;
+    const st = this.style = STYLES[kind];
+    const sc = this.sc = st.scale;
+    this.isPlayer = kind === 'player';
+    this.root = new THREE.Vector3(x, 0, z);
+    this.rootPrev = this.root.clone();
+    this.rootVel = new THREE.Vector3();
+    this.gaitVel = new THREE.Vector3();
+    this.heading = heading;
+    this.wantHeading = heading;
+    this.moveIntent = new THREE.Vector3();
+    this.speed = 2.2;
+    this.aimPoint = new THREE.Vector3(x + Math.sin(heading) * 5, 1.3, z + Math.cos(heading) * 5);
+    this.aiming = !!weapon;
+    this.phase = 0;
+    this.crouch = 0;
+
+    // ---- skeleton ----
+    const fwd = new THREE.Vector3(Math.sin(heading), 0, Math.cos(heading));
+    const left = new THREE.Vector3(fwd.z, 0, -fwd.x);
+    this.particles = REST.map((r, i) => {
+      const px = x + left.x * r[0] * sc + fwd.x * r[2] * sc;
+      const pz = z + left.z * r[0] * sc + fwd.z * r[2] * sc;
+      const pt = new Particle(px, r[1] * sc, pz, MASS[i] * sc * sc, RAD[i] * sc);
+      pt.idx = i;
+      return pt;
+    });
+    const p = this.particles;
+    this.constraints = [];
+    const C = (a, b, stiff = 1, type = 0, rest) => { const c = new Constraint(p[a], p[b], rest, stiff, type); this.constraints.push(c); return c; };
+    const torso = [P.NECK, P.LSH, P.RSH, P.PELV, P.LHIP, P.RHIP];
+    for (let i = 0; i < torso.length; i++) for (let j = i + 1; j < torso.length; j++) C(torso[i], torso[j]);
+    C(P.HEAD, P.NECK); C(P.HEAD, P.LSH, 0.5); C(P.HEAD, P.RSH, 0.5); C(P.HEAD, P.PELV, 1, 1, 0.62 * sc);
+    C(P.LSH, P.LEL); C(P.LEL, P.LHA); C(P.LSH, P.LHA, 1, 1, 0.14 * sc); C(P.LHA, P.NECK, 1, 1, 0.12 * sc);
+    C(P.RSH, P.REL); C(P.REL, P.RHA); C(P.RSH, P.RHA, 1, 1, 0.14 * sc); C(P.RHA, P.NECK, 1, 1, 0.12 * sc);
+    C(P.LHIP, P.LKN); C(P.LKN, P.LFT); C(P.LHIP, P.LFT, 1, 1, 0.3 * sc);
+    C(P.RHIP, P.RKN); C(P.RKN, P.RFT); C(P.RHIP, P.RFT, 1, 1, 0.3 * sc);
+    C(P.LKN, P.RKN, 1, 1, 0.13 * sc); C(P.LFT, P.RFT, 1, 1, 0.13 * sc); C(P.LHA, P.RHA, 1, 1, 0.08 * sc);
+    C(P.LKN, P.PELV, 1, 1, 0.25 * sc); C(P.RKN, P.PELV, 1, 1, 0.25 * sc);
+
+    // ---- bones: rendering + hit volumes ----
+    const B = (name, a, b, r, region, kind = 'limb') => ({ name, a: p[a], b: p[b], r: r * sc, region, kind });
+    this.bones = [
+      B('head', P.HEAD, P.HEAD, 0.13, 'head', 'head'),
+      B('neck', P.NECK, P.HEAD, 0.055, 'neck'),
+      B('torso', P.PELV, P.NECK, 0.17, 'torso', 'torso'),
+      B('lUpperArm', P.LSH, P.LEL, 0.058, 'larm'), B('lForearm', P.LEL, P.LHA, 0.05, 'larm'),
+      B('rUpperArm', P.RSH, P.REL, 0.058, 'rarm'), B('rForearm', P.REL, P.RHA, 0.05, 'rarm'),
+      B('lThigh', P.LHIP, P.LKN, 0.08, 'lleg'), B('lShin', P.LKN, P.LFT, 0.064, 'lleg'),
+      B('rThigh', P.RHIP, P.RKN, 0.08, 'rleg'), B('rShin', P.RKN, P.RFT, 0.064, 'rleg'),
+    ];
+    this.boneByName = Object.fromEntries(this.bones.map(b => [b.name, b]));
+    this.headRef = p[P.NECK]; // head sphere orientation reference
+
+    // ---- physiology ----
+    const hp = st.hp;
+    this.health = { head: 55 * hp, neck: 45 * hp, torso: 140 * hp, larm: 60 * hp, rarm: 60 * hp, lleg: 70 * hp, rleg: 70 * hp };
+    this.bloodMax = 5.0 * sc * sc;
+    this.blood = this.bloodMax;
+    this.hr = 72; this.heartPhase = Math.random(); this.pulse = 0;
+    this.wounds = [];
+    this.shock = 0; this.hitStun = 0;
+    this.state = 'active'; this.stateTime = 0;
+    this.conscious = true; this.alive = true;
+    this.legOut = [false, false]; this.armOut = [false, false];
+    this.severed = new Set();
+    this.fallDir = new THREE.Vector3(0, 0, 1);
+    this.clutch = null; this.clutchTime = 0;
+    this.downPlan = 'writhe'; this.getupDelay = rand(2.5, 5);
+    this.crawlPush = new THREE.Vector3();
+    this.crawlDir = new THREE.Vector3();
+    this.twitch = 0;
+    this.footDown = [true, true]; this.footWet = [0, 0];
+    this.grabbedBy = null;
+    this.kickTime = -1;
+    this.laneZ = 0;
+    this.prevTip = null; this.meleeHits = new Map();
+    this.staggerTime = 0;
+    this.bandaging = 0;
+
+    // ---- weapon ----
+    this.weapon = weapon || null;
+    this.hasGun = !!weapon;
+    this.cooldown = rand(0.3, 1);
+    this.gunDir = fwd.clone();
+    this.prop = null;
+
+    this.buildMeshes();
+  }
+
+  // ------------------------------------------------------------------ meshes
+  buildMeshes() {
+    const st = this.style, scene = this.game.scene, sc = this.sc;
+    this.meshes = [];
+    const mat = (c, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.78, metalness: 0.02, ...extra });
+    const add = (m, bone, update) => { m.castShadow = true; m.receiveShadow = true; scene.add(m); this.meshes.push({ m, bone, update, base: m.material.color ? m.material.color.clone() : null }); return m; };
+    for (const bone of this.bones) {
+      let geo, m;
+      if (bone.kind === 'head') {
+        geo = new THREE.SphereGeometry(bone.r, 20, 16);
+        m = new THREE.Mesh(geo, mat(st.head));
+        m.scale.set(1, 1.18, 1.06);
+        const visor = new THREE.Mesh(
+          st.vertical ? new THREE.BoxGeometry(0.03 * sc, 0.13 * sc, 0.05 * sc) : new THREE.BoxGeometry(0.17 * sc, 0.032 * sc, 0.05 * sc),
+          new THREE.MeshStandardMaterial({ color: st.visor, roughness: 0.25, metalness: 0.3, emissive: st.glow ? st.visor : 0x000000, emissiveIntensity: st.glow ? 1.6 : 0 }));
+        visor.position.set(0, st.vertical ? -0.005 : 0.012 * sc, 0.108 * sc);
+        m.add(visor);
+        this.visor = visor;
+      } else if (bone.kind === 'torso') {
+        const len = bone.a.p.distanceTo(bone.b.p);
+        geo = new THREE.CapsuleGeometry(0.15 * sc, Math.max(0.05, len - 0.2 * sc), 6, 14);
+        m = new THREE.Mesh(geo, mat(st.body));
+        m.userData.len = len;
+      } else {
+        const len = bone.a.p.distanceTo(bone.b.p);
+        geo = new THREE.CapsuleGeometry(bone.r * 0.92, len, 5, 10);
+        m = new THREE.Mesh(geo, mat(st.limb));
+      }
+      add(m, bone);
+      bone.mesh = m;
+    }
+    // hips block
+    const hips = new THREE.Mesh(new THREE.SphereGeometry(0.15 * sc, 14, 10), mat(st.limb));
+    hips.scale.set(1.2, 0.75, 0.85);
+    add(hips, null, (m, f) => { m.position.copy(this.particles[P.PELV].p).addScaledVector(f.up, -0.03 * sc); setBasis(m, f.left, f.up, f.fwd); });
+    hips.userData.parts = [this.particles[P.PELV], this.particles[P.LHIP], this.particles[P.RHIP]];
+    // ball joints: darker, slightly proud of the limbs, like a poseable mannequin
+    const jointMat = () => mat(st.joint ?? 0x3a3d42, { roughness: 0.4, metalness: 0.35 });
+    for (const [ji, r] of [[P.LSH, 0.07], [P.RSH, 0.07], [P.LEL, 0.06], [P.REL, 0.06], [P.LHIP, 0.085], [P.RHIP, 0.085], [P.LKN, 0.075], [P.RKN, 0.075], [P.NECK, 0.06]]) {
+      const jm = new THREE.Mesh(new THREE.SphereGeometry(r * sc, 12, 10), jointMat());
+      add(jm, null, (m) => m.position.copy(this.particles[ji].p));
+      jm.userData.parts = [this.particles[ji]];
+    }
+    // hands and shoes
+    for (const hi of [P.LHA, P.RHA]) {
+      const hm = new THREE.Mesh(new THREE.SphereGeometry(0.052 * sc, 10, 8), mat(st.head));
+      add(hm, null, (m) => m.position.copy(this.particles[hi].p));
+      hm.userData.parts = [this.particles[hi]];
+      hm.userData.pi = hi;
+    }
+    for (const [fi, ki] of [[P.LFT, P.LKN], [P.RFT, P.RKN]]) {
+      const sm = new THREE.Mesh(new THREE.BoxGeometry(0.1 * sc, 0.075 * sc, 0.25 * sc), mat(0x2b2a28));
+      add(sm, null, (m, f) => {
+        const ft = this.particles[fi], kn = this.particles[ki];
+        const up = _v.subVectors(kn.p, ft.p).normalize();
+        const fw = _v2.copy(f.fwd).addScaledVector(up, -f.fwd.dot(up)).normalize();
+        const lf = _v3.crossVectors(up, fw);
+        setBasis(m, lf, up, fw);
+        m.position.copy(ft.p).addScaledVector(fw, 0.05 * sc).addScaledVector(up, -0.025 * sc);
+      });
+      sm.userData.parts = [this.particles[fi]];
+      sm.userData.pi = fi;
+    }
+    // style accents
+    if (st.coat) {
+      const coat = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.27, 0.42, 16, 1, true), mat(st.coat, { side: THREE.DoubleSide }));
+      add(coat, null, (m, f) => { setBasis(m, f.left, f.up, f.fwd); m.position.copy(this.particles[P.PELV].p).addScaledVector(f.up, -0.12); });
+      coat.userData.parts = [this.particles[P.PELV], this.particles[P.LHIP], this.particles[P.RHIP]];
+      const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.04, 8, 16), mat(st.accent));
+      add(scarf, null, (m, f) => { setBasis(m, f.left, f.fwd, _v.copy(f.up).negate()); m.position.copy(this.particles[P.NECK].p).addScaledVector(f.up, 0.06); });
+      scarf.userData.parts = [this.particles[P.NECK]];
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.34, 0.025), mat(st.accent));
+      add(tail, null, (m, f) => { setBasis(m, f.left, f.up, f.fwd); m.position.copy(this.particles[P.NECK].p).addScaledVector(f.up, -0.1).addScaledVector(f.fwd, -0.13).addScaledVector(f.left, 0.06); });
+      tail.userData.parts = [this.particles[P.NECK]];
+    }
+    if (st.band) {
+      const band = new THREE.Mesh(new THREE.CylinderGeometry(0.066 * sc, 0.066 * sc, 0.06 * sc, 12), mat(st.band));
+      const bone = this.boneByName.lUpperArm;
+      add(band, null, (m) => orientSegment(m, bone.a.p, bone.b.p, 0.35));
+      band.userData.parts = [bone.a, bone.b];
+    }
+    if (st.strap) {
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.07 * sc, 0.6 * sc, 0.29 * sc), mat(st.strap));
+      add(strap, null, (m, f) => {
+        setBasis(m, f.left, f.up, f.fwd); m.rotateZ(0.6);
+        m.position.copy(this.particles[P.PELV].p).lerp(this.particles[P.NECK].p, 0.55);
+      });
+      strap.userData.parts = [this.particles[P.NECK], this.particles[P.PELV]];
+    }
+    this.buildGun();
+    // wounds container
+    this.woundMat = new THREE.MeshStandardMaterial({ color: 0x2a0003, roughness: 0.3 });
+    this.stumpMat = new THREE.MeshStandardMaterial({ color: 0x8a0b0f, roughness: 0.35 });
+    this.woundGeo = new THREE.SphereGeometry(1, 8, 6);
+  }
+
+  buildGun() {
+    if (this.gunMesh) { this.game.scene.remove(this.gunMesh); this.gunMesh = null; }
+    if (!this.weapon) return;
+    const w = this.weapon, scene = this.game.scene;
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(w.mesh[0], w.mesh[1], w.mesh[2]), new THREE.MeshStandardMaterial({ color: w.color, roughness: 0.45, metalness: 0.6 }));
+      body.position.z = w.mesh[2] * 0.35;
+      body.castShadow = true;
+      g.add(body);
+      if (w.melee) body.position.z = w.mesh[2] * 0.42;
+      scene.add(g);
+      this.gunMesh = g;
+  }
+
+  setWeapon(w) {
+    if (!this.hasGun && this.weapon) return;
+    this.weapon = w; this.hasGun = true; this.buildGun(); this.cooldown = 0.15;
+  }
+
+  dispose() {
+    const scene = this.game.scene;
+    for (const { m } of this.meshes) { scene.remove(m); m.geometry.dispose(); }
+    for (const w of this.wounds) if (w.mesh) scene.remove(w.mesh);
+    if (this.gunMesh && !this.prop) scene.remove(this.gunMesh);
+    this.removed = true;
+  }
+
+  // ------------------------------------------------------------------ frames
+  frame(out = this._f || (this._f = { up: new THREE.Vector3(), left: new THREE.Vector3(), fwd: new THREE.Vector3() })) {
+    const p = this.particles;
+    out.up.subVectors(p[P.NECK].p, p[P.PELV].p).normalize();
+    out.left.subVectors(p[P.LSH].p, p[P.RSH].p);
+    out.left.addScaledVector(out.up, -out.left.dot(out.up)).normalize();
+    out.fwd.crossVectors(out.left, out.up);
+    return out;
+  }
+  // local pose -> world target, relative to the controller root & heading
+  L(out, lx, ly, lz) {
+    const s = Math.sin(this.heading), c = Math.cos(this.heading), sc = this.sc;
+    return out.set(this.root.x + (c * lx + s * lz) * sc, ly * sc, this.root.z + (-s * lx + c * lz) * sc);
+  }
+  get pelvis() { return this.particles[P.PELV].p; }
+  get chest() { return _v.copy(this.particles[P.NECK].p).lerp(this.particles[P.PELV].p, 0.3); }
+  centerOfMass(out) {
+    out.set(0, 0, 0); let m = 0;
+    for (const pt of this.particles) { if (pt.detached) continue; out.addScaledVector(pt.p, pt.mass); m += pt.mass; }
+    return out.multiplyScalar(1 / m);
+  }
+  get standing() { return this.state === 'active' || this.state === 'getup'; }
+  bloodFactor() { return clamp((this.blood - 0.4 * this.bloodMax) / (0.35 * this.bloodMax), 0.12, 1); }
+
+  // ------------------------------------------------------------------ update (before physics)
+  update(dt) {
+    if (this.removed) return;
+    this.stateTime += dt;
+    this.updatePhysiology(dt);
+    for (const pt of this.particles) pt.k = 0;
+    this.crawlPush.set(0, 0, 0);
+    switch (this.state) {
+      case 'active': this.updateActive(dt); break;
+      case 'getup': this.updateGetup(dt); break;
+      case 'falling': this.updateFalling(dt); break;
+      case 'down': this.updateDown(dt); break;
+      case 'dead': this.updateDead(dt); break;
+    }
+    this.bleed(dt);
+    if (this.cooldown > 0) this.cooldown -= dt;
+  }
+
+  updatePhysiology(dt) {
+    this.shock = Math.max(0, this.shock - dt * 18);
+    this.hitStun = Math.max(0, this.hitStun - dt);
+    if (!this.alive) { this.hr = Math.max(0, this.hr - dt * 60); return; }
+    const frac = this.blood / this.bloodMax;
+    // compensatory tachycardia, then collapse as the heart runs out of volume
+    let target = frac > 0.5 ? 72 + (1 - frac) * 190 : 167 - (0.5 - frac) * 500;
+    if (this.state === 'active' && this.rootVel.lengthSq() > 4) target += 15;
+    this.hr += (clamp(target, 20, 185) - this.hr) * Math.min(1, dt * 0.8);
+    this.heartPhase += dt * this.hr / 60;
+    const ph = this.heartPhase % 1;
+    this.pulse = Math.pow(Math.max(0, Math.cos(ph * Math.PI * 2)), 10);
+    if (this.conscious && frac < 0.48) this.loseConsciousness();
+    if (frac < 0.3) this.kill('blood loss');
+    // the player slowly recovers volume when no longer bleeding
+    if (this.isPlayer && this.totalBleedRate() < 0.002) this.blood = Math.min(this.bloodMax, this.blood + dt * 0.02);
+  }
+
+  loseConsciousness() {
+    this.conscious = false;
+    this.clutch = null;
+    if (this.standing) this.fall(this.fallDir, 'faint');
+    this.dropWeapon();
+  }
+
+  kill(cause) {
+    if (!this.alive) return;
+    this.alive = false; this.conscious = false; this.cause = cause;
+    if (this.state !== 'down' && this.state !== 'falling') this.fallDir.copy(this.fallDir);
+    this.state = 'dead'; this.stateTime = 0;
+    this.twitch = cause === 'head' || cause === 'decapitated' ? 0.4 : 1.6;
+    this.dropWeapon();
+    this.game.onDeath?.(this, cause);
+  }
+
+  fall(dir, why) {
+    if (!this.standing) return;
+    this.fallDir.set(dir.x, 0, dir.z);
+    if (this.fallDir.lengthSq() < 1e-4) this.fallDir.set(Math.sin(this.heading), 0, Math.cos(this.heading));
+    this.fallDir.normalize();
+    this.state = this.alive ? 'falling' : 'dead';
+    this.stateTime = 0;
+    this.downTime = 0;
+    this.getupDelay = this.isPlayer ? 1.1 : rand(2.5, 5.5);
+    if (this.hasGun && !this.isPlayer && Math.random() < 0.35) this.dropWeapon();
+    this.game.onFall?.(this, why);
+  }
+
+  // ---------------- active: locomotion, gait, aiming, balance ----------------
+  updateActive(dt) {
+    const legPenalty = (this.legOut[0] || this.legOut[1]) ? 0.3 : 1 - 0.5 * (1 - clamp(Math.min(this.health.lleg, this.health.rleg) / (70 * this.style.hp), 0, 1));
+    const spd = this.speed * legPenalty * (0.6 + 0.4 * this.bloodFactor()) * (this.bandaging > 0 ? 0.25 : 1);
+    _v.copy(this.moveIntent).multiplyScalar(spd);
+    this.rootVel.lerp(_v, Math.min(1, dt * 9));
+    this.root.addScaledVector(this.rootVel, dt);
+    this.root.z += (this.laneZ - this.root.z) * Math.min(1, dt * 2.5);
+    this.game.env.collideCircle(this.root, 0.28 * this.sc);
+    // turn toward wanted heading
+    let dh = this.wantHeading - this.heading;
+    dh = Math.atan2(Math.sin(dh), Math.cos(dh));
+    this.heading += dh * Math.min(1, dt * 10);
+    this.computeStandingTargets(dt, 0, 1);
+  }
+
+  computeStandingTargets(dt, crouch, kScale) {
+    const p = this.particles, sc = this.sc;
+    // gait from measured root motion (includes stagger)
+    _v.subVectors(this.root, this.rootPrev).multiplyScalar(1 / Math.max(dt, 1e-4));
+    this.rootPrev.copy(this.root);
+    this.gaitVel.lerp(_v, Math.min(1, dt * 10));
+    const gs = Math.hypot(this.gaitVel.x, this.gaitVel.z);
+    const stepLen = clamp(0.35 + gs * 0.17, 0.35, 0.95);
+    this.phase += dt * gs / stepLen * Math.PI;
+    const amp = stepLen / 2 * Math.min(1, gs / 0.5);
+    const lift = Math.min(0.17, gs * 0.07);
+    const mvx = gs > 1e-3 ? this.gaitVel.x / gs : 0, mvz = gs > 1e-3 ? this.gaitVel.z / gs : 0;
+    const fwd = _v2.set(Math.sin(this.heading), 0, Math.cos(this.heading));
+    const bob = 0.035 * Math.abs(Math.cos(this.phase)) * Math.min(1, gs);
+    const lean = Math.min(0.12, gs * 0.03);
+    const cr = crouch;
+
+    const pelvY = 1.0 - bob - cr * 0.42 - (this.legOut[0] || this.legOut[1] ? 0.06 : 0);
+    this.L(p[P.PELV].t, 0, pelvY, -cr * 0.08);
+    this.L(p[P.LHIP].t, 0.1, pelvY - 0.07, -cr * 0.08);
+    this.L(p[P.RHIP].t, -0.1, pelvY - 0.07, -cr * 0.08);
+    const neckY = pelvY + 0.47 - cr * 0.05;
+    this.L(p[P.NECK].t, 0, neckY, 0.02 + cr * 0.22).addScaledVector(_v.set(mvx, 0, mvz), lean);
+    this.L(p[P.LSH].t, 0.19, neckY - 0.04, 0.02 + cr * 0.2).addScaledVector(_v.set(mvx, 0, mvz), lean);
+    this.L(p[P.RSH].t, -0.19, neckY - 0.04, 0.02 + cr * 0.2).addScaledVector(_v.set(mvx, 0, mvz), lean);
+    // head looks toward aim
+    _v3.subVectors(this.aimPoint, p[P.NECK].t); _v3.y = 0; _v3.normalize();
+    p[P.HEAD].t.copy(p[P.NECK].t).addScaledVector(UP, 0.23 * sc).addScaledVector(_v3, 0.03 * sc);
+
+    // legs
+    for (let side = 0; side < 2; side++) {
+      const sg = side === 0 ? 1 : -1;
+      const ph = this.phase + side * Math.PI;
+      const s = Math.sin(ph), c = Math.cos(ph);
+      const ft = p[side === 0 ? P.LFT : P.RFT].t, kn = p[side === 0 ? P.LKN : P.RKN].t, hip = p[side === 0 ? P.LHIP : P.RHIP].t;
+      this.L(ft, 0.12 * sg, 0.065, cr * 0.1);
+      ft.x += mvx * amp * s * sc; ft.z += mvz * amp * s * sc;
+      const l = lift * Math.max(0, c) * (this.legOut[side] ? 0.2 : 1);
+      ft.y += l;
+      kn.copy(hip).add(ft).multiplyScalar(0.5).addScaledVector(fwd, (0.09 + l * 0.6 + cr * 0.32) * sc);
+      kn.y += cr * 0.05;
+      // a limp: shot leg collapses a little
+      if (this.legOut[side]) { kn.y -= 0.12; ft.y = 0.065 * sc; }
+    }
+    // arms
+    this.computeArms(dt, fwd, gs, amp);
+
+    for (let i = 0; i < 15; i++) p[i].k = K_ACTIVE[i] * kScale;
+    if (this.armTargetsK) for (const [i, k] of this.armTargetsK) p[i].k = k * kScale;
+    // feet grip the floor while alive and standing
+    p[P.LFT].friction = p[P.RFT].friction = 0.9;
+    if (this.kickTime >= 0) this.applyKickPose(dt);
+  }
+
+  computeArms(dt, fwd, gs, amp) {
+    const p = this.particles, sc = this.sc;
+    const left = _v.set(fwd.z, 0, -fwd.x).clone();
+    const ks = [];
+    const hang = (side) => {
+      const sg = side === 0 ? 1 : -1;
+      const sh = p[side === 0 ? P.LSH : P.RSH].t, el = p[side === 0 ? P.LEL : P.REL].t, ha = p[side === 0 ? P.LHA : P.RHA].t;
+      const swing = -Math.sin(this.phase + side * Math.PI) * amp * 0.7;
+      ha.copy(sh).addScaledVector(UP, -0.5 * sc).addScaledVector(fwd, swing * sc + 0.04).addScaledVector(left, 0.05 * sg * sc);
+      el.copy(sh).addScaledVector(UP, -0.27 * sc).addScaledVector(fwd, swing * 0.4 * sc - 0.04).addScaledVector(left, 0.04 * sg * sc);
+    };
+    const windmill = (side) => {
+      const sg = side === 0 ? 1 : -1;
+      const sh = p[side === 0 ? P.LSH : P.RSH].t, el = p[side === 0 ? P.LEL : P.REL].t, ha = p[side === 0 ? P.LHA : P.RHA].t;
+      const a = this.stateTime * 14 + side * 2;
+      ha.copy(sh).addScaledVector(left, 0.45 * sg * sc).addScaledVector(UP, Math.sin(a) * 0.3 * sc).addScaledVector(fwd, Math.cos(a) * 0.25 * sc);
+      el.copy(sh).lerp(ha, 0.5).addScaledVector(UP, -0.05);
+      ks.push([side === 0 ? P.LHA : P.RHA, 0.12]);
+    };
+    const clutchArm = (side, w) => {
+      const sh = p[side === 0 ? P.LSH : P.RSH].t, el = p[side === 0 ? P.LEL : P.REL].t, ha = p[side === 0 ? P.LHA : P.RHA].t;
+      this.woundPos(w, ha, _v3);
+      ha.addScaledVector(_v3, 0.05);
+      el.copy(sh).lerp(ha, 0.5).addScaledVector(UP, -0.12).addScaledVector(left, (side === 0 ? 1 : -1) * 0.08);
+      ks.push([side === 0 ? P.LHA : P.RHA, 0.2], [side === 0 ? P.LEL : P.REL, 0.1]);
+    };
+    const w = this.weapon;
+    const armOk = (s) => !this.armOut[s] && !this.severed.has(s === 0 ? 'lUpperArm' : 'rUpperArm') && !this.severed.has(s === 0 ? 'lForearm' : 'rForearm');
+    const staggering = this.staggerTime > 0;
+
+    // right arm: the weapon hand chases the aim point (the mouse, for the player) within arm's reach
+    if (staggering && !this.isPlayer) windmill(1);
+    else if (this.hasGun && w && this.aiming && armOk(1)) {
+      const sh = p[P.RSH].t;
+      const reach = 0.53 * sc;
+      const to = _v2.subVectors(this.aimPoint, sh);
+      const dist = Math.max(1e-3, to.length());
+      const a = to.multiplyScalar(1 / dist).clone();
+      // elbow bends outward/downward, away from the body
+      const out = _v3.crossVectors(a, UP);
+      if (out.lengthSq() < 1e-3) out.copy(left); else out.normalize();
+      if (out.dot(left) > 0) out.negate();
+      if (w.melee) {
+        const hd = clamp(dist, 0.18 * sc, reach);
+        p[P.RHA].t.copy(sh).addScaledVector(a, hd);
+        p[P.REL].t.copy(sh).addScaledVector(a, hd * 0.5).addScaledVector(UP, -0.06 * sc).addScaledVector(out, Math.sqrt(Math.max(0, reach * reach - hd * hd)) * 0.5);
+        ks.push([P.RHA, this.isPlayer ? 0.5 : 0.45], [P.REL, 0.2]);
+      } else {
+        const hd = clamp(dist, 0.3 * sc, reach * (w.twoHanded ? 0.8 : 0.96));
+        p[P.RHA].t.copy(sh).addScaledVector(a, hd);
+        if (w.twoHanded) p[P.RHA].t.addScaledVector(left, 0.08 * sc).addScaledVector(UP, -0.03 * sc);
+        p[P.REL].t.copy(sh).addScaledVector(a, hd * 0.5).addScaledVector(UP, -0.08 * sc).addScaledVector(out, 0.06 * sc);
+        if (w.twoHanded && armOk(0) && !this.clutch && this.bandaging <= 0 && !(this.game.grab && this.game.grab.by === this)) {
+          p[P.LHA].t.copy(p[P.RHA].t).addScaledVector(a, 0.28 * sc);
+          p[P.LEL].t.copy(p[P.LSH].t).lerp(p[P.LHA].t, 0.5).addScaledVector(UP, -0.14 * sc);
+          ks.push([P.LHA, 0.32], [P.LEL, 0.12]);
+        }
+        ks.push([P.RHA, 0.4], [P.REL, 0.16]);
+      }
+    } else hang(1);
+
+    // left arm (unless already set for a two-handed grip)
+    if (!ks.some(k => k[0] === P.LHA)) {
+      if (this.game.grab && this.game.grab.by === this) {
+        const ha = p[P.LHA].t;
+        ha.copy(p[P.LSH].t).addScaledVector(fwd, -0.15).addScaledVector(left, 0.25).addScaledVector(UP, -0.45);
+        p[P.LEL].t.copy(p[P.LSH].t).lerp(ha, 0.5);
+        ks.push([P.LHA, 0.35], [P.LEL, 0.1]);
+      } else if (this.bandaging > 0 && this.worstWound()) clutchArm(0, this.worstWound());
+      else if (this.clutch && this.clutchTime > 0 && armOk(0) && this.clutch.bone.region !== 'larm') clutchArm(0, this.clutch);
+      else if (staggering) windmill(0);
+      else hang(0);
+    }
+    this.armTargetsK = ks;
+  }
+
+  applyKickPose(dt) {
+    const p = this.particles, t = this.kickTime;
+    this.kickTime += dt;
+    if (t > 0.45) { this.kickTime = -1; return; }
+    const ext = t < 0.12 ? t / 0.12 : t < 0.28 ? 1 : 1 - (t - 0.28) / 0.17;
+    const ft = p[P.RFT].t, kn = p[P.RKN].t;
+    const base = this.L(_v, -0.1, 0.065, 0);
+    this.L(ft, -0.08, 0.55, 0.75).lerp(base, 1 - ext);
+    this.L(kn, -0.1, 0.85, 0.35).lerp(_v.copy(p[P.RHIP].t).lerp(base, 0.5), 1 - ext);
+    p[P.RFT].k = 0.55; p[P.RKN].k = 0.3;
+    // lean back to counterbalance
+    this.L(p[P.NECK].t, 0, 1.45, -0.1 * ext);
+  }
+
+  updateGetup(dt) {
+    const t = this.stateTime, dur = 1.5;
+    if (t > dur) { this.state = 'active'; this.stateTime = 0; this.rootPrev.copy(this.root); return; }
+    const ramp = clamp(t / 0.7, 0.05, 1);
+    const crouch = clamp(1 - (t - 0.35) / (dur - 0.35), 0, 1);
+    this.computeStandingTargets(dt, crouch, ramp);
+    // push up with the hands early on
+    if (t < 0.6) {
+      const p = this.particles;
+      for (const [hi, ei, sg] of [[P.LHA, P.LEL, 1], [P.RHA, P.REL, -1]]) {
+        this.L(p[hi].t, 0.25 * sg, 0.06, 0.3);
+        p[ei].t.lerp(p[hi].t, 0.4);
+        p[hi].k = 0.2;
+      }
+    }
+  }
+
+  updateFalling(dt) {
+    const p = this.particles, sc = this.sc;
+    const t = this.stateTime;
+    // brace: throw the arms toward where the body is going to land
+    const pel = p[P.PELV].p;
+    const f = this.frame();
+    const tone = 1 - clamp(t / 1.0, 0, 1);
+    for (const [hi, ei, sg] of [[P.LHA, P.LEL, 1], [P.RHA, P.REL, -1]]) {
+      if (this.armOut[sg > 0 ? 0 : 1]) continue;
+      p[hi].t.copy(pel).addScaledVector(this.fallDir, 0.6 * sc).addScaledVector(f.left, 0.22 * sg * sc);
+      p[hi].t.y = 0.05;
+      p[ei].t.copy(p[hi].t).lerp(p[sg > 0 ? P.LSH : P.RSH].p, 0.5);
+      p[hi].k = 0.28 * (0.3 + tone); p[ei].k = 0.08;
+    }
+    // tuck the head
+    p[P.HEAD].t.copy(p[P.NECK].p).addScaledVector(f.up, 0.2 * sc).addScaledVector(this.fallDir, -0.05);
+    p[P.HEAD].k = 0.08 * tone;
+    // knees buckle progressively
+    for (const i of [P.NECK, P.PELV, P.LHIP, P.RHIP, P.LSH, P.RSH]) { p[i].t.copy(p[i].p); p[i].k = 0; }
+    for (const i of [P.LKN, P.RKN]) { p[i].t.copy(p[i].p).addScaledVector(this.fallDir, 0.05); p[i].k = 0.02 * tone; }
+    p[P.LFT].friction = p[P.RFT].friction = 0.6;
+    if (t > 1.0 || (t > 0.4 && p[P.NECK].p.y < 0.45)) { this.state = 'down'; this.stateTime = 0; this.downTime = 0; this.pickDownPlan(); }
+  }
+
+  pickDownPlan() {
+    const r = Math.random();
+    const legsBad = this.legOut[0] || this.legOut[1];
+    if (!this.conscious) this.downPlan = 'limp';
+    else if (this.hasGun && !this.isPlayer && !this.weapon.melee && r < 0.35) this.downPlan = 'shoot';
+    else if ((legsBad || r < 0.55) && this.blood > 0.6 * this.bloodMax && !this.isPlayer) this.downPlan = 'crawl';
+    else this.downPlan = 'writhe';
+  }
+
+  updateDown(dt) {
+    const p = this.particles, sc = this.sc;
+    this.downTime += dt;
+    if (!this.conscious) return;
+    const f = this.frame();
+    const t = this.stateTime;
+    const weak = this.bloodFactor();
+    // writhing: legs draw up and push, head lifts
+    const noise = (a) => Math.sin(t * 2.3 + a * 1.7 + this.id) * 0.5 + Math.sin(t * 3.7 + a) * 0.5;
+    for (const [ki, fi, hip, a] of [[P.LKN, P.LFT, P.LHIP, 0], [P.RKN, P.RFT, P.RHIP, 2]]) {
+      if (p[ki].detached) continue;
+      p[ki].t.copy(p[hip].p).addScaledVector(f.fwd, 0.25 + noise(a) * 0.15).addScaledVector(f.up, -0.15);
+      p[ki].k = 0.025 * weak;
+      p[fi].t.copy(p[ki].p).addScaledVector(f.up, -0.3 + noise(a + 1) * 0.15);
+      p[fi].k = 0.012 * weak;
+    }
+    if (!p[P.HEAD].detached) { p[P.HEAD].t.copy(p[P.NECK].p).addScaledVector(UP, 0.18 * sc).addScaledVector(f.up, 0.06); p[P.HEAD].k = 0.05 * weak; }
+
+    // clutch the worst wound with a free hand
+    const w = this.worstWound();
+    const target = this.game.player;
+    if (this.downPlan === 'shoot' && this.hasGun && target && target.alive) {
+      const sh = p[P.RSH].p;
+      const a = _v.subVectors(target.chest, sh).normalize();
+      p[P.RHA].t.copy(sh).addScaledVector(a, 0.5 * sc); p[P.RHA].k = 0.25 * weak;
+      p[P.REL].t.copy(sh).addScaledVector(a, 0.25 * sc); p[P.REL].k = 0.1 * weak;
+      p[P.NECK].t.copy(p[P.NECK].p).addScaledVector(UP, 0.08); p[P.NECK].k = 0.03 * weak;
+      this.aimPoint.copy(target.chest);
+      this.aiming = true;
+    } else if (this.downPlan === 'crawl' && this.blood > 0.5 * this.bloodMax) {
+      // crawl away from the threat
+      if (target) this.crawlDir.subVectors(p[P.NECK].p, target.pelvis); else this.crawlDir.copy(f.up);
+      this.crawlDir.y = 0; this.crawlDir.normalize();
+      const cyc = (t * 1.3) % 2, side = cyc < 1 ? 0 : 1, u = cyc % 1;
+      for (let s2 = 0; s2 < 2; s2++) {
+        const hi = s2 === 0 ? P.LHA : P.RHA, ei = s2 === 0 ? P.LEL : P.REL, si = s2 === 0 ? P.LSH : P.RSH;
+        if (p[hi].detached) continue;
+        const reach = s2 === side ? (u < 0.5 ? u * 2 : 1 - (u - 0.5) * 2) : 0.2;
+        p[hi].t.copy(p[si].p).addScaledVector(this.crawlDir, (0.15 + reach * 0.4) * sc);
+        p[hi].t.y = 0.05;
+        p[ei].t.copy(p[si].p).lerp(p[hi].t, 0.5).addScaledVector(UP, 0.12);
+        p[hi].k = 0.2 * weak; p[ei].k = 0.06 * weak;
+        if (s2 === side && u > 0.5) this.crawlPush.copy(this.crawlDir).multiplyScalar(0.55 * weak);
+      }
+      p[P.HEAD].t.addScaledVector(this.crawlDir, 0.1);
+    } else if (w) {
+      const side = w.bone.region === 'larm' ? 1 : 0;
+      for (const s2 of [side, w.bone.region === 'torso' || w.bone.region === 'neck' ? 1 - side : -1]) {
+        if (s2 < 0) continue;
+        const hi = s2 === 0 ? P.LHA : P.RHA, ei = s2 === 0 ? P.LEL : P.REL, si = s2 === 0 ? P.LSH : P.RSH;
+        if (p[hi].detached || w.bone.a === p[hi] || w.bone.b === p[hi]) continue;
+        this.woundPos(w, p[hi].t, _v3);
+        p[hi].t.addScaledVector(_v3, 0.05 + s2 * 0.03);
+        p[ei].t.copy(p[si].p).lerp(p[hi].t, 0.5).addScaledVector(f.fwd, 0.1);
+        p[hi].k = 0.16 * weak; p[ei].k = 0.05 * weak;
+      }
+    }
+    // get back up?
+    const legsOk = !this.legOut[0] && !this.legOut[1] && !this.severed.has('lThigh') && !this.severed.has('rThigh') && !this.severed.has('lShin') && !this.severed.has('rShin');
+    if (legsOk && this.blood > 0.7 * this.bloodMax && this.shock < 30 && this.downTime > this.getupDelay && !this.grabbedBy && this.alive) {
+      this.state = 'getup'; this.stateTime = 0;
+      this.root.set(p[P.PELV].p.x, 0, p[P.PELV].p.z);
+      this.game.env.collideCircle(this.root, 0.28);
+      this.rootPrev.copy(this.root); this.rootVel.set(0, 0, 0); this.gaitVel.set(0, 0, 0);
+      const fl = _v.copy(f.up); fl.y = 0;
+      if (fl.lengthSq() > 0.01) this.heading = Math.atan2(fl.x, fl.z);
+      this.wantHeading = this.heading;
+    }
+  }
+
+  updateDead(dt) {
+    // death throes: a few weakening spasms
+    if (this.twitch > 0) {
+      this.twitch -= dt;
+      if (Math.random() < dt * 9) {
+        const pt = this.particles[Math.floor(Math.random() * 15)];
+        if (!pt.detached) pt.addVel(rand(-1, 1) * this.twitch, rand(0, 1.2) * this.twitch, rand(-1, 1) * this.twitch);
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ physics substep
+  substep(env) {
+    const p = this.particles;
+    const tone = this.state === 'active' || this.state === 'getup'
+      ? this.bloodFactor() * (1 - 0.72 * clamp(this.hitStun / 0.25, 0, 1))
+      : this.alive ? 1 : 0;
+    applyMuscles(p, tone);
+    integrate(p, 0.997);
+    if (this.crawlPush.lengthSq() > 0) {
+      for (const i of [P.NECK, P.LSH, P.RSH, P.PELV]) { p[i].p.addScaledVector(this.crawlPush, H); p[i].o.addScaledVector(this.crawlPush, H); }
+    }
+    const cs = this.constraints;
+    for (let it = 0; it < 6; it++) {
+      for (let i = 0; i < cs.length; i++) cs[i].solve();
+      if (it % 2 === 1) for (let i = 0; i < p.length; i++) env.collideParticle(p[i]);
+    }
+    this.kneeHinge();
+    if (this.prop) this.prop.substep(env);
+  }
+
+  // keep knees bending the right way (a cheap hinge limit)
+  kneeHinge() {
+    const p = this.particles;
+    const f = this.frame();
+    for (const [h, k, ft, name] of [[P.LHIP, P.LKN, P.LFT, 'l'], [P.RHIP, P.RKN, P.RFT, 'r']]) {
+      if (this.severed.has(name + 'Thigh') || this.severed.has(name + 'Shin')) continue;
+      _v.copy(p[h].p).add(p[ft].p).multiplyScalar(0.5);
+      const d = _v2.subVectors(p[k].p, _v).dot(f.fwd);
+      if (d < 0.02) p[k].p.addScaledVector(f.fwd, (0.02 - d) * 0.5);
+    }
+  }
+
+  // ------------------------------------------------------------------ after physics
+  postPhysics(dt) {
+    const p = this.particles, blood = this.game.blood;
+    if (this.staggerTime > 0) this.staggerTime -= dt;
+    if (this.hasGun && this.weapon && this.weapon.melee) this.meleeSweep(dt);
+    if (this.state === 'active' || (this.state === 'getup' && this.stateTime > 0.8)) {
+      // balance: the controller follows the pelvis when it's shoved (stagger steps)
+      const pt = p[P.PELV];
+      const ox = pt.p.x - pt.t.x, oz = pt.p.z - pt.t.z, off = Math.hypot(ox, oz);
+      if (off > 0.05) {
+        const k = Math.min(1, dt * 7);
+        this.root.x += ox * k; this.root.z += oz * k;
+        this.game.env.collideCircle(this.root, 0.28 * this.sc);
+        if (off > 0.16) { this.staggerTime = 0.5; this.fallDir.set(ox, 0, oz); }
+      }
+      const f = this.frame();
+      const tooLow = p[P.PELV].p.y < 0.55 * this.sc && this.state === 'active';
+      if (f.up.y < 0.55 || tooLow || off > 0.6) {
+        this.fall(_v.set(f.up.x, 0, f.up.z).lengthSq() > 0.01 ? _v : this.fallDir, 'balance');
+      }
+      // footprints
+      for (let s = 0; s < 2; s++) {
+        const ft = p[s === 0 ? P.LFT : P.RFT];
+        if (ft.detached) continue;
+        const down = ft.p.y < ft.r + 0.025;
+        if (down && !this.footDown[s]) {
+          const wet = blood.wetAt(ft.p.x, ft.p.z);
+          if (wet > 0.05) { this.footWet[s] = Math.min(12, this.footWet[s] + 3 + wet * 4); blood.takeWet(ft.p.x, ft.p.z, 0.02); }
+          if (this.footWet[s] > 0.5) {
+            blood.footprint(ft.p.x, ft.p.z, Math.atan2(Math.cos(this.heading), Math.sin(this.heading)), s === 0, 0.18 + 0.06 * Math.min(10, this.footWet[s]));
+            this.footWet[s] -= 1;
+            ft.blood = Math.min(1, ft.blood + 0.1);
+          }
+        }
+        this.footDown[s] = down;
+      }
+    } else {
+      p[P.LFT].friction = p[P.RFT].friction = 0.55;
+    }
+    // soak up and smear blood when lying in it / being dragged through it
+    for (const pt of p) {
+      if (pt.p.y > pt.r + 0.04) { pt.lastSmear = null; continue; }
+      const wet = blood.wetAt(pt.p.x, pt.p.z);
+      if (wet > 0.02) { pt.blood = Math.min(1, pt.blood + dt * wet * 0.8); }
+      if (!pt.lastSmear) { pt.lastSmear = new THREE.Vector2(pt.p.x, pt.p.z); continue; }
+      const dx = pt.p.x - pt.lastSmear.x, dz = pt.p.z - pt.lastSmear.y;
+      if (dx * dx + dz * dz > 0.0016) {
+        if (pt.blood > 0.12 && !(this.standing && (pt.idx === P.LFT || pt.idx === P.RFT))) {
+          blood.smear(pt.lastSmear.x, pt.lastSmear.y, pt.p.x, pt.p.z, pt.r * 1.5, 0.22 * pt.blood);
+          pt.blood = Math.max(0, pt.blood - 0.008);
+        }
+        pt.lastSmear.set(pt.p.x, pt.p.z);
+      }
+    }
+    if (this.clutchTime > 0) this.clutchTime -= dt;
+    if (this.state === 'active') this.stateTimeActive = (this.stateTimeActive || 0) + dt;
+  }
+
+  // ------------------------------------------------------------------ wounds & bleeding
+  boneAxisFrame(bone, outAxis, outX, outY) {
+    const f = this._f || this.frame();
+    if (bone.kind === 'head') outAxis.subVectors(bone.a.p, this.headRef.p).normalize();
+    else outAxis.subVectors(bone.b.p, bone.a.p).normalize();
+    outX.copy(f.fwd).addScaledVector(outAxis, -f.fwd.dot(outAxis));
+    if (outX.lengthSq() < 1e-4) outX.copy(f.left).addScaledVector(outAxis, -f.left.dot(outAxis));
+    outX.normalize();
+    outY.crossVectors(outAxis, outX);
+  }
+
+  woundPos(w, outPos, outN) {
+    if (w.pt) {
+      outPos.copy(w.pt.p);
+      outN.subVectors(w.pt.p, w.from.p).normalize();
+      return outPos;
+    }
+    const ax = this._ax || (this._ax = new THREE.Vector3()), bx = this._bx || (this._bx = new THREE.Vector3()), by = this._by || (this._by = new THREE.Vector3());
+    this.boneAxisFrame(w.bone, ax, bx, by);
+    if (w.bone.kind === 'head') {
+      const h = w.s * 2 - 1, rr = Math.sqrt(Math.max(0, 1 - h * h));
+      outN.copy(ax).multiplyScalar(h).addScaledVector(bx, Math.cos(w.phi) * rr).addScaledVector(by, Math.sin(w.phi) * rr).normalize();
+      return outPos.copy(w.bone.a.p).addScaledVector(outN, w.bone.r);
+    }
+    outN.copy(bx).multiplyScalar(Math.cos(w.phi)).addScaledVector(by, Math.sin(w.phi));
+    const r = w.bone.kind === 'torso' ? 0.16 * this.sc : w.bone.r;
+    return outPos.copy(w.bone.a.p).lerp(w.bone.b.p, w.s).addScaledVector(outN, r);
+  }
+
+  addWound(bone, s, phi, rate, arterial, opts = {}) {
+    if (this.wounds.length > 36) {
+      const w = this.wounds[Math.floor(Math.random() * this.wounds.length)];
+      w.rate += rate; return w;
+    }
+    const w = { bone, s, phi, rate, arterial, acc: 0, age: 0, chunk: !!opts.chunk, pt: opts.pt, from: opts.from, stump: !!opts.stump, bandaged: false };
+    const m = new THREE.Mesh(this.woundGeo, w.stump ? this.stumpMat : this.woundMat);
+    const r = w.stump ? 0.05 * this.sc : (arterial ? 0.028 : 0.02) * this.sc;
+    m.scale.set(r, r, r);
+    this.game.scene.add(m);
+    w.mesh = m;
+    this.wounds.push(w);
+    return w;
+  }
+
+  totalBleedRate() { let r = 0; for (const w of this.wounds) if (!w.chunk && !w.bandaged) r += w.rate; return r; }
+  worstWound() { let b = null; for (const w of this.wounds) if (!w.chunk && !w.bandaged && (!b || w.rate > b.rate)) b = w; return b; }
+
+  bleed(dt) {
+    const blood = this.game.blood;
+    const pressure = this.alive ? clamp(this.blood / this.bloodMax, 0, 1) * (0.6 + this.hr / 180) : 0;
+    const pos = this._wp || (this._wp = new THREE.Vector3()), n = this._wn || (this._wn = new THREE.Vector3());
+    const pv = this._pv || (this._pv = new THREE.Vector3());
+    this.frame();
+    for (const w of this.wounds) {
+      w.age += dt;
+      this.woundPos(w, pos, n);
+      if (w.mesh) w.mesh.position.copy(pos);
+      if (w.bandaged) continue;
+      // clotting
+      const tau = w.chunk ? 5 : w.stump ? 70 : w.arterial ? 80 : 26;
+      w.rate *= Math.exp(-dt / tau);
+      if (w.rate < 0.0006) continue;
+      let flow, speed;
+      if (w.chunk) { flow = w.rate; speed = 0.5; }
+      else if (this.alive) {
+        const beat = w.arterial ? 0.25 + 1.9 * this.pulse : 1;
+        flow = w.rate * pressure * beat;
+        speed = (w.arterial ? 0.6 + 3.8 * this.pulse : 0.35) * pressure;
+      } else {
+        flow = w.rate * 0.12 * Math.exp(-this.stateTime / 25); // gravity ooze after death
+        speed = 0.05;
+      }
+      const vol = flow * dt;
+      if (!w.chunk) this.blood = Math.max(0, this.blood - vol);
+      // clothes soak
+      const bp = w.pt ? w.pt : w.bone.a; bp.blood = Math.min(1, bp.blood + vol * 18);
+      if (w.bone && w.bone.b) w.bone.b.blood = Math.min(1, w.bone.b.blood + vol * 10);
+      // body velocity at the wound
+      (w.pt || w.bone.a).vel(pv);
+      const nearFloor = pos.y < 0.32;
+      if (nearFloor && speed < 1.2) {
+        // pours onto the floor: most of it goes straight into a pool
+        blood.deposit(pos.x + n.x * 0.05, pos.z + n.z * 0.05, vol * 0.85);
+        w.acc += vol * 0.15;
+      } else w.acc += vol;
+      const per = 0.0022;
+      let guard = 0;
+      while (w.acc > per && guard++ < 40) {
+        w.acc -= per;
+        const jitter = 0.25 + speed * 0.12;
+        blood.emit(pos.x, pos.y, pos.z,
+          n.x * speed + pv.x * 0.8 + rand(-jitter, jitter) * 0.4,
+          n.y * speed + pv.y * 0.8 + rand(-0.1, 0.25),
+          n.z * speed + pv.z * 0.8 + rand(-jitter, jitter) * 0.4,
+          rand(0.018, w.arterial ? 0.034 : 0.026));
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ melee: the blade is a swept segment
+  meleeSweep(dt) {
+    const w = this.weapon, ha = this.particles[P.RHA];
+    const tip = _v.copy(ha.p).addScaledVector(this.gunDir, w.mesh[2] * 0.95);
+    const base = _v2.copy(ha.p).addScaledVector(this.gunDir, w.mesh[2] * 0.25);
+    if (!this.prevTip || dt <= 0) { this.prevTip = tip.clone(); return; }
+    const vel = _v3.subVectors(tip, this.prevTip).multiplyScalar(1 / dt);
+    this.prevTip.copy(tip);
+    const speed = vel.length();
+    for (const [k, t] of this.meleeHits) { if (t - dt <= 0) this.meleeHits.delete(k); else this.meleeHits.set(k, t - dt); }
+    if (speed < 3.2 || !this.alive || !this.conscious) return;
+    const dir = vel.clone().normalize();
+    for (const v of this.game.characters) {
+      if (v === this || v.removed || this.meleeHits.has(v)) continue;
+      if (v.pelvis.distanceToSquared(ha.p) > 6 && !v.severed.size) continue;
+      let best = null;
+      for (const bone of v.bones) {
+        const r = (bone.kind === 'torso' ? 0.17 * v.sc : bone.r) + 0.04;
+        const res = segSeg(base, tip, bone.a.p, bone.b.p);
+        if (res.d2 < r * r && (!best || res.d2 < best.d2)) best = { ...res, bone };
+      }
+      if (!best) continue;
+      const point = new THREE.Vector3().copy(best.bone.a.p).lerp(best.bone.b.p, best.t);
+      const scale = clamp(speed / 9, 0.3, 1.6);
+      this.meleeHits.set(v, 0.28);
+      const res = v.applyHit({ bone: best.bone, s: best.t, point, char: v }, dir, w, scale);
+      this.game.onHit?.(this, v, { bone: best.bone, point }, res);
+      this.game.audio.play(w.blunt ? 'thud' : 'slash', Math.min(1, scale), point);
+      if (this.isPlayer) this.game.shake = Math.max(this.game.shake, 0.12 * scale);
+      // the blow jars the attacker's arm
+      ha.addVel(-dir.x * speed * 0.25, -dir.y * speed * 0.25, -dir.z * speed * 0.25);
+    }
+  }
+
+  // ------------------------------------------------------------------ getting shot
+  raycast(o, d, L) {
+    let best = null;
+    for (const bone of this.bones) {
+      let hit;
+      if (bone.kind === 'head') {
+        hit = raySphere(o, d, L, bone.a.p, bone.r * 1.08);
+      } else hit = rayCapsule(o, d, L, bone.a.p, bone.b.p, bone.kind === 'torso' ? 0.175 * this.sc : bone.r);
+      if (hit && (!best || hit.t < best.t)) best = { t: hit.t, s: hit.s, bone, char: this };
+    }
+    if (best) best.point = new THREE.Vector3().copy(o).addScaledVector(d, best.t);
+    return best;
+  }
+
+  // dir: unit bullet direction. Returns {killed, severed}
+  applyHit(hit, dir, wpn, dmgScale = 1) {
+    const { bone, point } = hit;
+    const blood = this.game.blood;
+    const region = bone.region;
+    const dmg = wpn.dmg * dmgScale;
+    const mult = { head: this.isPlayer ? 1.3 : 2.2, neck: 1.6, torso: 1, larm: 0.8, rarm: 0.8, lleg: 0.85, rleg: 0.85 }[region];
+    this.health[region] -= dmg * mult;
+    const res = { killed: false, severed: null, region };
+
+    // impulse (J / m)
+    const J = wpn.impulse * dmgScale;
+    let s = hit.s ?? 0.5;
+    if (bone.kind === 'head') s = 0;
+    const a = bone.a, b = bone.b;
+    const kick = (pt, f) => { if (f > 0) pt.addVel(dir.x * J * f / pt.mass * 6, (dir.y * J * f / pt.mass + 0.05 * J / pt.mass) * 6, dir.z * J * f / pt.mass * 6); };
+    if (a === b) kick(a, 1); else { kick(a, 1 - s); kick(b, s); }
+    if (!a.detached) {
+      // a little goes to the whole body so hits rock it
+      for (const pt of this.particles) if (!pt.detached) pt.addVel(dir.x * J * 0.05, 0, dir.z * J * 0.05);
+    }
+
+    // wound geometry: angle around the bone where the round went in
+    const ax = new THREE.Vector3(), bx = new THREE.Vector3(), by = new THREE.Vector3();
+    this.frame();
+    this.boneAxisFrame(bone, ax, bx, by);
+    let ws = s, phi;
+    if (bone.kind === 'head') {
+      const nrm = _v.subVectors(point, bone.a.p).normalize();
+      ws = (nrm.dot(ax) + 1) / 2; phi = Math.atan2(nrm.dot(by), nrm.dot(bx));
+    } else {
+      const c = _v.copy(bone.a.p).lerp(bone.b.p, s);
+      const q = _v2.subVectors(point, c);
+      phi = Math.atan2(q.dot(by), q.dot(bx));
+    }
+    if (!a.detached) {
+      const base = { head: 0.05, neck: 0.12, torso: 0.045, larm: 0.025, rarm: 0.025, lleg: 0.035, rleg: 0.035 }[region];
+      let arterial = false, rate = base * (0.6 + dmg / 30);
+      if (region === 'neck' && Math.random() < 0.7) arterial = true;
+      if (region === 'torso' && Math.random() < 0.14) arterial = true;
+      if ((bone.name === 'lThigh' || bone.name === 'rThigh') && Math.random() < 0.22) arterial = true; // femoral
+      if ((region === 'larm' || region === 'rarm') && Math.random() < 0.08) arterial = true;
+      if (arterial) rate *= 3.2;
+      if (wpn.blunt) { arterial = false; rate *= 0.25; }
+      const entry = this.addWound(bone, ws, phi, rate, arterial);
+      if (this.alive && this.conscious) { this.clutch = entry; this.clutchTime = 1.4; }
+      // exit wound for through-and-through shots
+      if (!wpn.blunt && (wpn.pen > 0 || dmg >= 22 || region === 'larm' || region === 'rarm' || region === 'neck')) {
+        this.addWound(bone, bone.kind === 'head' ? 1 - ws : ws, phi + Math.PI, rate * 0.7, arterial);
+        const exitP = _v3.copy(point).addScaledVector(dir, bone.kind === 'torso' ? 0.3 : bone.r * 2);
+        blood.spray(exitP, dir, Math.floor(10 + dmg * 0.6), 7 + dmg * 0.08, 0.22, 0.022);
+      }
+    }
+    // back-spatter at the entry
+    blood.spray(point, _v.copy(dir).negate(), 5, 1.8, 0.6, 0.016);
+    if (region === 'head') blood.spray(point, dir, 22, 8, 0.35, 0.024);
+
+    if (this.alive) {
+      this.shock += dmg * (region === 'torso' || region === 'head' ? 1.0 : 0.65);
+      this.hitStun = Math.max(this.hitStun, 0.12 + dmg * 0.007);
+      this.fallDir.copy(dir);
+    }
+    // consequences
+    if (!a.detached) {
+      if (region === 'head' && this.health.head <= 0) { this.kill('head'); res.killed = true; }
+      if (region === 'neck' && this.health.neck <= -30) { this.kill('neck'); res.killed = true; }
+      if (region === 'torso' && this.health.torso <= -40) { this.kill('torso'); res.killed = true; }
+      if (region === 'lleg' && this.health.lleg <= 0) this.legOut[0] = true;
+      if (region === 'rleg' && this.health.rleg <= 0) this.legOut[1] = true;
+      if (region === 'larm' && this.health.larm <= 0) this.armOut[0] = true;
+      if (region === 'rarm' && this.health.rarm <= 0) { this.armOut[1] = true; this.dropWeapon(); }
+      // dismemberment
+      if (wpn.sever > 0 && dmg >= 9) {
+        const lim = bone.kind === 'head' || bone.name === 'neck' ? (wpn.melee ? -30 : -45) : -12;
+        if (this.health[region] <= lim && Math.random() < wpn.sever) res.severed = this.severBone(bone, dir);
+      }
+    }
+    if (this.alive && this.standing) {
+      const big = J * dmgScale > 18 || this.shock > (this.isPlayer ? 95 : 70 * this.style.hp) || this.legOut[0] || this.legOut[1];
+      if (big) this.fall(dir, 'hit');
+    }
+    return res;
+  }
+
+  severBone(bone, dir) {
+    const p = this.particles;
+    const map = {
+      lForearm: [P.LEL, [P.LHA], P.LSH], lUpperArm: [P.LSH, [P.LEL, P.LHA], P.NECK],
+      rForearm: [P.REL, [P.RHA], P.RSH], rUpperArm: [P.RSH, [P.REL, P.RHA], P.NECK],
+      lShin: [P.LKN, [P.LFT], P.LHIP], lThigh: [P.LHIP, [P.LKN, P.LFT], P.PELV],
+      rShin: [P.RKN, [P.RFT], P.RHIP], rThigh: [P.RHIP, [P.RKN, P.RFT], P.PELV],
+      neck: [P.NECK, [P.HEAD], P.PELV], head: [P.NECK, [P.HEAD], P.PELV],
+    }[bone.name];
+    if (!map) return null;
+    const [ji, childIdx, parentIdx] = map;
+    const joint = p[ji];
+    const child = new Set(childIdx.map(i => p[i]));
+    if ([...child].some(c => c.detached)) return null;
+    // duplicate the joint particle for the severed piece
+    const np = new Particle(joint.p.x, joint.p.y, joint.p.z, joint.mass * 0.3, joint.r * 0.8);
+    np.o.copy(joint.o); np.detached = true; np.idx = -1; np.blood = 1;
+    p.push(np);
+    child.add(np);
+    for (const c of child) { c.detached = true; c.k = 0; c.blood = Math.max(c.blood, 0.5); }
+    // rewire constraints
+    this.constraints = this.constraints.filter(c => {
+      const aIn = child.has(c.a), bIn = child.has(c.b);
+      if (c.a === joint && bIn) { c.a = np; return true; }
+      if (c.b === joint && aIn) { c.b = np; return true; }
+      if (aIn !== bIn) return false; // ties between piece and body
+      return true;
+    });
+    for (const b of this.bones) {
+      if (b.a === joint && child.has(b.b)) b.a = np;
+      if (b.b === joint && child.has(b.a)) b.b = np;
+    }
+    if (bone.name === 'neck' || bone.name === 'head') this.headRef = np;
+    const firstChild = p[childIdx[0]];
+    const names = { lForearm: ['lForearm'], lUpperArm: ['lUpperArm', 'lForearm'], rForearm: ['rForearm'], rUpperArm: ['rUpperArm', 'rForearm'],
+      lShin: ['lShin'], lThigh: ['lThigh', 'lShin'], rShin: ['rShin'], rThigh: ['rThigh', 'rShin'], neck: ['neck', 'head'], head: ['neck', 'head'] }[bone.name];
+    for (const n of names) this.severed.add(n);
+    // fling the piece
+    for (const c of child) c.addVel(dir.x * 4 + rand(-1, 1), 2 + rand(0, 2), dir.z * 4 + rand(-1, 1));
+    // stumps: the body one pumps, the piece dribbles
+    const bodyStump = this.addWound(null, 0, 0, bone.name === 'neck' || bone.name === 'head' ? 0.55 : 0.3, true, { pt: joint, from: p[parentIdx], stump: true });
+    this.addWound(null, 0, 0, 0.06, false, { pt: np, from: firstChild, stump: true, chunk: true });
+    const blood = this.game.blood;
+    blood.spray(joint.p, _v.subVectors(joint.p, p[parentIdx].p).normalize(), 40, 5, 0.6, 0.028);
+    blood.spray(np.p, dir, 20, 4, 0.7, 0.024);
+    void bodyStump;
+    if (bone.region === 'larm') this.armOut[0] = true;
+    if (bone.region === 'rarm') { this.armOut[1] = true; this.hasGun = false; }
+    if (bone.region === 'lleg') this.legOut[0] = true;
+    if (bone.region === 'rleg') this.legOut[1] = true;
+    if (bone.name === 'neck' || bone.name === 'head') this.kill('decapitated');
+    else if (this.alive) { this.shock += 80; if (this.standing) this.fall(dir, 'sever'); }
+    this.game.onSever?.(this, bone.name);
+    return bone.name;
+  }
+
+  // ------------------------------------------------------------------ weapon handling
+  dropWeapon() {
+    if (!this.hasGun || !this.gunMesh || this.prop) { this.hasGun = false; return; }
+    this.hasGun = false;
+    const ha = this.particles[P.RHA];
+    if (ha.detached) return; // stays in the severed hand
+    this.prop = new Prop(this.gunMesh, ha.p, this.gunDir, this.weapon.mesh[2], ha);
+  }
+
+  muzzle(outPos, outDir) {
+    const ha = this.particles[P.RHA];
+    outDir.copy(this.gunDir);
+    return outPos.copy(ha.p).addScaledVector(outDir, (this.weapon?.mesh[2] || 0.2) * 0.85);
+  }
+
+  canFire() { return this.hasGun && this.cooldown <= 0 && this.alive && this.conscious && !this.armOut[1] && (this.standing || this.downPlan === 'shoot') && this.bandaging <= 0; }
+
+  // ------------------------------------------------------------------ rendering
+  sync() {
+    if (this.removed) return;
+    const f = this.frame();
+    const p = this.particles;
+    for (const e of this.meshes) {
+      const { m, bone } = e;
+      let bl = 0;
+      if (bone) {
+        if (bone.kind === 'head') {
+          const up = _v.subVectors(bone.a.p, this.headRef.p).normalize();
+          const fw = _v2.copy(f.fwd).addScaledVector(up, -f.fwd.dot(up)).normalize();
+          const lf = _v3.crossVectors(up, fw);
+          setBasis(m, lf, up, fw);
+          m.scale.set(1, 1.18, 1.06);
+          m.position.copy(bone.a.p);
+          bl = bone.a.blood;
+        } else if (bone.kind === 'torso') {
+          setBasis(m, f.left, f.up, f.fwd);
+          m.scale.set(1.25, 1, 0.78);
+          m.position.copy(bone.a.p).lerp(bone.b.p, 0.5).addScaledVector(f.up, -0.02);
+          bl = (bone.a.blood + bone.b.blood + p[P.LSH].blood + p[P.RSH].blood) / 4;
+        } else {
+          orientSegment(m, bone.a.p, bone.b.p, 0.5);
+          bl = (bone.a.blood + bone.b.blood) / 2;
+        }
+      } else {
+        e.update(m, f);
+        const parts = m.userData.parts;
+        if (parts) { for (const q of parts) bl += q.blood; bl /= parts.length; }
+      }
+      if (e.base) m.material.color.copy(e.base).lerp(BLOOD_COL, Math.min(0.88, bl * 1.1));
+    }
+    if (this.visor && !this.alive) this.visor.material.emissiveIntensity = Math.max(0, this.visor.material.emissiveIntensity - 0.02);
+    // weapon
+    if (this.gunMesh) {
+      if (this.prop) this.prop.sync();
+      else {
+        const ha = p[P.RHA], el = p[P.REL];
+        if (this.state === 'active' && this.aiming && this.hasGun && !this.weapon.melee && !ha.detached) {
+          _v.subVectors(this.aimPoint, ha.p).normalize();
+          // blend with actual forearm so a staggered arm throws the aim off
+          _v2.subVectors(ha.p, el.p).normalize();
+          const wild = clamp(this.hitStun / 0.25 + (this.staggerTime > 0 ? 0.6 : 0), 0, 1);
+          this.gunDir.copy(_v).lerp(_v2, wild * 0.7).normalize();
+        } else if (this.weapon.melee && !ha.detached) {
+          const sh = this.particles[P.RSH].p;
+          _v.subVectors(ha.p, sh).normalize();
+          _v2.subVectors(this.aimPoint, ha.p);
+          if (this.standing && this.aiming && _v2.lengthSq() > 0.02) _v.lerp(_v2.normalize(), 0.5);
+          else _v.lerp(_v2.subVectors(ha.p, el.p).normalize(), 0.5);
+          this.gunDir.copy(_v).normalize();
+        } else if (this.downPlan === 'shoot' && this.state === 'down') {
+          _v.subVectors(this.aimPoint, ha.p).normalize();
+          _v2.subVectors(ha.p, el.p).normalize();
+          this.gunDir.copy(_v).lerp(_v2, 0.5).normalize();
+        } else this.gunDir.subVectors(ha.p, el.p).normalize();
+        const up = _v.copy(f.up);
+        if (Math.abs(up.dot(this.gunDir)) > 0.95) up.copy(f.fwd);
+        // Matrix4.lookAt makes +z point from target to eye, so this aims +z along gunDir
+        _m.lookAt(this.gunDir, _v2.set(0, 0, 0), up);
+        this.gunMesh.quaternion.setFromRotationMatrix(_m);
+        this.gunMesh.position.copy(ha.p);
+      }
+    }
+  }
+}
+
+// a dropped weapon: two particles and a stick
+export class Prop {
+  constructor(mesh, at, dir, len, inherit) {
+    this.mesh = mesh;
+    this.a = new Particle(at.x, at.y, at.z, 1.2, 0.04);
+    this.b = new Particle(at.x + dir.x * len, at.y + dir.y * len, at.z + dir.z * len, 0.8, 0.04);
+    if (inherit) { this.a.o.copy(this.a.p).sub(_v.subVectors(inherit.p, inherit.o)); this.b.o.copy(this.b.p).sub(_v); }
+    this.a.addVel(rand(-1, 1), 1.5, rand(-1, 1));
+    this.c = new Constraint(this.a, this.b, len);
+    this.parts = [this.a, this.b];
+  }
+  substep(env) {
+    integrate(this.parts, 0.995);
+    for (let i = 0; i < 3; i++) { this.c.solve(); env.collideParticle(this.a); env.collideParticle(this.b); }
+  }
+  sync() {
+    const d = _v.subVectors(this.b.p, this.a.p).normalize();
+    const up = Math.abs(d.y) > 0.95 ? _v3.set(1, 0, 0) : _v3.set(0, 1, 0);
+    _m.lookAt(d, _v2.set(0, 0, 0), up);
+    this.mesh.quaternion.setFromRotationMatrix(_m);
+    this.mesh.position.copy(this.a.p);
+  }
+}
+
+function setBasis(m, x, y, z) {
+  _m.makeBasis(x, y, z);
+  m.quaternion.setFromRotationMatrix(_m);
+}
+const _q = new THREE.Quaternion(), _dir = new THREE.Vector3();
+function orientSegment(m, a, b, t) {
+  _dir.subVectors(b, a);
+  const len = _dir.length();
+  if (len < 1e-6) { m.position.copy(a); return; }
+  _dir.multiplyScalar(1 / len);
+  _q.setFromUnitVectors(UP, _dir);
+  m.quaternion.copy(_q);
+  m.position.copy(a).lerp(b, t);
+}
+function raySphere(o, d, L, c, r) {
+  const ox = o.x - c.x, oy = o.y - c.y, oz = o.z - c.z;
+  const b = ox * d.x + oy * d.y + oz * d.z;
+  const cc = ox * ox + oy * oy + oz * oz - r * r;
+  const disc = b * b - cc;
+  if (disc < 0) return null;
+  const t = -b - Math.sqrt(disc);
+  if (t < 0 || t > L) return null;
+  return { t, s: 0 };
+}

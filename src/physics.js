@@ -1,0 +1,230 @@
+// Position-based (Verlet) physics core used by every ragdoll, prop and controller.
+import * as THREE from 'three';
+
+export const H = 1 / 120;            // physics substep (seconds)
+export const GRAVITY = -9.81;
+const G_STEP = GRAVITY * H * H;
+
+export class Particle {
+  constructor(x, y, z, mass, radius) {
+    this.p = new THREE.Vector3(x, y, z);
+    this.o = this.p.clone();                 // previous position
+    this.mass = mass;
+    this.w = mass > 0 ? 1 / mass : 0;        // inverse mass
+    this.r = radius;
+    this.t = new THREE.Vector3(x, y, z);     // muscle target
+    this.k = 0;                              // muscle strength (0..~0.5 per substep)
+    this.friction = 0.55;
+    this.blood = 0;                          // how soaked in blood this part is (0..1)
+    this.detached = false;                   // severed from the body
+    this.grounded = false;
+    this.lastSmear = null;
+  }
+  addVel(vx, vy, vz) { this.o.x -= vx * H; this.o.y -= vy * H; this.o.z -= vz * H; }
+  vel(out) { return out.subVectors(this.p, this.o).multiplyScalar(1 / H); }
+  teleport(x, y, z) { this.p.set(x, y, z); this.o.set(x, y, z); }
+}
+
+// type 0 = exact distance, 1 = minimum distance, 2 = maximum distance
+export class Constraint {
+  constructor(a, b, rest, stiff = 1, type = 0) {
+    this.a = a; this.b = b; this.rest = rest ?? a.p.distanceTo(b.p); this.stiff = stiff; this.type = type;
+  }
+  solve() {
+    const a = this.a.p, b = this.b.p;
+    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+    const len = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-6;
+    if (this.type === 1 && len >= this.rest) return;
+    if (this.type === 2 && len <= this.rest) return;
+    const wa = this.a.w, wb = this.b.w, ws = wa + wb;
+    if (ws === 0) return;
+    const f = (len - this.rest) / (len * ws) * this.stiff;
+    a.x += dx * wa * f; a.y += dy * wa * f; a.z += dz * wa * f;
+    b.x -= dx * wb * f; b.y -= dy * wb * f; b.z -= dz * wb * f;
+  }
+}
+
+export function integrate(particles, damping = 0.995) {
+  for (const pt of particles) {
+    const p = pt.p, o = pt.o;
+    const vx = (p.x - o.x) * damping, vy = (p.y - o.y) * damping, vz = (p.z - o.z) * damping;
+    o.copy(p);
+    p.x += vx; p.y += vy + G_STEP; p.z += vz;
+  }
+}
+
+// Muscles: a PD controller expressed as position corrections. Modifying p without o
+// injects velocity, so this behaves like a damped spring towards the target pose.
+export function applyMuscles(particles, tone) {
+  if (tone <= 0) return;
+  for (const pt of particles) {
+    if (pt.k <= 0 || pt.detached) continue;
+    const k = Math.min(0.6, pt.k * tone);
+    const kd = Math.min(0.55, 1.4 * Math.sqrt(k) * 0.55);
+    const p = pt.p, o = pt.o, t = pt.t;
+    p.x += (t.x - p.x) * k - (p.x - o.x) * kd;
+    p.y += (t.y - p.y) * k - (p.y - o.y) * kd;
+    p.z += (t.z - p.z) * k - (p.z - o.z) * kd;
+  }
+}
+
+// Arena: floor at y=0, square walls at +-half, axis-aligned boxes for cover.
+export class Env {
+  constructor(hx, hz, height, boxes) {
+    this.hx = hx; this.hz = hz; this.height = height; this.boxes = boxes; // {min:Vector3,max:Vector3}
+  }
+
+  collideParticle(pt) {
+    const p = pt.p, r = pt.r;
+    pt.grounded = false;
+    if (p.y < r) {
+      p.y = r;
+      // friction against floor: bleed off horizontal velocity
+      const f = pt.friction;
+      pt.o.x += (p.x - pt.o.x) * f;
+      pt.o.z += (p.z - pt.o.z) * f;
+      if (pt.o.y > p.y) pt.o.y = p.y; // no bounce: kill downward velocity
+      pt.grounded = true;
+    }
+    const lx = this.hx - r, lz = this.hz - r;
+    if (p.x > lx) { p.x = lx; pt.o.x += (p.x - pt.o.x) * 0.3; }
+    if (p.x < -lx) { p.x = -lx; pt.o.x += (p.x - pt.o.x) * 0.3; }
+    if (p.z > lz) { p.z = lz; pt.o.z += (p.z - pt.o.z) * 0.3; }
+    if (p.z < -lz) { p.z = -lz; pt.o.z += (p.z - pt.o.z) * 0.3; }
+    for (const b of this.boxes) {
+      if (p.x < b.min.x - r || p.x > b.max.x + r || p.y < b.min.y - r || p.y > b.max.y + r || p.z < b.min.z - r || p.z > b.max.z + r) continue;
+      const cx = Math.max(b.min.x, Math.min(p.x, b.max.x));
+      const cy = Math.max(b.min.y, Math.min(p.y, b.max.y));
+      const cz = Math.max(b.min.z, Math.min(p.z, b.max.z));
+      let dx = p.x - cx, dy = p.y - cy, dz = p.z - cz;
+      let d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 > r * r) continue;
+      if (d2 < 1e-10) {
+        // centre inside box: push out along the shallowest axis
+        const pen = [p.x - b.min.x, b.max.x - p.x, p.y - b.min.y, b.max.y - p.y, p.z - b.min.z, b.max.z - p.z];
+        let mi = 0; for (let i = 1; i < 6; i++) if (pen[i] < pen[mi]) mi = i;
+        if (mi === 0) p.x = b.min.x - r; else if (mi === 1) p.x = b.max.x + r;
+        else if (mi === 2) p.y = b.min.y - r; else if (mi === 3) p.y = b.max.y + r;
+        else if (mi === 4) p.z = b.min.z - r; else p.z = b.max.z + r;
+        continue;
+      }
+      const d = Math.sqrt(d2), push = (r - d) / d;
+      p.x += dx * push; p.y += dy * push; p.z += dz * push;
+      if (dy > 0.5 * d) { pt.grounded = true; pt.o.x += (p.x - pt.o.x) * pt.friction; pt.o.z += (p.z - pt.o.z) * pt.friction; }
+    }
+  }
+
+  // 2D circle collision for character controllers (xz plane), mutates v (Vector3 with x,z)
+  collideCircle(v, r) {
+    const lx = this.hx - r, lz = this.hz - r;
+    v.x = Math.max(-lx, Math.min(lx, v.x));
+    v.z = Math.max(-lz, Math.min(lz, v.z));
+    for (const b of this.boxes) {
+      if (b.max.y < 0.5) continue;
+      const cx = Math.max(b.min.x, Math.min(v.x, b.max.x));
+      const cz = Math.max(b.min.z, Math.min(v.z, b.max.z));
+      const dx = v.x - cx, dz = v.z - cz, d2 = dx * dx + dz * dz;
+      if (d2 >= r * r) continue;
+      if (d2 < 1e-9) { // inside: push out shortest way
+        const pen = [v.x - b.min.x, b.max.x - v.x, v.z - b.min.z, b.max.z - v.z];
+        let mi = 0; for (let i = 1; i < 4; i++) if (pen[i] < pen[mi]) mi = i;
+        if (mi === 0) v.x = b.min.x - r; else if (mi === 1) v.x = b.max.x + r; else if (mi === 2) v.z = b.min.z - r; else v.z = b.max.z + r;
+        continue;
+      }
+      const d = Math.sqrt(d2);
+      v.x += dx / d * (r - d); v.z += dz / d * (r - d);
+    }
+  }
+
+  insideBox(x, y, z) {
+    for (const b of this.boxes) if (x > b.min.x && x < b.max.x && y > b.min.y && y < b.max.y && z > b.min.z && z < b.max.z) return b;
+    return null;
+  }
+
+  // Ray against floor, walls and boxes. Returns {t, kind, wall, normal} or null
+  raycast(o, d, maxT = 200) {
+    let best = null;
+    const consider = (t, kind, nx, ny, nz, wall = -1) => {
+      if (t > 1e-4 && t < maxT && (!best || t < best.t)) best = { t, kind, wall, normal: new THREE.Vector3(nx, ny, nz) };
+    };
+    if (d.y < -1e-6) consider(-o.y / d.y, 'floor', 0, 1, 0);
+    const hx = this.hx, hz = this.hz;
+    if (d.z < -1e-6) consider((-hz - o.z) / d.z, 'wall', 0, 0, 1, 0);
+    if (d.z > 1e-6) consider((hz - o.z) / d.z, 'wall', 0, 0, -1, 1);
+    if (d.x < -1e-6) consider((-hx - o.x) / d.x, 'wall', 1, 0, 0, 2);
+    if (d.x > 1e-6) consider((hx - o.x) / d.x, 'wall', -1, 0, 0, 3);
+    for (const b of this.boxes) {
+      let tmin = -Infinity, tmax = Infinity, axis = -1, sign = 0;
+      for (let a = 0; a < 3; a++) {
+        const oa = a === 0 ? o.x : a === 1 ? o.y : o.z;
+        const da = a === 0 ? d.x : a === 1 ? d.y : d.z;
+        const mn = a === 0 ? b.min.x : a === 1 ? b.min.y : b.min.z;
+        const mx = a === 0 ? b.max.x : a === 1 ? b.max.y : b.max.z;
+        if (Math.abs(da) < 1e-9) { if (oa < mn || oa > mx) { tmin = Infinity; break; } continue; }
+        let t1 = (mn - oa) / da, t2 = (mx - oa) / da, s = -1;
+        if (t1 > t2) { const tt = t1; t1 = t2; t2 = tt; s = 1; }
+        if (t1 > tmin) { tmin = t1; axis = a; sign = s; }
+        if (t2 < tmax) tmax = t2;
+        if (tmin > tmax) { tmin = Infinity; break; }
+      }
+      if (tmin !== Infinity && tmin > 0 && axis >= 0) consider(tmin, 'box', axis === 0 ? sign : 0, axis === 1 ? sign : 0, axis === 2 ? sign : 0);
+    }
+    if (best && best.kind === 'wall') {
+      // walls are only 'height' tall
+      const y = o.y + d.y * best.t;
+      if (y > this.height) return null;
+    }
+    return best;
+  }
+}
+
+// Closest points between segments p1q1 and p2q2. Returns {s,t,d2} (s on first, t on second)
+const _d1 = new THREE.Vector3(), _d2 = new THREE.Vector3(), _r = new THREE.Vector3();
+export function segSeg(p1, q1, p2, q2) {
+  _d1.subVectors(q1, p1); _d2.subVectors(q2, p2); _r.subVectors(p1, p2);
+  const a = _d1.dot(_d1), e = _d2.dot(_d2), f = _d2.dot(_r);
+  let s, t;
+  if (a <= 1e-9 && e <= 1e-9) { s = t = 0; }
+  else if (a <= 1e-9) { s = 0; t = THREE.MathUtils.clamp(f / e, 0, 1); }
+  else {
+    const c = _d1.dot(_r);
+    if (e <= 1e-9) { t = 0; s = THREE.MathUtils.clamp(-c / a, 0, 1); }
+    else {
+      const b = _d1.dot(_d2), den = a * e - b * b;
+      s = den !== 0 ? THREE.MathUtils.clamp((b * f - c * e) / den, 0, 1) : 0;
+      t = (b * s + f) / e;
+      if (t < 0) { t = 0; s = THREE.MathUtils.clamp(-c / a, 0, 1); }
+      else if (t > 1) { t = 1; s = THREE.MathUtils.clamp((b - c) / a, 0, 1); }
+    }
+  }
+  const cx = p1.x + _d1.x * s - (p2.x + _d2.x * t);
+  const cy = p1.y + _d1.y * s - (p2.y + _d2.y * t);
+  const cz = p1.z + _d1.z * s - (p2.z + _d2.z * t);
+  return { s, t, d2: cx * cx + cy * cy + cz * cz };
+}
+
+// Ray (origin o, unit dir d, length L) vs capsule (a,b,r). Returns {t (distance), s (along bone)} or null
+const _end = new THREE.Vector3();
+export function rayCapsule(o, d, L, a, b, r) {
+  _end.copy(o).addScaledVector(d, L);
+  const res = segSeg(o, _end, a, b);
+  if (res.d2 > r * r) return null;
+  const back = Math.sqrt(Math.max(0, r * r - res.d2));
+  return { t: Math.max(0, res.s * L - back), s: res.t };
+}
+
+// Particle-particle collisions between two different bodies
+export function collideBodies(A, B) {
+  for (const pa of A) {
+    for (const pb of B) {
+      const dx = pb.p.x - pa.p.x, dy = pb.p.y - pa.p.y, dz = pb.p.z - pa.p.z;
+      const rr = pa.r + pb.r;
+      const d2 = dx * dx + dy * dy + dz * dz;
+      if (d2 >= rr * rr || d2 < 1e-10) continue;
+      const d = Math.sqrt(d2), ws = pa.w + pb.w;
+      const f = (rr - d) / (d * ws) * 0.8;
+      pa.p.x -= dx * f * pa.w; pa.p.y -= dy * f * pa.w; pa.p.z -= dz * f * pa.w;
+      pb.p.x += dx * f * pb.w; pb.p.y += dy * f * pb.w; pb.p.z += dz * f * pb.w;
+    }
+  }
+}
