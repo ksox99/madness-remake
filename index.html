@@ -44,6 +44,14 @@
   #gameover{display:none}
   #gameover h2{font-size:56px;letter-spacing:16px;margin:0;color:#c0141f}
   #paused{display:none}
+  button.alt{background:#2b2f35}
+  button.alt:hover{background:#3c424a}
+  #wheel{display:none;position:fixed;left:50%;top:50%;width:0;height:0;pointer-events:none}
+  #wheel::before{content:"";position:absolute;left:-200px;top:-200px;width:400px;height:400px;border-radius:50%;background:radial-gradient(circle,rgba(10,10,12,.25) 20%,rgba(10,10,12,.75) 70%,rgba(10,10,12,0) 72%)}
+  #wheel .wi{position:absolute;transform:translate(-50%,-50%);font-size:13px;letter-spacing:2px;padding:7px 10px;background:rgba(20,20,24,.85);border:1px solid #444;color:#9a958a;white-space:nowrap}
+  #wheel .wi.on{color:#111;background:#d4a017;border-color:#d4a017}
+  #wheelname{position:absolute;transform:translate(-50%,-50%);font-size:18px;letter-spacing:4px;color:#e6e1d5}
+  #sandboxhint{left:50%;bottom:18px;transform:translateX(-50%);font-size:12px;letter-spacing:2px;color:#9a958a;display:none}
 </style>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
 </head>
@@ -63,22 +71,27 @@
 <div class="hud" id="state"></div>
 <div class="hud" id="msgs"></div>
 <div class="hud" id="announce"></div>
+<div id="wheel"></div>
+<div class="hud" id="sandboxhint">SPACE spawn enemy · TAB / Q weapon wheel (every weapon) · R reset</div>
 
 <div class="overlay" id="title">
   <h1>BLEED<span>OUT</span></h1>
   <div class="sub">ACTIVE RAGDOLLS · ARTERIAL PHYSICS · NO MERCY</div>
   <div class="keys">
-    <b>A / D</b><span>move</span>
+    <b>A / D · W · S</b><span>move · jump · crouch (fast-fall in the air)</span>
     <b>MOUSE</b><span>your hand follows the cursor · click to fire</span>
-    <b>SWING THE MOUSE</b><span>melee — faster swings hit harder</span>
-    <b>1–5 / Q / WHEEL</b><span>pistol · shotgun · rifle · machete · bat</span>
-    <b>SPACE</b><span>kick</span>
-    <b>E / RMB</b><span>grab &amp; drag a body</span>
+    <b>SWING THE MOUSE</b><span>melee with anything, guns too · faster swings hit harder</span>
+    <b>G / MIDDLE CLICK</b><span>let go of your weapon · mid-swing it's a throw</span>
+    <b>HOLD TAB / Q</b><span>weapon wheel (time nearly stops)</span>
+    <b>1–9 / SCROLL</b><span>quick-switch weapons (wave mode)</span>
+    <b>F / SPACE</b><span>kick</span>
+    <b>E / RMB</b><span>pick up a weapon · grab &amp; drag a body</span>
     <b>HOLD B</b><span>bandage your worst wound</span>
     <b>HOLD SHIFT</b><span>slow motion</span>
     <b>P / ESC</b><span>pause</span>
   </div>
-  <button id="start">START</button>
+  <div style="display:flex;gap:16px"><button id="start">START</button><button id="sandbox" class="alt">EXPERIMENTAL</button></div>
+  <div class="sub" style="margin:14px 0 0;font-size:12px;letter-spacing:2px">experimental: SPACE spawns an enemy with a random weapon · the weapon wheel holds every weapon</div>
 </div>
 <div class="overlay" id="gameover"><h2 id="cause">YOU BLED OUT</h2><div class="sub" id="final" style="margin:16px 0 26px;letter-spacing:3px;color:#9a958a"></div><div>press <b style="color:#d4a017">R</b> to go again</div></div>
 <div class="overlay" id="paused"><h2 style="letter-spacing:16px">PAUSED</h2></div>

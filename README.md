@@ -7,7 +7,14 @@ python3 -m http.server 8000   # then open http://localhost:8000
 ```
 
 ## Controls
-A/D move · the mouse drives your weapon hand · click to fire · swing the mouse to use melee weapons, where faster swings hit harder · 1–5/Q/wheel switch weapons · Space kicks · E or right-click grabs and drags a body · hold B to bandage · hold Shift for slow motion · P pauses
+- A/D move · W jumps · S crouches (or fast-falls in the air)
+- The mouse drives your weapon hand. Click to fire. Swing the mouse to melee with anything, guns included; faster swings hit harder. Blades move in the screen plane: up/down swings and in/out stabs.
+- Blades sink in. While one's stuck, moving drags the victim; pull back along the blade to rip it out.
+- G or middle-click lets go of your weapon. Mid-swing, that's a throw: blades stick into bodies and walls. E or right-click picks up weapons, or grabs and drags a body.
+- Hold Tab or Q for the weapon wheel (time nearly stops). 1–9 or the scroll wheel quick-switch.
+- F/Space kicks · hold B to bandage · hold Shift for slow motion · P pauses
+
+**Experimental mode** has no waves. Space spawns an enemy with a random weapon, and the wheel holds every weapon.
 
 ## Systems
 - **Active ragdolls** (`src/body.js`): each character is a Verlet skeleton pulled toward procedural poses by PD muscles. Characters keep their balance, stagger and step to recover, throw their arms out to break a fall, clutch their wounds, writhe, crawl away, shoot from the ground, and get back up. They go limp as they lose blood.

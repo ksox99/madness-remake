@@ -3,7 +3,7 @@ import { H, collideBodies } from './physics.js';
 import { Character, P } from './body.js';
 import { BloodSystem } from './blood.js';
 import { buildLevel } from './level.js';
-import { Gunfire, WEAPONS, PLAYER_ARSENAL } from './weapons.js';
+import { Gunfire, WEAPONS, PLAYER_ARSENAL, ALL_WEAPONS, pickupKey } from './weapons.js';
 import { Brain } from './ai.js';
 import { Audio } from './audio.js';
 
@@ -39,6 +39,8 @@ class Game {
     this.zoom = 1;
     this.messages = [];
     this.running = false; this.paused = false;
+    this.mode = 'waves';
+    this.wheel = null; this.mousePx = new THREE.Vector2(window.innerWidth / 2, window.innerHeight / 2);
     this.ecg = new Float32Array(160); this.ecgI = 0; this.lastBeat = 0;
     this.stats = { kills: 0, headshots: 0, severed: 0 };
 
@@ -68,48 +70,61 @@ class Game {
   bindInput() {
     window.addEventListener('keydown', (e) => {
       const k = e.key.toLowerCase();
-      if (['w', 'a', 's', 'd', ' ', 'shift', 'e', 'b', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
+      if (['w', 'a', 's', 'd', ' ', 'shift', 'e', 'b', 'g', 'f', 'tab', 'q', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
       if (!this.keys[k]) this.onKeyDown(k);
       this.keys[k] = true;
     });
-    window.addEventListener('keyup', (e) => { this.keys[e.key.toLowerCase()] = false; });
+    window.addEventListener('keyup', (e) => {
+      const k = e.key.toLowerCase();
+      this.keys[k] = false;
+      if ((k === 'tab' || k === 'q') && this.wheel) this.closeWheel();
+    });
     window.addEventListener('blur', () => { this.keys = {}; this.mouseDown = false; });
     const c = $('c');
+    window.addEventListener('mousemove', (e) => { this.mousePx.set(e.clientX, e.clientY); if (this.wheel) this.updateWheel(); });
     c.addEventListener('mousemove', (e) => {
       this.mouse.set(e.clientX / window.innerWidth * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
     });
-    c.addEventListener('mousedown', (e) => { if (e.button === 0) { this.mouseDown = true; this.firedThisPress = false; } if (e.button === 2) this.onKeyDown('e'); });
+    c.addEventListener('mousedown', (e) => { if (e.button === 0) { this.mouseDown = true; this.firedThisPress = false; } if (e.button === 2) this.onKeyDown('e'); if (e.button === 1) { e.preventDefault(); this.onKeyDown('g'); } });
     window.addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseDown = false; });
     c.addEventListener('contextmenu', (e) => e.preventDefault());
-    c.addEventListener('wheel', (e) => { const n = PLAYER_ARSENAL.length; this.switchWeapon((this.weaponIdx + (e.deltaY > 0 ? 1 : n - 1)) % n); });
-    $('start').addEventListener('click', () => this.begin());
+    c.addEventListener('wheel', (e) => { const n = this.inventory.length; if (n) this.switchWeapon(((this.weaponIdx < 0 ? 0 : this.weaponIdx) + (e.deltaY > 0 ? 1 : n - 1)) % n); });
+    $('start').addEventListener('click', () => this.begin('waves'));
+    $('sandbox').addEventListener('click', () => this.begin('sandbox'));
   }
 
-  begin() {
+  begin(mode) {
     this.audio.init();
     $('title').style.display = 'none';
     this.running = true;
-    if (!this.player || !this.player.alive || this.over) this.reset();
-    this.announce(`WAVE ${this.wave}`);
+    this.mode = mode;
+    this.reset();
+    this.announce(mode === 'sandbox' ? 'EXPERIMENTAL' : `WAVE ${this.wave}`);
+    $('sandboxhint').style.display = mode === 'sandbox' ? 'block' : 'none';
   }
 
   onKeyDown(k) {
-    if (!this.running) { if (k === 'enter' || k === ' ') this.begin(); return; }
+    if (!this.running) { if (k === 'enter') this.begin('waves'); return; }
     const pl = this.player;
-    if (k === 'r' && this.over) { this.reset(); this.announce(`WAVE ${this.wave}`); return; }
+    if (k === 'r' && (this.over || this.mode === 'sandbox')) { this.reset(); this.announce(this.mode === 'sandbox' ? 'EXPERIMENTAL' : `WAVE ${this.wave}`); return; }
     if (k === 'escape' || k === 'p') { this.paused = !this.paused; $('paused').style.display = this.paused ? 'flex' : 'none'; return; }
+    if (this.mode === 'sandbox') {
+      if (k === ' ') { this.spawnRandomEnemy(); return; }
+    }
     if (!pl || !pl.alive) return;
-    if ('12345'.includes(k) && k.length === 1) this.switchWeapon(+k - 1);
-    if (k === 'q') this.switchWeapon((this.weaponIdx + 1) % PLAYER_ARSENAL.length);
-    if (k === ' ' && pl.state === 'active' && pl.kickTime < 0) { pl.kickTime = 0; this.kickDone = false; this.audio.play('swing', 0.5); }
+    if (this.mode !== 'sandbox' && k.length === 1 && k >= '1' && k <= '9') this.switchWeapon(+k - 1);
+    if ((k === 'tab' || k === 'q') && !this.wheel) this.openWheel();
+    if (k === 'w') pl.jump();
+    if (k === 'g') this.throwPlayerWeapon();
+    if ((k === 'f' || (k === ' ' && this.mode !== 'sandbox')) && pl.state === 'active' && pl.kickTime < 0) { pl.kickTime = 0; this.kickDone = false; this.audio.play('swing', 0.5); }
     if (k === 'e') this.toggleGrab();
   }
 
   switchWeapon(i) {
     const pl = this.player;
-    if (!pl || !pl.alive || i === this.weaponIdx) return;
+    if (!pl || !pl.alive || i === this.weaponIdx || i >= this.inventory.length) return;
     this.weaponIdx = i;
-    pl.setWeapon(WEAPONS[PLAYER_ARSENAL[i]]);
+    pl.setWeapon(WEAPONS[this.inventory[i]]);
     this.audio.play('switch', 1);
     this.updateWeaponHud();
   }
@@ -120,6 +135,9 @@ class Game {
     this.characters = []; this.brains = [];
     for (const l of this.loose || []) this.scene.remove(l.obj);
     this.loose = [];
+    for (const pr of this.props || []) this.scene.remove(pr.mesh);
+    this.props = [];
+    this.inventory = [...PLAYER_ARSENAL];
     this.blood.reset();
     this.grab = null;
     this.over = false; this.overTime = 0;
@@ -132,7 +150,7 @@ class Game {
     this.characters.push(this.player);
     this.slowmo = 5;
     $('gameover').style.display = 'none';
-    this.queueWave(1);
+    if (this.mode !== 'sandbox') this.queueWave(1);
     this.updateWeaponHud();
   }
 
@@ -149,7 +167,52 @@ class Game {
     this.spawnTimer = 0.5;
   }
 
-  spawn(kind) {
+  spawnRandomEnemy() {
+    const kinds = ['drone', 'drone', 'enforcer', 'brute'];
+    const keys = ALL_WEAPONS.filter(k => k !== 'fists' || Math.random() < 0.3);
+    this.spawn(kinds[Math.floor(Math.random() * kinds.length)], WEAPONS[keys[Math.floor(Math.random() * keys.length)]]);
+  }
+
+  // ---- weapon wheel: hold Tab/Q, point, release. Time nearly stops while it's open.
+  wheelItems() { return this.mode === 'sandbox' ? ALL_WEAPONS : [...this.inventory, 'fists']; }
+  openWheel() {
+    const items = this.wheelItems();
+    const el = $('wheel');
+    const R = 150;
+    el.innerHTML = '<div id="wheelname"></div>' + items.map((k, i) => {
+      const a = i / items.length * Math.PI * 2 - Math.PI / 2;
+      return `<div class="wi" style="left:${Math.cos(a) * R}px;top:${Math.sin(a) * R}px">${WEAPONS[k].name}</div>`;
+    }).join('');
+    el.style.display = 'block';
+    this.wheel = { items, sel: -1, cx: window.innerWidth / 2, cy: window.innerHeight / 2 };
+    this.updateWheel();
+  }
+  updateWheel() {
+    const w = this.wheel, dx = this.mousePx.x - w.cx, dy = this.mousePx.y - w.cy;
+    if (Math.hypot(dx, dy) > 45) {
+      let a = Math.atan2(dy, dx) + Math.PI / 2; if (a < 0) a += Math.PI * 2;
+      w.sel = Math.round(a / (Math.PI * 2) * w.items.length) % w.items.length;
+    }
+    const nodes = $('wheel').querySelectorAll('.wi');
+    nodes.forEach((n, i) => n.classList.toggle('on', i === w.sel));
+    $('wheelname').textContent = w.sel >= 0 ? WEAPONS[w.items[w.sel]].name : '';
+  }
+  closeWheel() {
+    const w = this.wheel; this.wheel = null;
+    $('wheel').style.display = 'none';
+    const pl = this.player;
+    if (!w || w.sel < 0 || !pl.alive) return;
+    const key = w.items[w.sel];
+    if (key === 'fists') { if (pl.hasGun && pl.weapon !== WEAPONS.fists) { pl.setWeapon(WEAPONS.fists); this.weaponIdx = -1; } }
+    else {
+      let i = this.inventory.indexOf(key);
+      if (i < 0) { this.inventory.push(key); i = this.inventory.length - 1; }
+      this.weaponIdx = -2; this.switchWeapon(i);
+    }
+    this.updateWeaponHud();
+  }
+
+  spawn(kind, wpnOverride) {
     // enemies come through the doors at either end, more often the far one
     const pl = this.player;
     const [a, b] = this.env.spawns;
@@ -157,7 +220,7 @@ class Game {
     const best = Math.random() < 0.7 ? far : near;
     const x = best.x + rand(-0.3, 0.3), z = best.z + rand(-0.2, 0.2);
     const heading = pl.root.x > x ? Math.PI / 2 : -Math.PI / 2;
-    const wpn = kind === 'drone' ? (Math.random() < 0.3 ? WEAPONS.cleaver : WEAPONS.epistol) : kind === 'enforcer' ? WEAPONS.smg : WEAPONS.pipe;
+    const wpn = wpnOverride || (kind === 'drone' ? (Math.random() < 0.3 ? WEAPONS.cleaver : WEAPONS.epistol) : kind === 'enforcer' ? WEAPONS.smg : WEAPONS.pipe);
     const c = new Character(this, kind, x, z, heading, wpn);
     c.speed = 2.3;
     this.characters.push(c);
@@ -262,9 +325,48 @@ class Game {
     }
   }
 
+  throwPlayerWeapon() {
+    const pl = this.player;
+    if (!pl.alive || this.weaponIdx < 0 || !pl.hasGun) return;
+    const prop = pl.throwWeapon();
+    if (!prop) return;
+    this.inventory.splice(this.weaponIdx, 1);
+    this.weaponIdx = -1;
+    pl.setWeapon(WEAPONS.fists);
+    this.audio.play('swing', 0.8);
+    this.updateWeaponHud();
+  }
+
+  addProp(p) {
+    this.props.push(p);
+    if (this.props.length > 40) { const old = this.props.shift(); this.scene.remove(old.mesh); }
+  }
+
+  // pick up the nearest loose weapon (on the floor, stuck in a wall, or stuck in a body)
+  tryPickup() {
+    const pl = this.player, hand = pl.particles[P.RHA].p;
+    let best = null, bd = 1.3;
+    for (const pr of this.props) {
+      const d = Math.min(pr.a.p.distanceTo(hand), pr.b.p.distanceTo(hand), Math.hypot(pr.a.p.x - pl.root.x, pr.a.p.z - pl.root.z) + 0.2);
+      if (d < bd) { bd = d; best = pr; }
+    }
+    if (!best) return false;
+    best.release();
+    this.props.splice(this.props.indexOf(best), 1);
+    this.scene.remove(best.mesh);
+    const key = pickupKey(best.weapon);
+    let i = this.inventory.indexOf(key);
+    if (i < 0) { this.inventory.push(key); i = this.inventory.length - 1; }
+    this.weaponIdx = -2; // force the switch
+    this.switchWeapon(i);
+    this.msg(`PICKED UP ${WEAPONS[key].name}`);
+    return true;
+  }
+
   toggleGrab() {
     const pl = this.player;
     if (this.grab) { this.grab.char.grabbedBy = null; this.grab = null; return; }
+    if (this.tryPickup()) return;
     let best = null, bd = 1.4;
     const hand = pl.particles[P.LHA].p;
     for (const c of this.characters) {
@@ -310,9 +412,11 @@ class Game {
     const k = this.keys;
     const mv = pl.moveIntent.set((k.d || k.arrowright ? 1 : 0) - (k.a || k.arrowleft ? 1 : 0), 0, 0);
     if (mv.lengthSq() > 1) mv.normalize();
-    pl.speed = this.grab ? 2.2 : 4.2;
+    pl.speed = this.grab ? 2.2 : k.s ? 2.0 : 4.2;
+    pl.crouchWant = !!k.s; pl.fastFall = !!k.s;
     // aim: the cursor projected onto the player's lane plane. Guns snap to bodies under the cursor;
     // melee weapons follow the cursor itself so the hand traces the mouse.
+    if (this.wheel) { pl.moveIntent.set(0, 0, 0); return; }
     this.raycaster.setFromCamera(this.mouse, this.camera);
     const ray = this.raycaster.ray;
     const zPlane = pl.root.z;
@@ -348,7 +452,7 @@ class Game {
     } else pl.bandaging = 0;
     // fire
     const w = pl.weapon;
-    if (this.mouseDown && pl.canFire() && pl.state === 'active' && !w.melee && (w.auto || !this.firedThisPress)) {
+    if (this.mouseDown && !this.wheel && pl.canFire() && pl.state === 'active' && !w.melee && (w.auto || !this.firedThisPress)) {
       this.fireWeapon(pl);
       this.firedThisPress = true;
     }
@@ -362,6 +466,7 @@ class Game {
     const chars = this.characters;
     while (this.acc >= H && steps < 5) {
       for (const c of chars) c.substep(this.env);
+      for (const pr of this.props) pr.substep(this.env);
       // body vs body
       for (let i = 0; i < chars.length; i++) for (let j = i + 1; j < chars.length; j++) {
         const a = chars[i], b = chars[j];
@@ -392,7 +497,8 @@ class Game {
     // slow motion
     const pl = this.player;
     const wantSlow = (this.keys.shift && this.slowmo > 0.1 && pl.alive) || (this.over && this.overTime < 2.5);
-    this.timeScale += ((wantSlow ? 0.28 : 1) - this.timeScale) * Math.min(1, real * 8);
+    const target = this.wheel ? 0.05 : wantSlow ? 0.28 : 1;
+    this.timeScale += (target - this.timeScale) * Math.min(1, real * (this.wheel ? 14 : 8));
     if (this.keys.shift && pl.alive && this.slowmo > 0) this.slowmo = Math.max(0, this.slowmo - real);
     else this.slowmo = Math.min(5, this.slowmo + real * 0.35);
     this.audio.setRate(0.6 + 0.4 * this.timeScale);
@@ -413,9 +519,11 @@ class Game {
     this.blood.update(dt);
     this.gunfire.update(dt);
     this.updateLoose(dt);
+    for (const pr of this.props) pr.update(dt);
 
     // waves
-    if (this.spawnQueue.length) {
+    if (this.mode === 'sandbox') { /* no waves in experimental mode */ }
+    else if (this.spawnQueue.length) {
       this.spawnTimer -= dt;
       const alive = this.characters.filter(c => !c.isPlayer && c.alive && c.conscious).length;
       if (this.spawnTimer <= 0 && alive < 9) { this.spawn(this.spawnQueue.shift()); this.spawnTimer = rand(0.8, 1.8); }
@@ -443,6 +551,7 @@ class Game {
   render(real) {
     const pl = this.player;
     for (const c of this.characters) c.sync();
+    for (const pr of this.props) pr.sync();
     for (const l of this.env.lamps) if (l.flick) l.l.intensity = l.base * (Math.random() < 0.03 ? 0.2 : 1);
     // camera: side-on, follows the player and leads toward the cursor
     const focus = pl.pelvis;
@@ -471,7 +580,9 @@ class Game {
 
   // ------------------------------------------------------------ HUD
   updateWeaponHud() {
-    $('weapons').innerHTML = PLAYER_ARSENAL.map((k, i) => `<div class="${i === this.weaponIdx ? 'sel' : ''}"><b>${i + 1}</b> ${WEAPONS[k].name}</div>`).join('');
+    const rows = this.inventory.map((k, i) => `<div class="${i === this.weaponIdx ? 'sel' : ''}"><b>${i + 1}</b> ${WEAPONS[k].name}</div>`);
+    if (this.weaponIdx < 0) rows.push('<div class="sel"><b>·</b> FISTS</div>');
+    $('weapons').innerHTML = rows.join('');
   }
 
   hud(real) {
@@ -488,7 +599,7 @@ class Game {
     $('bandage').style.display = pl.bandaging > 0 ? 'block' : 'none';
     $('bandagebar').style.width = `${Math.min(100, pl.bandaging / 1.6 * 100)}%`;
     $('slowbar').style.width = `${this.slowmo / 5 * 100}%`;
-    $('wave').textContent = `WAVE ${this.wave}`;
+    $('wave').textContent = this.mode === 'sandbox' ? 'EXPERIMENTAL' : `WAVE ${this.wave}`;
     $('kills').textContent = `${this.stats.kills} KILLS`;
     $('threats').textContent = `${this.threats()} HOSTILE`;
     $('state').textContent = pl.alive ? (pl.state === 'active' ? (this.grab ? 'DRAGGING' : '') : pl.state === 'down' || pl.state === 'falling' ? 'DOWN' : pl.state === 'getup' ? 'GETTING UP' : '') : '';

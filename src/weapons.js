@@ -2,18 +2,26 @@
 import * as THREE from 'three';
 
 export const WEAPONS = {
-  pistol:  { name: 'PISTOL',  dmg: 34, pellets: 1, spread: 0.012, cd: 0.2,  auto: false, impulse: 5,   pen: 0, sever: 0.12, range: 60, mesh: [0.045, 0.09, 0.21], color: 0x222326, shake: 0.12, sound: 'pistol' },
-  shotgun: { name: 'SHOTGUN', dmg: 14, pellets: 9, spread: 0.075, cd: 0.75, auto: false, impulse: 3.2, pen: 0, sever: 0.55, range: 30, mesh: [0.055, 0.08, 0.72], color: 0x3a2e24, shake: 0.35, twoHanded: true, sound: 'shotgun' },
-  rifle:   { name: 'RIFLE',   dmg: 30, pellets: 1, spread: 0.018, cd: 0.1,  auto: true,  impulse: 5.5, pen: 1, sever: 0.2,  range: 80, mesh: [0.05, 0.09, 0.78], color: 0x1d1f21, shake: 0.16, twoHanded: true, sound: 'rifle' },
+  pistol:  { name: 'PISTOL',  bash: 14, bashImpulse: 8, dmg: 34, pellets: 1, spread: 0.012, cd: 0.2,  auto: false, impulse: 5,   pen: 0, sever: 0.12, range: 60, mesh: [0.045, 0.09, 0.21], color: 0x222326, shake: 0.12, sound: 'pistol' },
+  shotgun: { name: 'SHOTGUN', bash: 24, bashImpulse: 13, dmg: 14, pellets: 9, spread: 0.075, cd: 0.75, auto: false, impulse: 3.2, pen: 0, sever: 0.55, range: 30, mesh: [0.055, 0.08, 0.72], color: 0x3a2e24, shake: 0.35, twoHanded: true, sound: 'shotgun' },
+  rifle:   { name: 'RIFLE',   bash: 22, bashImpulse: 12, dmg: 30, pellets: 1, spread: 0.018, cd: 0.1,  auto: true,  impulse: 5.5, pen: 1, sever: 0.2,  range: 80, mesh: [0.05, 0.09, 0.78], color: 0x1d1f21, shake: 0.16, twoHanded: true, sound: 'rifle' },
   machete: { name: 'MACHETE', dmg: 30, melee: true, cd: 0, impulse: 5, sever: 0.45, pen: 0, mesh: [0.025, 0.1, 0.72], color: 0xa9b0b6, sound: 'swing' },
   bat:     { name: 'BAT',     dmg: 26, melee: true, blunt: true, cd: 0, impulse: 13, sever: 0, pen: 0, mesh: [0.065, 0.065, 0.88], color: 0x7a5a3a, sound: 'swing' },
+  fists:   { name: 'FISTS',   dmg: 11, melee: true, blunt: true, invisible: true, cd: 0, impulse: 7, sever: 0, pen: 0, mesh: [0.05, 0.05, 0.1], color: 0 },
   // enemy-only
   epistol: { name: 'PISTOL',  dmg: 15, pellets: 1, spread: 0.05,  cd: 1.0,  auto: false, impulse: 3.5, pen: 0, sever: 0,    range: 50, mesh: [0.045, 0.09, 0.21], color: 0x222326, shake: 0, sound: 'pistol' },
   cleaver: { name: 'CLEAVER', dmg: 22, melee: true, cd: 1.0, impulse: 4, sever: 0.3, pen: 0, mesh: [0.025, 0.12, 0.5], color: 0x8f969c, sound: 'swing' },
-  smg:     { name: 'SMG',     dmg: 9,  pellets: 1, spread: 0.07,  cd: 0.11, auto: true,  impulse: 2.8, pen: 0, sever: 0,    range: 40, mesh: [0.05, 0.1, 0.42],  color: 0x26292c, shake: 0, twoHanded: true, burst: 5, sound: 'smg' },
+  smg:     { name: 'SMG',     bash: 16, bashImpulse: 9,     dmg: 9,  pellets: 1, spread: 0.07,  cd: 0.11, auto: true,  impulse: 2.8, pen: 0, sever: 0,    range: 40, mesh: [0.05, 0.1, 0.42],  color: 0x26292c, shake: 0, twoHanded: true, burst: 5, sound: 'smg' },
   pipe:    { name: 'PIPE',    dmg: 24, melee: true, blunt: true, cd: 1.1, impulse: 12, sever: 0, pen: 0, mesh: [0.045, 0.045, 0.95], color: 0x6b6156, sound: 'swing' },
 };
+// everything a player can hold (experimental mode wheel / number keys)
+export const ALL_WEAPONS = ['pistol', 'shotgun', 'rifle', 'smg', 'machete', 'cleaver', 'bat', 'pipe', 'fists'];
 export const PLAYER_ARSENAL = ['pistol', 'shotgun', 'rifle', 'machete', 'bat'];
+// what a weapon picked up off the floor becomes in the player's hands
+export function pickupKey(def) {
+  const key = Object.keys(WEAPONS).find(k => WEAPONS[k] === def);
+  return key === 'epistol' ? 'pistol' : key;
+}
 
 const _o = new THREE.Vector3(), _d = new THREE.Vector3(), _end = new THREE.Vector3();
 

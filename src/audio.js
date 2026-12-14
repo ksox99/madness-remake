@@ -44,6 +44,7 @@ export class Audio {
       case 'smg': this.burst(t, 0.1, 2800, 0.8, 0.6 * k); break;
       case 'swing': this.burst(t, 0.22, 900, 2, 0.4 * k, 'bandpass'); break;
       case 'slash': this.burst(t, 0.16, 1800, 1.2, 0.6 * k, 'bandpass'); this.burst(t + 0.02, 0.25, 380, 2.5, 0.7 * k, 'bandpass'); break;
+      case 'stab': this.burst(t, 0.12, 300, 3, 0.9 * k, 'bandpass'); this.tone(t, 0.1, 140, 70, 0.4 * k); break;
       case 'thud': this.tone(t, 0.18, 90, 40, 0.9 * k); this.burst(t, 0.12, 500, 1, 0.5 * k); break;
       case 'impact': this.burst(t, 0.09, 700, 1.5, 0.6 * k, 'bandpass'); this.tone(t, 0.07, 120, 60, 0.3 * k); break;
       case 'splat': this.burst(t, 0.2, 450, 3, 0.5 * k, 'bandpass'); break;
