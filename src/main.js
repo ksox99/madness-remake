@@ -118,6 +118,8 @@ class Game {
   reset() {
     for (const c of this.characters) c.dispose();
     this.characters = []; this.brains = [];
+    for (const l of this.loose || []) this.scene.remove(l.obj);
+    this.loose = [];
     this.blood.reset();
     this.grab = null;
     this.over = false; this.overTime = 0;
@@ -178,6 +180,40 @@ class Game {
       if (c.standing || c.state === 'falling' || (c.state === 'down' && (c.downPlan === 'shoot' && c.hasGun || canGetUp))) n++;
     }
     return n + this.spawnQueue.length;
+  }
+
+  // ------------------------------------------------------------ knocked-off hats & glasses
+  addLoose(obj, v, r) {
+    this.loose.push({ obj, v, w: new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(rand(6, 16)), r, rest: 0 });
+    if (this.loose.length > 50) this.scene.remove(this.loose.shift().obj);
+  }
+  updateLoose(dt) {
+    const env = this.env, q = new THREE.Quaternion(), ax = new THREE.Vector3();
+    for (const l of this.loose) {
+      if (l.rest > 1) continue;
+      l.v.y -= 9.81 * dt;
+      l.obj.position.addScaledVector(l.v, dt);
+      const sp = l.w.length();
+      if (sp > 1e-3) { q.setFromAxisAngle(ax.copy(l.w).multiplyScalar(1 / sp), sp * dt); l.obj.quaternion.premultiply(q); }
+      const p = l.obj.position;
+      if (p.y < l.r) {
+        p.y = l.r;
+        if (l.v.y < 0) l.v.y *= -0.3;
+        l.v.x *= 0.75; l.v.z *= 0.75; l.w.multiplyScalar(0.6);
+        // settle flat-ish: ease toward upright (or upside down) when slow
+        if (l.v.lengthSq() < 0.3) {
+          const up = ax.set(0, 1, 0).applyQuaternion(l.obj.quaternion);
+          const target = new THREE.Quaternion().setFromUnitVectors(up, new THREE.Vector3(0, up.y >= 0 ? 1 : -1, 0)).multiply(l.obj.quaternion);
+          l.obj.quaternion.slerp(target, Math.min(1, dt * 6));
+          l.w.multiplyScalar(0.8);
+          if (l.v.lengthSq() < 0.02) l.rest += dt;
+        }
+      }
+      const lx = env.hx - l.r, lz = env.hz - l.r;
+      if (Math.abs(p.x) > lx) { p.x = Math.sign(p.x) * lx; l.v.x *= -0.4; }
+      if (Math.abs(p.z) > lz) { p.z = Math.sign(p.z) * lz; l.v.z *= -0.4; }
+      if (env.insideBox(p.x, p.y, p.z)) { l.v.multiplyScalar(-0.3); p.addScaledVector(l.v, dt * 2); }
+    }
   }
 
   // ------------------------------------------------------------ combat hooks
@@ -376,6 +412,7 @@ class Game {
     for (const c of this.characters) c.postPhysics(dt);
     this.blood.update(dt);
     this.gunfire.update(dt);
+    this.updateLoose(dt);
 
     // waves
     if (this.spawnQueue.length) {

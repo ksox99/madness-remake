@@ -20,7 +20,7 @@ const RAD = [0.12, 0.11, 0.08, 0.055, 0.05, 0.08, 0.055, 0.05, 0.13, 0.09, 0.07,
 const K_ACTIVE = [0.1, 0.2, 0.15, 0.07, 0.08, 0.15, 0.07, 0.08, 0.26, 0.2, 0.15, 0.35, 0.2, 0.15, 0.35];
 
 export const STYLES = {
-  player:   { body: 0xe6e1d5, limb: 0xd9d3c5, head: 0xefebe2, visor: 0x101010, accent: 0xd4a017, coat: 0xbfb7a6, joint: 0x8a6d1c, scale: 1.0, hp: 1.0 },
+  player:   { body: 0xe6e1d5, limb: 0xd9d3c5, head: 0xefebe2, visor: 0x101010, accent: 0xd4a017, joint: 0x8a6d1c, scale: 1.0, hp: 1.0 },
   drone:    { body: 0xaaa69c, limb: 0x9d998f, head: 0xc4c0b6, visor: 0x18181a, scale: 1.0, hp: 1.0 },
   enforcer: { joint: 0x22272c, body: 0x66737f, limb: 0x58646f, head: 0xb9bcbd, visor: 0xff7a1a, glow: true, band: 0xd8d2c4, scale: 1.03, hp: 1.3 },
   brute:    { joint: 0x5a1f1a, body: 0xd2cabb, limb: 0xc5bdac, head: 0xd8d2c4, visor: 0x2a2522, vertical: true, strap: 0x2a2522, scale: 1.14, hp: 2.0 },
@@ -123,6 +123,7 @@ export class Character {
     this.gunDir = fwd.clone();
     this.prop = null;
 
+    this.outfit = pickOutfit(kind);
     this.buildMeshes();
   }
 
@@ -144,6 +145,7 @@ export class Character {
         visor.position.set(0, st.vertical ? -0.005 : 0.012 * sc, 0.108 * sc);
         m.add(visor);
         this.visor = visor;
+        this.dressHead(m, mat);
       } else if (bone.kind === 'torso') {
         const len = bone.a.p.distanceTo(bone.b.p);
         geo = new THREE.CapsuleGeometry(0.15 * sc, Math.max(0.05, len - 0.2 * sc), 6, 14);
@@ -171,7 +173,8 @@ export class Character {
     }
     // hands and shoes
     for (const hi of [P.LHA, P.RHA]) {
-      const hm = new THREE.Mesh(new THREE.SphereGeometry(0.052 * sc, 10, 8), mat(st.head));
+      const glove = this.outfit.gloves;
+      const hm = new THREE.Mesh(new THREE.SphereGeometry((glove ? 0.058 : 0.052) * sc, 10, 8), mat(glove ?? st.head, glove ? { roughness: 0.6 } : {}));
       add(hm, null, (m) => m.position.copy(this.particles[hi].p));
       hm.userData.parts = [this.particles[hi]];
       hm.userData.pi = hi;
@@ -189,11 +192,27 @@ export class Character {
       sm.userData.parts = [this.particles[fi]];
       sm.userData.pi = fi;
     }
+    // clothing on the body
+    const o = this.outfit;
+    if (o.vest) {
+      const vest = new THREE.Mesh(new THREE.BoxGeometry(0.4 * sc, 0.36 * sc, 0.29 * sc), mat(o.vest, { roughness: 0.9 }));
+      add(vest, null, (m, f) => { setBasis(m, f.left, f.up, f.fwd); m.position.copy(this.particles[P.PELV].p).lerp(this.particles[P.NECK].p, 0.62); });
+      vest.userData.parts = [this.particles[P.NECK], this.particles[P.LSH], this.particles[P.RSH]];
+      for (const sg of [1, -1]) { // pouches
+        const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.09 * sc, 0.1 * sc, 0.05 * sc), mat(o.vest * 0 + 0x2c2a24, { roughness: 0.9 }));
+        add(pouch, null, (m, f) => { setBasis(m, f.left, f.up, f.fwd); m.position.copy(this.particles[P.PELV].p).lerp(this.particles[P.NECK].p, 0.5).addScaledVector(f.fwd, 0.15 * sc).addScaledVector(f.left, 0.09 * sg * sc); });
+        pouch.userData.parts = [this.particles[P.PELV]];
+      }
+    }
+    if (o.gloves) {
+      for (const [ei, hi] of [[P.LEL, P.LHA], [P.REL, P.RHA]]) {
+        const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.056 * sc, 0.06 * sc, 0.07 * sc, 10), mat(o.gloves, { roughness: 0.6 }));
+        add(cuff, null, (m) => orientSegment(m, this.particles[ei].p, this.particles[hi].p, 0.82));
+        cuff.userData.parts = [this.particles[hi]];
+      }
+    }
     // style accents
-    if (st.coat) {
-      const coat = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.27, 0.42, 16, 1, true), mat(st.coat, { side: THREE.DoubleSide }));
-      add(coat, null, (m, f) => { setBasis(m, f.left, f.up, f.fwd); m.position.copy(this.particles[P.PELV].p).addScaledVector(f.up, -0.12); });
-      coat.userData.parts = [this.particles[P.PELV], this.particles[P.LHIP], this.particles[P.RHIP]];
+    if (st.accent) {
       const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.085, 0.04, 8, 16), mat(st.accent));
       add(scarf, null, (m, f) => { setBasis(m, f.left, f.fwd, _v.copy(f.up).negate()); m.position.copy(this.particles[P.NECK].p).addScaledVector(f.up, 0.06); });
       scarf.userData.parts = [this.particles[P.NECK]];
@@ -239,6 +258,117 @@ export class Character {
   setWeapon(w) {
     if (!this.hasGun && this.weapon) return;
     this.weapon = w; this.hasGun = true; this.buildGun(); this.cooldown = 0.15;
+  }
+
+  // hats, bands and masks are children of the head mesh (local +z = face, +y = up)
+  dressHead(head, mat) {
+    const o = this.outfit, r = 0.13 * this.sc;
+    if (o.headband) {
+      const band = new THREE.Mesh(new THREE.TorusGeometry(r * 1.0, 0.017 * this.sc, 6, 28), mat(o.headband));
+      band.rotation.x = Math.PI / 2; band.position.y = r * 0.36; band.scale.set(1, 0.96, 1);
+      head.add(band);
+      for (const [a, len] of [[0.35, 0.16], [-0.3, 0.13]]) { // knot tails flutter off the back
+        const tail = new THREE.Mesh(new THREE.BoxGeometry(0.03 * this.sc, len * this.sc, 0.008), mat(o.headband));
+        tail.position.set(a * 0.05, r * 0.2 - len * 0.35, -r * 1.02);
+        tail.rotation.set(-0.5, 0, a);
+        head.add(tail);
+      }
+    }
+    this.headwear = [];
+    const loose = (g, kind) => { g.userData.kind = kind; head.add(g); this.headwear.push(g); return g; };
+    if (o.beanie) {
+      const g = new THREE.Group();
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(r * 1.07, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.42), mat(o.beanie, { roughness: 1 }));
+      cap.position.y = r * 0.06; g.add(cap);
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(r * 0.95, 0.022 * this.sc, 6, 24), mat(o.beanie, { roughness: 1 }));
+      rim.rotation.x = Math.PI / 2; rim.position.y = r * 0.3; g.add(rim);
+      loose(g, 'hat');
+    }
+    if (o.cap) {
+      const g = new THREE.Group();
+      const crown = new THREE.Mesh(new THREE.SphereGeometry(r * 1.05, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.4), mat(o.cap, { roughness: 0.9 }));
+      crown.position.y = r * 0.1; g.add(crown);
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.62, r * 0.62, 0.012, 16, 1, false, -Math.PI / 2, Math.PI), mat(o.cap, { roughness: 0.9 }));
+      brim.position.set(0, r * 0.42, r * 0.62); brim.rotation.x = 0.12; brim.scale.set(1, 1, 1.1); g.add(brim);
+      loose(g, 'hat');
+    }
+    if (o.fedora) {
+      const g = new THREE.Group();
+      const crown = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.78, r * 0.92, r * 0.75, 16), mat(o.fedora, { roughness: 0.85 }));
+      crown.position.y = r * 0.82; g.add(crown);
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.55, r * 1.55, 0.012, 22), mat(o.fedora, { roughness: 0.85 }));
+      brim.position.y = r * 0.5; g.add(brim);
+      const ribbon = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.93, r * 0.93, r * 0.16, 16, 1, true), mat(0x1a1a1a));
+      ribbon.position.y = r * 0.58; g.add(ribbon);
+      loose(g, 'hat');
+    }
+    if (o.shades || o.goggles) {
+      const g = new THREE.Group();
+      const lensMat = new THREE.MeshStandardMaterial({ color: o.shades ? 0x0a0a0c : 0x3d7a86, roughness: 0.08, metalness: 0.6, transparent: !!o.goggles, opacity: 0.85 });
+      for (const sg of [1, -1]) {
+        const lens = o.shades ? new THREE.Mesh(new THREE.BoxGeometry(r * 0.42, r * 0.24, 0.012), lensMat)
+                              : new THREE.Mesh(new THREE.CylinderGeometry(r * 0.2, r * 0.2, 0.03, 14), lensMat);
+        if (o.goggles) lens.rotation.x = Math.PI / 2;
+        lens.position.set(sg * r * 0.3, r * 0.1, r * 1.02); lens.rotation.y = sg * 0.25;
+        g.add(lens);
+      }
+      const bridge = new THREE.Mesh(new THREE.BoxGeometry(r * 0.2, 0.012, 0.012), mat(o.goggles ? o.goggles : 0x222222));
+      bridge.position.set(0, r * 0.14, r * 1.06); g.add(bridge);
+      for (const sg of [1, -1]) { // arms of the frame
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.012, r * 0.9), mat(o.goggles ? o.goggles : 0x222222));
+        arm.position.set(sg * r * 0.53, r * 0.12, r * 0.55); arm.rotation.y = sg * -0.35; g.add(arm);
+      }
+      loose(g, 'eyewear');
+    }
+    if (o.bandana) {
+      const cloth = new THREE.Mesh(new THREE.SphereGeometry(r * 1.04, 18, 8, 0, Math.PI, Math.PI * 0.53, Math.PI * 0.3), mat(o.bandana, { roughness: 1, side: THREE.DoubleSide }));
+      head.add(cloth);
+      const point = new THREE.Mesh(new THREE.ConeGeometry(0.05 * this.sc, 0.08 * this.sc, 4), mat(o.bandana, { roughness: 1 }));
+      point.position.set(0, -r * 0.92, r * 0.55); point.rotation.x = Math.PI;
+      head.add(point);
+    }
+    if (o.respirator) {
+      const dark = mat(0x1d1f22, { roughness: 0.5, metalness: 0.3 });
+      const snout = new THREE.Mesh(new THREE.BoxGeometry(0.075 * this.sc, 0.06 * this.sc, 0.06 * this.sc), dark);
+      snout.position.set(0, -r * 0.45, r * 0.92); head.add(snout);
+      for (const sg of [1, -1]) {
+        const can = new THREE.Mesh(new THREE.CylinderGeometry(0.025 * this.sc, 0.025 * this.sc, 0.04 * this.sc, 10), mat(o.respirator, { roughness: 0.6, metalness: 0.2 }));
+        can.position.set(sg * r * 0.5, -r * 0.55, r * 0.78); can.rotation.set(Math.PI / 2, 0, sg * 0.7);
+        head.add(can);
+      }
+      const strap = new THREE.Mesh(new THREE.TorusGeometry(r * 1.0, 0.01 * this.sc, 4, 24), dark);
+      strap.rotation.x = Math.PI / 2 + 0.35; strap.position.y = -r * 0.05;
+      head.add(strap);
+    }
+  }
+
+  // Hats and eyewear can be knocked off by force on the upper body: the higher up the force lands
+  // and the harder it is, the likelier they go. (Headbands, bandanas, respirators are strapped on.)
+  knockHeadwear(region, s, J, dir) {
+    if (!this.headwear || !this.headwear.length) return;
+    const height = region === 'head' ? 1 : region === 'neck' ? 0.75 : region === 'torso' ? 0.08 + 0.42 * s
+      : (region === 'larm' || region === 'rarm') ? 0.08 : 0;
+    if (height <= 0) return;
+    const force = clamp(J / 7, 0.1, 1.4);
+    for (const item of [...this.headwear]) {
+      const chance = height * force * (item.userData.kind === 'eyewear' ? 1.1 : 0.95);
+      if (Math.random() < chance) this.detachHeadwear(item, dir, J);
+    }
+  }
+
+  detachHeadwear(item, dir, J) {
+    const head = this.boneByName.head.mesh;
+    head.updateMatrixWorld(true);
+    item.updateMatrixWorld(true);
+    const mw = item.matrixWorld.clone();
+    head.remove(item);
+    this.game.scene.add(item);
+    mw.decompose(item.position, item.quaternion, item.scale);
+    this.headwear.splice(this.headwear.indexOf(item), 1);
+    const v = this.particles[P.HEAD].vel(new THREE.Vector3());
+    const k = clamp(J * 0.35, 1, 6) * rand(0.6, 1.2);
+    v.addScaledVector(dir, k).add(new THREE.Vector3(rand(-0.6, 0.6), rand(1.2, 3), rand(-0.6, 0.6)));
+    this.game.addLoose(item, v, item.userData.kind === 'eyewear' ? 0.03 : 0.07);
   }
 
   dispose() {
@@ -701,6 +831,13 @@ export class Character {
     } else {
       p[P.LFT].friction = p[P.RFT].friction = 0.55;
     }
+    // a hard knock of the head on the floor can send a hat flying too
+    const hd = p[P.HEAD];
+    if (this.headwear && this.headwear.length && hd.p.y < hd.r + 0.03) {
+      const vy = (hd.p.y - hd.o.y) / H, vh = Math.hypot(hd.p.x - hd.o.x, hd.p.z - hd.o.z) / H;
+      const slam = Math.max(-vy, 0) + vh * 0.5;
+      if (slam > 2.2 && Math.random() < 0.5) this.detachHeadwear(this.headwear[0], _v.set(hd.p.x - hd.o.x, 0, hd.p.z - hd.o.z).normalize(), slam * 2);
+    }
     // soak up and smear blood when lying in it / being dragged through it
     for (const pt of p) {
       if (pt.p.y > pt.r + 0.04) { pt.lastSmear = null; continue; }
@@ -884,6 +1021,7 @@ export class Character {
     const a = bone.a, b = bone.b;
     const kick = (pt, f) => { if (f > 0) pt.addVel(dir.x * J * f / pt.mass * 6, (dir.y * J * f / pt.mass + 0.05 * J / pt.mass) * 6, dir.z * J * f / pt.mass * 6); };
     if (a === b) kick(a, 1); else { kick(a, 1 - s); kick(b, s); }
+    if (bone.region === 'head' || !this.severed.has('head')) this.knockHeadwear(region, bone.kind === 'torso' ? s : 0.5, J, dir);
     if (!a.detached) {
       // a little goes to the whole body so hits rock it
       for (const pt of this.particles) if (!pt.detached) pt.addVel(dir.x * J * 0.05, 0, dir.z * J * 0.05);
@@ -1114,6 +1252,38 @@ export class Prop {
     this.mesh.quaternion.setFromRotationMatrix(_m);
     this.mesh.position.copy(this.a.p);
   }
+}
+
+// random clothing per character kind (colours are all ours: rust, olive, bone, teal…)
+const pickFrom = (a) => a[Math.floor(Math.random() * a.length)];
+function pickOutfit(kind) {
+  const o = {};
+  const cloth = [0x9b2d20, 0x56643a, 0x2f5d62, 0xc9b27c, 0x6e3b5c, 0x8a8f94];
+  const felt = [0x3a3028, 0x5a5048, 0x22252a, 0x6b4f35];
+  if (kind === 'player') { o.headband = 0xd4a017; o.gloves = 0x3b2a1e; return o; }
+  if (kind === 'drone') {
+    const r = Math.random();
+    if (r < 0.22) o.headband = pickFrom(cloth);
+    else if (r < 0.42) o.beanie = pickFrom(cloth);
+    else if (r < 0.64) o.cap = pickFrom(cloth);
+    else if (r < 0.78) o.fedora = pickFrom(felt);
+    if (Math.random() < 0.3) o.bandana = pickFrom(cloth);
+    if (Math.random() < 0.35) o.shades = true;
+    if (Math.random() < 0.5) o.gloves = pickFrom([0x2a2622, 0x5b4632, 0x7d7f78]);
+  }
+  if (kind === 'enforcer') {
+    o.respirator = pickFrom([0x5c6a3c, 0x7a5c2a]); o.vest = 0x3a4048; o.gloves = 0x1e2024;
+    if (Math.random() < 0.6) o.goggles = 0x2a2d30;
+    if (Math.random() < 0.4) o.cap = 0x2a2f36;
+  }
+  if (kind === 'brute') {
+    const r = Math.random();
+    if (r < 0.35) o.beanie = pickFrom([0x4a2c22, 0x2f3a2a]); else if (r < 0.6) o.headband = pickFrom([0x9b2d20, 0xc9b27c]); else o.fedora = pickFrom(felt);
+    if (Math.random() < 0.4) o.bandana = pickFrom([0x9b2d20, 0x3a3a3a]);
+    if (Math.random() < 0.45) o.shades = true;
+    o.gloves = 0x4a3526;
+  }
+  return o;
 }
 
 function setBasis(m, x, y, z) {
