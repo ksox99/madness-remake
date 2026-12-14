@@ -587,7 +587,7 @@ export class Character {
       if (g < this.rootY - 0.12) {
         // walked off an edge: holding F drops a rope from it, otherwise you fall
         if (this.rappelWant && !this.legOut[0] && !this.legOut[1]) this.startRappel(prevX);
-        else { this.airborne = true; this.vy = 0; this.airJumps = 1; this.peakY = this.rootY; }
+        else { this.airborne = true; this.vy = 0; this.airJumps = 1; this.peakY = this.rootY; this.leftAt = { x: prevX, y: this.rootY, t: 0.8 }; }
       } else this.rootY += (g - this.rootY) * Math.min(1, dt * 14);
       // pushing into a waist-high block: vault it
       const dir = Math.sign(this.moveIntent.x);
@@ -626,6 +626,9 @@ export class Character {
         const ledge = env.ledgeAt(this.root.x, this.root.z, dir, this.rootY + 0.45, this.rootY + 1.65, 0.5);
         if (ledge) { this.startMantle(ledge, dir); return; }
       }
+      // grab F just after leaving a ledge: throw the rope over it and swing in under the edge
+      if (this.leftAt && (this.leftAt.t -= dt) <= 0) this.leftAt = null;
+      if (this.rappelWant && this.leftAt && this.vy < 0 && this.rootY < this.leftAt.y - 0.1 && this.catchRope()) return;
       // land on whatever we were above
       const g = env.groundAt(this.root.x, this.root.z, prevY + 0.06, this.dropT > 0);
       if (this.vy < 0 && this.rootY <= g) this.land(g);
@@ -641,7 +644,7 @@ export class Character {
   // and they give way, or break.
   land(g) {
     const impact = -this.vy;
-    this.rootY = g; this.airborne = false; this.airJumps = 1; this.wallSliding = false;
+    this.rootY = g; this.airborne = false; this.airJumps = 1; this.wallSliding = false; this.leftAt = null;
     this.landT = 0.18 + Math.min(0.25, impact * 0.03);
     this.game.audio.play('thud', Math.min(1, 0.25 + impact * 0.05), this.root);
     const excess = impact - 8.5;
@@ -665,7 +668,10 @@ export class Character {
     if (this.state !== 'active' || this.mantle || this.legOut[0] || this.legOut[1]) return false;
     const push = (vy) => { for (const pt of this.particles) if (!pt.detached) { const v = pt.vel(_v3).y; pt.addVel(this.rootVel.x * 0.15, Math.max(0, vy - v), 0); } };
     if (this.rappel) {
-      const d = this.rappel.dir; this.endRappel();
+      // on the rope W climbs; W while pushing away from the wall kicks off it
+      const d = this.rappel.dir;
+      if (Math.sign(this.moveIntent.x) !== d) return false;
+      this.endRappel();
       this.vy = 3.6; this.rootVel.x = d * 3.5; this.airLock = 0.2; push(3);
       return true;
     }
@@ -678,6 +684,7 @@ export class Character {
         if (g > solid + 0.05) { this.dropT = 0.4; this.airborne = true; this.vy = -0.5; this.airJumps = 1; this.peakY = this.rootY; return true; }
       }
       this.airborne = true; this.vy = 4.6; this.landT = 0; this.airJumps = 1; this.peakY = this.rootY;
+      this.leftAt = { x: this.root.x, y: this.rootY, t: 1.6 };
       // push off: give the whole body the take-off velocity so it really leaves the ground
       for (const pt of this.particles) if (!pt.detached) pt.addVel(this.rootVel.x * 0.2, 3.4, this.rootVel.z * 0.2);
       return true;
@@ -736,6 +743,29 @@ export class Character {
     this.rappel = { ax: edge, ay: this.rootY, dir, x: edge + dir * 0.34 };
     this.airborne = true; this.vy = 0; this.peakY = this.rootY; this.airJumps = 1;
     this.root.x = this.rappel.x; this.rootVel.set(0, 0, 0);
+    this.showRope();
+  }
+  // mid-air: find the edge we left (at the height we left it) close behind us and hang from it
+  catchRope() {
+    const env = this.game.env, a = this.leftAt;
+    if (this.legOut[0] || this.legOut[1] || this.state !== 'active') return false;
+    if (env.groundAt(this.root.x, this.root.z, this.rootY) > this.rootY - 1.2) return false; // nearly down anyway
+    const dir = Math.sign(this.root.x - a.x) || Math.sign(Math.sin(this.heading)) || 1;
+    let edge = null;
+    for (let k = 0; k < 44; k++) {
+      const x = this.root.x - dir * k * 0.05;
+      if (env.groundAt(x, this.root.z, a.y + 0.05, false, 0) >= a.y - 0.05) { edge = x; break; }
+    }
+    if (edge === null) return false;
+    this.rappel = { ax: edge, ay: a.y, dir, x: edge + dir * 0.34 };
+    this.vy *= 0.25; this.peakY = this.rootY; this.airJumps = 1; this.leftAt = null;
+    this.rootVel.set(0, 0, 0);
+    // the rope snaps taut: jolt the body
+    for (const pt of this.particles) if (!pt.detached) pt.addVel(-dir * 0.6, 1.2, 0);
+    this.showRope();
+    return true;
+  }
+  showRope() {
     if (!this.rope) {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
       this.rope = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xc9b27c }));

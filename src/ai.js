@@ -27,6 +27,7 @@ export class Brain {
   navigate(target, move, eager) {
     const c = this.c, env = this.game.env;
     if (c.state !== 'active' || c.mantle) return false;
+    if (!c.rappel) c.rappelWant = false;
     const ty = target.state === 'active'
       ? (target.airborne || target.rappel ? env.groundAt(target.root.x, target.root.z, target.rootY + 0.05) : target.rootY)
       : env.groundAt(target.pelvis.x, target.pelvis.z, target.pelvis.y);
@@ -57,7 +58,14 @@ export class Brain {
       }
       return true;
     }
-    if (dy < -0.8 && eager) { move.x = Math.sign(target.root.x - c.root.x) || 1; return true; }
+    if (dy < -0.8 && eager) {
+      move.x = Math.sign(target.root.x - c.root.x) || 1;
+      // a long way down: rope down, and let go once the rest of the drop is safe
+      const below = env.groundAt(c.root.x + (c.rappel ? 0 : move.x * 0.9), c.root.z, c.rootY - 0.3);
+      c.rappelWant = c.rootY - below > 3.2;
+      if (c.rappel) move.x = 0;
+      return true;
+    }
     return false;
   }
 

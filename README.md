@@ -12,18 +12,39 @@ Each build folder is self-contained: copy the whole folder and run the executabl
 The GitHub Actions workflow `build-desktop` builds both when run by hand or on a `v*` tag.
 
 ## Controls
-- A/D move · W jumps · S crouches (or fast-falls in the air)
-- The mouse drives your weapon hand. Click to fire. Swing the mouse to melee with anything, guns included; faster swings hit harder. Blades move in the screen plane: up/down swings and in/out stabs.
-- Blades sink in. While one's stuck, moving drags the victim; pull back along the blade to rip it out.
-- G or middle-click lets go of your weapon. Mid-swing, that's a throw: blades stick into bodies and walls. E or right-click picks up weapons, or grabs and drags a body.
-- Hold Tab or Q for the weapon wheel (time nearly stops). 1–9 or the scroll wheel quick-switch.
-- F/Space kicks · hold B to bandage · hold Shift for slow motion · P pauses
+**Movement**
+- A/D move · W jumps (again in the air: double jump, or wall jump off a wall you're touching) · S crouches, or fast-falls in the air · S+W drops through a catwalk
+- Push into a wall mid-air to slide down it and break the fall. Jumping at a ledge, or walking into a waist-high block, mantles over it.
+- Falls hurt: land from more than about 3.7 m and your legs take damage, and big drops can break them. To get down safely, hold F and walk off any ledge to rappel. On the rope, W climbs, S lets it run, W plus a push away from the wall kicks off, and letting go of F drops you. Holding F just after jumping off a ledge also catches the rope. A tap of F kicks.
 
-**Experimental mode** has no waves. Space spawns an enemy with a random weapon, and the wheel holds every weapon.
+**Weapons**
+- The mouse drives your weapon hand. Every weapon moves on a circle around you in the screen plane: forward, back, up, down, never toward or away from the camera. Click to fire.
+- Swing the mouse to melee with anything, guns included. Faster swings hit harder. Blades sink in. While one's stuck, moving drags the victim; pull back along the blade to rip it out.
+- Hold right click to focus: both hands on the weapon, the camera tightens in, and aim and recoil steady (you move slower). Middle click toggles a two-handed grip for looks only.
+- G lets go of your weapon. Mid-swing, that's a throw. E picks up a weapon, or grabs and drags a body.
+- Hold Tab or Q for the weapon wheel (time nearly stops). Point at a category, then scroll or click to cycle within it. 1–9 or the scroll wheel quick-switch.
+- Space kicks (waves) · hold B to bandage · hold Shift for slow motion · P pauses
+
+**Waves** take place on a newly generated map each wave: crate stacks, tall blocks, catwalk tiers and high walkways. Enemies are placed across every level and climb or drop to reach you. Weapon pickups (yellow markers) are scattered around the map. Clearing a wave moves you to the next map.
+
+**Experimental mode** is a flat hall with no waves and no pickups. Space spawns an enemy with a random weapon, and the wheel holds every weapon.
+
+## Arsenal
+28 weapons, each with its own icon:
+- **Pistols:** pistol, silenced pistol, Desert Eagle, Automag
+- **SMGs:** Uzi, SMG, UMP
+- **Rifles:** CQB, M16 (3-round burst), AK-47, Steyr AUG, L85
+- **Shotguns:** shotgun, Saiga-12
+- **Heavy:** M60, minigun (spins up), flamegun
+- **Explosives:** RPG, grenade launcher, suicide bomb
+- **Melee:** baseball bat, knife, baton, axe, urinal
+- **Special:** taser, railgun, jetpack
+
+Explosions gib and scorch. Fire spreads between bodies and chars them. The taser locks up its target's muscles. The railgun goes through everyone in line. A forceful hit shatters the urinal, and it breaks twice, losing chunks each time, before it is left as a plain blunt weapon. That works when it's swung or thrown.
 
 ## Systems
 - **Active ragdolls** (`src/body.js`): each character is a Verlet skeleton pulled toward procedural poses by PD muscles. Characters keep their balance, stagger and step to recover, throw their arms out to break a fall, clutch their wounds, writhe, crawl away, shoot from the ground, and get back up. They go limp as they lose blood.
 - **Physiology**: each wound has its own bleed rate and clots over time. Arterial wounds pulse with a heart rate that climbs as blood volume drops, then fails. Characters lose consciousness, then bleed out.
-- **Clothing**: characters get randomized outfits: headbands, bandanas, respirators, beanies, caps, fedoras, shades, goggles, gloves and vests. Hats and eyewear can be knocked off by force on the upper body. The higher and harder the hit, the likelier they fly, and they come off as loose props. Headbands, bandanas and respirators stay on.
+- **Clothing**: characters get randomized outfits: headbands, bandanas, respirators, beanies, caps, fedoras, shades, goggles, gloves and vests. Hats and eyewear can be knocked off by force on the upper body. The higher and harder the hit, the likelier they fly, and they come off as loose props. Respirators come off only from a direct hit to the head. Headbands and bandanas never come off.
 - **Dismemberment**: severed limbs and heads become separate pieces that keep their stumps bleeding.
 - **Blood** (`src/blood.js`): droplets are simulated as particles and paint onto tiled canvas layers on the floor and walls. It forms pools, runs down walls as drips, gets soaked up by clothing, leaves bloody footprints, and smears when bodies are dragged.
