@@ -30,7 +30,7 @@ export const WEAPONS = {
   deagle: { name: 'DESERT EAGLE', cat: 'pistols', dmg: 62, cd: 0.42, spread: 0.01, impulse: 9, pen: 1, sever: 0.35, range: 70, sound: 'magnum', shake: 0.3, len: 0.22, bash: 18,
     model: [['b', 0.034, 0.048, 0.26, 0, 0.05, 0.1, 'S'], ['b', 0.03, 0.026, 0.17, 0, 0.018, 0.05, 'M'], ['b', 0.032, 0.11, 0.046, 0, -0.024, -0.006, 'K', -0.22],
       ['b', 0.012, 0.012, 0.25, 0, 0.078, 0.1, 'S']] },
-  automag: { name: 'AUTOMAG', cat: 'pistols', dmg: 48, cd: 0.3, spread: 0.009, impulse: 7, pen: 1, sever: 0.25, range: 70, sound: 'magnum', shake: 0.22, len: 0.27, bash: 16,
+  automag: { name: 'AUTOMAG', cat: 'pistols', dmg: 40, cd: 0.1, auto: true, spread: 0.028, impulse: 7, pen: 1, sever: 0.25, range: 70, sound: 'magnum', shake: 0.22, len: 0.27, bash: 16,
     model: [['b', 0.03, 0.04, 0.31, 0, 0.048, 0.125, 'S'], ['b', 0.008, 0.012, 0.3, 0, 0.074, 0.125, 'L'], ['b', 0.027, 0.022, 0.14, 0, 0.02, 0.04, 'S'],
       ['b', 0.03, 0.105, 0.044, 0, -0.022, -0.006, 'K', -0.2]] },
   taser: { name: 'TASER', cat: 'special', kind: 'taser', dmg: 4, cd: 1.1, spread: 0, impulse: 1, range: 7, sound: 'zap', shake: 0.05, len: 0.16, ai: [2.5, 5], maxFire: 6.5,

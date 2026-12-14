@@ -471,14 +471,37 @@ export class Character {
     if (this.burn > 0 || this.burnT > 0) this.updateBurn(dt);
   }
 
-  // Tased: every muscle locks and spasms; nothing voluntary happens until the current stops.
+  // Tased: every muscle seizes at once. The body locks rigid in whatever pose it was in and
+  // trembles in place (the tremor averages to nothing: no hop, no float), then topples over
+  // stiff as a plank, slowly, and stays locked up on the ground until the current stops.
   updateShock(dt) {
     this.shockT -= dt;
+    const p = this.particles;
+    if (this.shockT <= 0) { this.shockPose = null; return; }
+    const f = this.frame();
+    if (!this.shockPose) {
+      // the locked pose: every joint's offset from its parent, in the body's own frame
+      this.shockPose = p.map((pt, i) => {
+        const q = PAR_LIMP[i] >= 0 ? p[PAR_LIMP[i]] : null;
+        if (!q) return null;
+        _v.subVectors(pt.p, q.p);
+        return [_v.dot(f.left), _v.dot(f.up), _v.dot(f.fwd)];
+      });
+      // seized legs give no support: just a lean the way it was pushed, so it tips over slowly
+      if (this.standing && this.alive) this.fall(this.fallDir.lengthSq() > 0 ? this.fallDir : _v.set(Math.sin(this.heading), 0, 0), 'shock');
+      p[P.NECK].addVel(this.fallDir.x * 0.35, 0, this.fallDir.z * 0.35);
+    }
     if (this.standing && this.alive) this.fall(this.fallDir, 'shock');
-    for (const pt of this.particles) {
-      if (pt.detached) continue;
-      pt.k *= 0.15;
-      if (Math.random() < dt * 30) pt.addVel(rand(-1, 1) * 1.6, rand(-0.5, 1.4) * 1.6, rand(-1, 1) * 0.5);
+    for (let i = 0; i < p.length; i++) {
+      const pt = p[i], o = this.shockPose[i];
+      if (pt.detached || !o) continue;
+      const q = p[PAR_LIMP[i]];
+      pt.t.copy(q.p).addScaledVector(f.left, o[0]).addScaledVector(f.up, o[1]).addScaledVector(f.fwd, o[2]);
+      pt.k = 0.07;   // stiff, but not a strut: gravity still tips it over
+      // tremor: a tiny zero-mean shake of position (not velocity), so it buzzes without going anywhere
+      const j = 0.006;
+      const jx = rand(-j, j), jy = rand(-j, j), jz = rand(-j, j) * 0.4;
+      pt.p.x += jx; pt.p.y += jy; pt.p.z += jz; pt.o.x += jx; pt.o.y += jy; pt.o.z += jz;
     }
     if (this.alive) { this.shock = Math.max(this.shock, 40); this.hr = Math.min(185, this.hr + dt * 30); }
     if (Math.random() < dt * 8) this.game.audio.play('zap', 0.35, this.pelvis);
@@ -1241,7 +1264,8 @@ export class Character {
     const standing = this.state === 'active' || this.state === 'getup';
     if (this.physActive && this.state === 'active') this.bal.substep();
     // a staggered body is loose: less damping, so it sways and wobbles
-    const loose = standing ? (this.stumble ? 0.45 : 0.75) : 0.6;
+    // (tased: the seized pose holds with little damping, so it judders and topples freely as one piece)
+    const loose = this.shockT > 0 ? 0.06 : standing ? (this.stumble ? 0.45 : 0.75) : 0.6;
     applyMuscles(p, tone, standing ? PAR_ACTIVE : PAR_LIMP, standing, loose);
     integrate(p, 0.997);
     if (this.crawlPush.lengthSq() > 0) {
