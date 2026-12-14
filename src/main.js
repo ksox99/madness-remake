@@ -12,6 +12,7 @@ import { Audio } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 const rand = (a, b) => a + Math.random() * (b - a);
+const MEDKIT_HEAL = 0.45, MEDKIT_DROP = 0.15;   // a medkit gives back 45% of your health; 15% of kills drop one
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _dir = new THREE.Vector3();
 
 class Game {
@@ -43,7 +44,7 @@ class Game {
     this.mouseDown = false; this.firedThisPress = false;
     this.raycaster = new THREE.Raycaster();
     this.timeScale = 1; this.slowmo = 5; this.slowHeld = false;
-    this.shake = 0; this.hurt = 0;
+    this.shake = 0; this.hurt = 0; this.medkits = [];
     this.acc = 0;
     this.camTarget = new THREE.Vector3();
     this.zoom = 1.3;        // camera distance scale: further out, so the halls feel open
@@ -81,7 +82,7 @@ class Game {
   bindInput() {
     window.addEventListener('keydown', (e) => {
       const k = e.key.toLowerCase();
-      if (['w', 'a', 's', 'd', ' ', 'shift', 'e', 'b', 'g', 'f', 'tab', 'q', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
+      if (['w', 'a', 's', 'd', ' ', 'shift', 'e', 'g', 'f', 'tab', 'q', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
       if (!this.keys[k]) this.onKeyDown(k);
       this.keys[k] = true;
     });
@@ -135,15 +136,15 @@ class Game {
     if (k === 'm') { if (this.music.pos < 0) this.music.play(0); else this.music.next(); return; }
     if (k === 'escape' || k === 'p') { this.paused = !this.paused; $('paused').style.display = this.paused ? 'flex' : 'none'; return; }
     if (this.mode === 'sandbox') {
-      if (k === ' ') { this.spawnRandomEnemy(); return; }
+      if (k === 'n') { this.spawnRandomEnemy(); return; }
     }
     if (!pl || !pl.alive) return;
     if (this.mode !== 'sandbox' && k.length === 1 && k >= '1' && k <= '9') this.switchWeapon(+k - 1);
     if ((k === 'tab' || k === 'q') && !this.wheel) this.openWheel();
-    if (k === 'w') pl.jump();
+    // Space: jump (wall jump, double jump) - or, wearing the jetpack, light it / cut it
+    if (k === ' ') { if (pl.jetpack) pl.setJetOn(!pl.jetOn); else pl.jump(); }
     if (k === 'g') this.throwPlayerWeapon();
     if (k === 'f') this.fDown = performance.now();
-    if (k === ' ' && this.mode !== 'sandbox') this.kick();
     if (k === 'e') this.toggleGrab();
   }
 
@@ -170,6 +171,7 @@ class Game {
     this.loose = [];
     for (const pr of this.props || []) this.scene.remove(pr.mesh);
     this.props = [];
+    this.clearMedkits();
     this.fx.reset();
     if (this.running && this.mode === 'waves') this.setLevel(generateLevel(this.scene, 1));
     this.inventory = this.mode === 'sandbox' ? ['pistol'] : [...PLAYER_ARSENAL];
@@ -231,6 +233,48 @@ class Game {
       this.scene.add(mk); pr.marker = mk;
       this.addProp(pr);
     }
+    // and a medkit or two
+    const m = 1 + (this.wave >= 3 ? 1 : 0) + (Math.random() < 0.4 ? 1 : 0);
+    for (let i = 0; i < m; i++) { const s = this.env.randomSpot(6); this.addMedkit(s.x, s.y, rand(-0.3, 0.3)); }
+  }
+
+  // ---- medkits: walk over one to heal (only picked up when you're hurt)
+  addMedkit(x, y, z) {
+    if (!this.medkitGeo) {
+      this.medkitGeo = {
+        box: new THREE.BoxGeometry(0.36, 0.24, 0.2), bar: new THREE.BoxGeometry(0.16, 0.05, 0.01), handle: new THREE.BoxGeometry(0.12, 0.04, 0.04),
+        white: new THREE.MeshStandardMaterial({ color: 0xe8e4da, roughness: 0.6 }), red: new THREE.MeshBasicMaterial({ color: 0xc8101c }),
+        dark: new THREE.MeshStandardMaterial({ color: 0x2a2a2c, roughness: 0.8 }),
+      };
+    }
+    const G = this.medkitGeo, g = new THREE.Group();
+    g.add(new THREE.Mesh(G.box, G.white));
+    for (const side of [1, -1]) {
+      const h = new THREE.Mesh(G.bar, G.red); h.position.z = 0.101 * side; g.add(h);
+      const v = new THREE.Mesh(G.bar, G.red); v.rotation.z = Math.PI / 2; v.position.z = 0.101 * side; g.add(v);
+    }
+    const hd = new THREE.Mesh(G.handle, G.dark); hd.position.y = 0.14; g.add(hd);
+    g.position.set(x, y + 0.14, z);
+    this.scene.add(g);
+    this.medkits.push({ mesh: g, x, y, z, t: Math.random() * 6 });
+  }
+  clearMedkits() { for (const m of this.medkits || []) this.scene.remove(m.mesh); this.medkits = []; }
+  updateMedkits(dt) {
+    const pl = this.player;
+    for (const m of this.medkits) {
+      m.t += dt;
+      m.mesh.position.y = m.y + 0.16 + Math.sin(m.t * 2.6) * 0.04;
+      m.mesh.rotation.y = Math.sin(m.t * 0.9) * 0.5;
+      if (!pl || !pl.alive || !pl.standing || pl.hp >= pl.hpMax) continue;
+      if (Math.abs(pl.root.x - m.x) < 0.5 && Math.abs(pl.rootY - m.y) < 1.0) {
+        const before = pl.hp;
+        pl.heal(pl.hpMax * MEDKIT_HEAL);
+        this.msg(`MEDKIT +${Math.round((pl.hp - before) / pl.hpMax * 100)}%`);
+        this.audio.play('switch', 1, pl.root);
+        this.scene.remove(m.mesh); m.used = true;
+      }
+    }
+    if (this.medkits.some(m => m.used)) this.medkits = this.medkits.filter(m => !m.used);
   }
 
   // wave cleared: fade out, build the next map, bring the player through the door
@@ -243,14 +287,13 @@ class Game {
     this.loose = [];
     for (const pr of this.props) { this.scene.remove(pr.mesh); if (pr.marker) this.scene.remove(pr.marker); }
     this.props = [];
+    this.clearMedkits();
     this.fx.reset(); this.grab = null;
     this.setLevel(generateLevel(this.scene, this.wave));
     pl.teleport(this.env.start.x, 0, 0.15);
-    pl.blood = Math.min(pl.bloodMax, pl.blood + 1.0);
     this.queueWave(this.wave);
     this.placePickups();
     this.announce(`WAVE ${this.wave}`);
-    this.msg('+1.0 L TRANSFUSION');
   }
 
   spawnRandomEnemy() {
@@ -270,7 +313,7 @@ class Game {
   toggleJetpack() {
     const pl = this.player;
     pl.setJetpack(!pl.jetpack);
-    this.msg(pl.jetpack ? 'JETPACK ON · HOLD W' : 'JETPACK OFF');
+    this.msg(pl.jetpack ? 'JETPACK ON · SPACE TO LIGHT IT' : 'JETPACK OFF');
     this.audio.play('switch', 1);
   }
   wheelCats() {
@@ -321,7 +364,7 @@ class Game {
     const cat = w.sel >= 0 ? w.cats[w.sel] : null, key = cat ? cat.list[cat.idx] : null;
     const def = key ? WEAPONS[key] : this.player.weapon;
     $('wheelname').textContent = cat && !key ? cat.label : def.name;
-    $('wheelsub').textContent = cat && !key ? 'NONE OWNED' : key === 'jetpack' ? (this.player.jetpack ? 'EQUIPPED · SELECT TO REMOVE' : 'HOLD W TO FLY') : key ? weaponTag(def) : 'HOLDING';
+    $('wheelsub').textContent = cat && !key ? 'NONE OWNED' : key === 'jetpack' ? (this.player.jetpack ? 'EQUIPPED · SELECT TO REMOVE' : 'SPACE LIGHTS IT · WASD TO FLY') : key ? weaponTag(def) : 'HOLDING';
   }
   cycleWheel(step) {
     const w = this.wheel; if (!w || w.sel < 0) return;
@@ -375,6 +418,7 @@ class Game {
     const c = at ? new Character(this, kind, at.x, z, pl.root.x > at.x ? Math.PI / 2 : -Math.PI / 2, wpn) : new Character(this, kind, x, z, heading, wpn);
     if (at && at.y > 0) c.teleport(at.x, at.y);
     c.speed = 2.3;
+    c.physical = !this.kinematicNPCs;    // stands and walks on physics (balance.js)
     this.characters.push(c);
     this.brains.push(new Brain(c, this));
     // limit how many corpses stay physically simulated
@@ -604,10 +648,12 @@ class Game {
   onDeath(c, cause) {
     if (c.isPlayer) {
       this.over = true; this.overTime = 0;
-      $('cause').textContent = { 'blood loss': 'YOU BLED OUT', head: 'HEADSHOT', burned: 'BURNED ALIVE', blast: 'BLOWN APART', decapitated: 'DECAPITATED' }[cause] || 'YOU DIED';
+      $('cause').textContent = { fall: 'FELL TO YOUR DEATH', head: 'HEADSHOT', burned: 'BURNED ALIVE', blast: 'BLOWN APART', decapitated: 'DECAPITATED' }[cause] || 'YOU DIED';
       return;
     }
     this.stats.kills++;
+    // now and then they leave a medkit behind (wave mode)
+    if (this.mode !== 'sandbox' && Math.random() < MEDKIT_DROP) this.addMedkit(c.root.x, this.env.groundAt(c.root.x, c.root.z, c.rootY + 0.5), rand(-0.3, 0.3));
     if (cause === 'blood loss') this.msg('BLED OUT');
     if (cause === 'burned') this.msg('BURNED ALIVE');
     if (cause === 'blast') this.msg('BLOWN APART');
@@ -639,7 +685,7 @@ class Game {
   // ------------------------------------------------------------ per-frame
   playerInput(dt) {
     const pl = this.player;
-    if (!pl.alive) { pl.moveIntent.set(0, 0, 0); pl.jetThrust = false; return; }
+    if (!pl.alive) { pl.moveIntent.set(0, 0, 0); pl.jetUp = pl.jetDown = false; return; }
     const k = this.keys;
     const mv = pl.moveIntent.set((k.d || k.arrowright ? 1 : 0) - (k.a || k.arrowleft ? 1 : 0), 0, 0);
     if (mv.lengthSq() > 1) mv.normalize();
@@ -647,7 +693,7 @@ class Game {
     pl.focus += ((this.focusHeld && pl.state === 'active' ? 1 : 0) - pl.focus) * Math.min(1, dt * 10);
     pl.speed = (this.grab ? 2.2 : k.s ? 2.0 : 4.2) * (1 - 0.35 * pl.focus);
     pl.crouchWant = !!k.s; pl.fastFall = !!k.s;
-    pl.jetThrust = !!(k.w && pl.jetpack);
+    pl.jetUp = !!k.w; pl.jetDown = !!k.s;
     pl.rappelWant = !!k.f; pl.climbWant = !!k.w;
     if (pl.rappel) this.usedRope = true;
     // aim: the cursor projected onto the player's lane plane. Guns snap to bodies under the cursor;
@@ -676,18 +722,6 @@ class Game {
       if (mx > 0.1) pl.wantHeading = Math.PI / 2; else if (mx < -0.1) pl.wantHeading = -Math.PI / 2;
     }
     pl.aiming = true;
-    // bandage
-    if (k.b && pl.standing && pl.worstWound()) {
-      pl.bandaging += dt;
-      if (pl.bandaging > 1.6) {
-        const w = pl.worstWound();
-        w.bandaged = true; w.rate = 0;
-        if (w.mesh) w.mesh.material = new THREE.MeshStandardMaterial({ color: 0xe8e2d0, roughness: 0.9 });
-        if (w.mesh) w.mesh.scale.multiplyScalar(1.8);
-        pl.bandaging = 0.001;
-        this.msg('BANDAGED');
-      }
-    } else pl.bandaging = 0;
     // fire
     const w = pl.weapon;
     if (this.mouseDown && !this.wheel && pl.hasGun && w.spinup && pl.state === 'active') pl.spinHeld = 0.12;
@@ -698,6 +732,25 @@ class Game {
     }
     // kick impact
     if (pl.kickTime > 0.14 && !this.kickDone) { this.kickDone = true; this.doKick(); }
+  }
+
+  // walking into someone, as seen from the camera (a little apart in depth still counts): their upper
+  // body is shoved (a capped push, so it's their balance that decides: a nudge, a stagger, a fall),
+  // and you slow to lean into it rather than pass through
+  shove(pl, e) {
+    const a = pl.pelvis, b = e.pelvis;
+    const dz = b.z - a.z, dy = b.y - a.y, dx = b.x - a.x;
+    if (dz > 0.75 || dz < -0.75 || dy > 0.9 || dy < -0.9) return;
+    const R = 0.44 * (pl.sc + e.sc) / 2, ov = R - Math.abs(dx);
+    if (ov <= 0) return;
+    const s = Math.sign(dx) || 1, into = Math.max(0, pl.rootVel.x * s);
+    const acc = Math.min(9, 70 * ov + 3.5 * into);
+    const H2 = H * H;
+    for (const k of [P.HEAD, P.NECK, P.LSH, P.RSH, P.PELV]) { const q = e.particles[k]; if (!q.detached) q.p.x += s * acc * H2; }
+    if (into > 0) pl.rootVel.x -= s * Math.min(into, into * ov * 2.2);
+    // and you can't walk through them: past a shoulder's width of overlap you only go as fast as they give
+    const lim = 0.14 * pl.sc;
+    if (ov > lim) { pl.root.x -= s * (ov - lim); if (pl.rootVel.x * s > 0) pl.rootVel.x *= 0.5; }
   }
 
   physics(dt) {
@@ -711,7 +764,8 @@ class Game {
       for (let i = 0; i < chars.length; i++) for (let j = i + 1; j < chars.length; j++) {
         const a = chars[i], b = chars[j];
         if (a.pelvis.distanceToSquared(b.pelvis) > 9 && !a.severed.size && !b.severed.size) continue;
-        collideBodies(a.particles, b.particles);
+        if ((a === this.player || b === this.player) && a.standing && b.standing) this.shove(a === this.player ? a : b, a === this.player ? b : a);
+        else collideBodies(a.particles, b.particles);
       }
       // dragging
       if (this.grab) {
@@ -777,6 +831,7 @@ class Game {
     this.fx.update(dt);
     this.updateTriggers(dt);
     this.updateLoose(dt);
+    this.updateMedkits(dt);
     for (const pr of this.props) pr.update(dt);
 
     // waves
@@ -815,9 +870,9 @@ class Game {
     }
     for (const l of this.env.lamps) if (l.flick) l.l.intensity = l.base * (Math.random() < 0.03 ? 0.2 : 1);
     // camera: side-on, follows the player and leads toward the cursor
-    const focus = pl.pelvis;
+    const focus = (this.camFollow || pl).pelvis;   // camFollow: a debug hook to watch someone else
     const foc = pl.focus || 0;
-    const lead = THREE.MathUtils.clamp((pl.aimPoint.x - focus.x) * (0.25 + 0.12 * foc), -2.5 - foc, 2.5 + foc);
+    const lead = this.camFollow ? 0 : THREE.MathUtils.clamp((pl.aimPoint.x - focus.x) * (0.25 + 0.12 * foc), -2.5 - foc, 2.5 + foc);
     const lim = this.env.hx - 5;
     const camY = THREE.MathUtils.clamp(Math.max(pl.rootY, focus.y - 0.9) + 1.35, 1.35, Math.max(1.35, this.env.height - 2.6));
     _v2.set(THREE.MathUtils.clamp(focus.x + lead, -lim, lim), camY, 0);
@@ -851,16 +906,12 @@ class Game {
   hud(real) {
     const pl = this.player;
     if (!pl) return;
-    const frac = pl.blood / pl.bloodMax;
-    $('bloodbar').style.width = `${(frac * 100).toFixed(1)}%`;
-    $('bloodbar').style.background = frac > 0.7 ? '#b3121e' : frac > 0.5 ? '#d8571a' : '#f0d020';
-    $('bloodval').textContent = `${pl.blood.toFixed(2)} L`;
+    const frac = pl.alive ? Math.max(0, pl.hp / pl.hpMax) : 0;
+    $('hpbar').style.width = `${(frac * 100).toFixed(1)}%`;
+    $('hpbar').style.background = frac > 0.5 ? '#b3121e' : frac > 0.25 ? '#d8571a' : '#f0d020';
+    $('hpval').textContent = `${Math.max(0, Math.ceil(frac * 100))}%`;
     $('hr').textContent = pl.alive ? Math.round(pl.hr) : '--';
-    const rate = pl.totalBleedRate() * 1000;
-    $('bleed').textContent = rate > 1 ? `BLEEDING ${rate.toFixed(0)} mL/s` : '';
-    $('bleed').className = rate > 60 ? 'crit' : '';
-    $('bandage').style.display = pl.bandaging > 0 ? 'block' : 'none';
-    $('bandagebar').style.width = `${Math.min(100, pl.bandaging / 1.6 * 100)}%`;
+    $('lowhp').textContent = pl.alive && frac < 0.25 ? 'FIND A MEDKIT' : '';
     $('slowbar').style.width = `${this.slowmo / 5 * 100}%`;
     $('wave').textContent = this.mode === 'sandbox' ? 'EXPERIMENTAL' : `WAVE ${this.wave}`;
     $('kills').textContent = `${this.stats.kills} KILLS`;
@@ -882,9 +933,9 @@ class Game {
       i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
     }
     ctx.stroke();
-    // damage vignette and blood-loss desaturation
+    // damage vignette, and the world draining of colour as your health runs low
     this.hurt = Math.max(0, this.hurt - real * 1.5);
-    const loss = 1 - frac;
+    const loss = (1 - frac) * 0.85;
     $('vignette').style.opacity = Math.min(1, this.hurt * 0.8 + Math.max(0, loss - 0.2) * 1.4);
     $('c').style.filter = loss > 0.25 ? `saturate(${Math.max(0.15, 1 - (loss - 0.25) * 2.4)}) brightness(${Math.max(0.55, 1 - (loss - 0.25) * 0.9)})` : 'none';
     // messages

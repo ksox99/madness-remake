@@ -243,7 +243,7 @@ export class Effects {
         if (owner) game.onHit?.(owner, c, { bone: b, point: pt }, res);
       }
       // gibbing: limbs nearest the blast tear off, more of them the closer it was
-      if (f > 0.45) {
+      if (f > 0.45 && (!c.isPlayer || !c.alive)) {   // (the player's health pool takes it; only a blast that kills tears you up)
         const near = limbs.map(n => c.boneByName[n]).filter(Boolean).filter(b => !c.severed.has(b.name))
           .map(b => ({ b, d: dist(_v.copy(b.a.p).lerp(b.b.p, 0.5)) })).sort((x, y) => x.d - y.d);
         for (const { b, d } of near) {

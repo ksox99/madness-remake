@@ -287,6 +287,7 @@ export function collideBodies(A, B) {
       const d2 = dx * dx + dy * dy + dz * dz;
       if (d2 >= rr * rr || d2 < 1e-10) continue;
       const d = Math.sqrt(d2), ws = pa.w + pb.w;
+      if (ws <= 0) continue;                       // two planted feet
       const f = (rr - d) / (d * ws) * 0.8;
       pa.p.x -= dx * f * pa.w; pa.p.y -= dy * f * pa.w; pa.p.z -= dz * f * pa.w;
       pb.p.x += dx * f * pb.w; pb.p.y += dy * f * pb.w; pb.p.z += dz * f * pb.w;

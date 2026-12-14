@@ -1,6 +1,7 @@
 // Active ragdoll characters: a Verlet skeleton driven by muscles toward procedural poses,
 // with balance/stagger/fall/brace/clutch/crawl/get-up behaviours, wounds, physiology
 // (blood volume, heart rate, consciousness) and dismemberment.
+import { Balance } from './balance.js';
 import * as THREE from 'three';
 import { Particle, Constraint, integrate, applyMuscles, rayCapsule, segSeg, H } from './physics.js';
 import { WEAPONS, makeWeaponMesh } from './weapons.js';
@@ -104,6 +105,9 @@ export class Character {
     this.health = { head: 55 * hp, neck: 45 * hp, torso: 140 * hp, larm: 60 * hp, rarm: 60 * hp, lleg: 70 * hp, rleg: 70 * hp };
     this.bloodMax = 5.0 * sc * sc;
     this.blood = this.bloodMax;
+    // the player runs on one health pool instead (4x what it takes to put an enemy down through the
+    // body), topped up by medkits: no bleeding out, no limbs giving out, no flinching except to blasts
+    this.hpMax = this.isPlayer ? PLAYER_HP : 0; this.hp = this.hpMax;
     this.hr = 72; this.heartPhase = Math.random(); this.pulse = 0;
     this.wounds = [];
     this.shock = 0; this.hitStun = 0;
@@ -124,7 +128,6 @@ export class Character {
     this.rootY = 0; this.vy = 0; this.airborne = false; this.landT = 0; this.crouchWant = false; this.fastFall = false; this.crouchAmt = 0;
     this.prevTip = null; this.meleeHits = new Map();
     this.staggerTime = 0;
-    this.bandaging = 0;
     this.burn = 0; this.burnT = 0; this.charred = 0; this.burnSpreadT = 0; // on fire / charring
     this.shockT = 0;                                   // tased: locked up and convulsing
     this.twoHand = false; this.focus = 0;
@@ -132,7 +135,7 @@ export class Character {
     this.mantle = null; this.rappel = null; this.rope = null; this.rappelWant = false; this.climbWant = false;              // two-handed grip toggle (cosmetic) / held focus (0..1)
     this.spin = 0; this.spinHeld = 0;                  // minigun barrels
     this.burstQ = 0; this.burstT = 0;                  // M16 3-round burst
-    this.jetpack = null; this.jetThrust = false;       // worn jetpack (mesh) and thrust request
+    this.jetpack = null; this.jetOn = false; this.jetUp = this.jetDown = false;   // worn jetpack (mesh), lit, W/S
 
     // ---- weapon ----
     this.weapon = weapon || null;
@@ -437,7 +440,7 @@ export class Character {
     this.stateTime += dt;
     this.updatePhysiology(dt);
     const drop = this.dropT > 0;
-    for (const pt of this.particles) { pt.k = 0; pt.noOneWay = drop; }
+    for (const pt of this.particles) { pt.k = 0; pt.noOneWay = drop; if (pt.w === 0 && pt.mass > 0) pt.w = 1 / pt.mass; }   // un-pin feet (balance.js pins planted ones)
     this.crawlPush.set(0, 0, 0);
     switch (this.state) {
       case 'active': this.updateActive(dt); break;
@@ -468,6 +471,13 @@ export class Character {
     if (Math.random() < dt * 8) this.game.audio.play('zap', 0.35, this.pelvis);
   }
 
+  hurt(amount, cause) {
+    if (!this.alive || this.god) return;
+    this.hp -= amount;
+    if (this.hp <= 0) this.kill(cause);
+  }
+  heal(amount) { this.hp = Math.min(this.hpMax, this.hp + amount); }
+
   ignite(a) {
     if (a <= 0) return;
     if (this.burn <= 0) this.game.audio.play('ignite', 0.6, this.pelvis);
@@ -476,6 +486,7 @@ export class Character {
   }
   burnDamage(k) {
     if (!this.alive) return;
+    if (this.isPlayer) { this.hurt(1.2 * k * 4, 'burned'); return; }
     this.health.torso -= 1.2 * k; this.shock += 2 * k;
     if (this.health.torso <= -40) this.kill('burned');
   }
@@ -488,10 +499,12 @@ export class Character {
     if (b <= 0) return;
     this.charred = Math.min(1, this.charred + dt * 0.1 * b);
     if (this.alive) {
-      this.health.torso -= dt * 7 * b; this.shock += dt * 14 * b;
-      for (const r of ['larm', 'rarm', 'lleg', 'rleg']) this.health[r] -= dt * 3 * b;
-      if (this.health.torso <= -40) this.kill('burned');
-      if (this.isPlayer) this.game.hurt = Math.min(1, this.game.hurt + dt * b);
+      if (this.isPlayer) { this.hurt(dt * 7 * b * 4, 'burned'); this.game.hurt = Math.min(1, this.game.hurt + dt * b); }
+      else {
+        this.health.torso -= dt * 7 * b; this.shock += dt * 14 * b;
+        for (const r of ['larm', 'rarm', 'lleg', 'rleg']) this.health[r] -= dt * 3 * b;
+        if (this.health.torso <= -40) this.kill('burned');
+      }
     }
     // flames
     if (fx) {
@@ -517,7 +530,8 @@ export class Character {
     this.shock = Math.max(0, this.shock - dt * 18);
     this.hitStun = Math.max(0, this.hitStun - dt);
     if (!this.alive) { this.hr = Math.max(0, this.hr - dt * 60); return; }
-    const frac = this.blood / this.bloodMax;
+    // (the player's heart races as their health runs down instead)
+    const frac = this.isPlayer ? 0.52 + 0.48 * clamp(this.hp / this.hpMax, 0, 1) : this.blood / this.bloodMax;
     // compensatory tachycardia, then collapse as the heart runs out of volume
     let target = frac > 0.5 ? 72 + (1 - frac) * 190 : 167 - (0.5 - frac) * 500;
     if (this.state === 'active' && this.rootVel.lengthSq() > 4) target += 15;
@@ -527,8 +541,6 @@ export class Character {
     this.pulse = Math.pow(Math.max(0, Math.cos(ph * Math.PI * 2)), 10);
     if (this.conscious && frac < 0.48) this.loseConsciousness();
     if (frac < 0.3) this.kill('blood loss');
-    // the player slowly recovers volume when no longer bleeding
-    if (this.isPlayer && this.totalBleedRate() < 0.002) this.blood = Math.min(this.bloodMax, this.blood + dt * 0.02);
   }
 
   loseConsciousness() {
@@ -563,7 +575,7 @@ export class Character {
     s.hunch = Math.min(1, s.hunch + (region === 'torso' || region === 'neck' ? 0.6 : 0.35) * str);
     s.side = region === 'larm' || region === 'lleg' ? 1 : region === 'rarm' || region === 'rleg' ? -1 : (Math.random() - 0.5) * 0.6;
     // sometimes the legs just go: more likely with leg wounds and the more hits pile up
-    if (!this.isPlayer && s.collapse < 0) {
+    if (!this.isPlayer && !this.physical && s.collapse < 0) {
       const legs = (this.legOut[0] || this.legOut[1]) ? 0.5 : 0;
       if (Math.random() < 0.05 * str * s.hits + legs) s.collapse = rand(0.5, Math.max(0.6, s.t - 0.3));
     }
@@ -594,7 +606,7 @@ export class Character {
   fall(dir, why) {
     this.stumble = null;
     if (!this.standing) return;
-    this.vy = 0; this.airborne = false; this.mantle = null; this.wallSliding = false; if (this.rappel) this.endRappel();
+    this.vy = 0; this.jetOn = false; this.airborne = false; this.mantle = null; this.wallSliding = false; if (this.rappel) this.endRappel();
     this.fallDir.set(dir.x, 0, dir.z);
     if (this.fallDir.lengthSq() < 1e-4) this.fallDir.set(Math.sin(this.heading), 0, Math.cos(this.heading));
     this.fallDir.normalize();
@@ -607,10 +619,36 @@ export class Character {
   }
 
   // ---------------- active: locomotion, gait, aiming, balance ----------------
+  // NPCs stand and walk on physics (balance.js) whenever their feet are on the ground; jumps, mantles,
+  // ropes and drops hand over to the kinematic controller below
+  usePhysical() {
+    return this.physical && this.state === 'active' && !this.airborne && !this.mantle && !this.rappel && !this.jetpack && !this.rappelWant && !(this.kickTime >= 0) && !(this.landT > 0.04);   // (a landing is absorbed first)
+  }
   updateActive(dt) {
+    this.physActive = false;
+    if (this.usePhysical()) {
+      if (!this.bal) this.bal = new Balance(this);
+      if (!this.wasPhys) { this.bal.swing = null; this.bal.noSupportT = 0; this.bal.dropOff = false; }
+      const spd = this.speed * (0.6 + 0.4 * this.bloodFactor()) ;
+      if (this.dropT > 0) this.dropT -= dt;
+      if (this.landT > 0) this.landT -= dt;
+      this.bal.update(dt, spd);
+      this.wasPhys = !this.airborne;
+      if (!this.airborne) {
+        this.physActive = true;
+        // pushing into a waist-high block: vault it
+        const dir = Math.sign(this.moveIntent.x);
+        if (dir && this.landT <= 0) {
+          const ledge = this.game.env.ledgeAt(this.root.x, this.root.z, dir, this.rootY + 0.35, this.rootY + 1.25, 0.75);
+          if (ledge) { this.physActive = false; this.wasPhys = false; this.startMantle(ledge, dir); }
+        }
+        return;
+      }
+    }
+    this.wasPhys = false;
     const env = this.game.env, sc = this.sc;
     const legPenalty = (this.legOut[0] || this.legOut[1]) ? 0.3 : 1 - 0.5 * (1 - clamp(Math.min(this.health.lleg, this.health.rleg) / (70 * this.style.hp), 0, 1));
-    const spd = this.speed * legPenalty * (0.6 + 0.4 * this.bloodFactor()) * (this.bandaging > 0 ? 0.25 : 1);
+    const spd = this.speed * legPenalty * (0.6 + 0.4 * this.bloodFactor());
     if (this.dropT > 0) this.dropT -= dt;
     if (this.airLock > 0) this.airLock -= dt;
     // turn toward wanted heading
@@ -622,7 +660,7 @@ export class Character {
     // horizontal: full control on the ground, less in the air (none right after a wall jump)
     _v.copy(this.moveIntent).multiplyScalar(spd);
     if (this.stumble) this.updateStumble(dt, _v);
-    const ctl = !this.airborne ? 9 : this.airLock > 0 ? 0.5 : 4;
+    const ctl = !this.airborne ? 9 : this.airLock > 0 ? 0.5 : this.jetOn ? 7 : 4;
     this.rootVel.lerp(_v, Math.min(1, dt * ctl));
     const prevX = this.root.x;
     if (!this.rappel) this.root.addScaledVector(this.rootVel, dt);
@@ -647,11 +685,14 @@ export class Character {
         if (ledge) this.startMantle(ledge, dir);
       }
     }
-    if (this.jetpack && this.jetThrust && !this.legOut[0] && !this.legOut[1]) {
-      // jetpack: thrust lifts the controller, and the body with it
+    if (this.jetOn && (!this.jetpack || this.legOut[0] || this.legOut[1] || !this.alive)) this.jetOn = false;
+    if (this.jetOn) {
+      // jetpack lit: it holds you up; W climbs, S sinks, A/D fly you along (ordinary air control)
       if (this.rappel) this.endRappel();
-      if (!this.airborne) { this.airborne = true; this.vy = Math.max(this.vy, 0.5); this.landT = 0; this.airJumps = 1; }
-      this.vy = Math.min(4.2, this.vy + 22 * dt);
+      if (!this.airborne) { this.airborne = true; this.vy = Math.max(this.vy, 2.6); this.landT = 0; this.airJumps = 1; this.jetLift = 0.4; }
+      if (this.jetLift > 0) this.jetLift -= dt;   // lighting it on the ground lifts you clear first
+      const want = this.jetUp || this.jetLift > 0 ? 4.2 : this.jetDown ? -3.2 : 0;
+      this.vy += clamp(want - this.vy, -30 * dt, 30 * dt) + 9.81 * dt;   // (gravity is applied below as usual)
       this.peakY = this.rootY;
       for (const pt of this.particles) if (!pt.detached) pt.addVel(0, 9.81 * dt * 0.7, 0);
       this.jetFx(dt);
@@ -659,7 +700,7 @@ export class Character {
     if (this.rappel) this.updateRappel(dt);
     else if (this.airborne) {
       const prevY = this.rootY;
-      this.vy -= (this.fastFall ? 26 : 9.81) * dt;
+      this.vy -= (this.fastFall && !this.jetOn ? 26 : 9.81) * dt;
       // sliding down a wall you're pressing into: friction caps the fall speed
       const into = this.wallSide && Math.sign(this.moveIntent.x) === this.wallSide;
       this.wallSliding = into && this.vy < -1.4;
@@ -696,10 +737,15 @@ export class Character {
   land(g) {
     const impact = -this.vy;
     this.rootY = g; this.airborne = false; this.airJumps = 1; this.wallSliding = false; this.leftAt = null;
+    if (this.jetOn) { this.jetOn = false; this.game.audio.play('switch', 0.4, this.root); }   // touching down cuts the engine
     this.landT = 0.18 + Math.min(0.25, impact * 0.03);
     this.game.audio.play('thud', Math.min(1, 0.25 + impact * 0.05), this.root);
     const excess = impact - 8.5;
-    if (excess > 0 && !this.jetpack) {
+    if (excess > 0 && !this.jetpack && this.isPlayer) {
+      this.hurt(excess * 60 + (excess > 4 ? excess * 30 : 0), 'fall');
+      this.game.onFallDamage?.(this, excess);
+      if (excess > 2.2) this.fall(_v.set(Math.sin(this.heading), 0, 0), 'fall');
+    } else if (excess > 0 && !this.jetpack) {
       for (const r of ['lleg', 'rleg']) this.health[r] -= excess * 24 * rand(0.8, 1.2);
       this.shock += excess * 14;
       this.game.onFallDamage?.(this, excess);
@@ -713,13 +759,13 @@ export class Character {
     }
   }
 
-  // W: jump. In the air: off a wall you're touching, or a second (double) jump.
+  // Space: jump. In the air: off a wall you're touching, or a second (double) jump.
   // Crouching on a catwalk: drop through it. On a rope: kick away from it.
   jump() {
     if (this.state !== 'active' || this.mantle || this.legOut[0] || this.legOut[1]) return false;
     const push = (vy) => { for (const pt of this.particles) if (!pt.detached) { const v = pt.vel(_v3).y; pt.addVel(this.rootVel.x * 0.15, Math.max(0, vy - v), 0); } };
     if (this.rappel) {
-      // on the rope W climbs; W while pushing away from the wall kicks off it
+      // on the rope W climbs; Space while pushing away from the wall kicks off it
       const d = this.rappel.dir;
       if (Math.sign(this.moveIntent.x) !== d) return false;
       this.endRappel();
@@ -959,7 +1005,7 @@ export class Character {
       const reach = 0.53 * sc * (1 - 0.1 * foc);
       const kf = 1 + 0.35 * foc;
       // both hands on it: by choice (middle click), while focusing, or because it needs two
-      const freeL = armOk(0) && !this.clutch && this.bandaging <= 0 && !(this.game.grab && this.game.grab.by === this);
+      const freeL = armOk(0) && !this.clutch && !(this.game.grab && this.game.grab.by === this);
       const both = freeL && (w.twoHanded || this.twoHand || foc > 0.3);
       const to = _v2.subVectors(this.aimPoint, sh);
       to.z = 0; // every weapon moves in the screen plane only: a full circle around the body, never toward/away from the camera
@@ -1008,7 +1054,7 @@ export class Character {
         ha.copy(p[P.LSH].t).addScaledVector(fwd, -0.15).addScaledVector(left, 0.25).addScaledVector(UP, -0.45);
         p[P.LEL].t.copy(p[P.LSH].t).lerp(ha, 0.5);
         ks.push([P.LHA, 0.35], [P.LEL, 0.1]);
-      } else if (this.bandaging > 0 && this.worstWound()) clutchArm(0, this.worstWound());
+      }
       else if (this.clutch && this.clutchTime > 0 && armOk(0) && this.clutch.bone.region !== 'larm') clutchArm(0, this.clutch);
       else if (staggering) windmill(0);
       else hang(0);
@@ -1032,7 +1078,7 @@ export class Character {
 
   updateGetup(dt) {
     const t = this.stateTime, dur = 1.5;
-    if (t > dur) { this.state = 'active'; this.stateTime = 0; this.rootPrev.copy(this.root); return; }
+    if (t > dur) { this.state = 'active'; this.stateTime = 0; this.rootPrev.copy(this.root); this.wasPhys = false; return; }
     const ramp = clamp(t / 0.7, 0.05, 1);
     const crouch = clamp(1 - (t - 0.35) / (dur - 0.35), 0, 1);
     this.computeStandingTargets(dt, crouch, ramp);
@@ -1169,6 +1215,7 @@ export class Character {
       ? this.bloodFactor() * (1 - 0.72 * clamp(this.hitStun / 0.25, 0, 1))
       : this.alive ? 1 : 0;
     const standing = this.state === 'active' || this.state === 'getup';
+    if (this.physActive && this.state === 'active') this.bal.substep();
     // a staggered body is loose: less damping, so it sways and wobbles
     const loose = standing ? (this.stumble ? 0.45 : 0.75) : 0.6;
     applyMuscles(p, tone, standing ? PAR_ACTIVE : PAR_LIMP, standing, loose);
@@ -1193,7 +1240,8 @@ export class Character {
       if (this.severed.has(name + 'Thigh') || this.severed.has(name + 'Shin')) continue;
       _v.copy(p[h].p).add(p[ft].p).multiplyScalar(0.5);
       const d = _v2.subVectors(p[k].p, _v).dot(f.fwd);
-      if (d < 0.02) p[k].p.addScaledVector(f.fwd, (0.02 - d) * 0.5);
+      // internal: the knee goes forward, the hip back (no net shove on the body)
+      if (d < 0.02) { const c = (0.02 - d) * 0.5, m = p[k].mass + p[h].mass; p[k].p.addScaledVector(f.fwd, c * p[h].mass / m); p[h].p.addScaledVector(f.fwd, -c * p[k].mass / m); }
     }
   }
 
@@ -1206,7 +1254,7 @@ export class Character {
     if (this.state === 'active' || (this.state === 'getup' && this.stateTime > 0.8)) {
       // balance: the controller follows the pelvis when it's shoved (stagger steps)
       const pt = p[P.PELV];
-      const ox = pt.p.x - pt.t.x, oz = pt.p.z - pt.t.z, off = Math.hypot(ox, oz);
+      const ox = pt.p.x - pt.t.x, oz = pt.p.z - pt.t.z, off = this.physActive ? 0 : Math.hypot(ox, oz);
       if (off > 0.05) {
         const k = Math.min(1, dt * 7);
         this.root.x += ox * k; this.root.z += oz * k;
@@ -1214,8 +1262,10 @@ export class Character {
         if (off > 0.16) { this.staggerTime = 0.5; this.fallDir.set(ox, 0, oz); }
       }
       const f = this.frame();
-      const tooLow = p[P.PELV].p.y - this.rootY < (0.55 - 0.42 * this.crouchAmt) * this.sc && this.state === 'active' && !this.airborne && !this.mantle && !this.rappel;
-      if (f.up.y < 0.55 || tooLow || off > 0.6) {
+      // (on physics legs only a real collapse counts: a landing crouch or a deep stagger is the balance's to save)
+      const lowAt = this.physActive ? 0.36 : 0.55 - 0.42 * this.crouchAmt;
+      const tooLow = p[P.PELV].p.y - this.rootY < lowAt * this.sc && this.state === 'active' && !this.airborne && !this.mantle && !this.rappel;
+      if (f.up.y < (this.physActive ? 0.45 : 0.55) || tooLow || off > 0.6) {
         this.fall(_v.set(f.up.x, 0, f.up.z).lengthSq() > 0.01 ? _v : this.fallDir, 'balance');
       }
       // footprints
@@ -1322,7 +1372,7 @@ export class Character {
       if (w.mesh) w.mesh.position.copy(pos);
       if (w.bandaged) continue;
       // clotting
-      const tau = w.chunk ? 5 : w.stump ? 70 : w.arterial ? 80 : 26;
+      const tau = (w.chunk ? 5 : w.stump ? 70 : w.arterial ? 80 : 26) * (this.isPlayer ? 0.15 : 1);   // the player's wounds just seep a moment
       w.rate *= Math.exp(-dt / tau);
       if (w.rate < 0.0006) continue;
       let flow, speed;
@@ -1336,7 +1386,7 @@ export class Character {
         speed = 0.05;
       }
       const vol = flow * dt;
-      if (!w.chunk) this.blood = Math.max(0, this.blood - vol);
+      if (!w.chunk && !this.isPlayer) this.blood = Math.max(0, this.blood - vol);
       // clothes soak
       const bp = w.pt ? w.pt : w.bone.a; bp.blood = Math.min(1, bp.blood + vol * 18);
       if (w.bone && w.bone.b) w.bone.b.blood = Math.min(1, w.bone.b.blood + vol * 10);
@@ -1501,11 +1551,17 @@ export class Character {
     // limbs still break and come off), so fights last and bodies get thrown around longer
     this.game.onCombat?.();
     const sponge = !this.isPlayer && region === 'torso' && !wpn.blast ? BODY_SPONGE : 1;
-    this.health[region] -= dmg * mult * sponge;
+    // the player: one health pool, and only blasts rock you (bullets and blows just mark you)
+    const steady = this.isPlayer && !wpn.blast;
+    if (!this.isPlayer) this.health[region] -= dmg * mult * sponge;
     const res = { killed: false, severed: null, region };
+    if (this.isPlayer && this.alive && !this.god) {
+      this.hp -= dmg * mult;
+      if (this.hp <= 0) { this.kill(region === 'head' ? 'head' : wpn.blast ? 'blast' : 'torso'); res.killed = true; }
+    }
 
     // impulse (J / m)
-    const J = wpn.impulse * dmgScale;
+    const J = wpn.impulse * dmgScale * (steady ? 0.12 : 1);
     let s = hit.s ?? 0.5;
     if (bone.kind === 'head') s = 0;
     const a = bone.a, b = bone.b;
@@ -1541,7 +1597,7 @@ export class Character {
       if (arterial) rate *= 3.2;
       if (wpn.blunt) { arterial = false; rate *= 0.25; }
       const entry = this.addWound(bone, ws, phi, rate, arterial);
-      if (this.alive && this.conscious) { this.clutch = entry; this.clutchTime = 1.4; }
+      if (this.alive && this.conscious && !steady) { this.clutch = entry; this.clutchTime = 1.4; }
       // exit wound for through-and-through shots
       if (!wpn.blunt && (wpn.pen > 0 || dmg >= 22 || region === 'larm' || region === 'rarm' || region === 'neck')) {
         this.addWound(bone, bone.kind === 'head' ? 1 - ws : ws, phi + Math.PI, rate * 0.7, arterial);
@@ -1553,13 +1609,13 @@ export class Character {
     blood.spray(point, _v.copy(dir).negate(), 5, 1.8, 0.6, 0.016);
     if (region === 'head') blood.spray(point, dir, 22, 8, 0.35, 0.024);
 
-    if (this.alive) {
+    if (this.alive && !steady) {
       this.shock += dmg * (region === 'torso' || region === 'head' ? 1.0 : 0.65);
       this.hitStun = Math.max(this.hitStun, 0.12 + dmg * 0.007);
       this.fallDir.copy(dir);
     }
     // consequences
-    if (!a.detached) {
+    if (!a.detached && !this.isPlayer) {
       if (region === 'head' && this.health.head <= 0) { this.kill('head'); res.killed = true; }
       if (region === 'neck' && this.health.neck <= -30) { this.kill('neck'); res.killed = true; }
       if (region === 'torso' && this.health.torso <= -40) { this.kill('torso'); res.killed = true; }
@@ -1573,7 +1629,7 @@ export class Character {
         if (this.health[region] <= lim && Math.random() < wpn.sever) res.severed = this.severBone(bone, dir);
       }
     }
-    if (this.alive && this.standing) {
+    if (this.alive && this.standing && !steady) {
       const big = J * dmgScale > 18 || this.shock > (this.isPlayer ? 95 : 125 * this.style.hp);
       if (big) this.fall(dir, 'hit');
       else this.addStumble(dir, dmg, region);
@@ -1644,7 +1700,7 @@ export class Character {
     return outPos.copy(ha.p).addScaledVector(outDir, (this.weapon?.mesh[2] || 0.2) * 0.85);
   }
 
-  canFire() { return !(this.stumble && this.stumble.str > 0.8 && !this.isPlayer) && this.hasGun && this.cooldown <= 0 && this.alive && this.conscious && this.shockT <= 0 && !this.armOut[1] && (this.standing || this.downPlan === 'shoot') && this.bandaging <= 0 && (!this.weapon.spinup || this.spin >= 1); }
+  canFire() { return !(this.stumble && this.stumble.str > 0.8 && !this.isPlayer) && this.hasGun && this.cooldown <= 0 && this.alive && this.conscious && this.shockT <= 0 && !this.armOut[1] && (this.standing || this.downPlan === 'shoot') && (!this.weapon.spinup || this.spin >= 1); }
 
   // ------------------------------------------------------------------ rendering
   sync() {
@@ -1733,7 +1789,14 @@ export class Character {
     }
   }
 
+  setJetOn(on) {
+    if (!this.jetpack || this.state !== 'active') on = false;
+    if (on === this.jetOn) return;
+    this.jetOn = on;
+    this.game.audio.play(on ? 'ignite' : 'switch', on ? 0.5 : 0.4, this.root);
+  }
   setJetpack(on) {
+    if (!on) { this.jetOn = false; }
     if (!on) { if (this.jetpack) this.game.scene.remove(this.jetpack); this.jetpack = null; return; }
     if (this.jetpack) return;
     const g = new THREE.Group(), sc = this.sc;
@@ -1899,6 +1962,8 @@ export class Prop {
 // breakables shatter above this impact speed (m/s at the tip)
 // enemy body-shot tuning: share of torso damage taken, and bleed-rate scale for body wounds
 export const BODY_SPONGE = 0.42, BODY_BLEED = 0.55;
+// enemies go down after ~180 through the body (torso 140 to -40): the player takes four times that
+export const PLAYER_HP = 720;
 export const SHATTER_SPEED = 6.2;
 
 // Gun butts, bat ends, flat of a blade: everything works as a club.

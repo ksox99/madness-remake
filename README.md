@@ -13,9 +13,10 @@ The GitHub Actions workflow `build-desktop` builds both when run by hand or on a
 
 ## Controls
 **Movement**
-- A/D move · W jumps (again in the air: double jump, or wall jump off a wall you're touching) · S crouches, or fast-falls in the air · S+W drops through a catwalk
+- A/D move · Space jumps (again in the air: double jump, or wall jump off a wall you're touching) · S crouches, or fast-falls in the air · S+Space drops through a catwalk
+- Jetpack (from the wheel): Space lights it and Space again cuts it. While it's lit, W climbs, S sinks, letting go hovers, and A/D fly you along. Touching down cuts it.
 - Push into a wall mid-air to slide down it and break the fall. Jumping at a ledge, or walking into a waist-high block, mantles over it.
-- Falls hurt: land from more than about 3.7 m and your legs take damage, and big drops can break them. To get down safely, hold F and walk off any ledge to rappel. On the rope, W climbs, S lets it run, W plus a push away from the wall kicks off, and letting go of F drops you. Holding F just after jumping off a ledge also catches the rope. A tap of F kicks.
+- Falls hurt: land from more than about 3.7 m and you take damage, and a big drop knocks you down. To get down safely, hold F and walk off any ledge to rappel. On the rope, W climbs, S lets it run, Space plus a push away from the wall kicks off, and letting go of F drops you. Holding F just after jumping off a ledge also catches the rope. A tap of F kicks.
 
 **Weapons**
 - You face the way you move. The mouse drives your weapon hand independently: every weapon moves on a circle around you in the screen plane (forward, back, up, down, never toward or away from the camera). Reaching back behind you turns a gun upside down, the way an arm actually would. Click to fire.
@@ -23,11 +24,13 @@ The GitHub Actions workflow `build-desktop` builds both when run by hand or on a
 - Hold right click to focus: both hands on the weapon, the camera tightens in, and aim and recoil steady (you move slower). Middle click toggles a two-handed grip for looks only.
 - G lets go of your weapon. Mid-swing, that's a throw. E picks up a weapon, or grabs and drags a body.
 - Hold Tab or Q for the weapon wheel (time nearly stops). Point at a category, then scroll or click to cycle within it. 1–9 or the scroll wheel quick-switch.
-- Space kicks (waves) · hold B to bandage · hold Shift for slow motion · L toggles the laser sight, K the aim reticle (also in the pause menu, remembered) · P pauses
+- Hold Shift for slow motion · L toggles the laser sight, K the aim reticle (also in the pause menu, remembered) · P pauses
 
-**Waves** take place on a newly generated map each wave: crate stacks, tall blocks, catwalk tiers and high walkways. Enemies are placed across every level and climb or drop to reach you. Weapon pickups (yellow markers) are scattered around the map. Clearing a wave moves you to the next map.
+**Waves** take place on a newly generated map each wave: crate stacks, tall blocks, catwalk tiers and high walkways. Enemies are placed across every level and climb or drop to reach you. Weapon pickups (yellow markers) are scattered around the map, along with a medkit or two. Enemies sometimes drop one when they die. Walk over a medkit to heal 45% of your health; it's only picked up when you're hurt. Clearing a wave moves you to the next map.
 
-**Experimental mode** is a flat hall with no waves and no pickups. Space spawns an enemy with a random weapon, and the wheel holds every weapon.
+**You** have one health pool, four times what it takes to put an enemy down through the body, and medkits are the only way to get it back. You don't bleed out, your limbs don't give out, and bullets and blows don't stagger you. Only explosions knock you around.
+
+**Experimental mode** is a flat hall with no waves and no pickups. N spawns an enemy with a random weapon, and the wheel holds every weapon.
 
 ## Music
 Pick a folder of your own music from the panel on the title screen or in the pause menu. In the desktop app the folder is remembered between launches, and RESCAN picks up files you add later. Subfolders are included, and mp3, wav, ogg, flac, m4a, aac and opus all play. Tracks shuffle. M skips to the next one.
@@ -48,8 +51,8 @@ The music is part of the room. When nothing's happening it plays quietly through
 Enemies are bullet sponges to the body: about 13 pistol rounds to the torso, with slower bleeding from body wounds. The fight lasts and the ragdolls stay in play. Headshots still kill in one, and limbs still break and come off. Explosions gib and scorch. Fire spreads between bodies and chars them. The taser locks up its target's muscles. The railgun goes through everyone in line. A forceful hit shatters the urinal, and it breaks twice, losing chunks each time, before it is left as a plain blunt weapon. That works when it's swung or thrown.
 
 ## Systems
-- **Active ragdolls** (`src/body.js`): each character is a Verlet skeleton driven toward procedural poses by PD muscles. Only the balance muscles (trunk and feet) act on the world. Limb muscles are internal: they push back on the body as hard as they pull, so a falling body moves under gravity and momentum alone and isn't dragged into the floor. Hit reactions are Euphoria-style: a shot body hunches over the wound and staggers around on loose, buckling legs. It clutches the wound with one hand and swings the other out for balance, and either rights itself or folds and goes down. Characters keep their balance, stagger and step to recover, throw their arms out to break a fall, clutch their wounds, writhe, crawl away, shoot from the ground, and get back up. They go limp as they lose blood.
-- **Physiology**: each wound has its own bleed rate and clots over time. Arterial wounds pulse with a heart rate that climbs as blood volume drops, then fails. Characters lose consciousness, then bleed out.
+- **Active ragdolls** (`src/body.js`): each character is a Verlet skeleton driven toward procedural poses by PD muscles. Only the balance muscles (trunk and feet) act on the world. Limb muscles are internal: they push back on the body as hard as they pull, so a falling body moves under gravity and momentum alone and isn't dragged into the floor. Enemies stand and walk on physics (`src/balance.js`, in the spirit of SIMBICON and capture-point control). Planted legs prop the hips up with limited strength. Feet stick by static friction. Each step is placed where the capture point says the body can be caught. Walking is controlled falling. The trunk is held upright, and turning is a real twist of the body. Nothing animates the legs, so a shove makes them backpedal, stagger or go over depending on how hard it was. Walk into one and keep pushing and it backs off, then falls. A shot leg is weaker: it sags under load and is hurried off of, so they limp, and the hit hunches them over the wound. Jumps, mantles, ropes and drops hand over to the kinematic controller. Characters keep their balance, stagger and step to recover, throw their arms out to break a fall, clutch their wounds, writhe, crawl away, shoot from the ground, and get back up. They go limp as they lose blood.
+- **Physiology** (enemies): each wound has its own bleed rate and clots over time. Arterial wounds pulse with a heart rate that climbs as blood volume drops, then fails. Enemies lose consciousness, then bleed out.
 - **Clothing**: characters get randomized outfits: headbands, bandanas, respirators, beanies, caps, fedoras, shades, goggles, gloves and vests. Hats and eyewear can be knocked off by force on the upper body. The higher and harder the hit, the likelier they fly, and they come off as loose props. Respirators come off only from a direct hit to the head. Headbands and bandanas never come off.
 - **Dismemberment**: severed limbs and heads become separate pieces that keep their stumps bleeding.
 - **Blood** (`src/blood.js`): droplets are simulated as particles and paint onto tiled canvas layers on the floor and walls. It forms pools, runs down walls as drips, gets soaked up by clothing, leaves bloody footprints, and smears when bodies are dragged.

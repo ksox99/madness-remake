@@ -16,8 +16,7 @@
   .bar>div{height:100%;width:100%;background:#b3121e;transition:width .1s}
   #row{display:flex;justify-content:space-between;align-items:flex-end}
   #hr{font-size:26px;font-weight:bold;color:#7dff9a}
-  #bleed{color:#ff5a4a;font-size:13px;letter-spacing:1px;height:16px}
-  #bleed.crit{animation:blink .5s infinite}
+  #lowhp{color:#ff5a4a;font-size:13px;letter-spacing:1px;height:16px;animation:blink .5s infinite}
   @keyframes blink{50%{opacity:.25}}
   #ecg{display:block;margin-top:2px}
   #br{right:18px;bottom:18px;text-align:right;background:rgba(10,10,12,.55);border:1px solid #333;padding:10px 12px;min-width:170px}
@@ -32,7 +31,6 @@
   #announce.show{animation:ann 2.2s ease-out}
   @keyframes ann{0%{opacity:0;letter-spacing:30px}15%{opacity:1;letter-spacing:14px}75%{opacity:1}100%{opacity:0}}
   #vignette{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 45%,rgba(120,0,8,.75) 100%)}
-  #bandage{bottom:180px;left:18px;width:300px;display:none}
   .overlay{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:safe center;overflow-y:auto;padding:2vh 2vw;box-sizing:border-box;background:rgba(5,5,7,.82)}
   #title h1{font-size:clamp(34px,9vh,72px);letter-spacing:clamp(10px,2.8vh,22px);margin:0 0 6px;color:#e6e1d5}
   #title h1 span{color:#9b0b14}
@@ -87,12 +85,11 @@
 
 <div class="hud" id="tl"><div class="t">BLEEDOUT</div><div id="wave"></div><div id="kills"></div><div id="threats"></div></div>
 <div class="hud" id="vitals">
-  <div class="lbl">BLOOD VOLUME <span id="bloodval" style="float:right;color:#e6e1d5"></span></div>
-  <div class="bar"><div id="bloodbar"></div></div>
+  <div class="lbl">HEALTH <span id="hpval" style="float:right;color:#e6e1d5"></span></div>
+  <div class="bar"><div id="hpbar"></div></div>
   <div id="row"><div><div class="lbl">HEART RATE</div><div id="hr">72</div></div><canvas id="ecg" width="170" height="40"></canvas></div>
-  <div id="bleed"></div>
+  <div id="lowhp"></div>
 </div>
-<div class="hud" id="bandage"><div class="lbl">BANDAGING…</div><div class="bar"><div id="bandagebar" style="background:#e6e1d5"></div></div></div>
 <div class="hud" id="br"><div id="weapons"></div><div class="lbl" style="margin-top:8px">SLOW-MO</div><div id="slow"><div id="slowbar"></div></div></div>
 <div class="hud" id="state"></div>
 <div class="hud" id="msgs"></div>
@@ -112,14 +109,15 @@
   <div class="row"><button id="viewlaser">LASER</button><button id="viewreticle">RETICLE</button></div>
 </div>
 <div id="fade"></div>
-<div class="hud" id="sandboxhint">SPACE spawn enemy · TAB / Q weapon wheel (every weapon, scroll to cycle) · R reset</div>
+<div class="hud" id="sandboxhint">N spawn enemy · TAB / Q weapon wheel (every weapon, scroll to cycle) · R reset</div>
 
 <div class="overlay" id="title">
   <h1>BLEED<span>OUT</span></h1>
   <div class="sub">ACTIVE RAGDOLLS · ARTERIAL PHYSICS · NO MERCY</div>
   <div class="keys">
-    <b>A / D · W · S</b><span>move · jump (again in the air: double jump / wall jump) · crouch, fast-fall</span>
-    <b>S + W</b><span>drop through a catwalk</span>
+    <b>A / D · SPACE · S</b><span>move · jump (again in the air: double jump / wall jump) · crouch, fast-fall</span>
+    <b>S + SPACE</b><span>drop through a catwalk</span>
+    <b>JETPACK</b><span>SPACE lights it (and cuts it) · W climbs, S sinks, A/D fly · landing cuts it</span>
     <b>HOLD F</b><span>walk off a ledge to rappel (W climbs, S slides) · tap F to kick</span>
     <b>INTO A WALL</b><span>mid-air: slide down it to break the fall · jump near an edge to mantle</span>
     <b>MOUSE</b><span>your hand follows the cursor, all the way around you (you face the way you move) · click to fire</span>
@@ -129,16 +127,15 @@
     <b>G</b><span>let go of your weapon · mid-swing it's a throw</span>
     <b>HOLD TAB / Q</b><span>weapon wheel: point at a category, scroll or click to cycle (time nearly stops)</span>
     <b>1–9 / SCROLL</b><span>quick-switch weapons (wave mode)</span>
-    <b>SPACE</b><span>kick (wave mode)</span>
     <b>E</b><span>pick up a weapon · grab &amp; drag a body</span>
-    <b>HOLD B</b><span>bandage your worst wound</span>
+    <b>MEDKITS</b><span>walk over one to heal (wave mode)</span>
     <b>HOLD SHIFT</b><span>slow motion</span>
     <b>L / K</b><span>laser sight on/off · aim reticle on/off</span>
     <b>M</b><span>next music track (pick a music folder here or in the pause menu)</span>
     <b>P / ESC</b><span>pause</span>
   </div>
   <div style="display:flex;gap:16px"><button id="start">START</button><button id="sandbox" class="alt">EXPERIMENTAL</button></div>
-  <div class="sub" style="margin:14px 0 0;font-size:12px;letter-spacing:2px">experimental: SPACE spawns an enemy with a random weapon · the weapon wheel holds every weapon</div>
+  <div class="sub" style="margin:14px 0 0;font-size:12px;letter-spacing:2px">experimental: N spawns an enemy with a random weapon · the weapon wheel holds every weapon</div>
 </div>
 <div class="overlay" id="gameover"><h2 id="cause">YOU BLED OUT</h2><div class="sub" id="final" style="margin:16px 0 26px;letter-spacing:3px;color:#9a958a"></div><div>press <b style="color:#d4a017">R</b> to go again</div></div>
 <div class="overlay" id="paused"><h2 style="letter-spacing:16px">PAUSED</h2></div>
