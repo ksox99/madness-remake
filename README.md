@@ -24,6 +24,7 @@ The GitHub Actions workflow `build-desktop` builds both when run by hand or on a
 - Hold right click to focus: both hands on the weapon, the camera tightens in, and aim and recoil steady (you move slower). Middle click toggles a two-handed grip for looks only.
 - G lets go of your weapon. Mid-swing, that's a throw. E picks up a weapon, or grabs and drags a body.
 - Hold Tab or Q for the weapon wheel (time nearly stops). Point at a category, then scroll or click to cycle within it. 1–9 or the scroll wheel quick-switch.
+- The flamethrower squirts a stream of burning fuel that arcs out to about twice its old reach; where it lands it keeps burning as a puddle that sets fire to anyone standing in it.
 - Hold Shift for slow motion · L toggles the laser sight, K the cursor dot (it replaces the mouse cursor; size slider in the pause menu), J screen shake · Esc/P pauses (resume, fullscreen, quit to title)
 
 **Waves** take place on a newly generated map each wave: crate stacks, tall blocks, catwalk tiers and high walkways. Enemies are placed across every level and climb or drop to reach you. Weapon pickups float and spin around the map, along with a medkit or two. Enemies sometimes drop one when they die. Walk over a medkit to heal 45% of your health; it's only picked up when you're hurt. Clearing a wave moves you to the next map.

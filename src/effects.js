@@ -69,6 +69,7 @@ export class Effects {
     this.fire = new PointPool(scene, 900, true, tex);
     this.smoke = new PointPool(scene, 500, false, tex);
     this.flames = [];       // damaging flamethrower particles (also drawn through `fire`)
+    this.puddles = [];      // burning fuel where the stream landed
     this.projectiles = [];
     this.beams = [];
     this.tethers = [];
@@ -86,7 +87,7 @@ export class Effects {
     for (const p of this.projectiles) this.game.scene.remove(p.mesh);
     for (const b of this.beams) this.game.scene.remove(b.mesh);
     for (const t of this.tethers) this.game.scene.remove(t.line);
-    this.projectiles = []; this.beams = []; this.tethers = []; this.flames = [];
+    this.projectiles = []; this.beams = []; this.tethers = []; this.flames = []; this.puddles = [];
     this.fire.items = []; this.smoke.items = [];
   }
   resize(h) { this.fire.mat.uniforms.scale.value = h * 0.9; this.smoke.mat.uniforms.scale.value = h * 0.9; }
@@ -114,19 +115,60 @@ export class Effects {
     this.projectiles.push({ kind: 'grenade', owner, p: pos.clone(), v: dir.clone().multiplyScalar(13).add(_v.set(0, 1.2, 0)), t: 0, mesh });
     for (let i = 0; i < 4; i++) this.smokeAt(pos, _v.copy(dir).multiplyScalar(rand(0.3, 1)), 0.8, 0.2, 0.4);
   }
-  // one puff of the flamethrower: a few burning particles that ride the stream
+  // the flamethrower squirts a rod of fuel that lights a hand's width past the nozzle: the
+  // droplets fly ballistically (it arcs and droops like a hose), burn as they go, and whatever
+  // lands keeps burning as a puddle
   spitFlame(owner, pos, dir, shooterVel) {
     for (let i = 0; i < 3; i++) {
-      const a = Math.atan2(dir.y, dir.x) + rand(-0.12, 0.12);
-      const sp = rand(8, 11);
-      const v = new THREE.Vector3(Math.cos(a) * sp, Math.sin(a) * sp, 0);
+      const a = Math.atan2(dir.y, dir.x) + rand(-0.025, 0.025);
+      const sp = rand(15.5, 17);
+      const v = new THREE.Vector3(Math.cos(a) * sp, Math.sin(a) * sp, rand(-0.15, 0.15));
       if (shooterVel) v.x += shooterVel.x * 0.5;
-      const f = this.flameAt(pos, v, rand(0.45, 0.65), 0.12);
-      f.dmg = true; f.owner = owner; f.hit = new Set();
+      const f = this.flameAt(_v.copy(pos).addScaledVector(dir, rand(0, 0.12)), v, rand(1.0, 1.25), 0.07);
+      f.dmg = true; f.fuel = true; f.owner = owner; f.hit = new Set();
       this.flames.push(f);
     }
     if (this.flames.length > 600) this.flames.splice(0, this.flames.length - 600);
     this.light(pos, 3, 0.08, 0xff8030);
+  }
+
+  // fuel landing somewhere: a splash of flame, and a puddle that keeps burning
+  fuelSplash(p, v, owner, amount) {
+    for (let i = 0; i < 2; i++) this.flameAt(p, _v.set(v.x * 0.08 + rand(-0.6, 0.6), rand(0.4, 1.4), rand(-0.3, 0.3)), rand(0.25, 0.45), rand(0.15, 0.25));
+    const g = this.game.env.groundAt(p.x, p.z, p.y + 0.05);
+    if (p.y - g > 0.25) return;   // hit a wall or a body mid-air: it just flares
+    let pd = this.puddles.find(q => Math.abs(q.x - p.x) < q.r + 0.15 && Math.abs(q.y - g) < 0.1);
+    if (pd) { pd.fuel = Math.min(6, pd.fuel + amount * 0.25); pd.r = Math.min(0.9, pd.r + 0.012 * amount); pd.t = Math.min(pd.t, 0.5); pd.x += (p.x - pd.x) * 0.05; }
+    else {
+      if (this.puddles.length > 50) this.puddles.shift();
+      pd = { x: p.x, y: g, z: rand(-0.4, 0.4), r: 0.22, fuel: 1, t: 0, owner };
+      this.puddles.push(pd);
+      if (g < 0.05) this.game.blood.scorch?.(_v.set(p.x, 0.01, pd.z), 0.35);
+    }
+  }
+  updatePuddles(dt) {
+    const game = this.game;
+    for (const pd of this.puddles) {
+      pd.t += dt; pd.fuel -= dt * 0.35;
+      const k = Math.min(1, pd.fuel);
+      // flames dancing over the puddle
+      const n = dt * 26 * (0.4 + pd.r) * k;
+      for (let i = 0; i < n || Math.random() < n - i; i++) this.flameAt(_v2.set(pd.x + rand(-pd.r, pd.r), pd.y + 0.04, pd.z + rand(-0.3, 0.3)), _v.set(rand(-0.2, 0.2), rand(0.6, 1.6), 0), rand(0.3, 0.6), rand(0.14, 0.26) * (0.6 + k * 0.5));
+      if (Math.random() < dt * 3 * k) this.smokeAt(_v2.set(pd.x, pd.y + 0.6, pd.z), _v.set(rand(-0.2, 0.2), 0.9, 0), 2, 0.5, 0.16);
+      // anyone standing in it catches
+      for (const c of game.characters) {
+        if (c.removed) continue;
+        for (const fi of [P.LFT, P.RFT, P.PELV, P.HEAD]) {
+          const q = c.particles[fi].p;
+          if (Math.abs(q.x - pd.x) < pd.r && q.y - pd.y < 0.35 && q.y - pd.y > -0.1) {
+            c.ignite(c === game.player ? 0.6 * dt : 1.2 * dt);
+            c.burnDamage((pd.owner?.isPlayer ? 1.2 : 0.6) * dt * 10);
+            break;
+          }
+        }
+      }
+    }
+    this.puddles = this.puddles.filter(pd => pd.fuel > 0);
   }
 
   // railgun: an instant beam through every body and every obstacle, out to the end of the hall
@@ -324,6 +366,7 @@ export class Effects {
             c.burnDamage(f.owner?.isPlayer ? 1.6 : 0.8);
             if (c.alive && c.state === 'active') { c.particles[P.NECK].addVel(f.v.x * 0.04, 0, 0); }
             f.v.multiplyScalar(0.4); f.stopped = true;
+            if (f.fuel) { this.fuelSplash(f.p, f.v, f.owner, 0.5); f.t = f.T; }   // splashes over them
             break;
           }
         }
@@ -334,6 +377,24 @@ export class Effects {
 
     // fire & smoke particle motion
     for (const it of this.fire.items) {
+      if (it.fuel) {
+        // burning fuel: a heavy liquid, it falls, and splashes on whatever it reaches
+        it.t += dt;
+        it.v.y -= 9.81 * dt; it.v.multiplyScalar(Math.exp(-dt * 0.25));
+        it.p.addScaledVector(it.v, dt);
+        const g = env.groundAt(it.p.x, it.p.z, it.p.y + 0.3);
+        const box = it.p.y <= g + 0.02 ? null : env.insideBox(it.p.x, it.p.y, it.p.z);
+        const wall = Math.abs(it.p.x) > env.hx - 0.05;
+        if (it.p.y <= g + 0.02 || box || wall) {
+          if (wall) it.p.x = Math.sign(it.p.x) * (env.hx - 0.06);
+          if (box) it.p.x -= Math.sign(it.v.x) * 0.06;
+          this.fuelSplash(it.p, it.v, it.owner, 1);
+          it.t = it.T;
+        }
+        // the burning rod sheds flame as it goes: billowing, rising, fading behind it
+        if (it.t > 0.04 && Math.random() < dt * 30) this.flameAt(it.p, _v.set(it.v.x * 0.12 + rand(-0.3, 0.3), rand(0.3, 0.9), rand(-0.2, 0.2)), rand(0.2, 0.4), rand(0.18, 0.34) * Math.min(1, 0.4 + it.t * 2));
+        continue;
+      }
       it.t += dt;
       it.v.multiplyScalar(Math.exp(-dt * (it.dmg ? 2.2 : 3)));
       it.v.y += (it.dmg ? 2.5 : 3.5) * dt;
@@ -343,6 +404,7 @@ export class Effects {
       if (it.dmg && it.t > it.T * 0.6 && Math.random() < dt * 6) this.smokeAt(it.p, _v.set(rand(-0.2, 0.2), 0.6, 0), 1.2, 0.3, 0.25);
     }
     this.fire.items = this.fire.items.filter(it => it.t < it.T);
+    this.updatePuddles(dt);
     for (const it of this.smoke.items) {
       it.t += dt;
       it.v.multiplyScalar(Math.exp(-dt * 1.6));
@@ -351,7 +413,16 @@ export class Effects {
       if (it.p.y > env.height - 0.2) { it.p.y = env.height - 0.2; it.v.y = 0; }
     }
     this.smoke.items = this.smoke.items.filter(it => it.t < it.T);
-    this.fire.upload((it) => { const f = it.t / it.T; const [r, g, b] = flameCol(f); return [r, g, b, (1 - f) * 0.9, it.s * (0.6 + f * 1.8)]; });
+    this.fire.upload((it) => {
+      const f = it.t / it.T;
+      if (it.fuel) {
+        // the first few centimetres are raw fuel (thin, amber); then it's lit and swells as it burns
+        if (it.t < 0.035) return [0.55, 0.42, 0.18, 0.55, 0.05];
+        const [r, g, b] = flameCol(0.1 + f * 0.5);
+        return [r, g, b, 0.95 - f * 0.35, 0.16 + Math.min(1, it.t * 2.2) * 0.5];
+      }
+      const [r, g, b] = flameCol(f); return [r, g, b, (1 - f) * 0.9, it.s * (0.6 + f * 1.8)];
+    });
     this.smoke.upload((it) => { const f = it.t / it.T; const c = it.c; return [c, c, c * 1.05, Math.min(1, f * 6) * (1 - f) * 0.5, it.s * (0.6 + f * 1.6)]; });
 
     // beams fade

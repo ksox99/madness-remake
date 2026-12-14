@@ -88,7 +88,7 @@ export const WEAPONS = {
     model: [['b', 0.05, 0.08, 0.5, 0, 0.05, 0.12, 'G'], ['b', 0.02, 0.03, 0.62, 0, 0.065, 0.6, 'K'], ['b', 0.02, 0.03, 0.62, 0, 0.025, 0.6, 'K'],
       ['b', 0.012, 0.012, 0.5, 0, 0.045, 0.62, 'C', 0, true], ['c', 0.03, 0.02, 0, 0.045, 0.44, 'C', 0, true], ['c', 0.03, 0.02, 0, 0.045, 0.6, 'C', 0, true], ['c', 0.03, 0.02, 0, 0.045, 0.76, 'C', 0, true],
       ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'K', -0.2], ['b', 0.04, 0.08, 0.26, 0, 0.04, -0.22, 'G']] },
-  flamegun: { name: 'FLAMEGUN', cat: 'heavy', kind: 'flame', dmg: 2, cd: 0.03, auto: true, spread: 0.12, impulse: 0.5, range: 6, sound: 'flame', shake: 0.02, twoHanded: true, len: 0.62, burst: 30, bash: 20, weight: 1.3, ai: [1.6, 3.4], maxFire: 4.5,
+  flamegun: { name: 'FLAMEGUN', cat: 'heavy', kind: 'flame', dmg: 2, cd: 0.03, auto: true, spread: 0.12, impulse: 0.5, range: 12, sound: 'flame', shake: 0.02, twoHanded: true, len: 0.62, burst: 30, bash: 20, weight: 1.3, ai: [3, 7], maxFire: 9,
     model: [['b', 0.05, 0.07, 0.3, 0, 0.05, 0.08, 'O'], ['c', 0.016, 0.3, 0, 0.05, 0.38, 'K'], ['c', 0.026, 0.06, 0, 0.05, 0.56, 'M', 0.03],
       ['c', 0.055, 0.22, 0, -0.06, 0.14, 'R'], ['s', 0.008, 0, 0.03, 0.6, 'F', true], ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'K', -0.2], ['b', 0.034, 0.06, 0.22, 0, 0.04, -0.18, 'O']] },
 
