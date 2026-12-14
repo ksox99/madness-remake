@@ -255,12 +255,17 @@ export class Gunfire {
       this.flashes.push({ l, t: 0, k: 1 });
     }
     this.flashIdx = 0;
-    const flashGeo = new THREE.SphereGeometry(0.07, 8, 6);
+    // muzzle flashes: big jagged comic-book star-bursts in the screen plane, one of several drawn
+    // at random (and flipped, stretched, turned a little) every shot so fire reads as animated
+    this.flashTex = [];
+    for (let v = 0; v < 6; v++) this.flashTex.push(makeFlashTexture(v));
+    const flashGeo = new THREE.PlaneGeometry(1, 250 / 320).translate(0.2, 0, 0);   // (muzzle at 30% across the texture)
     this.flashMeshes = [];
-    for (let i = 0; i < 6; i++) {
-      const m = new THREE.Mesh(flashGeo, new THREE.MeshBasicMaterial({ color: 0xffe3a0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
+    for (let i = 0; i < 10; i++) {
+      const m = new THREE.Mesh(flashGeo, new THREE.MeshBasicMaterial({ map: this.flashTex[0], color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      m.frustumCulled = false; m.renderOrder = 5;
       game.scene.add(m);
-      this.flashMeshes.push({ m, t: 0 });
+      this.flashMeshes.push({ m, t: 0, T: 0.05 });
     }
     this.fmIdx = 0;
     // sparks for environment hits (tiny additive points)
@@ -276,21 +281,27 @@ export class Gunfire {
   flash(pos, dir, k = 1, color = 0xffc46b) {
     const f = this.flashes[this.flashIdx++ % this.flashes.length];
     f.l.color.setHex(color);
-    f.l.position.copy(pos); f.k = k; f.l.intensity = 6 * k; f.t = 0.06;
+    f.l.position.copy(pos); f.k = k; f.l.intensity = 14 * k; f.t = 0.07;
     if (k < 0.3) return; // suppressed: no visible muzzle flame
-    const fm = this.flashMeshes[this.fmIdx++ % this.flashMeshes.length];
-    fm.m.position.copy(pos).addScaledVector(dir, 0.08);
-    fm.m.lookAt(_end.copy(pos).add(dir));
-    fm.m.scale.set(k, k, 2.6 * k);
-    fm.m.material.color.setHex(color === 0xffc46b ? 0xffe3a0 : color);
-    fm.m.material.opacity = 1; fm.t = 0.05;
+    // two layered bursts: a long one along the barrel and a shorter, rounder one at the muzzle
+    for (let layer = 0; layer < 2; layer++) {
+      const fm = this.flashMeshes[this.fmIdx++ % this.flashMeshes.length];
+      fm.m.material.map = this.flashTex[Math.floor(Math.random() * this.flashTex.length)];
+      fm.m.position.copy(pos).addScaledVector(dir, 0.02);
+      fm.m.position.z += 0.02;
+      fm.m.rotation.set(0, 0, Math.atan2(dir.y, dir.x) + (Math.random() - 0.5) * 0.25);
+      const sz = (layer ? 0.55 : 0.95 + Math.random() * 0.5) * k;
+      fm.m.scale.set(sz, sz * (Math.random() < 0.5 ? -1 : 1), 1);
+      fm.m.material.color.setHex(color === 0xffc46b ? 0xffffff : color);
+      fm.m.material.opacity = 1; fm.T = fm.t = layer ? 0.035 : 0.05;
+    }
   }
 
   // Fire a bullet weapon from shooter along `dir` (in the screen plane) from `origin`
   fire(shooter, origin, dir, wpn) {
     const game = this.game;
     game.audio.play(wpn.sound, shooter.isPlayer ? 1 : 0.55, origin);
-    this.flash(origin, dir, wpn.silenced ? 0.15 : wpn.dmg > 45 ? 1.5 : 1);
+    this.flash(origin, dir, wpn.silenced ? 0.15 : wpn.pellets > 1 ? 1.7 : wpn.dmg > 45 ? 1.6 : wpn.weight > 1.5 ? 1.35 : 1.1);
     // focusing (held right click) tightens the spread
     const spread = (wpn.spread + (shooter.isPlayer ? 0 : 0.02)) * (1 - 0.55 * (shooter.focus || 0));
     for (let k = 0; k < wpn.pellets; k++) {
@@ -376,8 +387,8 @@ export class Gunfire {
     this.lines.geometry.setDrawRange(0, n * 2);
     this.lines.geometry.attributes.position.needsUpdate = true;
     this.lines.geometry.attributes.color.needsUpdate = true;
-    for (const f of this.flashes) { if (f.t > 0) { f.t -= dt; f.l.intensity = f.t > 0 ? 6 * f.k * f.t / 0.06 : 0; } }
-    for (const f of this.flashMeshes) { if (f.t > 0) { f.t -= dt; f.m.material.opacity = Math.max(0, f.t / 0.05); } }
+    for (const f of this.flashes) { if (f.t > 0) { f.t -= dt; f.l.intensity = f.t > 0 ? 14 * f.k * f.t / 0.07 : 0; } }
+    for (const f of this.flashMeshes) { if (f.t > 0) { f.t -= dt; f.m.material.opacity = f.t > 0 ? Math.min(1, 1.6 * f.t / f.T) : 0; } }
     let s = 0;
     for (let i = this.sparks.length - 1; i >= 0; i--) {
       const sp = this.sparks[i];
@@ -389,4 +400,56 @@ export class Gunfire {
     this.sparkPts.geometry.setDrawRange(0, s);
     this.sparkPts.geometry.attributes.position.needsUpdate = true;
   }
+}
+
+// muzzle-flash textures: soft, glowing fire shapes (a forward plume with side jets, a three-pronged
+// burst, a fat blob, a streaky fan), each built from feathered streaks drawn three times: a wide
+// blurred orange glow, a tighter yellow body and a white-hot core. The muzzle sits at 30% across.
+const FLASH_SHAPES = [
+  [[0, 1.0, 0.30], [Math.PI / 2, 0.36, 0.11, 0.16], [-Math.PI / 2, 0.36, 0.11, 0.16]],            // plume + side jets
+  [[0, 0.75, 0.34], [Math.PI / 2, 0.3, 0.1, 0.14], [-Math.PI / 2, 0.3, 0.1, 0.14]],                // shorter, fatter
+  [[-0.15, 0.62, 0.22], [1.95, 0.55, 0.22], [4.05, 0.58, 0.22]],                                   // three prongs
+  [[0, 0.55, 0.5]],                                                                                 // blob
+  [[0, 0.95, 0.3], [0.55, 0.6, 0.16], [-0.55, 0.6, 0.16], [1.0, 0.45, 0.12], [-1.0, 0.45, 0.12], [0.25, 0.8, 0.2], [-0.25, 0.8, 0.2]], // fan
+  [[0, 1.0, 0.24], [0.35, 0.7, 0.18], [-0.35, 0.7, 0.18], [Math.PI / 2, 0.25, 0.1, 0.12], [-Math.PI / 2, 0.25, 0.1, 0.12]],          // spiky plume
+];
+function makeFlashTexture(v) {
+  let r = v * 7919 + 104729;
+  const rnd = () => ((r = (r * 9301 + 49297) % 233280) / 233280);
+  const W = 320, Hh = 250, c = document.createElement('canvas');
+  c.width = W; c.height = Hh;
+  const g = c.getContext("2d"), ox = W * 0.3, oy = Hh / 2, U = W * 0.58;
+  const lobes = FLASH_SHAPES[v % FLASH_SHAPES.length];
+  // fixed streak layout per texture, re-drawn for every pass
+  const streaks = [];
+  for (const [a, len, wid, gap = 0] of lobes) {
+    const n = 16;
+    for (let j = 0; j < n; j++) {
+      const aj = a + (rnd() - 0.5) * wid * 0.9;
+      const d = (gap + (len - gap) * (0.2 + 0.6 * rnd())) * U;
+      const rl = (len - gap) * U * (0.18 + 0.3 * rnd()), rw = wid * U * (0.12 + 0.2 * rnd());
+      streaks.push([aj, d, rl, rw]);
+    }
+  }
+  const pass = (blur, color, k) => {
+    g.filter = `blur(${blur}px)`; g.fillStyle = color;
+    for (const [a, d, rl, rw] of streaks) {
+      g.beginPath();
+      g.ellipse(ox + Math.cos(a) * d * k, oy + Math.sin(a) * d * k, rl * k, rw * k, a, 0, Math.PI * 2);
+      g.fill();
+    }
+  };
+  g.globalCompositeOperation = 'lighter';
+  pass(14, 'rgba(255,95,10,0.16)', 1.08);
+  pass(6, 'rgba(255,170,50,0.22)', 0.92);
+  pass(2.5, 'rgba(255,240,190,0.3)', 0.7);
+  // the hot spot at the muzzle
+  g.filter = 'blur(4px)';
+  const grd = g.createRadialGradient(ox, oy, 0, ox, oy, Hh * 0.16);
+  grd.addColorStop(0, 'rgba(255,255,255,1)'); grd.addColorStop(0.5, 'rgba(255,240,180,0.7)'); grd.addColorStop(1, 'rgba(255,160,40,0)');
+  g.fillStyle = grd; g.beginPath(); g.arc(ox, oy, Hh * 0.16, 0, Math.PI * 2); g.fill();
+  g.filter = 'none';
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
 }

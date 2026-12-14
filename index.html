@@ -7,6 +7,8 @@
 <style>
   html,body{margin:0;height:100%;background:#07080a;overflow:hidden;font-family:"Courier New",ui-monospace,monospace;color:#e6e1d5;user-select:none}
   #c{width:100vw;height:100vh;display:block;cursor:crosshair}
+  body.ingame #c{cursor:none}
+  #dot{position:fixed;left:0;top:0;border-radius:50%;background:#ff3b30;box-shadow:0 0 0 1px rgba(0,0,0,.65);pointer-events:none;display:none;transform:translate(-50%,-50%);z-index:5}
   .hud{position:fixed;pointer-events:none;text-shadow:0 1px 2px #000}
   #tl{top:16px;left:18px;font-size:14px;letter-spacing:2px}
   #tl .t{font-size:22px;font-weight:bold;letter-spacing:6px;color:#d4a017}
@@ -106,8 +108,11 @@
   <div class="row"><button id="musicprev">◀◀</button><button id="musicnext">▶▶</button><button id="musicmute">MUTE</button><input id="musicvol" type="range" min="0" max="100"></div>
   <input id="musicfiles" type="file" webkitdirectory multiple style="display:none">
   <div class="lbl" style="margin-top:12px">DISPLAY</div>
-  <div class="row"><button id="viewlaser">LASER</button><button id="viewreticle">RETICLE</button></div>
+  <div class="row"><button id="viewlaser">LASER</button><button id="viewreticle">RETICLE</button><button id="viewshake">SHAKE</button></div>
+  <div class="row"><button id="viewfull">FULLSCREEN</button></div>
+  <div class="row"><span class="lbl" style="margin:0">DOT SIZE</span><input id="dotsize" type="range" min="2" max="24" step="1"><span id="dotsizeval" class="lbl" style="margin:0"></span></div>
 </div>
+<div id="dot"></div>
 <div id="fade"></div>
 <div class="hud" id="sandboxhint">N spawn enemy · TAB / Q weapon wheel (every weapon, scroll to cycle) · R reset</div>
 
@@ -130,7 +135,7 @@
     <b>E</b><span>pick up a weapon · grab &amp; drag a body</span>
     <b>MEDKITS</b><span>walk over one to heal (wave mode)</span>
     <b>HOLD SHIFT</b><span>slow motion</span>
-    <b>L / K</b><span>laser sight on/off · aim reticle on/off</span>
+    <b>L / K / J</b><span>laser sight · aim dot · screen shake (on/off; dot size in the menu)</span>
     <b>M</b><span>next music track (pick a music folder here or in the pause menu)</span>
     <b>P / ESC</b><span>pause</span>
   </div>
@@ -138,7 +143,11 @@
   <div class="sub" style="margin:14px 0 0;font-size:12px;letter-spacing:2px">experimental: N spawns an enemy with a random weapon · the weapon wheel holds every weapon</div>
 </div>
 <div class="overlay" id="gameover"><h2 id="cause">YOU BLED OUT</h2><div class="sub" id="final" style="margin:16px 0 26px;letter-spacing:3px;color:#9a958a"></div><div>press <b style="color:#d4a017">R</b> to go again</div></div>
-<div class="overlay" id="paused"><h2 style="letter-spacing:16px">PAUSED</h2></div>
+<div class="overlay" id="paused"><h2 style="letter-spacing:16px">PAUSED</h2>
+  <div style="display:flex;flex-direction:column;gap:12px;min-width:260px">
+    <button id="presume">RESUME</button><button id="pfull" class="alt">FULLSCREEN</button><button id="ptitle" class="alt">QUIT TO TITLE</button>
+  </div>
+  <div class="lbl" style="margin-top:18px;opacity:.6">ESC / P resume · F11 fullscreen</div></div>
 
 <script type="module" src="./src/main.js"></script>
 </body>

@@ -41,6 +41,7 @@ function scanResult() {
   return { folder: dir, tracks: tracks.map((f, i) => ({ name: path.basename(f, path.extname(f)), url: `music://track/${i}` })) };
 }
 ipcMain.handle('music:scan', () => scanResult());
+ipcMain.handle('win:fullscreen', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) w.setFullScreen(!w.isFullScreen()); return w?.isFullScreen(); });
 ipcMain.handle('music:pick', async (e) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   const r = await dialog.showOpenDialog(win, { title: 'Choose a music folder', properties: ['openDirectory'], defaultPath: loadSettings().musicDir || app.getPath('music') });

@@ -402,6 +402,19 @@ export class Character {
   }
 
   // move the whole character (body, controller) to stand at (x, y)
+  // has the simulation blown up for this body (a NaN or a particle flung off to infinity)?
+  broken() {
+    for (const pt of this.particles) if (!Number.isFinite(pt.p.x + pt.p.y + pt.p.z + pt.o.x + pt.o.y + pt.o.z) || Math.abs(pt.p.x) > 1e4 || Math.abs(pt.p.y) > 1e4) return true;
+    return !Number.isFinite(this.root.x + this.root.z + this.rootY);
+  }
+  // emergency: rebuild a blown-up body in its rest pose at (x, y), at rest
+  rebuild(x, y, z = 0) {
+    const sc = this.scale || 1;
+    this.particles.forEach((pt, i) => { const r = REST[i]; pt.p.set(x + r[2] * sc, y + r[1] * sc, z + r[0] * sc); pt.o.copy(pt.p); });
+    this.root.set(x, 0, z); this.rootPrev.copy(this.root); this.rootY = y; this.rootVel.set(0, 0, 0);
+    this.vy = 0; this.mantle = null; if (this.rappel) this.endRappel();
+    this.prevTip = null;
+  }
   teleport(x, y, z = this.root.z) {
     const dx = x - this.root.x, dy = y - this.rootY, dz = z - this.root.z;
     for (const pt of this.particles) { pt.p.x += dx; pt.p.y += dy; pt.p.z += dz; pt.o.copy(pt.p); }
@@ -1856,7 +1869,7 @@ export class Prop {
     this.stuck = { kind: 'body', victim, bone, s, l: [d.dot(ax), d.dot(bx), d.dot(by)], depth: 0.1 + Math.random() * 0.08 };
   }
   substep(env) {
-    if (this.stuck) return;
+    if (this.stuck || this.float) return;   // floating map pickups are held by the game
     // breakables: how much speed the world itself takes away on contact (not the stick's own spin)
     const brk = !!this.weapon.shatter;
     let impact = 0;

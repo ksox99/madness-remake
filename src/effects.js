@@ -29,7 +29,7 @@ class PointPool {
     this.mat = new THREE.ShaderMaterial({
       uniforms: { map: { value: tex }, scale: { value: 800 } },
       vertexShader: `attribute vec4 rgba; attribute float psize; uniform float scale; varying vec4 vC;
-        void main(){ vec4 mv = modelViewMatrix*vec4(position,1.0); vC = rgba; gl_PointSize = psize*scale/ -mv.z; gl_Position = projectionMatrix*mv; }`,
+        void main(){ vec4 mv = modelViewMatrix*vec4(position,1.0); vC = rgba; gl_PointSize = clamp(psize*scale/ max(-mv.z, 1.0), 0.0, 160.0); gl_Position = projectionMatrix*mv; if (mv.z > -1.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
       fragmentShader: `uniform sampler2D map; varying vec4 vC;
         void main(){ vec4 t = texture2D(map, gl_PointCoord); gl_FragColor = vec4(vC.rgb, vC.a*t.a); }`,
       transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
@@ -43,6 +43,7 @@ class PointPool {
   upload(fn) {
     let n = 0;
     for (const it of this.items) {
+      if (!Number.isFinite(it.p.x + it.p.y + it.p.z)) continue;   // never draw a broken particle
       const [r, g, b, a, s] = fn(it);
       this.pos[n * 3] = it.p.x; this.pos[n * 3 + 1] = it.p.y; this.pos[n * 3 + 2] = it.p.z;
       this.col[n * 4] = r; this.col[n * 4 + 1] = g; this.col[n * 4 + 2] = b; this.col[n * 4 + 3] = a; this.size[n] = s;

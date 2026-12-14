@@ -14,6 +14,7 @@ const $ = (id) => document.getElementById(id);
 const rand = (a, b) => a + Math.random() * (b - a);
 const MEDKIT_HEAL = 0.45, MEDKIT_DROP = 0.15;   // a medkit gives back 45% of your health; 15% of kills drop one
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _dir = new THREE.Vector3();
+const _qf = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
 
 class Game {
   constructor() {
@@ -31,8 +32,10 @@ class Game {
     this.audio = new Audio();
     this.music = new Music(this.audio);
     // display toggles (remembered): laser sight and the aim reticle
-    this.view = Object.assign({ laser: true, reticle: true }, JSON.parse(localStorage.getItem('bleedout.view') || '{}'));
-    for (const key of ['laser', 'reticle']) $('view' + key).addEventListener('click', () => this.toggleView(key));
+    this.view = Object.assign({ laser: true, reticle: true, shake: true, dot: 6 }, JSON.parse(localStorage.getItem('bleedout.view') || '{}'));
+    for (const key of ['laser', 'reticle', 'shake']) $('view' + key).addEventListener('click', () => this.toggleView(key));
+    $('dotsize').value = this.view.dot;
+    $('dotsize').addEventListener('input', (e) => { this.view.dot = +e.target.value; localStorage.setItem('bleedout.view', JSON.stringify(this.view)); this.renderView(); });
     this.renderView();
     this.gunfire = new Gunfire(this);
     this.fx = new Effects(this);
@@ -45,6 +48,7 @@ class Game {
     this.raycaster = new THREE.Raycaster();
     this.timeScale = 1; this.slowmo = 5; this.slowHeld = false;
     this.shake = 0; this.hurt = 0; this.medkits = [];
+    this.camPunch = new THREE.Vector2(); this.camPunchV = new THREE.Vector2();   // recoil jolt (a stiff spring)
     this.acc = 0;
     this.camTarget = new THREE.Vector3();
     this.zoom = 1.3;        // camera distance scale: further out, so the halls feel open
@@ -65,6 +69,11 @@ class Game {
 
     this.bindInput();
     window.addEventListener('resize', () => this.resize());
+    document.addEventListener('fullscreenchange', () => { this.resize(); this.renderView(); });
+    // the GPU can drop the WebGL context (alt-tabbing, a driver hiccup): pause, then rebuild the
+    // drawing buffer when it comes back instead of leaving a grey or frozen screen
+    canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.contextLost = true; if (this.running && !this.paused) this.setPaused(true); });
+    canvas.addEventListener('webglcontextrestored', () => { this.contextLost = false; this.resize(); });
     this.resize();
     this.reset();
     this.last = performance.now();
@@ -73,7 +82,9 @@ class Game {
 
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
+    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio) * (this.view?.quality ?? 1));
     this.renderer.setSize(w, h, false);
+    this._size = `${w}x${h}@${window.devicePixelRatio}`;
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     this.blood.points.material.uniforms.scale.value = h * 0.9;
     this.fx.resize(h);
@@ -110,7 +121,34 @@ class Game {
       const n = this.inventory.length; if (n) this.switchWeapon(((this.weaponIdx < 0 ? 0 : this.weaponIdx) + (e.deltaY > 0 ? 1 : n - 1)) % n);
     }, { passive: true });
     $('start').addEventListener('click', () => this.begin('waves'));
+    $('presume').addEventListener('click', () => this.setPaused(false));
+    $('pfull').addEventListener('click', () => this.toggleFullscreen());
+    $('viewfull').addEventListener('click', () => this.toggleFullscreen());
+    $('ptitle').addEventListener('click', () => this.quitToTitle());
+    // clicking out of the window pauses instead of running on unseen
+    window.addEventListener('blur', () => { if (this.running && !this.over) this.setPaused(true); });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && this.running && !this.over) this.setPaused(true); });
     $('sandbox').addEventListener('click', () => this.begin('sandbox'));
+  }
+
+  setPaused(on) {
+    if (!this.running) on = false;
+    this.paused = on;
+    $('paused').style.display = on ? 'flex' : 'none';
+    this.keys = {};   // keys held when the window lost focus never get their keyup
+  }
+  toggleFullscreen() {
+    if (window.bleedoutWindow) window.bleedoutWindow.toggleFullscreen().then(() => setTimeout(() => this.resize(), 50));
+    else if (document.fullscreenElement) document.exitFullscreen?.();
+    else document.documentElement.requestFullscreen?.().catch(() => {});
+  }
+  quitToTitle() {
+    this.setPaused(false);
+    this.over = false;
+    $('gameover').style.display = 'none';
+    this.running = false;
+    this.reset();
+    $('title').style.display = 'flex';
   }
 
   begin(mode) {
@@ -133,8 +171,9 @@ class Game {
     if (k === 'r' && (this.over || this.mode === 'sandbox')) { this.reset(); this.announce(this.mode === 'sandbox' ? 'EXPERIMENTAL' : `WAVE ${this.wave}`); return; }
     if (k === 'l') { this.toggleView('laser'); return; }
     if (k === 'k') { this.toggleView('reticle'); return; }
+    if (k === 'j') { this.toggleView('shake'); return; }
     if (k === 'm') { if (this.music.pos < 0) this.music.play(0); else this.music.next(); return; }
-    if (k === 'escape' || k === 'p') { this.paused = !this.paused; $('paused').style.display = this.paused ? 'flex' : 'none'; return; }
+    if (k === 'escape' || k === 'p') { this.setPaused(!this.paused); return; }
     if (this.mode === 'sandbox') {
       if (k === 'n') { this.spawnRandomEnemy(); return; }
     }
@@ -229,8 +268,8 @@ class Game {
       const w = WEAPONS[pickupLoadout(this.wave)];
       const mesh = makeWeaponMesh(w); this.scene.add(mesh);
       const pr = new Prop(this, w, mesh, new THREE.Vector3(s.x - w.len / 2, s.y + 0.08, rand(-0.3, 0.3)), new THREE.Vector3(1, 0, 0));
-      const mk = new THREE.Mesh(this.markerGeo || (this.markerGeo = new THREE.ConeGeometry(0.07, 0.15, 4).rotateX(Math.PI)), new THREE.MeshBasicMaterial({ color: 0xd4a017 }));
-      this.scene.add(mk); pr.marker = mk;
+      // map pickups hover and turn like medkits until something knocks them out of the air
+      pr.float = { x: s.x, y: s.y, z: pr.a.p.z, t: Math.random() * 6 };
       this.addProp(pr);
     }
     // and a medkit or two
@@ -285,7 +324,7 @@ class Game {
     this.characters = [pl]; this.brains = [];
     for (const l of this.loose) this.scene.remove(l.obj);
     this.loose = [];
-    for (const pr of this.props) { this.scene.remove(pr.mesh); if (pr.marker) this.scene.remove(pr.marker); }
+    for (const pr of this.props) this.scene.remove(pr.mesh);
     this.props = [];
     this.clearMedkits();
     this.fx.reset(); this.grab = null;
@@ -514,10 +553,15 @@ class Game {
       default: return;
     }
     // recoil kicks the arm and rocks the body a little
-    k *= steady;
-    c.particles[P.RHA].addVel(-dir.x * k, -dir.y * k + 1.2 * k, 0);
-    c.particles[P.REL].addVel(-dir.x * k * 0.4, 0.4 * k, 0);
-    if (c.isPlayer) this.shake = Math.min(0.6, this.shake + w.shake * steady);
+    // (the player's is big and punchy: the gun snaps up and back, the shoulders take it, the camera jolts)
+    k *= steady * (c.isPlayer ? 2.1 : 1);
+    c.particles[P.RHA].addVel(-dir.x * k, -dir.y * k + 1.5 * k, 0);
+    c.particles[P.REL].addVel(-dir.x * k * 0.5, 0.5 * k, 0);
+    if (c.isPlayer) {
+      for (const i of [P.RSH, P.NECK, P.HEAD]) c.particles[i].addVel(-dir.x * k * 0.12, 0.04 * k, 0);
+      this.shake = Math.min(0.8, this.shake + w.shake * 1.6 * steady);
+      this.camPunch.x -= dir.x * 0.05 * k; this.camPunch.y += (0.03 - dir.y * 0.05) * k;
+    }
   }
 
   // timed things that ride on characters: M16 bursts, a bomb's countdown
@@ -588,9 +632,22 @@ class Game {
     this.updateWeaponHud();
   }
 
+  // a hovering pickup: hold its two points level at a bobbing height, spin is added after sync
+  floatProp(pr, real) {
+    const f = pr.float;
+    // a blast or a hit moved it: drop it and let physics have it
+    if (pr.stuck || pr.a.p.distanceTo(pr.a.o) > 0.05 || pr.b.p.distanceTo(pr.b.o) > 0.05) { pr.float = null; return; }
+    f.t += real;
+    const y = f.y + 0.3 + Math.sin(f.t * 2.6) * 0.05, h = pr.len / 2;
+    pr.a.p.set(f.x - h, y, f.z); pr.b.p.set(f.x + h, y, f.z);
+    pr.a.o.copy(pr.a.p); pr.b.o.copy(pr.b.p);
+    // spin about the middle of the weapon, not the grip
+    pr._spinC = (pr._spinC || new THREE.Vector3()).set(f.x, y, f.z);
+  }
+
   addProp(p) {
     this.props.push(p);
-    if (this.props.length > 40) { const i = this.props.findIndex(o => !o.marker); const old = this.props.splice(i < 0 ? 0 : i, 1)[0]; this.scene.remove(old.mesh); if (old.marker) this.scene.remove(old.marker); }
+    if (this.props.length > 40) { const i = this.props.findIndex(o => !o.float); const old = this.props.splice(i < 0 ? 0 : i, 1)[0]; this.scene.remove(old.mesh); }
   }
 
   // pick up the nearest loose weapon (on the floor, stuck in a wall, or stuck in a body)
@@ -611,7 +668,6 @@ class Game {
     best.release();
     this.props.splice(this.props.indexOf(best), 1);
     this.scene.remove(best.mesh);
-    if (best.marker) this.scene.remove(best.marker);
     const key = pickupKey(best.weapon);
     let i = this.inventory.indexOf(key);
     if (i < 0) { this.inventory.push(key); i = this.inventory.length - 1; }
@@ -669,11 +725,14 @@ class Game {
     this.view[key] = !this.view[key];
     localStorage.setItem('bleedout.view', JSON.stringify(this.view));
     this.renderView();
-    if (this.running) this.msg(`${key === 'laser' ? 'LASER' : 'RETICLE'} ${this.view[key] ? 'ON' : 'OFF'}`);
+    if (this.running) this.msg(`${{ laser: 'LASER', reticle: 'AIM DOT', shake: 'SCREEN SHAKE' }[key]} ${this.view[key] ? 'ON' : 'OFF'}`);
   }
   renderView() {
     $('viewlaser').textContent = `LASER: ${this.view.laser ? 'ON' : 'OFF'}`;
-    $('viewreticle').textContent = `RETICLE: ${this.view.reticle ? 'ON' : 'OFF'}`;
+    $('viewreticle').textContent = `AIM DOT: ${this.view.reticle ? 'ON' : 'OFF'}`;
+    $('viewshake').textContent = `SHAKE: ${this.view.shake ? 'ON' : 'OFF'}`;
+    $('dotsizeval').textContent = `${this.view.dot}px`;
+    const d = $('dot'); d.style.width = d.style.height = `${this.view.dot}px`;
   }
   onCombat() { this.lastCombat = performance.now() / 1000; }
   msg(text) {
@@ -781,10 +840,22 @@ class Game {
       this.acc -= H; steps++;
     }
     if (steps === 5) this.acc = 0;
+    // a blown-up simulation (NaN) would poison the camera and every draw: drop that body instead
+    if (steps) for (const c of [...chars]) {
+      if (!c.broken()) continue;
+      console.warn('physics blew up for', c.isPlayer ? 'the player' : 'an NPC', '- recovering');
+      if (c === this.player) { const s = this.lastGood || this.env.start; c.rebuild(s.x, s.y ?? 0, 0.15); }
+      else { if (this.grab?.char === c) this.grab = null; c.dispose(); this.characters.splice(this.characters.indexOf(c), 1); this.brains = this.brains.filter(b => b.c !== c && b.char !== c && b.body !== c); }
+    }
+    const pl = this.player;
+    if (pl && pl.alive && pl.standing && !pl.airborne) (this.lastGood || (this.lastGood = { x: 0, y: 0 })).x = pl.root.x, this.lastGood.y = pl.rootY;
   }
 
   frame(now) {
     requestAnimationFrame((t) => this.frame(t));
+    // fullscreen / monitor switches don't always fire 'resize' (ultrawide alt+enter): check every frame
+    if (this._size !== `${window.innerWidth}x${window.innerHeight}@${window.devicePixelRatio}`) this.resize();
+    if (this.contextLost) return;
     const real = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
     $('music').style.display = !this.running || this.paused || $('gameover').style.display === 'flex' ? 'block' : 'none';
@@ -865,8 +936,13 @@ class Game {
     const pl = this.player;
     for (const c of this.characters) c.sync();
     for (const pr of this.props) {
+      if (pr.float) this.floatProp(pr, real);
       pr.sync();
-      if (pr.marker) { pr.marker.position.copy(pr.a.p).lerp(pr.b.p, 0.5); pr.marker.position.y += 0.42 + Math.sin(performance.now() * 0.004) * 0.06; pr.marker.rotation.y += real * 2; }
+      if (pr.float) {
+        _qf.setFromAxisAngle(_up, pr.float.t * 1.6);
+        pr.mesh.quaternion.premultiply(_qf);
+        pr.mesh.position.sub(pr._spinC).applyQuaternion(_qf).add(pr._spinC);
+      }
     }
     for (const l of this.env.lamps) if (l.flick) l.l.intensity = l.base * (Math.random() < 0.03 ? 0.2 : 1);
     // camera: side-on, follows the player and leads toward the cursor
@@ -874,24 +950,43 @@ class Game {
     const foc = pl.focus || 0;
     const lead = this.camFollow ? 0 : THREE.MathUtils.clamp((pl.aimPoint.x - focus.x) * (0.25 + 0.12 * foc), -2.5 - foc, 2.5 + foc);
     const lim = this.env.hx - 5;
-    const camY = THREE.MathUtils.clamp(Math.max(pl.rootY, focus.y - 0.9) + 1.35, 1.35, Math.max(1.35, this.env.height - 2.6));
+    // and up/down toward the cursor the same way, a little less (the view is wider than tall)
+    const baseY = Math.max(pl.rootY, focus.y - 0.9) + 1.35;
+    const leadY = this.camFollow ? 0 : THREE.MathUtils.clamp((pl.aimPoint.y - focus.y) * (0.3 + 0.12 * foc), -2 - foc * 0.6, 2 + foc * 0.6);
+    const camY = THREE.MathUtils.clamp(baseY + leadY, 0.9, Math.max(1.35, this.env.height - 1.6));
     _v2.set(THREE.MathUtils.clamp(focus.x + lead, -lim, lim), camY, 0);
-    this.camTarget.lerp(_v2, Math.min(1, real * 5));
+    if (Number.isFinite(_v2.x + _v2.y)) this.camTarget.lerp(_v2, Math.min(1, real * 5));
+    if (!Number.isFinite(this.camTarget.x + this.camTarget.y + this.camTarget.z)) this.camTarget.set(0, 1.35, 0);
+    if (!Number.isFinite(this.camPunch.x + this.camPunch.y + this.camPunchV.x + this.camPunchV.y)) { this.camPunch.set(0, 0, 0); this.camPunchV.set(0, 0, 0); }
     const zoom = this.zoom * (this.over ? 0.75 : 1) * (1 - 0.2 * foc);
     this.camera.position.copy(this.camTarget).add(_v.set(0, 1.1 * zoom, 9.5 * zoom));
-    if (this.shake > 0) {
+    // recoil jolt: a stiff, quickly damped spring back to rest
+    for (let n = Math.min(8, Math.ceil(real / 0.008)), i = 0, h = real / Math.max(1, n); i < n; i++) {
+      this.camPunchV.addScaledVector(this.camPunch, -420 * h).multiplyScalar(Math.max(0, 1 - 24 * h));
+      this.camPunch.addScaledVector(this.camPunchV, h);
+    }
+    if (this.view.shake) { this.camera.position.x += this.camPunch.x; this.camera.position.y += this.camPunch.y; }
+    if (this.shake > 0 && this.view.shake) {
       this.camera.position.x += (Math.random() - 0.5) * this.shake * 0.4;
       this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.4;
-      this.shake = Math.max(0, this.shake - real * 2.5);
     }
+    this.shake = Math.max(0, this.shake - real * 2.5);
     this.camera.lookAt(this.camTarget);
     // laser sight
     if (pl.alive && pl.hasGun && pl.state === 'active' && !pl.weapon.melee) {
       const pos = this.laser.geometry.attributes.position;
       const m = pl.muzzle(_v, _dir);
       pos.setXYZ(0, m.x, m.y, m.z); pos.setXYZ(1, pl.aimPoint.x, pl.aimPoint.y, m.z); pos.needsUpdate = true;
-      this.laser.visible = this.view.laser; this.aimDot.visible = this.view.reticle; this.aimDot.position.set(pl.aimPoint.x, pl.aimPoint.y, m.z);
-    } else { this.laser.visible = false; this.aimDot.visible = pl.alive && this.view.reticle; this.aimDot.position.copy(pl.aimPoint); }
+      this.laser.visible = this.view.laser; this.aimDot.visible = this.view.laser; this.aimDot.position.set(pl.aimPoint.x, pl.aimPoint.y, m.z);
+    } else { this.laser.visible = false; this.aimDot.visible = false; }
+    // the aim dot: a plain dot on the cursor (the system cursor is hidden while playing)
+    {
+      const ingame = this.running && !this.paused && !this.over;
+      document.body.classList.toggle('ingame', ingame);
+      const d = $('dot');
+      d.style.display = ingame && this.view.reticle && pl.alive ? 'block' : 'none';
+      d.style.left = `${this.mousePx.x}px`; d.style.top = `${this.mousePx.y}px`;
+    }
     this.renderer.render(this.scene, this.camera);
     this.hud(real);
   }

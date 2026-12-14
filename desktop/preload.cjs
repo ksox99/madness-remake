@@ -4,3 +4,7 @@ contextBridge.exposeInMainWorld('bleedoutMusic', {
   pick: () => ipcRenderer.invoke('music:pick'),
   scan: () => ipcRenderer.invoke('music:scan'),
 });
+// window controls for the pause menu
+contextBridge.exposeInMainWorld('bleedoutWindow', {
+  toggleFullscreen: () => ipcRenderer.invoke('win:fullscreen'),
+});

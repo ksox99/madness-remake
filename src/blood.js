@@ -138,7 +138,7 @@ export class BloodSystem {
       vertexShader: `
         attribute float psize; uniform float scale; varying float vS;
         void main(){ vec4 mv = modelViewMatrix*vec4(position,1.0); vS = psize;
-          gl_PointSize = psize>0.0 ? max(1.5, psize*scale/ -mv.z) : 0.0; gl_Position = projectionMatrix*mv; }`,
+          gl_PointSize = psize>0.0 ? clamp(psize*scale/ max(-mv.z, 1.0), 1.5, 96.0) : 0.0; gl_Position = projectionMatrix*mv; if (mv.z > -1.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
       fragmentShader: `
         varying float vS;
         void main(){ vec2 c = gl_PointCoord-0.5; float d = dot(c,c); if(d>0.25) discard;
