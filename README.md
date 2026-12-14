@@ -19,7 +19,8 @@ The GitHub Actions workflow `build-desktop` builds both when run by hand or on a
 - Falls hurt: land from more than about 3.7 m and you take damage, and a big drop knocks you down. To get down safely, hold F and walk off any ledge to rappel. On the rope, W climbs, S lets it run, Space plus a push away from the wall kicks off, and letting go of F drops you. Holding F just after jumping off a ledge also catches the rope. A tap of F kicks.
 
 **Weapons**
-- You face the way you move. The mouse drives your weapon hand independently: every weapon moves on a circle around you in the screen plane (forward, back, up, down, never toward or away from the camera). Reaching back behind you turns a gun upside down, the way an arm actually would. Click to fire.
+- You face the way you move. The mouse is your weapon hand: the hand goes straight to the cursor (as far as your arm reaches), whatever your body is doing. Let go mid-swing and the weapon flies the way you flung the mouse. The camera stays on you and doesn't drift toward the cursor. Enemies only open fire once they're on screen.
+- Every weapon moves on a circle around you in the screen plane (forward, back, up, down, never toward or away from the camera). Reaching back behind you turns a gun upside down, the way an arm actually would. Click to fire.
 - Swing the mouse to melee with anything, guns included. Faster swings hit harder. Blades sink in. While one's stuck, moving drags the victim; pull back along the blade to rip it out.
 - Hold right click to focus: both hands on the weapon, the camera tightens in, and aim and recoil steady (you move slower). Middle click toggles a two-handed grip for looks only.
 - G lets go of your weapon. Mid-swing, that's a throw. E picks up a weapon, or grabs and drags a body.

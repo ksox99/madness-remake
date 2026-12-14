@@ -53,7 +53,7 @@ class Game {
     this.camPunch = new THREE.Vector2(); this.camPunchV = new THREE.Vector2();   // recoil jolt (a stiff spring)
     this.acc = 0;
     this.camTarget = new THREE.Vector3();
-    this.zoom = 1.3;        // camera distance scale: further out, so the halls feel open
+    this.zoom = 0.78;       // camera distance scale: in tight on the fight
     this.messages = [];
     this.running = false; this.paused = false;
     this.mode = 'waves';
@@ -537,7 +537,14 @@ class Game {
   }
 
   // ------------------------------------------------------------ combat hooks
+  // is this character in view? (enemies hold their fire until you can see them)
+  onScreen(c, margin = 0.04) {
+    _v.copy(c.particles[P.NECK].p).project(this.camera);
+    return _v.z < 1 && Math.abs(_v.x) < 1 - margin && Math.abs(_v.y) < 1 - margin;
+  }
+
   fireWeapon(c) {
+    if (!c.isPlayer && !this.onScreen(c)) return;
     const w = c.weapon;
     if (!w || w.melee) return;
     this.onCombat();
@@ -971,11 +978,11 @@ class Game {
     // camera: side-on, follows the player and leads toward the cursor
     const focus = (this.camFollow || pl).pelvis;   // camFollow: a debug hook to watch someone else
     const foc = pl.focus || 0;
-    const lead = this.camFollow ? 0 : THREE.MathUtils.clamp((pl.aimPoint.x - focus.x) * (0.25 + 0.12 * foc), -2.5 - foc, 2.5 + foc);
+    const lead = 0;   // the camera stays on you: no leading toward the cursor
     const lim = this.env.hx - 5;
-    // and up/down toward the cursor the same way, a little less (the view is wider than tall)
+    // (no cursor lead either way: the camera just follows you)
     const baseY = Math.max(pl.rootY, focus.y - 0.9) + 1.35;
-    const leadY = this.camFollow ? 0 : THREE.MathUtils.clamp((pl.aimPoint.y - focus.y) * (0.3 + 0.12 * foc), -2 - foc * 0.6, 2 + foc * 0.6);
+    const leadY = 0;
     const camY = THREE.MathUtils.clamp(baseY + leadY, 0.9, Math.max(1.35, this.env.height - 1.6));
     _v2.set(THREE.MathUtils.clamp(focus.x + lead, -lim, lim), camY, 0);
     if (Number.isFinite(_v2.x + _v2.y)) this.camTarget.lerp(_v2, Math.min(1, real * 5));

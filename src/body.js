@@ -1052,7 +1052,10 @@ export class Character {
       // both hands on it: by choice (middle click), while focusing, or because it needs two
       const freeL = armOk(0) && !this.clutch && !(this.game.grab && this.game.grab.by === this);
       const both = freeL && (w.twoHanded || this.twoHand || foc > 0.3);
-      const to = _v2.subVectors(this.aimPoint, sh);
+      // the player's hand goes straight for the cursor, measured from where the shoulder really is
+      // (not where the pose wants it), so the body's sway doesn't drag the hand around
+      const shW = this.isPlayer ? p[P.RSH].p : sh;
+      const to = _v2.subVectors(this.aimPoint, shW);
       to.z = 0; // every weapon moves in the screen plane only: a full circle around the body, never toward/away from the camera
       const dist = Math.max(1e-3, to.length());
       const a = to.multiplyScalar(1 / dist).clone();
@@ -1067,7 +1070,7 @@ export class Character {
         // heavy things lag behind the hand (an urinal or axe swings slower than a knife)
         // a two-handed grip carries the weight better
         const wf = clamp(1.25 - 0.32 * w.weight * (both ? 0.6 : 1), 0.42, 1.1) * kf;
-        ks.push([P.RHA, (this.isPlayer ? 0.5 : 0.45) * wf], [P.REL, 0.2 * wf]);
+        ks.push([P.RHA, this.isPlayer ? 0.6 * clamp(wf, 0.75, 1) : 0.45 * wf], [P.REL, 0.2 * wf]);
         if (both) {
           // off hand lower on the handle (fists: a guard beside the lead hand)
           p[P.LHA].t.copy(p[P.RHA].t).addScaledVector(a, w.invisible ? -0.04 * sc : -0.1 * sc).addScaledVector(left, 0.04 * sc);
@@ -1088,7 +1091,27 @@ export class Character {
           ks.push([P.LHA, 0.32], [P.LEL, 0.12]);
         }
         const wf = clamp(1.2 - 0.2 * w.weight * (both ? 0.7 : 1), 0.7, 1) * kf;
-        ks.push([P.RHA, 0.4 * wf], [P.REL, 0.16 * wf]);
+        ks.push([P.RHA, this.isPlayer ? 0.6 : 0.4 * wf], [P.REL, 0.16 * wf]);
+      }
+      if (this.isPlayer) {
+        // the hand target in the world: the cursor, clamped to arm's reach from the real shoulder.
+        // It's pulled there directly (not relative to the shoulder): the mouse is the hand.
+        const off = _v.subVectors(p[P.RHA].t, sh);
+        const hw = this.handGoal || (this.handGoal = new THREE.Vector3());
+        hw.copy(shW).add(off);
+        const lOff = both ? _v3.subVectors(p[P.LHA].t, p[P.RHA].t) : null;
+        p[P.RHA].t.copy(hw);
+        if (lOff) p[P.LHA].t.copy(hw).add(lOff);
+        this.handAbs = true; this.offAbs = !!lOff;
+        // how fast the hand target (and the weapon's tip) is moving: a throw takes this velocity
+        const tip = _v3.copy(hw).addScaledVector(a, w.len || 0.4);
+        const gv = this.handGoalVel || (this.handGoalVel = new THREE.Vector3()), tv = this.tipGoalVel || (this.tipGoalVel = new THREE.Vector3());
+        if (this.handGoalPrev && dt > 0) {
+          const s = 1 - Math.exp(-dt / 0.035);
+          gv.lerp(_v.subVectors(hw, this.handGoalPrev).multiplyScalar(1 / dt), s);
+          tv.lerp(_v.subVectors(tip, this.tipGoalPrev).multiplyScalar(1 / dt), s);
+          this.handGoalPrev.copy(hw); this.tipGoalPrev.copy(tip);
+        } else { this.handGoalPrev = hw.clone(); this.tipGoalPrev = tip.clone(); gv.set(0, 0, 0); tv.set(0, 0, 0); }
       }
     } else hang(1);
 
@@ -1105,6 +1128,13 @@ export class Character {
       else hang(0);
     }
     this.armTargetsK = ks;
+    // which hands are pulled straight to a world target this frame (see substep)
+    if (this.isPlayer) {
+      const pa = this.parA || (this.parA = PAR_ACTIVE.slice());
+      pa[P.RHA] = this.handAbs ? -1 : PAR_ACTIVE[P.RHA];
+      pa[P.LHA] = this.offAbs ? -1 : PAR_ACTIVE[P.LHA];
+      this.handAbs = this.offAbs = false;
+    }
   }
 
   applyKickPose(dt) {
@@ -1266,7 +1296,7 @@ export class Character {
     // a staggered body is loose: less damping, so it sways and wobbles
     // (tased: the seized pose holds with little damping, so it judders and topples freely as one piece)
     const loose = this.shockT > 0 ? 0.06 : standing ? (this.stumble ? 0.45 : 0.75) : 0.6;
-    applyMuscles(p, tone, standing ? PAR_ACTIVE : PAR_LIMP, standing, loose);
+    applyMuscles(p, tone, standing ? (this.parA || PAR_ACTIVE) : PAR_LIMP, standing, loose);
     integrate(p, 0.997);
     if (this.crawlPush.lengthSq() > 0) {
       for (const i of [P.NECK, P.LSH, P.RSH, P.PELV]) { p[i].p.addScaledVector(this.crawlPush, H); p[i].o.addScaledVector(this.crawlPush, H); }
@@ -1555,8 +1585,10 @@ export class Character {
     const stuck = this.embed;
     this.embed = null;
     this.hasGun = false;
-    const gripV = ha.vel(new THREE.Vector3());
-    const tipV = this.tipVel.clone();
+    // the player's throw goes the way the mouse flung the hand (the physics hand is too noisy to trust)
+    const mouse = this.isPlayer && this.handGoalVel && this.parA && this.parA[P.RHA] === -1;
+    const gripV = mouse ? this.handGoalVel.clone() : ha.vel(new THREE.Vector3());
+    const tipV = mouse ? this.tipGoalVel.clone() : this.tipVel.clone();
     const boost = this.isPlayer ? 1.35 : 1;
     gripV.z = 0; tipV.z = 0; // thrown things stay in the lane
     const prop = new Prop(this.game, this.weapon, this.gunMesh, ha.p, this.gunDir, gripV.multiplyScalar(boost), tipV.multiplyScalar(boost), this);
