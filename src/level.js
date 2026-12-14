@@ -1,5 +1,8 @@
-// The stage: a long concrete hall seen from the side. Gameplay happens in a lane around z=0;
-// the back wall catches blood, background props give depth.
+// Stages, seen from the side. Gameplay happens in a lane around z=0; the back wall catches blood.
+// buildLevel(scene) is the flat hall used by experimental mode. generateLevel(scene, wave) makes a
+// random multi-tier map for wave mode: catwalks (jump up through them, stand on top), crates to vault,
+// tall blocks to mantle, high perches you'll want to rappel down from, plus spots for enemies and
+// weapon pickups. Every level lives in one group so it can be swapped out whole.
 import * as THREE from 'three';
 import { Env } from './physics.js';
 
@@ -28,84 +31,204 @@ function concreteTexture(size, base, lines, seams = 0) {
   t.anisotropy = 8;
   return t;
 }
+function grateTexture() {
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#3a3e42'; ctx.fillRect(0, 0, 64, 64);
+  ctx.strokeStyle = '#25282b'; ctx.lineWidth = 3;
+  for (let i = 0; i <= 64; i += 8) { ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 64); ctx.stroke(); }
+  ctx.strokeStyle = '#4a4f54'; ctx.lineWidth = 1;
+  for (let i = 4; i <= 64; i += 8) { ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(64, i); ctx.stroke(); }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+  return t;
+}
+
+// the shell every stage shares: floor, back wall, end walls, beams, doors, lights
+function shell(group, hx, hz, height, lampStep) {
+  group.add(new THREE.Object3D());
+  const ft = concreteTexture(256, '#5a5e61', true);
+  ft.repeat.set(hx * 2 / 2.5, hz * 2 / 2.5);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(hx * 2 + 4, hz * 2), new THREE.MeshStandardMaterial({ map: ft, roughness: 0.9 }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
+  group.add(floor);
+  const lip = new THREE.Mesh(new THREE.BoxGeometry(hx * 2 + 4, 0.6, 1.2), new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 1 }));
+  lip.position.set(0, -0.3, hz + 0.6); group.add(lip);
+  const wt = concreteTexture(256, '#454c53', false, 6);
+  wt.repeat.set(hx * 2 / 4, height / 4);
+  const wallMat = new THREE.MeshStandardMaterial({ map: wt, roughness: 0.95 });
+  const back = new THREE.Mesh(new THREE.BoxGeometry(hx * 2 + 1, height, 0.5), wallMat);
+  back.position.set(0, height / 2, -hz - 0.25); back.receiveShadow = true; group.add(back);
+  const endT = wt.clone(); endT.repeat.set(1, height / 5);
+  for (const sx of [-1, 1]) {
+    const e = new THREE.Mesh(new THREE.BoxGeometry(0.5, height, hz * 2 + 1), new THREE.MeshStandardMaterial({ map: endT, roughness: 0.95 }));
+    e.position.set(sx * (hx + 0.25), height / 2, 0); e.receiveShadow = true; group.add(e);
+  }
+  const beamMat = new THREE.MeshStandardMaterial({ color: 0x23262a, roughness: 0.8 });
+  for (let x = -hx; x <= hx; x += 6) {
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.5, hz * 2 + 0.5), beamMat);
+    b.position.set(x, height - 0.25, 0); group.add(b);
+  }
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(hx * 2, 0.22, 0.02), new THREE.MeshStandardMaterial({ color: 0x6b5a2a, roughness: 0.8 }));
+  stripe.position.set(0, 0.11, -hz + 0.01); group.add(stripe);
+  const doorMat = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.6, metalness: 0.4 });
+  for (const sx of [-1, 1]) {
+    const d = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.6, 1.6), doorMat);
+    d.position.set(sx * (hx - 0.04), 1.3, -0.6); group.add(d);
+  }
+  group.add(new THREE.HemisphereLight(0x9fb2cc, 0x2a221c, 1.1));
+  const key = new THREE.DirectionalLight(0xdfe8ff, 1.7);
+  key.position.set(-6, 14 + height - 5, 12);
+  key.castShadow = true;
+  key.shadow.mapSize.set(4096, 1024);
+  const sc = key.shadow.camera; sc.left = -hx - 2; sc.right = hx + 2; sc.top = height + 3; sc.bottom = -8; sc.near = 1; sc.far = 60;
+  sc.updateProjectionMatrix();
+  key.shadow.bias = -0.0005; key.shadow.normalBias = 0.02;
+  key.target.position.set(0, 0, 0);
+  group.add(key); group.add(key.target);
+  const lamps = [];
+  for (let x = -hx + lampStep / 2; x <= hx; x += lampStep) {
+    const l = new THREE.PointLight(0xffb26b, 14, 12 + height - 5, 1.6);
+    l.position.set(x, height - 0.8, 0.5);
+    group.add(l);
+    const fix = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 0.3), new THREE.MeshBasicMaterial({ color: 0xffe0b0 }));
+    fix.position.set(x, height - 0.35, 0.5); group.add(fix);
+    lamps.push({ l, base: 14, flick: Math.random() < 0.4 });
+  }
+  return { wt, lamps };
+}
+
+function boxAdder(group, boxes) {
+  return (cx, cz, w, h, d, mat, y0 = 0, flags = {}) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(cx, y0 + h / 2, cz); m.castShadow = true; m.receiveShadow = true; group.add(m);
+    const b = { min: new THREE.Vector3(cx - w / 2, y0, cz - d / 2), max: new THREE.Vector3(cx + w / 2, y0 + h, cz + d / 2), ...flags };
+    boxes.push(b);
+    return b;
+  };
+}
 
 export function buildLevel(scene) {
   const hx = 28, hz = 2.2, height = 5;
   scene.background = new THREE.Color(0x0b0c0f);
   scene.fog = new THREE.Fog(0x0b0c0f, 18, 40);
-
-  const ft = concreteTexture(256, '#5a5e61', true);
-  ft.repeat.set(hx * 2 / 2.5, hz * 2 / 2.5);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(hx * 2 + 4, hz * 2), new THREE.MeshStandardMaterial({ map: ft, roughness: 0.9 }));
-  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true;
-  scene.add(floor);
-  // a darker strip of floor in front so the lane edge reads
-  const lip = new THREE.Mesh(new THREE.BoxGeometry(hx * 2 + 4, 0.6, 1.2), new THREE.MeshStandardMaterial({ color: 0x1b1d20, roughness: 1 }));
-  lip.position.set(0, -0.3, hz + 0.6); scene.add(lip);
-
-  const wt = concreteTexture(256, '#454c53', false, 6);
-  wt.repeat.set(hx * 2 / 4, height / 4);
-  const wallMat = new THREE.MeshStandardMaterial({ map: wt, roughness: 0.95 });
-  const back = new THREE.Mesh(new THREE.BoxGeometry(hx * 2 + 1, height, 0.5), wallMat);
-  back.position.set(0, height / 2, -hz - 0.25); back.receiveShadow = true; scene.add(back);
-  const endT = wt.clone(); endT.repeat.set(1, 1);
-  for (const sx of [-1, 1]) {
-    const e = new THREE.Mesh(new THREE.BoxGeometry(0.5, height, hz * 2 + 1), new THREE.MeshStandardMaterial({ map: endT, roughness: 0.95 }));
-    e.position.set(sx * (hx + 0.25), height / 2, 0); e.receiveShadow = true; scene.add(e);
-  }
-  // ceiling beams for framing
-  const beamMat = new THREE.MeshStandardMaterial({ color: 0x23262a, roughness: 0.8 });
-  for (let x = -hx; x <= hx; x += 6) {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.5, hz * 2 + 0.5), beamMat);
-    b.position.set(x, height - 0.25, 0); scene.add(b);
-  }
-  // hazard stripe at the base of the back wall
-  const stripe = new THREE.Mesh(new THREE.BoxGeometry(hx * 2, 0.22, 0.02), new THREE.MeshStandardMaterial({ color: 0x6b5a2a, roughness: 0.8 }));
-  stripe.position.set(0, 0.11, -hz + 0.01); scene.add(stripe);
-  // doors at each end (where enemies come from)
-  const doorMat = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.6, metalness: 0.4 });
-  for (const sx of [-1, 1]) {
-    const d = new THREE.Mesh(new THREE.BoxGeometry(0.1, 2.6, 1.6), doorMat);
-    d.position.set(sx * (hx - 0.04), 1.3, -0.6); scene.add(d);
-  }
-
+  const group = new THREE.Group(); scene.add(group);
+  const { wt, lamps } = shell(group, hx, hz, height, 10.5);
   // background props, out of the lane but close enough to catch blood
   const boxes = [];
+  const add = boxAdder(group, boxes);
   const crateMat = new THREE.MeshStandardMaterial({ color: 0x6d6150, roughness: 0.85 });
   const pillarMat = new THREE.MeshStandardMaterial({ map: wt, color: 0x9aa3ab, roughness: 0.9 });
-  const add = (cx, cz, w, h, d, mat, y0 = 0) => {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    m.position.set(cx, y0 + h / 2, cz); m.castShadow = true; m.receiveShadow = true; scene.add(m);
-    boxes.push({ min: new THREE.Vector3(cx - w / 2, y0, cz - d / 2), max: new THREE.Vector3(cx + w / 2, y0 + h, cz + d / 2) });
-  };
   for (let x = -24; x <= 24; x += 12) add(x, -hz + 0.45, 0.9, height, 0.9, pillarMat);
   add(-17, -1.55, 1.2, 1.2, 1.1, crateMat);
   add(-15.8, -1.6, 1.0, 1.0, 1.0, crateMat);
   add(-16.6, -1.6, 0.9, 0.9, 0.9, crateMat, 1.2);
   add(5, -1.6, 1.3, 1.0, 1.0, crateMat);
   add(19, -1.55, 1.2, 1.6, 1.1, crateMat);
+  const env = new Env(hx, hz, height, boxes);
+  env.spawns = [new THREE.Vector3(-hx + 0.8, 0, -0.6), new THREE.Vector3(hx - 0.8, 0, -0.6)];
+  env.lamps = lamps; env.group = group;
+  env.spots = []; env.start = new THREE.Vector3(-4, 0, 0.15);
+  return env;
+}
 
-  scene.add(new THREE.HemisphereLight(0x9fb2cc, 0x2a221c, 1.1));
-  const key = new THREE.DirectionalLight(0xdfe8ff, 1.7);
-  key.position.set(-6, 14, 12);
-  key.castShadow = true;
-  key.shadow.mapSize.set(4096, 1024);
-  const sc = key.shadow.camera; sc.left = -hx - 2; sc.right = hx + 2; sc.top = 8; sc.bottom = -8; sc.near = 1; sc.far = 50;
-  key.shadow.bias = -0.0005; key.shadow.normalBias = 0.02;
-  key.target.position.set(0, 0, 0);
-  scene.add(key); scene.add(key.target);
-  const lamps = [];
-  for (let x = -21; x <= 21; x += 10.5) {
-    const l = new THREE.PointLight(0xffb26b, 14, 12, 1.6);
-    l.position.set(x, 4.2, 0.5);
-    scene.add(l);
-    const fix = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 0.3), new THREE.MeshBasicMaterial({ color: 0xffe0b0 }));
-    fix.position.set(x, 4.65, 0.5); scene.add(fix);
-    lamps.push({ l, base: 14, flick: Math.random() < 0.4 });
+// ------------------------------------------------------------------ random maps
+export function generateLevel(scene, wave = 1) {
+  const R = (a, b) => a + Math.random() * (b - a);
+  const hx = Math.round(R(30, 38 + Math.min(8, wave))), hz = 2.2, height = 8;
+  scene.background = new THREE.Color(0x0b0c0f);
+  scene.fog = new THREE.Fog(0x0b0c0f, 18, 44);
+  const group = new THREE.Group(); scene.add(group);
+  const { wt, lamps } = shell(group, hx, hz, height, 9);
+  const boxes = [];
+  const add = boxAdder(group, boxes);
+  const gt = grateTexture();
+  const deckMat = (len) => { const t = gt.clone(); t.repeat.set(len / 0.8, hz * 2 / 0.8); t.needsUpdate = true; return new THREE.MeshStandardMaterial({ map: t, roughness: 0.6, metalness: 0.55 }); };
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x8a6d1c, roughness: 0.6, metalness: 0.4 });
+  const postMat = new THREE.MeshStandardMaterial({ color: 0x2a2d31, roughness: 0.5, metalness: 0.6 });
+  const crateMats = [0x6d6150, 0x5d5a4c, 0x4f5a4a].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 }));
+  const blockMat = new THREE.MeshStandardMaterial({ map: wt, color: 0xb0b6bc, roughness: 0.92 });
+  const D = hz * 2; // features span the whole lane depth: in side view they're floors and walls
+
+  const spots = [];   // {x, y, z, w}: places to stand (enemies, pickups)
+  const catwalk = (x0, x1, y, hang = true) => {
+    const len = x1 - x0, cx = (x0 + x1) / 2;
+    const b = add(cx, 0, len, 0.22, D, deckMat(len), y - 0.22, { oneWay: true, full: true, deck: true });
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(len, 0.08, 0.06), trimMat); trim.position.set(cx, y - 0.04, hz - 0.03); group.add(trim);
+    // supports: posts at the back to the floor, or chains up to the beams
+    for (const px of [x0 + 0.2, x1 - 0.2]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, hang ? height - y : y - 0.22, 0.1), postMat);
+      post.position.set(px, hang ? (y + height) / 2 : (y - 0.22) / 2, -hz + 0.12); group.add(post);
+    }
+    spots.push({ x0: x0 + 0.5, x1: x1 - 0.5, y });
+    return b;
+  };
+  const block = (x0, x1, h, crate) => {
+    const w = x1 - x0, cx = (x0 + x1) / 2;
+    const b = add(cx, 0, w, h, D, crate ? crateMats[Math.floor(Math.random() * 3)] : blockMat, 0, { full: true, deck: true });
+    if (crate) for (let x = x0 + 0.6; x < x1 - 0.3; x += 1.2) { // plank seams so stacks read as crates
+      const s = new THREE.Mesh(new THREE.BoxGeometry(0.04, h, 0.02), postMat); s.position.set(x, h / 2, hz + 0.005); group.add(s);
+    }
+    spots.push({ x0: x0 + 0.3, x1: x1 - 0.3, y: h });
+    return b;
+  };
+
+  // walk the hall from the player's start to the far door, dropping features into it
+  let x = -hx + 7;
+  spots.push({ x0: -hx + 8, x1: hx - 2, y: 0, floor: true });
+  while (x < hx - 6) {
+    const r = Math.random();
+    if (r < 0.2) { // vaultable crate stack
+      const w = R(1.2, 2.4); block(x, x + w, R(0.75, 1.1), true); x += w + R(2, 4);
+    } else if (r < 0.36) { // tall block: jump & mantle onto it, maybe with a perch above
+      const w = R(1.8, 3.2), h = R(1.5, 1.9); block(x, x + w, h, false);
+      if (Math.random() < 0.5) catwalk(x - R(0.5, 1.5), x + w + R(0.5, 1.5), h + R(1.7, 2.0));
+      x += w + R(2.5, 4.5);
+    } else if (r < 0.7) { // catwalk, sometimes a second tier, sometimes a high perch
+      const len = R(3.5, 7.5), y = R(1.6, 2.0);
+      catwalk(x, x + len, y, Math.random() < 0.6);
+      if (Math.random() < 0.55) {
+        const l2 = R(3, 5.5), off = R(-1.5, len - 2), y2 = y + R(1.65, 1.95);
+        catwalk(x + off, x + off + l2, y2);
+        if (Math.random() < 0.35) { const l3 = R(2.5, 4), o3 = off + R(-1, l2 - 1.5); catwalk(x + o3, x + o3 + l3, y2 + R(1.6, 1.85)); }
+      }
+      x += len + R(2.5, 5);
+    } else if (r < 0.82) { // long high walkway with a step up to it
+      const len = R(7, 12), y = R(3.3, 3.7);
+      block(x, x + R(1.4, 2), R(1.6, 1.85), false);
+      catwalk(x + 1, x + 1 + len, y);
+      x += len + R(3, 5);
+    } else x += R(3, 6); // open floor
+  }
+  // background dressing
+  const pillarMat = new THREE.MeshStandardMaterial({ map: wt, color: 0x9aa3ab, roughness: 0.9 });
+  for (let px = -hx + 6; px <= hx - 6; px += R(9, 14)) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(0.9, height, 0.6), pillarMat); m.position.set(px, height / 2, -hz - 0.05); group.add(m);
   }
 
   const env = new Env(hx, hz, height, boxes);
   env.spawns = [new THREE.Vector3(-hx + 0.8, 0, -0.6), new THREE.Vector3(hx - 0.8, 0, -0.6)];
-  env.lamps = lamps;
+  env.lamps = lamps; env.group = group;
+  env.spots = spots;
+  env.start = new THREE.Vector3(-hx + 3, 0, 0.15);
+  // a random standing spot at least `minX` from the start; returns {x, y}
+  env.randomSpot = (minX = 8, tries = 30) => {
+    for (let i = 0; i < tries; i++) {
+      const s = spots[Math.floor(Math.random() * spots.length)];
+      if (s.x1 - s.x0 < 0.2) continue;
+      const sx = R(s.x0, s.x1);
+      if (sx < env.start.x + minX) continue;
+      // standing room: nothing solid in the way above the spot
+      if (boxes.some(b => !b.oneWay && sx > b.min.x && sx < b.max.x && b.min.y < s.y + 1.7 && b.max.y > s.y + 0.05)) continue;
+      // standing on the actual top surface here (not inside something taller)
+      if (Math.abs(env.groundAt(sx, 0, s.y + 0.05) - s.y) > 0.02) continue;
+      return { x: sx, y: s.y };
+    }
+    return { x: R(env.start.x + minX, hx - 2), y: 0 };
+  };
   return env;
+}
+
+export function disposeLevel(scene, env) {
+  scene.remove(env.group);
+  env.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
 }

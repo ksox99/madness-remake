@@ -93,6 +93,18 @@ export class Env {
     if (p.z < -lz) { p.z = -lz; pt.o.z += (p.z - pt.o.z) * 0.3; }
     for (const b of this.boxes) {
       if (p.x < b.min.x - r || p.x > b.max.x + r || p.y < b.min.y - r || p.y > b.max.y + r || p.z < b.min.z - r || p.z > b.max.z + r) continue;
+      if (b.oneWay) {
+        // catwalks: solid only from above, for things that were above the deck last step
+        if (pt.noOneWay || pt.o.y - r < b.max.y - 0.04 || p.x < b.min.x || p.x > b.max.x) continue;
+        if (p.y - r < b.max.y) {
+          p.y = b.max.y + r;
+          const f = pt.friction;
+          pt.o.x += (p.x - pt.o.x) * f; pt.o.z += (p.z - pt.o.z) * f;
+          if (pt.o.y > p.y) pt.o.y = p.y;
+          pt.grounded = true;
+        }
+        continue;
+      }
       const cx = Math.max(b.min.x, Math.min(p.x, b.max.x));
       const cy = Math.max(b.min.y, Math.min(p.y, b.max.y));
       const cz = Math.max(b.min.z, Math.min(p.z, b.max.z));
@@ -114,13 +126,47 @@ export class Env {
     }
   }
 
-  // 2D circle collision for character controllers (xz plane), mutates v (Vector3 with x,z)
-  collideCircle(v, r) {
+  // Height of the walkable surface under (x,z): the floor, a block top or a catwalk deck, whichever
+  // is highest without being above `maxY` (so you only land on things you're above).
+  groundAt(x, z, maxY = Infinity, skipOneWay = false, r = 0.12) {
+    let g = 0;
+    for (const b of this.boxes) {
+      if (b.max.y > maxY || b.max.y <= g || (skipOneWay && b.oneWay)) continue;
+      if (x < b.min.x - r || x > b.max.x + r || z < b.min.z || z > b.max.z) continue;
+      g = b.max.y;
+    }
+    return g;
+  }
+
+  // A ledge to grab: the nearest edge of a box top ahead of x (in direction dir = ±1), within
+  // `reach` horizontally, whose top lies between yLo and yHi. Returns {x: edge, top, box} or null.
+  ledgeAt(x, z, dir, yLo, yHi, reach = 0.5) {
+    let best = null;
+    for (const b of this.boxes) {
+      if (b.max.y < yLo || b.max.y > yHi || z < b.min.z || z > b.max.z) continue;
+      const edge = dir > 0 ? b.min.x : b.max.x;
+      const d = (edge - x) * dir;
+      if (d < -0.15 || d > reach) continue;
+      // room to stand up there?
+      const cx = edge + dir * 0.35;
+      if (this.boxes.some(o => o !== b && !o.oneWay && cx > o.min.x && cx < o.max.x && o.min.y < b.max.y + 1.6 && o.max.y > b.max.y + 0.05)) continue;
+      if (!best || d < best.d) best = { x: edge, top: b.max.y, box: b, d };
+    }
+    return best;
+  }
+
+  // 2D circle collision for character controllers (xz plane), mutates v (Vector3 with x,z).
+  // y0..y1 is the controller's body height: only solid boxes overlapping it block (catwalks never do).
+  collideCircle(v, r, y0 = 0, y1 = 1.8) {
     const lx = this.hx - r, lz = this.hz - r;
     v.x = Math.max(-lx, Math.min(lx, v.x));
     v.z = Math.max(-lz, Math.min(lz, v.z));
     for (const b of this.boxes) {
-      if (b.max.y < 0.5) continue;
+      if (b.oneWay || b.max.y < y0 + 0.4 || b.min.y > y1) continue;
+      if (b.full) { // spans the whole lane depth: a wall in side view, push out along x only
+        if (v.x > b.min.x - r && v.x < b.max.x + r) v.x = v.x < (b.min.x + b.max.x) / 2 ? b.min.x - r : b.max.x + r;
+        continue;
+      }
       const cx = Math.max(b.min.x, Math.min(v.x, b.max.x));
       const cz = Math.max(b.min.z, Math.min(v.z, b.max.z));
       const dx = v.x - cx, dz = v.z - cz, d2 = dx * dx + dz * dz;

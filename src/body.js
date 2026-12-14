@@ -121,7 +121,9 @@ export class Character {
     this.bandaging = 0;
     this.burn = 0; this.burnT = 0; this.charred = 0; this.burnSpreadT = 0; // on fire / charring
     this.shockT = 0;                                   // tased: locked up and convulsing
-    this.twoHand = false; this.focus = 0;              // two-handed grip toggle (cosmetic) / held focus (0..1)
+    this.twoHand = false; this.focus = 0;
+    this.airJumps = 1; this.peakY = 0; this.wallSide = 0; this.wallSliding = false; this.airLock = 0; this.dropT = 0;
+    this.mantle = null; this.rappel = null; this.rope = null; this.rappelWant = false; this.climbWant = false;              // two-handed grip toggle (cosmetic) / held focus (0..1)
     this.spin = 0; this.spinHeld = 0;                  // minigun barrels
     this.burstQ = 0; this.burstT = 0;                  // M16 3-round burst
     this.jetpack = null; this.jetThrust = false;       // worn jetpack (mesh) and thrust request
@@ -385,8 +387,18 @@ export class Character {
     for (const w of this.wounds) if (w.mesh) scene.remove(w.mesh);
     if (this.gunMesh) scene.remove(this.gunMesh);
     if (this.jetpack) scene.remove(this.jetpack);
+    if (this.rope) scene.remove(this.rope);
     this.embed = null;
     this.removed = true;
+  }
+
+  // move the whole character (body, controller) to stand at (x, y)
+  teleport(x, y, z = this.root.z) {
+    const dx = x - this.root.x, dy = y - this.rootY, dz = z - this.root.z;
+    for (const pt of this.particles) { pt.p.x += dx; pt.p.y += dy; pt.p.z += dz; pt.o.copy(pt.p); }
+    this.root.set(x, 0, z); this.rootPrev.copy(this.root); this.rootY = y; this.rootVel.set(0, 0, 0);
+    this.airborne = false; this.vy = 0; this.mantle = null; if (this.rappel) this.endRappel();
+    this.prevTip = null;
   }
 
   // ------------------------------------------------------------------ frames
@@ -418,7 +430,8 @@ export class Character {
     if (this.removed) return;
     this.stateTime += dt;
     this.updatePhysiology(dt);
-    for (const pt of this.particles) pt.k = 0;
+    const drop = this.dropT > 0;
+    for (const pt of this.particles) { pt.k = 0; pt.noOneWay = drop; }
     this.crawlPush.set(0, 0, 0);
     switch (this.state) {
       case 'active': this.updateActive(dt); break;
@@ -531,7 +544,7 @@ export class Character {
 
   fall(dir, why) {
     if (!this.standing) return;
-    this.rootY = 0; this.vy = 0; this.airborne = false;
+    this.vy = 0; this.airborne = false; this.mantle = null; this.wallSliding = false; if (this.rappel) this.endRappel();
     this.fallDir.set(dir.x, 0, dir.z);
     if (this.fallDir.lengthSq() < 1e-4) this.fallDir.set(Math.sin(this.heading), 0, Math.cos(this.heading));
     this.fallDir.normalize();
@@ -545,47 +558,217 @@ export class Character {
 
   // ---------------- active: locomotion, gait, aiming, balance ----------------
   updateActive(dt) {
+    const env = this.game.env, sc = this.sc;
     const legPenalty = (this.legOut[0] || this.legOut[1]) ? 0.3 : 1 - 0.5 * (1 - clamp(Math.min(this.health.lleg, this.health.rleg) / (70 * this.style.hp), 0, 1));
     const spd = this.speed * legPenalty * (0.6 + 0.4 * this.bloodFactor()) * (this.bandaging > 0 ? 0.25 : 1);
-    _v.copy(this.moveIntent).multiplyScalar(spd);
-    this.rootVel.lerp(_v, Math.min(1, dt * 9));
-    this.root.addScaledVector(this.rootVel, dt);
-    this.root.z += (this.laneZ - this.root.z) * Math.min(1, dt * 2.5);
-    this.game.env.collideCircle(this.root, 0.28 * this.sc);
+    if (this.dropT > 0) this.dropT -= dt;
+    if (this.airLock > 0) this.airLock -= dt;
     // turn toward wanted heading
     let dh = this.wantHeading - this.heading;
     dh = Math.atan2(Math.sin(dh), Math.cos(dh));
     this.heading += dh * Math.min(1, dt * 10);
-    // jumping: the controller flies ballistically and the muscles carry the body with it
+    if (this.mantle) { this.updateMantle(dt); return; }
+
+    // horizontal: full control on the ground, less in the air (none right after a wall jump)
+    _v.copy(this.moveIntent).multiplyScalar(spd);
+    const ctl = !this.airborne ? 9 : this.airLock > 0 ? 0.5 : 4;
+    this.rootVel.lerp(_v, Math.min(1, dt * ctl));
+    const prevX = this.root.x;
+    if (!this.rappel) this.root.addScaledVector(this.rootVel, dt);
+    this.root.z += (this.laneZ - this.root.z) * Math.min(1, dt * 2.5);
+    const bx = this.root.x;
+    env.collideCircle(this.root, 0.28 * sc, this.rootY, this.rootY + 1.7 * sc);
+    this.wallSide = Math.abs(this.root.x - bx) > 1e-5 ? Math.sign(bx - this.root.x) : 0;
+    if (this.wallSide && Math.sign(this.rootVel.x) === this.wallSide) this.rootVel.x = 0;
+
+    // what's underfoot
+    if (!this.airborne) {
+      const g = env.groundAt(this.root.x, this.root.z, this.rootY + 0.45, this.dropT > 0);
+      if (g < this.rootY - 0.12) {
+        // walked off an edge: holding F drops a rope from it, otherwise you fall
+        if (this.rappelWant && !this.legOut[0] && !this.legOut[1]) this.startRappel(prevX);
+        else { this.airborne = true; this.vy = 0; this.airJumps = 1; this.peakY = this.rootY; }
+      } else this.rootY += (g - this.rootY) * Math.min(1, dt * 14);
+      // pushing into a waist-high block: vault it
+      const dir = Math.sign(this.moveIntent.x);
+      if (!this.airborne && dir && this.state === 'active' && this.landT <= 0) {
+        const ledge = env.ledgeAt(this.root.x, this.root.z, dir, this.rootY + 0.35, this.rootY + 1.25, 0.75);
+        if (ledge) this.startMantle(ledge, dir);
+      }
+    }
     if (this.jetpack && this.jetThrust && !this.legOut[0] && !this.legOut[1]) {
       // jetpack: thrust lifts the controller, and the body with it
-      if (!this.airborne) { this.airborne = true; this.vy = Math.max(this.vy, 0.5); this.landT = 0; }
+      if (this.rappel) this.endRappel();
+      if (!this.airborne) { this.airborne = true; this.vy = Math.max(this.vy, 0.5); this.landT = 0; this.airJumps = 1; }
       this.vy = Math.min(4.2, this.vy + 22 * dt);
+      this.peakY = this.rootY;
       for (const pt of this.particles) if (!pt.detached) pt.addVel(0, 9.81 * dt * 0.7, 0);
       this.jetFx(dt);
     }
-    if (this.airborne) {
+    if (this.rappel) this.updateRappel(dt);
+    else if (this.airborne) {
+      const prevY = this.rootY;
       this.vy -= (this.fastFall ? 26 : 9.81) * dt;
-      if (this.rootY > this.game.env.height - 2.1 && this.vy > 0) this.vy *= 0.5;
-      this.rootY += this.vy * dt;
-      if (this.rootY <= 0 && this.vy < 0) {
-        this.rootY = 0; this.airborne = false; this.landT = 0.18 + Math.min(0.2, -this.vy * 0.03);
-        this.game.audio.play('thud', 0.25, this.root);
+      // sliding down a wall you're pressing into: friction caps the fall speed
+      const into = this.wallSide && Math.sign(this.moveIntent.x) === this.wallSide;
+      this.wallSliding = into && this.vy < -1.4;
+      if (this.wallSliding) {
+        this.vy = Math.max(this.vy, -2.2);
+        this.peakY = Math.min(this.peakY, this.rootY + 0.5);
+        if (Math.random() < dt * 14) this.game.fx?.smokeAt(_v.set(this.root.x + this.wallSide * 0.3, this.rootY + 0.9, this.root.z), _v2.set(0, 0.4, 0), 0.6, 0.12, 0.55);
       }
+      if (this.rootY > env.height - 2.0 && this.vy > 0) this.vy = 0;
+      this.rootY += this.vy * dt;
+      this.peakY = Math.max(this.peakY ?? this.rootY, this.rootY);
+      // catch a ledge on the way: mantle up onto it
+      const dir = Math.sign(this.moveIntent.x) || this.wallSide;
+      if (dir && this.vy < 3) {
+        const ledge = env.ledgeAt(this.root.x, this.root.z, dir, this.rootY + 0.45, this.rootY + 1.65, 0.5);
+        if (ledge) { this.startMantle(ledge, dir); return; }
+      }
+      // land on whatever we were above
+      const g = env.groundAt(this.root.x, this.root.z, prevY + 0.06, this.dropT > 0);
+      if (this.vy < 0 && this.rootY <= g) this.land(g);
     }
     if (this.landT > 0) this.landT -= dt;
-    const wantCrouch = (this.crouchWant && !this.airborne ? 0.55 : 0) + (this.landT > 0 ? 0.35 : 0);
+    const wantCrouch = (this.crouchWant && !this.airborne ? 0.55 : 0) + (this.landT > 0 ? 0.35 : 0) + (this.rappel ? 0.2 : 0);
     this.crouchAmt += (Math.min(0.6, wantCrouch) - this.crouchAmt) * Math.min(1, dt * 12);
     this.computeStandingTargets(dt, this.crouchAmt, 1);
+    if (this.rappel) this.rappelPose();
   }
 
-  jump() {
-    if (this.state !== 'active' || this.airborne || this.legOut[0] || this.legOut[1] || this.landT > 0.1) return false;
-    this.airborne = true; this.vy = 4.6; this.landT = 0;
-    // push off: give the whole body the take-off velocity so it really leaves the ground
-    for (const pt of this.particles) if (!pt.detached) pt.addVel(this.rootVel.x * 0.2, 3.4, this.rootVel.z * 0.2);
-    return true;
+  // Touchdown. Hard landings hurt: past ~8.5 m/s (a 3.7 m drop) the legs take damage; much harder
+  // and they give way, or break.
+  land(g) {
+    const impact = -this.vy;
+    this.rootY = g; this.airborne = false; this.airJumps = 1; this.wallSliding = false;
+    this.landT = 0.18 + Math.min(0.25, impact * 0.03);
+    this.game.audio.play('thud', Math.min(1, 0.25 + impact * 0.05), this.root);
+    const excess = impact - 8.5;
+    if (excess > 0 && !this.jetpack) {
+      for (const r of ['lleg', 'rleg']) this.health[r] -= excess * 24 * rand(0.8, 1.2);
+      this.shock += excess * 14;
+      this.game.onFallDamage?.(this, excess);
+      if (excess > 2.2) {
+        if (Math.random() < 0.5 + excess * 0.1) this.legOut[Math.random() < 0.5 ? 0 : 1] = true;
+        if (excess > 4) this.health.torso -= excess * 8;
+        this.fall(_v.set(Math.sin(this.heading), 0, 0), 'fall');
+      }
+      if (this.health.lleg <= 0) this.legOut[0] = true;
+      if (this.health.rleg <= 0) this.legOut[1] = true;
+    }
   }
+
+  // W: jump. In the air: off a wall you're touching, or a second (double) jump.
+  // Crouching on a catwalk: drop through it. On a rope: kick away from it.
+  jump() {
+    if (this.state !== 'active' || this.mantle || this.legOut[0] || this.legOut[1]) return false;
+    const push = (vy) => { for (const pt of this.particles) if (!pt.detached) { const v = pt.vel(_v3).y; pt.addVel(this.rootVel.x * 0.15, Math.max(0, vy - v), 0); } };
+    if (this.rappel) {
+      const d = this.rappel.dir; this.endRappel();
+      this.vy = 3.6; this.rootVel.x = d * 3.5; this.airLock = 0.2; push(3);
+      return true;
+    }
+    if (!this.airborne) {
+      if (this.landT > 0.12) return false;
+      const env = this.game.env;
+      if (this.crouchWant) {
+        const g = env.groundAt(this.root.x, this.root.z, this.rootY + 0.1);
+        const solid = env.groundAt(this.root.x, this.root.z, this.rootY + 0.1, true);
+        if (g > solid + 0.05) { this.dropT = 0.4; this.airborne = true; this.vy = -0.5; this.airJumps = 1; this.peakY = this.rootY; return true; }
+      }
+      this.airborne = true; this.vy = 4.6; this.landT = 0; this.airJumps = 1; this.peakY = this.rootY;
+      // push off: give the whole body the take-off velocity so it really leaves the ground
+      for (const pt of this.particles) if (!pt.detached) pt.addVel(this.rootVel.x * 0.2, 3.4, this.rootVel.z * 0.2);
+      return true;
+    }
+    if (this.wallSide) {
+      this.vy = 5.2; this.rootVel.x = -this.wallSide * 4.8; this.airLock = 0.28; this.airJumps = 1; this.peakY = this.rootY;
+      this.wantHeading = -this.wallSide * Math.PI / 2;
+      push(4.2); this.game.audio.play('thud', 0.3, this.root);
+      return true;
+    }
+    if (this.airJumps > 0) {
+      this.airJumps--; this.vy = 5.0; this.peakY = this.rootY;
+      push(4.2); this.game.audio.play('swing', 0.4, this.root);
+      return true;
+    }
+    return false;
+  }
+
+  // ---------------- mantling: hands on the edge, haul up and over ----------------
+  startMantle(ledge, dir) {
+    this.mantle = { t: 0, T: 0.55 + Math.max(0, ledge.top - this.rootY - 0.8) * 0.25, x0: this.root.x, y0: this.rootY, edge: ledge.x, top: ledge.top, dir };
+    this.airborne = false; this.vy = 0; this.rootVel.set(0, 0, 0); this.wallSliding = false;
+    if (this.rappel) this.endRappel();
+    this.game.audio.play('thud', 0.2, this.root);
+  }
+  updateMantle(dt) {
+    const m = this.mantle, p = this.particles, sc = this.sc;
+    m.t += dt;
+    const u = clamp(m.t / m.T, 0, 1);
+    const rise = clamp(u / 0.65, 0, 1), over = clamp((u - 0.45) / 0.55, 0, 1);
+    const ease = (x) => x * x * (3 - 2 * x);
+    this.rootY = m.y0 + (m.top - m.y0) * ease(rise);
+    this.root.x = m.x0 + (m.edge + m.dir * 0.4 - m.x0) * ease(over);
+    this.computeStandingTargets(dt, 0.55 * (1 - over * 0.8), 1.2);
+    // hands planted on the edge while hauling up
+    if (u < 0.8) {
+      for (const [hi, ei, sg] of [[P.LHA, P.LEL, 1], [P.RHA, P.REL, -1]]) {
+        if (p[hi].detached) continue;
+        p[hi].t.set(m.edge + m.dir * 0.08, m.top + 0.06, this.root.z + sg * 0.14);
+        p[ei].t.copy(p[hi].t).lerp(p[sg > 0 ? P.LSH : P.RSH].p, 0.5).addScaledVector(UP, -0.1 * sc);
+        p[hi].k = 0.45; p[ei].k = 0.15;
+      }
+    }
+    // help the body up: a lift on the torso during the haul
+    if (rise < 1) for (const i of [P.PELV, P.NECK, P.LHIP, P.RHIP]) p[i].addVel(m.dir * 0.4 * dt * 10, 4 * dt * 10 * (1 - rise), 0);
+    if (u >= 1) { this.mantle = null; this.rootY = m.top; this.airJumps = 1; this.landT = 0.08; }
+  }
+
+  // ---------------- rappelling: a rope from the edge you walked off ----------------
+  startRappel(prevX) {
+    const env = this.game.env;
+    const dir = Math.sign(this.root.x - prevX) || Math.sign(Math.sin(this.heading)) || 1;
+    // the edge we just left
+    let edge = this.root.x;
+    for (let k = 0; k < 12; k++) { const x = this.root.x - dir * k * 0.05; if (env.groundAt(x, this.root.z, this.rootY + 0.05, false, 0) >= this.rootY - 0.05) { edge = x; break; } }
+    this.rappel = { ax: edge, ay: this.rootY, dir, x: edge + dir * 0.34 };
+    this.airborne = true; this.vy = 0; this.peakY = this.rootY; this.airJumps = 1;
+    this.root.x = this.rappel.x; this.rootVel.set(0, 0, 0);
+    if (!this.rope) {
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
+      this.rope = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xc9b27c }));
+      this.rope.frustumCulled = false; this.game.scene.add(this.rope);
+    }
+    this.rope.visible = true;
+    this.game.audio.play('swing', 0.5, this.root);
+  }
+  updateRappel(dt) {
+    const r = this.rappel, env = this.game.env;
+    if (!this.rappelWant || this.state !== 'active') { this.endRappel(); return; }
+    // S: let it run, W: climb back up, otherwise a steady controlled descent
+    const want = this.climbWant ? 1.3 : this.crouchWant ? -4.2 : -1.9;
+    this.vy += (want - this.vy) * Math.min(1, dt * 6);
+    this.rootY = Math.min(r.ay, this.rootY + this.vy * dt);
+    this.peakY = this.rootY;
+    this.root.x += (r.x - this.root.x) * Math.min(1, dt * 8);
+    if (this.climbWant && this.rootY >= r.ay - 0.02) { // back at the top: climb over the edge
+      this.endRappel(); this.startMantle({ x: r.ax, top: r.ay }, -r.dir); return;
+    }
+    const g = env.groundAt(this.root.x, this.root.z, this.rootY + 0.06);
+    if (this.rootY <= g) { this.endRappel(); this.vy = -1; this.land(g); }
+  }
+  rappelPose() {
+    const r = this.rappel, p = this.particles, sc = this.sc;
+    if (!r || p[P.LHA].detached) return;
+    // off hand up on the rope, feet braced back toward the wall
+    p[P.LHA].t.set(r.x - r.dir * 0.05, this.rootY + 1.72 * sc, this.root.z);
+    p[P.LEL].t.copy(p[P.LHA].t).lerp(p[P.LSH].p, 0.5).addScaledVector(UP, -0.05);
+    p[P.LHA].k = 0.45; p[P.LEL].k = 0.15;
+    for (const fi of [P.LFT, P.RFT]) { p[fi].t.x = r.ax + r.dir * 0.08; p[fi].k = 0.3; }
+  }
+  endRappel() { this.rappel = null; if (this.rope) this.rope.visible = false; }
 
   computeStandingTargets(dt, crouch, kScale) {
     const p = this.particles, sc = this.sc;
@@ -631,7 +814,7 @@ export class Character {
       kn.y += cr * 0.05;
       if (this.airborne) kn.addScaledVector(fwd, 0.12 * sc).y += 0.1 * sc;
       // a limp: shot leg collapses a little
-      if (this.legOut[side]) { kn.y -= 0.12; ft.y = 0.065 * sc; }
+      if (this.legOut[side]) { kn.y -= 0.12; ft.y = this.rootY + 0.065 * sc; }
     }
     // arms
     this.computeArms(dt, fwd, gs, amp);
@@ -780,7 +963,7 @@ export class Character {
     for (const [hi, ei, sg] of [[P.LHA, P.LEL, 1], [P.RHA, P.REL, -1]]) {
       if (this.armOut[sg > 0 ? 0 : 1]) continue;
       p[hi].t.copy(pel).addScaledVector(this.fallDir, 0.6 * sc).addScaledVector(f.left, 0.22 * sg * sc);
-      p[hi].t.y = 0.05;
+      p[hi].t.y = this.game.env.groundAt(p[hi].t.x, p[hi].t.z, pel.y) + 0.05;
       p[ei].t.copy(p[hi].t).lerp(p[sg > 0 ? P.LSH : P.RSH].p, 0.5);
       p[hi].k = 0.28 * (0.3 + tone); p[ei].k = 0.08;
     }
@@ -791,7 +974,7 @@ export class Character {
     for (const i of [P.NECK, P.PELV, P.LHIP, P.RHIP, P.LSH, P.RSH]) { p[i].t.copy(p[i].p); p[i].k = 0; }
     for (const i of [P.LKN, P.RKN]) { p[i].t.copy(p[i].p).addScaledVector(this.fallDir, 0.05); p[i].k = 0.02 * tone; }
     p[P.LFT].friction = p[P.RFT].friction = 0.6;
-    if (t > 1.0 || (t > 0.4 && p[P.NECK].p.y < 0.45)) { this.state = 'down'; this.stateTime = 0; this.downTime = 0; this.pickDownPlan(); }
+    if (t > 1.0 || (t > 0.4 && p[P.NECK].p.y - this.game.env.groundAt(p[P.NECK].p.x, p[P.NECK].p.z, p[P.NECK].p.y) < 0.45)) { this.state = 'down'; this.stateTime = 0; this.downTime = 0; this.pickDownPlan(); }
   }
 
   pickDownPlan() {
@@ -842,7 +1025,7 @@ export class Character {
         if (p[hi].detached) continue;
         const reach = s2 === side ? (u < 0.5 ? u * 2 : 1 - (u - 0.5) * 2) : 0.2;
         p[hi].t.copy(p[si].p).addScaledVector(this.crawlDir, (0.15 + reach * 0.4) * sc);
-        p[hi].t.y = 0.05;
+        p[hi].t.y = this.game.env.groundAt(p[hi].t.x, p[hi].t.z, p[si].p.y) + 0.05;
         p[ei].t.copy(p[si].p).lerp(p[hi].t, 0.5).addScaledVector(UP, 0.12);
         p[hi].k = 0.2 * weak; p[ei].k = 0.06 * weak;
         if (s2 === side && u > 0.5) this.crawlPush.copy(this.crawlDir).multiplyScalar(0.55 * weak);
@@ -865,7 +1048,8 @@ export class Character {
     if (legsOk && this.blood > 0.7 * this.bloodMax && this.shock < 30 && this.shockT <= 0 && this.downTime > this.getupDelay && !this.grabbedBy && this.alive) {
       this.state = 'getup'; this.stateTime = 0;
       this.root.set(p[P.PELV].p.x, 0, p[P.PELV].p.z);
-      this.game.env.collideCircle(this.root, 0.28);
+      this.rootY = this.game.env.groundAt(this.root.x, this.root.z, p[P.PELV].p.y);
+      this.game.env.collideCircle(this.root, 0.28, this.rootY, this.rootY + 1.7);
       this.rootPrev.copy(this.root); this.rootVel.set(0, 0, 0); this.gaitVel.set(0, 0, 0);
       const fl = _v.copy(f.up); fl.y = 0;
       if (fl.lengthSq() > 0.01) this.heading = Math.atan2(fl.x, fl.z);
@@ -929,11 +1113,11 @@ export class Character {
       if (off > 0.05) {
         const k = Math.min(1, dt * 7);
         this.root.x += ox * k; this.root.z += oz * k;
-        this.game.env.collideCircle(this.root, 0.28 * this.sc);
+        this.game.env.collideCircle(this.root, 0.28 * this.sc, this.rootY, this.rootY + 1.7 * this.sc);
         if (off > 0.16) { this.staggerTime = 0.5; this.fallDir.set(ox, 0, oz); }
       }
       const f = this.frame();
-      const tooLow = p[P.PELV].p.y < (0.55 - 0.42 * this.crouchAmt) * this.sc && this.state === 'active' && !this.airborne;
+      const tooLow = p[P.PELV].p.y - this.rootY < (0.55 - 0.42 * this.crouchAmt) * this.sc && this.state === 'active' && !this.airborne && !this.mantle && !this.rappel;
       if (f.up.y < 0.55 || tooLow || off > 0.6) {
         this.fall(_v.set(f.up.x, 0, f.up.z).lengthSq() > 0.01 ? _v : this.fallDir, 'balance');
       }
@@ -1436,6 +1620,10 @@ export class Character {
         if (ud.spin) ud.spin.rotation.z += this.spin * 0.9;
         if (ud.warhead) ud.warhead.visible = this.cooldown <= 0.05;
       }
+    }
+    if (this.rope && this.rappel) {
+      const pos = this.rope.geometry.attributes.position, h = p[P.LHA].p;
+      pos.setXYZ(0, this.rappel.ax, this.rappel.ay + 0.02, this.root.z); pos.setXYZ(1, h.x, h.y, h.z); pos.needsUpdate = true;
     }
     if (this.jetpack) {
       setBasis(this.jetpack, f.left, f.up, f.fwd);

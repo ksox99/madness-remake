@@ -55,6 +55,7 @@ const bloodMat = (tex) => new THREE.MeshStandardMaterial({
 export class BloodSystem {
   constructor(scene, env) {
     this.scene = scene; this.env = env;
+    this.group = new THREE.Group(); scene.add(this.group);
     const hx = env.hx, hz = env.hz;
     this.hx = hx; this.hz = hz;
 
@@ -69,7 +70,7 @@ export class BloodSystem {
       m.position.set(-hx + t.i * wM + wM / 2, 0.004, -hz + hM / 2);
       m.receiveShadow = true;
       m.renderOrder = 1;
-      scene.add(m);
+      this.group.add(m);
     }
     // ---- wall layers: 0 = back wall (z=-hz), 2 = left end (x=-hx), 3 = right end (x=+hx). 1 (front) is open.
     this.walls = [];
@@ -89,9 +90,27 @@ export class BloodSystem {
         m.userData.cols = c;
         def.place(m, wM, hM, t);
         m.receiveShadow = true;
-        scene.add(m);
+        this.group.add(m);
       }
       this.walls.push(layer);
+    }
+
+    // ---- deck layers: catwalk and block tops catch blood too ----
+    this.decks = [];
+    for (const b of env.boxes) {
+      if (!b.deck) continue;
+      const w = b.max.x - b.min.x, d = b.max.z - b.min.z;
+      const layer = new PaintLayer(w, d, 50, Math.max(1, Math.ceil(w / 8)), 1);
+      for (const t of layer.tiles) {
+        const wM = layer.tileW / 50, hM = layer.tileH / 50;
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(wM, hM), bloodMat(t.tex));
+        m.rotation.x = -Math.PI / 2;
+        m.position.set(b.min.x + t.i * wM + wM / 2, b.max.y + 0.004, b.min.z + hM / 2);
+        m.renderOrder = 1;
+        this.group.add(m);
+      }
+      b.layer = layer;
+      this.decks.push(layer);
     }
 
     // ---- wetness grid (litres per cell, used for footprints and soaking) ----
@@ -128,7 +147,7 @@ export class BloodSystem {
           gl_FragColor = vec4(col,1.0); }`,
     }));
     this.points.frustumCulled = false;
-    scene.add(this.points);
+    this.group.add(this.points);
 
     this.pools = [];
     this.runs = [];      // wall drips running down
@@ -189,6 +208,15 @@ export class BloodSystem {
       }
     });
     this.addWet(x, z, size * 2);
+  }
+
+  splatDeck(b, x, z, size, vx, vz) {
+    const u = x - b.min.x, v = z - b.min.z, r = size * 0.7;
+    const stretch = 1 + Math.min(3, Math.hypot(vx, vz) * 0.35), ang = Math.atan2(vz, vx);
+    b.layer.paint(u, v, r * stretch * 2 + 0.1, (ctx) => {
+      ctx.fillStyle = bloodColor(0.85);
+      ctx.beginPath(); ctx.ellipse(u, v, r * stretch, r, ang, 0, Math.PI * 2); ctx.fill();
+    });
   }
 
   splatWall(w, x, y, z, size, vel) {
@@ -351,7 +379,10 @@ export class BloodSystem {
         const w = z <= -hz ? 0 : z >= hz ? 1 : x <= -hx ? 2 : 3;
         if (y < env.height) this.splatWall(w, Math.max(-hx, Math.min(hx, x)), y, Math.max(-hz, Math.min(hz, z)), s, tmp.set(vel[k], vel[k + 1], vel[k + 2]));
         dead = true;
-      } else if (env.insideBox(x, y, z)) dead = true;
+      } else {
+        const b = env.insideBox(x, y, z);
+        if (b) { if (b.layer && y > b.max.y - 0.15 && vel[k + 1] < 0) this.splatDeck(b, x, z, s, vel[k], vel[k + 2]); dead = true; }
+      }
       if (dead) { this.alive[i] = 0; sizes[i] = 0; pos[k + 1] = -10; }
       else sizes[i] = s;
     }
@@ -364,11 +395,17 @@ export class BloodSystem {
     for (let i = 0; i < this.wet.length; i++) if (this.wet[i] > 0) this.wet[i] *= decay;
     this.floor.flush();
     for (const w of this.walls) if (w) w.flush();
+    for (const d of this.decks) d.flush();
+  }
+
+  dispose() {
+    this.scene.remove(this.group);
+    this.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material?.map) o.material.map.dispose(); });
   }
 
   reset() {
     this.alive.fill(0); this.pools.length = 0; this.runs.length = 0; this.wet.fill(0);
-    this.floor.clear(); for (const w of this.walls) if (w) w.clear();
+    this.floor.clear(); for (const w of this.walls) if (w) w.clear(); for (const d of this.decks) d.clear();
     this.totalSpilled = 0;
   }
 }

@@ -21,6 +21,46 @@ export class Brain {
     char.laneZ = rand(-0.5, 0.4);
   }
 
+  // Vertical pathing: if the target is up a level, pick a surface to get onto (jump up through a
+  // catwalk from underneath, or run at a block's edge, jump, double-jump and mantle). If they're
+  // below, just head their way and drop off whatever we're standing on.
+  navigate(target, move, eager) {
+    const c = this.c, env = this.game.env;
+    if (c.state !== 'active' || c.mantle) return false;
+    const ty = target.state === 'active'
+      ? (target.airborne || target.rappel ? env.groundAt(target.root.x, target.root.z, target.rootY + 0.05) : target.rootY)
+      : env.groundAt(target.pelvis.x, target.pelvis.z, target.pelvis.y);
+    const dy = ty - c.rootY;
+    if (dy > 0.8) {
+      let best = null, bs = Infinity;
+      for (const b of env.boxes) {
+        if (!b.full) continue;
+        const top = b.max.y;
+        if (top <= c.rootY + 0.4 || top > c.rootY + 2.3 || top > ty + 0.3) continue;
+        const under = c.root.x > b.min.x - 0.1 && c.root.x < b.max.x + 0.1;
+        if (under && !b.oneWay) continue;
+        const edge = under ? c.root.x : (c.root.x < b.min.x ? b.min.x : b.max.x);
+        const score = Math.abs(edge - c.root.x) + Math.abs((b.min.x + b.max.x) / 2 - target.root.x) * 0.4 - top * 0.3;
+        if (score < bs) { bs = score; best = { b, edge, under }; }
+      }
+      if (!best) return false;
+      const { b, edge, under } = best;
+      if (under) {
+        move.x *= 0.3;
+        if (!c.airborne) c.jump();
+        else if (c.vy < 1 && c.airJumps > 0 && b.max.y > c.rootY + 0.8) c.jump();
+      } else {
+        const d = Math.abs(edge - c.root.x);
+        move.x = Math.sign(edge - c.root.x);
+        if (!c.airborne && d < 1.2 && b.max.y > c.rootY + 1.15) c.jump();          // low blocks get vaulted instead
+        else if (c.airborne && c.vy < 1 && c.airJumps > 0 && b.max.y > c.rootY + 1.5) c.jump();
+      }
+      return true;
+    }
+    if (dy < -0.8 && eager) { move.x = Math.sign(target.root.x - c.root.x) || 1; return true; }
+    return false;
+  }
+
   hasLOS(from, to) {
     _d.subVectors(to, from); const dist = _d.length(); _d.multiplyScalar(1 / dist);
     return !this.game.env.raycast(from, _d, dist);
@@ -60,6 +100,7 @@ export class Brain {
       c.aiming = true;
       if (adx > 1.05) move.x = face;
       else if (adx < 0.6) move.x = -face * 0.6;
+      this.navigate(target, move, true);
       if (this.swing < 0) {
         // guard: weapon raised in front
         c.aimPoint.set(sh.x + face * 0.4, sh.y + 0.15, sh.z);
@@ -89,6 +130,7 @@ export class Brain {
       else if (adx < this.range - 2) move.x = -face * 0.8;
       const eye = _v.copy(c.particles[1].p);
       const los = this.hasLOS(eye, target.chest);
+      if (!los) { this.noLos = (this.noLos || 0) + dt; if (this.noLos > 1.2) this.navigate(target, move, true); } else this.noLos = 0;
       if (los && adx < 16) this.seen = true;
       // aim: error shrinks while tracking, grows when the target moves fast
       const tv = target.rootVel.length();

@@ -63,6 +63,8 @@
   #wheel .seg.empty .cat{fill:#4a4740}
   #wheelhint{position:absolute;left:50%;top:50%;transform:translate(-50%,240%);font-size:8px;letter-spacing:2px;color:#6f6a60;white-space:nowrap}
   #wheelsub{position:absolute;left:50%;top:50%;transform:translate(-50%,80%);font-size:10px;letter-spacing:3px;color:#9a958a}
+  #prompt{left:50%;top:62%;transform:translateX(-50%);font-size:12px;letter-spacing:3px;color:#d4a017;display:none;text-shadow:0 1px 4px #000}
+  #fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none}
   #sandboxhint{left:50%;bottom:18px;transform:translateX(-50%);font-size:12px;letter-spacing:2px;color:#9a958a;display:none}
 </style>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
@@ -84,13 +86,18 @@
 <div class="hud" id="msgs"></div>
 <div class="hud" id="announce"></div>
 <div id="wheel"></div>
+<div class="hud" id="prompt"></div>
+<div id="fade"></div>
 <div class="hud" id="sandboxhint">SPACE spawn enemy · TAB / Q weapon wheel (every weapon, scroll to cycle) · R reset</div>
 
 <div class="overlay" id="title">
   <h1>BLEED<span>OUT</span></h1>
   <div class="sub">ACTIVE RAGDOLLS · ARTERIAL PHYSICS · NO MERCY</div>
   <div class="keys">
-    <b>A / D · W · S</b><span>move · jump · crouch (fast-fall in the air)</span>
+    <b>A / D · W · S</b><span>move · jump (again in the air: double jump / wall jump) · crouch, fast-fall</span>
+    <b>S + W</b><span>drop through a catwalk</span>
+    <b>HOLD F</b><span>walk off a ledge to rappel (W climbs, S slides) · tap F to kick</span>
+    <b>INTO A WALL</b><span>mid-air: slide down it to break the fall · jump near an edge to mantle</span>
     <b>MOUSE</b><span>your hand follows the cursor · click to fire</span>
     <b>SWING THE MOUSE</b><span>melee with anything, guns too · faster swings hit harder</span>
     <b>HOLD RIGHT CLICK</b><span>focus: both hands on the weapon, camera &amp; handling tighten in</span>
@@ -98,7 +105,7 @@
     <b>G</b><span>let go of your weapon · mid-swing it's a throw</span>
     <b>HOLD TAB / Q</b><span>weapon wheel: point at a category, scroll or click to cycle (time nearly stops)</span>
     <b>1–9 / SCROLL</b><span>quick-switch weapons (wave mode)</span>
-    <b>F / SPACE</b><span>kick</span>
+    <b>SPACE</b><span>kick (wave mode)</span>
     <b>E</b><span>pick up a weapon · grab &amp; drag a body</span>
     <b>HOLD B</b><span>bandage your worst wound</span>
     <b>HOLD SHIFT</b><span>slow motion</span>

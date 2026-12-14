@@ -163,6 +163,20 @@ export function enemyLoadout(kind, wave) {
   if (kind === 'enforcer') return pick(['smg', 'ump', 'm16', 'ak47', 'cqb', 'shotgun', ...(wave >= 4 ? ['aug', 'l85', 'saiga', 'taser'] : [])]);
   return pick(['axe', 'bat', 'baton', 'urinal', 'shotgun', ...(wave >= 4 ? ['m60', 'flamegun', 'gl'] : []), ...(wave >= 6 ? ['minigun', 'rpg', 'railgun'] : [])]);
 }
+// weapons lying around a wave-mode map: better stuff turns up in later waves
+export function pickupLoadout(wave) {
+  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  const pools = [
+    [0, ['pistol', 'silenced', 'knife', 'bat', 'baton', 'uzi', 'urinal']],
+    [2, ['deagle', 'automag', 'smg', 'ump', 'shotgun', 'axe', 'taser']],
+    [3, ['m16', 'ak47', 'cqb', 'saiga']],
+    [4, ['aug', 'l85', 'm60', 'flamegun', 'gl']],
+    [6, ['minigun', 'rpg', 'railgun']],
+  ].filter(([w]) => wave >= w);
+  // bias toward the newest unlocked tier
+  const tier = Math.random() < 0.45 ? pools[pools.length - 1] : pick(pools);
+  return pick(tier[1]);
+}
 export function randomLoadout() {
   const keys = ALL_WEAPONS.filter(k => !WEAPONS[k].noAI && (k !== 'fists' || Math.random() < 0.3));
   return keys[Math.floor(Math.random() * keys.length)];

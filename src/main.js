@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import { H, collideBodies } from './physics.js';
-import { Character, P } from './body.js';
+import { Character, P, Prop } from './body.js';
 import { BloodSystem } from './blood.js';
-import { buildLevel } from './level.js';
-import { Gunfire, WEAPONS, PLAYER_ARSENAL, ALL_WEAPONS, CATEGORIES, pickupKey, weaponTag, enemyLoadout, randomLoadout } from './weapons.js';
+import { buildLevel, generateLevel, disposeLevel } from './level.js';
+import { Gunfire, WEAPONS, PLAYER_ARSENAL, ALL_WEAPONS, CATEGORIES, pickupKey, weaponTag, enemyLoadout, randomLoadout, pickupLoadout, makeWeaponMesh } from './weapons.js';
 import { Effects } from './effects.js';
 import { Brain } from './ai.js';
 import { ICONS } from './icons.js';
@@ -83,6 +83,9 @@ class Game {
       const k = e.key.toLowerCase();
       this.keys[k] = false;
       if ((k === 'tab' || k === 'q') && this.wheel) this.closeWheel();
+      // F: a quick tap kicks; holding it readies the rope (walk off a ledge to rappel)
+      if (k === 'f' && this.running && this.fDown && performance.now() - this.fDown < 220 && !this.player?.rappel && !this.usedRope) this.kick();
+      if (k === 'f') { this.fDown = 0; this.usedRope = false; }
     });
     window.addEventListener('blur', () => { this.keys = {}; this.mouseDown = false; this.focusHeld = false; });
     const c = $('c');
@@ -108,6 +111,7 @@ class Game {
     $('title').style.display = 'none';
     this.running = true;
     this.mode = mode;
+    if (mode === 'sandbox') this.setLevel(buildLevel(this.scene));
     this.reset();
     this.announce(mode === 'sandbox' ? 'EXPERIMENTAL' : `WAVE ${this.wave}`);
     $('sandboxhint').style.display = mode === 'sandbox' ? 'block' : 'none';
@@ -126,8 +130,14 @@ class Game {
     if ((k === 'tab' || k === 'q') && !this.wheel) this.openWheel();
     if (k === 'w') pl.jump();
     if (k === 'g') this.throwPlayerWeapon();
-    if ((k === 'f' || (k === ' ' && this.mode !== 'sandbox')) && pl.state === 'active' && pl.kickTime < 0) { pl.kickTime = 0; this.kickDone = false; this.audio.play('swing', 0.5); }
+    if (k === 'f') this.fDown = performance.now();
+    if (k === ' ' && this.mode !== 'sandbox') this.kick();
     if (k === 'e') this.toggleGrab();
+  }
+
+  kick() {
+    const pl = this.player;
+    if (pl && pl.alive && pl.state === 'active' && pl.kickTime < 0 && !pl.rappel && !pl.mantle) { pl.kickTime = 0; this.kickDone = false; this.audio.play('swing', 0.5); }
   }
 
   switchWeapon(i) {
@@ -149,6 +159,7 @@ class Game {
     for (const pr of this.props || []) this.scene.remove(pr.mesh);
     this.props = [];
     this.fx.reset();
+    if (this.running && this.mode === 'waves') this.setLevel(generateLevel(this.scene, 1));
     this.inventory = this.mode === 'sandbox' ? ['pistol'] : [...PLAYER_ARSENAL];
     this.blood.reset();
     this.grab = null;
@@ -156,13 +167,13 @@ class Game {
     this.wave = 1; this.spawnQueue = []; this.spawnTimer = 0; this.waveClearT = 0;
     this.stats = { kills: 0, headshots: 0, severed: 0 };
     this.weaponIdx = 0;
-    this.player = new Character(this, 'player', -4, 0, Math.PI / 2, WEAPONS.pistol);
+    this.player = new Character(this, 'player', this.env.start.x, 0, Math.PI / 2, WEAPONS.pistol);
     this.player.speed = 4.2;
     this.player.laneZ = 0.15;
     this.characters.push(this.player);
     this.slowmo = 5;
     $('gameover').style.display = 'none';
-    if (this.mode !== 'sandbox') this.queueWave(1);
+    if (this.mode !== 'sandbox' && this.running) { this.queueWave(1); this.placePickups(); }
     this.updateWeaponHud();
   }
 
@@ -176,7 +187,57 @@ class Game {
       if (n >= 2 && i === 0) kind = 'brute';
       this.spawnQueue.push(kind);
     }
-    this.spawnTimer = 0.5;
+    // most of the wave is already waiting around the map; the rest arrive through the doors
+    const placed = Math.round(this.spawnQueue.length * 0.6);
+    for (let i = 0; i < placed; i++) {
+      const s = this.env.randomSpot(9);
+      this.spawn(this.spawnQueue.shift(), null, s);
+    }
+    this.spawnTimer = 2.5;
+  }
+
+  // swap the stage: old geometry and blood go, a fresh blood system paints the new one
+  setLevel(env) {
+    if (this.env === env) return;
+    disposeLevel(this.scene, this.env);
+    this.blood.dispose();
+    this.env = env;
+    this.blood = new BloodSystem(this.scene, env);
+    this.resize();
+  }
+
+  // weapons lying around the map (wave mode)
+  placePickups() {
+    const n = 3 + Math.min(4, Math.floor(this.wave / 2)) + Math.floor(Math.random() * 2);
+    for (let i = 0; i < n; i++) {
+      const s = this.env.randomSpot(4);
+      const w = WEAPONS[pickupLoadout(this.wave)];
+      const mesh = makeWeaponMesh(w); this.scene.add(mesh);
+      const pr = new Prop(this, w, mesh, new THREE.Vector3(s.x - w.len / 2, s.y + 0.08, rand(-0.3, 0.3)), new THREE.Vector3(1, 0, 0));
+      const mk = new THREE.Mesh(this.markerGeo || (this.markerGeo = new THREE.ConeGeometry(0.07, 0.15, 4).rotateX(Math.PI)), new THREE.MeshBasicMaterial({ color: 0xd4a017 }));
+      this.scene.add(mk); pr.marker = mk;
+      this.addProp(pr);
+    }
+  }
+
+  // wave cleared: fade out, build the next map, bring the player through the door
+  nextMap() {
+    this.wave++;
+    const pl = this.player;
+    for (const c of [...this.characters]) if (c !== pl) c.dispose();
+    this.characters = [pl]; this.brains = [];
+    for (const l of this.loose) this.scene.remove(l.obj);
+    this.loose = [];
+    for (const pr of this.props) { this.scene.remove(pr.mesh); if (pr.marker) this.scene.remove(pr.marker); }
+    this.props = [];
+    this.fx.reset(); this.grab = null;
+    this.setLevel(generateLevel(this.scene, this.wave));
+    pl.teleport(this.env.start.x, 0, 0.15);
+    pl.blood = Math.min(pl.bloodMax, pl.blood + 1.0);
+    this.queueWave(this.wave);
+    this.placePickups();
+    this.announce(`WAVE ${this.wave}`);
+    this.msg('+1.0 L TRANSFUSION');
   }
 
   spawnRandomEnemy() {
@@ -289,7 +350,7 @@ class Game {
     this.updateWeaponHud();
   }
 
-  spawn(kind, wpnOverride) {
+  spawn(kind, wpnOverride, at) {
     // enemies come through the doors at either end, more often the far one
     const pl = this.player;
     const [a, b] = this.env.spawns;
@@ -298,7 +359,8 @@ class Game {
     const x = best.x + rand(-0.3, 0.3), z = best.z + rand(-0.2, 0.2);
     const heading = pl.root.x > x ? Math.PI / 2 : -Math.PI / 2;
     const wpn = wpnOverride || WEAPONS[enemyLoadout(kind, this.wave)];
-    const c = new Character(this, kind, x, z, heading, wpn);
+    const c = at ? new Character(this, kind, at.x, z, pl.root.x > at.x ? Math.PI / 2 : -Math.PI / 2, wpn) : new Character(this, kind, x, z, heading, wpn);
+    if (at && at.y > 0) c.teleport(at.x, at.y);
     c.speed = 2.3;
     this.characters.push(c);
     this.brains.push(new Brain(c, this));
@@ -470,21 +532,28 @@ class Game {
 
   addProp(p) {
     this.props.push(p);
-    if (this.props.length > 40) { const old = this.props.shift(); this.scene.remove(old.mesh); }
+    if (this.props.length > 40) { const i = this.props.findIndex(o => !o.marker); const old = this.props.splice(i < 0 ? 0 : i, 1)[0]; this.scene.remove(old.mesh); if (old.marker) this.scene.remove(old.marker); }
   }
 
   // pick up the nearest loose weapon (on the floor, stuck in a wall, or stuck in a body)
-  tryPickup() {
+  nearestPickup() {
     const pl = this.player, hand = pl.particles[P.RHA].p;
     let best = null, bd = 1.3;
     for (const pr of this.props) {
-      const d = Math.min(pr.a.p.distanceTo(hand), pr.b.p.distanceTo(hand), Math.hypot(pr.a.p.x - pl.root.x, pr.a.p.z - pl.root.z) + 0.2);
+      const mx = (pr.a.p.x + pr.b.p.x) / 2;
+      const d = Math.min(pr.a.p.distanceTo(hand), pr.b.p.distanceTo(hand), Math.abs(mx - pl.root.x) + Math.abs(Math.min(pr.a.p.y, pr.b.p.y) - pl.rootY) * 0.8 + 0.2);
       if (d < bd) { bd = d; best = pr; }
     }
+    return best;
+  }
+  tryPickup() {
+    const pl = this.player;
+    const best = this.nearestPickup();
     if (!best) return false;
     best.release();
     this.props.splice(this.props.indexOf(best), 1);
     this.scene.remove(best.mesh);
+    if (best.marker) this.scene.remove(best.marker);
     const key = pickupKey(best.weapon);
     let i = this.inventory.indexOf(key);
     if (i < 0) { this.inventory.push(key); i = this.inventory.length - 1; }
@@ -530,6 +599,10 @@ class Game {
     if (cause === 'blast') this.msg('BLOWN APART');
     if (this.grab && this.grab.char === c && false) this.grab = null;
   }
+  onFallDamage(c, excess) {
+    if (c.isPlayer) { this.hurt = Math.min(1, this.hurt + 0.3 + excess * 0.15); this.shake = Math.max(this.shake, 0.3 + excess * 0.1); this.msg(excess > 2.2 ? 'HARD LANDING' : 'FALL DAMAGE'); }
+    this.audio.play('impact', 1, c.pelvis);
+  }
   onFall(c, why) { if (!c.isPlayer && why === 'kick') this.msg('KICKED DOWN'); }
 
   msg(text) {
@@ -550,6 +623,8 @@ class Game {
     pl.speed = (this.grab ? 2.2 : k.s ? 2.0 : 4.2) * (1 - 0.35 * pl.focus);
     pl.crouchWant = !!k.s; pl.fastFall = !!k.s;
     pl.jetThrust = !!(k.w && pl.jetpack);
+    pl.rappelWant = !!k.f; pl.climbWant = !!k.w;
+    if (pl.rappel) this.usedRope = true;
     // aim: the cursor projected onto the player's lane plane. Guns snap to bodies under the cursor;
     // melee weapons follow the cursor itself so the hand traces the mouse.
     if (this.wheel) { pl.moveIntent.set(0, 0, 0); return; }
@@ -669,14 +744,14 @@ class Game {
       if (this.spawnTimer <= 0 && alive < 9) { this.spawn(this.spawnQueue.shift()); this.spawnTimer = rand(0.8, 1.8); }
     } else if (pl.alive && this.threats() === 0) {
       this.waveClearT += dt;
-      if (this.waveClearT > 3) {
-        this.wave++; this.waveClearT = 0;
-        pl.blood = Math.min(pl.bloodMax, pl.blood + 1.0);
-        this.queueWave(this.wave);
-        this.announce(`WAVE ${this.wave}`);
-        this.msg('+1.0 L TRANSFUSION');
+      if (this.waveClearT > 2.2 && !this.fading) { this.fading = 1; this.announce('CLEAR'); }
+      if (this.fading) {
+        this.fading += real * 1.4;
+        $('fade').style.opacity = Math.min(1, (this.fading - 1) * 2);
+        if (this.fading > 1.6) { this.fading = 0; this.waveClearT = 0; this.nextMap(); this.fadeIn = 1; }
       }
     }
+    if (this.fadeIn > 0) { this.fadeIn -= real * 1.5; $('fade').style.opacity = Math.max(0, this.fadeIn); }
     if (this.over) { this.overTime += real; if (this.overTime > 2.2) { $('gameover').style.display = 'flex'; $('final').textContent = `wave ${this.wave} · ${this.stats.kills} kills · ${this.stats.headshots} headshots · ${this.stats.severed} limbs`; } }
 
     // heartbeat audio when the player is losing blood
@@ -691,14 +766,18 @@ class Game {
   render(real) {
     const pl = this.player;
     for (const c of this.characters) c.sync();
-    for (const pr of this.props) pr.sync();
+    for (const pr of this.props) {
+      pr.sync();
+      if (pr.marker) { pr.marker.position.copy(pr.a.p).lerp(pr.b.p, 0.5); pr.marker.position.y += 0.42 + Math.sin(performance.now() * 0.004) * 0.06; pr.marker.rotation.y += real * 2; }
+    }
     for (const l of this.env.lamps) if (l.flick) l.l.intensity = l.base * (Math.random() < 0.03 ? 0.2 : 1);
     // camera: side-on, follows the player and leads toward the cursor
     const focus = pl.pelvis;
     const foc = pl.focus || 0;
     const lead = THREE.MathUtils.clamp((pl.aimPoint.x - focus.x) * (0.25 + 0.12 * foc), -2.5 - foc, 2.5 + foc);
     const lim = this.env.hx - 5;
-    _v2.set(THREE.MathUtils.clamp(focus.x + lead, -lim, lim), 1.35, 0);
+    const camY = THREE.MathUtils.clamp(Math.max(pl.rootY, focus.y - 0.9) + 1.35, 1.35, Math.max(1.35, this.env.height - 2.6));
+    _v2.set(THREE.MathUtils.clamp(focus.x + lead, -lim, lim), camY, 0);
     this.camTarget.lerp(_v2, Math.min(1, real * 5));
     const zoom = this.zoom * (this.over ? 0.75 : 1) * (1 - 0.2 * foc);
     this.camera.position.copy(this.camTarget).add(_v.set(0, 1.1 * zoom, 9.5 * zoom));
@@ -743,6 +822,9 @@ class Game {
     $('wave').textContent = this.mode === 'sandbox' ? 'EXPERIMENTAL' : `WAVE ${this.wave}`;
     $('kills').textContent = `${this.stats.kills} KILLS`;
     $('threats').textContent = `${this.threats()} HOSTILE`;
+    const np = pl.alive && pl.state === 'active' ? this.nearestPickup() : null;
+    $('prompt').style.display = np ? 'block' : 'none';
+    if (np) $('prompt').textContent = `E · PICK UP ${np.weapon.name}`;
     $('state').textContent = pl.alive ? (pl.state === 'active' ? (this.grab ? 'DRAGGING' : '') : pl.state === 'down' || pl.state === 'falling' ? 'DOWN' : pl.state === 'getup' ? 'GETTING UP' : '') : '';
     // ECG trace
     const cv = $('ecg'), ctx = cv.getContext('2d');
