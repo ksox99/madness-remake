@@ -18,12 +18,12 @@ The GitHub Actions workflow `build-desktop` builds both when run by hand or on a
 - Falls hurt: land from more than about 3.7 m and your legs take damage, and big drops can break them. To get down safely, hold F and walk off any ledge to rappel. On the rope, W climbs, S lets it run, W plus a push away from the wall kicks off, and letting go of F drops you. Holding F just after jumping off a ledge also catches the rope. A tap of F kicks.
 
 **Weapons**
-- The mouse drives your weapon hand. Every weapon moves on a circle around you in the screen plane: forward, back, up, down, never toward or away from the camera. Click to fire.
+- You face the way you move. The mouse drives your weapon hand independently: every weapon moves on a circle around you in the screen plane (forward, back, up, down, never toward or away from the camera). Reaching back behind you turns a gun upside down, the way an arm actually would. Click to fire.
 - Swing the mouse to melee with anything, guns included. Faster swings hit harder. Blades sink in. While one's stuck, moving drags the victim; pull back along the blade to rip it out.
 - Hold right click to focus: both hands on the weapon, the camera tightens in, and aim and recoil steady (you move slower). Middle click toggles a two-handed grip for looks only.
 - G lets go of your weapon. Mid-swing, that's a throw. E picks up a weapon, or grabs and drags a body.
 - Hold Tab or Q for the weapon wheel (time nearly stops). Point at a category, then scroll or click to cycle within it. 1–9 or the scroll wheel quick-switch.
-- Space kicks (waves) · hold B to bandage · hold Shift for slow motion · P pauses
+- Space kicks (waves) · hold B to bandage · hold Shift for slow motion · L toggles the laser sight, K the aim reticle (also in the pause menu, remembered) · P pauses
 
 **Waves** take place on a newly generated map each wave: crate stacks, tall blocks, catwalk tiers and high walkways. Enemies are placed across every level and climb or drop to reach you. Weapon pickups (yellow markers) are scattered around the map. Clearing a wave moves you to the next map.
 
@@ -48,7 +48,7 @@ The music is part of the room. When nothing's happening it plays quietly through
 Enemies are bullet sponges to the body: about 13 pistol rounds to the torso, with slower bleeding from body wounds. The fight lasts and the ragdolls stay in play. Headshots still kill in one, and limbs still break and come off. Explosions gib and scorch. Fire spreads between bodies and chars them. The taser locks up its target's muscles. The railgun goes through everyone in line. A forceful hit shatters the urinal, and it breaks twice, losing chunks each time, before it is left as a plain blunt weapon. That works when it's swung or thrown.
 
 ## Systems
-- **Active ragdolls** (`src/body.js`): each character is a Verlet skeleton pulled toward procedural poses by PD muscles. Characters keep their balance, stagger and step to recover, throw their arms out to break a fall, clutch their wounds, writhe, crawl away, shoot from the ground, and get back up. They go limp as they lose blood.
+- **Active ragdolls** (`src/body.js`): each character is a Verlet skeleton driven toward procedural poses by PD muscles. Only the balance muscles (trunk and feet) act on the world. Limb muscles are internal: they push back on the body as hard as they pull, so a falling body moves under gravity and momentum alone and isn't dragged into the floor. Hit reactions are Euphoria-style: a shot body hunches over the wound and staggers around on loose, buckling legs. It clutches the wound with one hand and swings the other out for balance, and either rights itself or folds and goes down. Characters keep their balance, stagger and step to recover, throw their arms out to break a fall, clutch their wounds, writhe, crawl away, shoot from the ground, and get back up. They go limp as they lose blood.
 - **Physiology**: each wound has its own bleed rate and clots over time. Arterial wounds pulse with a heart rate that climbs as blood volume drops, then fails. Characters lose consciousness, then bleed out.
 - **Clothing**: characters get randomized outfits: headbands, bandanas, respirators, beanies, caps, fedoras, shades, goggles, gloves and vests. Hats and eyewear can be knocked off by force on the upper body. The higher and harder the hit, the likelier they fly, and they come off as loose props. Respirators come off only from a direct hit to the head. Headbands and bandanas never come off.
 - **Dismemberment**: severed limbs and heads become separate pieces that keep their stumps bleeding.

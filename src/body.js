@@ -18,6 +18,11 @@ const REST = [
 const MASS = [5, 9, 3.5, 2, 1, 3.5, 2, 1, 11, 5, 4, 1.5, 5, 4, 1.5];
 const RAD = [0.12, 0.11, 0.08, 0.055, 0.05, 0.08, 0.055, 0.05, 0.13, 0.09, 0.07, 0.065, 0.09, 0.07, 0.065];
 // active muscle strengths
+// muscle parents (see applyMuscles): standing, only arms and head are internal (the trunk and feet
+// hold balance); otherwise every muscle is internal, so a falling or downed body moves only by
+// gravity, momentum and contact, never pulled around by its own pose targets
+const PAR_ACTIVE = [1, -1, -1, 2, 2, -1, 5, 5, -1, -1, -1, -1, -1, -1, -1];
+const PAR_LIMP = [1, 8, 1, 2, 2, 1, 5, 5, -1, 8, 9, 10, 8, 12, 13];
 const K_ACTIVE = [0.1, 0.2, 0.15, 0.07, 0.08, 0.15, 0.07, 0.08, 0.26, 0.2, 0.15, 0.35, 0.2, 0.15, 0.35];
 
 export const STYLES = {
@@ -69,6 +74,7 @@ export class Character {
     const p = this.particles;
     this.constraints = [];
     const C = (a, b, stiff = 1, type = 0, rest) => { const c = new Constraint(p[a], p[b], rest, stiff, type); this.constraints.push(c); return c; };
+    // trunk: rigid pelvis-to-neck (it renders as one piece); it bends over at the hip joints
     const torso = [P.NECK, P.LSH, P.RSH, P.PELV, P.LHIP, P.RHIP];
     for (let i = 0; i < torso.length; i++) for (let j = i + 1; j < torso.length; j++) C(torso[i], torso[j]);
     C(P.HEAD, P.NECK); C(P.HEAD, P.LSH, 0.5); C(P.HEAD, P.RSH, 0.5); C(P.HEAD, P.PELV, 1, 1, 0.62 * sc);
@@ -542,7 +548,51 @@ export class Character {
     this.game.onDeath?.(this, cause);
   }
 
+  // ---- Euphoria-style hit reaction: stagger around on loose legs, hunched over the wound ----
+  addStumble(dir, dmg, region) {
+    if (!this.alive || this.state !== 'active' || this.airborne || this.mantle || this.rappel) return;
+    const regionK = region === 'lleg' || region === 'rleg' ? 1.25 : region === 'larm' || region === 'rarm' ? 0.55 : region === 'head' ? 1.2 : 1;
+    let str = clamp(dmg / 30, 0.25, 1.6) * regionK * (this.isPlayer ? 0.3 : 1);
+    const s = this.stumble || (this.stumble = { t: 0, str: 0, vel: new THREE.Vector3(), nextT: 0, hunch: 0, side: 0, hits: 0, buck: 0, phase: Math.random() * 9, collapse: -1 });
+    s.hits++;
+    s.t = Math.min(this.isPlayer ? 0.8 : 4.5, s.t + (this.isPlayer ? 0.35 : 1.0 + 0.9 * str));
+    s.str = Math.min(this.isPlayer ? 0.5 : 2.4, s.str * 0.7 + str);
+    // shoved away from the shot first
+    s.vel.x += dir.x * (0.7 + 0.8 * str); s.vel.z += dir.z * 0.4 * str;
+    s.nextT = rand(0.3, 0.55);
+    s.hunch = Math.min(1, s.hunch + (region === 'torso' || region === 'neck' ? 0.6 : 0.35) * str);
+    s.side = region === 'larm' || region === 'lleg' ? 1 : region === 'rarm' || region === 'rleg' ? -1 : (Math.random() - 0.5) * 0.6;
+    // sometimes the legs just go: more likely with leg wounds and the more hits pile up
+    if (!this.isPlayer && s.collapse < 0) {
+      const legs = (this.legOut[0] || this.legOut[1]) ? 0.5 : 0;
+      if (Math.random() < 0.05 * str * s.hits + legs) s.collapse = rand(0.5, Math.max(0.6, s.t - 0.3));
+    }
+  }
+  updateStumble(dt, vel) {
+    const s = this.stumble;
+    s.t -= dt; s.phase += dt;
+    if (s.t <= 0 || this.airborne || this.mantle) { this.stumble = null; return; }
+    const fade = Math.min(1, s.t / 0.8);                     // eases out as they regain their feet
+    // lurch: every few tenths of a second the balance goes a new way, back and forth
+    s.nextT -= dt;
+    if (s.nextT <= 0) {
+      s.nextT = rand(0.28, 0.6);
+      const back = -Math.sign(s.vel.x || 1) * (Math.random() < 0.55 ? 1 : -1);  // usually over-correct back the other way
+      s.vel.x = s.vel.x * 0.35 + back * rand(0.35, 1.1) * Math.min(1.3, s.str) * fade;
+      s.vel.z = s.vel.z * 0.3 + rand(-0.35, 0.35) * s.str * fade;
+    }
+    s.vel.multiplyScalar(Math.exp(-dt * 1.2));
+    // knees buckle in dips
+    s.buck = Math.max(0, Math.sin(s.phase * 5.3) * 0.5 + Math.sin(s.phase * 2.1 + 1) * 0.5) * 0.11 * Math.min(1, s.str) * fade;
+    s.hunch = Math.max(0, s.hunch - dt * 0.18);
+    // enemies lose their footing control to it; the player keeps most of theirs
+    const own = this.isPlayer ? 1 : clamp(1 - s.str * 0.7, 0, 1) * (1 - fade * 0.5);
+    vel.multiplyScalar(own).add(s.vel);
+    if (s.collapse >= 0 && (s.collapse -= dt) < 0) { const d = _v3.set(s.vel.x, 0, s.vel.z); this.stumble = null; this.fall(d.lengthSq() > 1e-4 ? d : this.fallDir, 'hit'); }
+  }
+
   fall(dir, why) {
+    this.stumble = null;
     if (!this.standing) return;
     this.vy = 0; this.airborne = false; this.mantle = null; this.wallSliding = false; if (this.rappel) this.endRappel();
     this.fallDir.set(dir.x, 0, dir.z);
@@ -571,6 +621,7 @@ export class Character {
 
     // horizontal: full control on the ground, less in the air (none right after a wall jump)
     _v.copy(this.moveIntent).multiplyScalar(spd);
+    if (this.stumble) this.updateStumble(dt, _v);
     const ctl = !this.airborne ? 9 : this.airLock > 0 ? 0.5 : 4;
     this.rootVel.lerp(_v, Math.min(1, dt * ctl));
     const prevX = this.root.x;
@@ -807,7 +858,8 @@ export class Character {
     this.rootPrev.copy(this.root);
     this.gaitVel.lerp(_v, Math.min(1, dt * 10));
     const gs = Math.hypot(this.gaitVel.x, this.gaitVel.z);
-    const stepLen = clamp(0.35 + gs * 0.17, 0.35, 0.95);
+    const st = this.stumble, sa = st ? Math.min(1, st.str) : 0;
+    const stepLen = clamp(0.35 + gs * 0.17, 0.35, 0.95) * (1 - 0.35 * sa);     // stumbling: short, quick steps
     this.phase += dt * gs / stepLen * Math.PI;
     const amp = stepLen / 2 * Math.min(1, gs / 0.5);
     const lift = this.airborne ? 0 : Math.min(0.17, gs * 0.07);
@@ -817,7 +869,7 @@ export class Character {
     const lean = Math.min(0.12, gs * 0.03);
     const cr = crouch;
 
-    const pelvY = 1.0 - bob - cr * 0.42 - (this.legOut[0] || this.legOut[1] ? 0.06 : 0);
+    const pelvY = 1.0 - bob - cr * 0.42 - (this.legOut[0] || this.legOut[1] ? 0.06 : 0) - (st ? st.buck : 0);
     this.L(p[P.PELV].t, 0, pelvY, -cr * 0.08);
     this.L(p[P.LHIP].t, 0.1, pelvY - 0.07, -cr * 0.08);
     this.L(p[P.RHIP].t, -0.1, pelvY - 0.07, -cr * 0.08);
@@ -825,9 +877,18 @@ export class Character {
     this.L(p[P.NECK].t, 0, neckY, 0.02 + cr * 0.22).addScaledVector(_v.set(mvx, 0, mvz), lean);
     this.L(p[P.LSH].t, 0.19, neckY - 0.04, 0.02 + cr * 0.2).addScaledVector(_v.set(mvx, 0, mvz), lean);
     this.L(p[P.RSH].t, -0.19, neckY - 0.04, 0.02 + cr * 0.2).addScaledVector(_v.set(mvx, 0, mvz), lean);
+    if (st) {
+      // hunched over the wound, leaning toward that side, swaying
+      const h = st.hunch * (this.isPlayer ? 0.4 : 1), sway = Math.sin(st.phase * 3.7) * 0.05 * sa;
+      for (const i of [P.NECK, P.LSH, P.RSH]) {
+        p[i].t.addScaledVector(fwd, 0.34 * h * sc).addScaledVector(_v.set(fwd.z, 0, -fwd.x), (st.side * 0.08 * h + sway) * sc);
+        p[i].t.y -= 0.15 * h * sc;
+      }
+    }
     // head looks toward aim
     _v3.subVectors(this.aimPoint, p[P.NECK].t); _v3.y = 0; _v3.normalize();
     p[P.HEAD].t.copy(p[P.NECK].t).addScaledVector(UP, 0.23 * sc).addScaledVector(_v3, 0.03 * sc);
+    if (st) p[P.HEAD].t.addScaledVector(fwd, 0.1 * st.hunch * sc).y -= 0.07 * st.hunch * sc;   // head drops
 
     // legs
     for (let side = 0; side < 2; side++) {
@@ -850,6 +911,8 @@ export class Character {
     this.computeArms(dt, fwd, gs, amp);
 
     for (let i = 0; i < 15; i++) p[i].k = K_ACTIVE[i] * kScale;
+    if (st) for (let i = 8; i < 15; i++) p[i].k *= 1 - 0.4 * sa;        // legs and hips go loose
+    if (st) p[P.NECK].k *= 1 - 0.45 * sa;
     if (this.armTargetsK) for (const [i, k] of this.armTargetsK) p[i].k = k * kScale;
     // feet grip the floor while alive and standing
     p[P.LFT].friction = p[P.RFT].friction = 0.9;
@@ -870,8 +933,9 @@ export class Character {
     const windmill = (side) => {
       const sg = side === 0 ? 1 : -1;
       const sh = p[side === 0 ? P.LSH : P.RSH].t, el = p[side === 0 ? P.LEL : P.REL].t, ha = p[side === 0 ? P.LHA : P.RHA].t;
-      const a = this.stateTime * 14 + side * 2;
-      ha.copy(sh).addScaledVector(left, 0.45 * sg * sc).addScaledVector(UP, Math.sin(a) * 0.3 * sc).addScaledVector(fwd, Math.cos(a) * 0.25 * sc);
+      // arm thrown out for balance, swinging with the lurches
+      const ph = (this.stumble ? this.stumble.phase : this.stateTime) * 6 + side * 2;
+      ha.copy(sh).addScaledVector(left, 0.36 * sg * sc).addScaledVector(UP, (Math.sin(ph) * 0.2 - 0.2) * sc).addScaledVector(fwd, Math.cos(ph * 0.7) * 0.22 * sc);
       el.copy(sh).lerp(ha, 0.5).addScaledVector(UP, -0.05);
       ks.push([side === 0 ? P.LHA : P.RHA, 0.12]);
     };
@@ -884,7 +948,7 @@ export class Character {
     };
     const w = this.weapon;
     const armOk = (s) => !this.armOut[s] && !this.severed.has(s === 0 ? 'lUpperArm' : 'rUpperArm') && !this.severed.has(s === 0 ? 'lForearm' : 'rForearm');
-    const staggering = this.staggerTime > 0;
+    const staggering = this.staggerTime > 0 || (this.stumble && this.stumble.str > 0.6 && !this.isPlayer);
 
     // right arm: the weapon hand chases the aim point (the mouse, for the player) within arm's reach
     if (staggering && !this.isPlayer) windmill(1);
@@ -995,7 +1059,7 @@ export class Character {
       p[hi].t.copy(pel).addScaledVector(this.fallDir, 0.6 * sc).addScaledVector(f.left, 0.22 * sg * sc);
       p[hi].t.y = this.game.env.groundAt(p[hi].t.x, p[hi].t.z, pel.y) + 0.05;
       p[ei].t.copy(p[hi].t).lerp(p[sg > 0 ? P.LSH : P.RSH].p, 0.5);
-      p[hi].k = 0.28 * (0.3 + tone); p[ei].k = 0.08;
+      p[hi].k = 0.14 * (0.3 + tone); p[ei].k = 0.05;
     }
     // tuck the head
     p[P.HEAD].t.copy(p[P.NECK].p).addScaledVector(f.up, 0.2 * sc).addScaledVector(this.fallDir, -0.05);
@@ -1104,7 +1168,10 @@ export class Character {
     const tone = this.state === 'active' || this.state === 'getup'
       ? this.bloodFactor() * (1 - 0.72 * clamp(this.hitStun / 0.25, 0, 1))
       : this.alive ? 1 : 0;
-    applyMuscles(p, tone);
+    const standing = this.state === 'active' || this.state === 'getup';
+    // a staggered body is loose: less damping, so it sways and wobbles
+    const loose = standing ? (this.stumble ? 0.45 : 0.75) : 0.6;
+    applyMuscles(p, tone, standing ? PAR_ACTIVE : PAR_LIMP, standing, loose);
     integrate(p, 0.997);
     if (this.crawlPush.lengthSq() > 0) {
       for (const i of [P.NECK, P.LSH, P.RSH, P.PELV]) { p[i].p.addScaledVector(this.crawlPush, H); p[i].o.addScaledVector(this.crawlPush, H); }
@@ -1507,8 +1574,9 @@ export class Character {
       }
     }
     if (this.alive && this.standing) {
-      const big = J * dmgScale > 18 || this.shock > (this.isPlayer ? 95 : 70 * this.style.hp) || this.legOut[0] || this.legOut[1];
+      const big = J * dmgScale > 18 || this.shock > (this.isPlayer ? 95 : 125 * this.style.hp);
       if (big) this.fall(dir, 'hit');
+      else this.addStumble(dir, dmg, region);
     }
     return res;
   }
@@ -1576,7 +1644,7 @@ export class Character {
     return outPos.copy(ha.p).addScaledVector(outDir, (this.weapon?.mesh[2] || 0.2) * 0.85);
   }
 
-  canFire() { return this.hasGun && this.cooldown <= 0 && this.alive && this.conscious && this.shockT <= 0 && !this.armOut[1] && (this.standing || this.downPlan === 'shoot') && this.bandaging <= 0 && (!this.weapon.spinup || this.spin >= 1); }
+  canFire() { return !(this.stumble && this.stumble.str > 0.8 && !this.isPlayer) && this.hasGun && this.cooldown <= 0 && this.alive && this.conscious && this.shockT <= 0 && !this.armOut[1] && (this.standing || this.downPlan === 'shoot') && this.bandaging <= 0 && (!this.weapon.spinup || this.spin >= 1); }
 
   // ------------------------------------------------------------------ rendering
   sync() {
@@ -1644,9 +1712,8 @@ export class Character {
         if (this.gunDir.lengthSq() < 1e-6) this.gunDir.set(Math.sin(this.heading) || 1, 0, 0);
         this.gunDir.normalize();
         const up = _v.set(-this.gunDir.y, this.gunDir.x, 0); // weapon's top stays in the plane (flat faces the camera)
-        // guns keep their top side up: pointing behind you flips the roll, it doesn't hang upside down
-        if (!this.weapon.melee && this.gunDir.x < -0.05) up.negate();
-        else if (!this.weapon.melee && Math.abs(this.gunDir.x) <= 0.05 && Math.sin(this.heading) < 0) up.negate();
+        // the top of a gun is up relative to the way you face: reach back behind you and it's upside down
+        if (!this.weapon.melee && Math.sin(this.heading) < 0) up.negate();
         // Matrix4.lookAt makes +z point from target to eye, so this aims +z along gunDir
         _m.lookAt(this.gunDir, _v2.set(0, 0, 0), up);
         this.gunMesh.quaternion.setFromRotationMatrix(_m);

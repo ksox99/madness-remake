@@ -37,7 +37,7 @@ export class Brain {
       for (const b of env.boxes) {
         if (!b.full) continue;
         const top = b.max.y;
-        if (top <= c.rootY + 0.4 || top > c.rootY + 2.3 || top > ty + 0.3) continue;
+        if (top <= c.rootY + 0.4 || top > c.rootY + 3.0 || top > ty + 0.3) continue;
         const under = c.root.x > b.min.x - 0.1 && c.root.x < b.max.x + 0.1;
         if (under && !b.oneWay) continue;
         const edge = under ? c.root.x : (c.root.x < b.min.x ? b.min.x : b.max.x);
@@ -46,6 +46,14 @@ export class Brain {
       }
       if (!best) return false;
       const { b, edge, under } = best;
+      if (under && b.max.y > c.rootY + 2.0) {
+        // too high to jump up through from underneath: walk out past the nearer end, then climb the edge
+        if (!c.airborne) {
+          const end = c.root.x - b.min.x < b.max.x - c.root.x ? b.min.x - 0.7 : b.max.x + 0.7;
+          move.x = Math.sign(end - c.root.x);
+        }
+        return true;
+      }
       if (under) {
         move.x *= 0.3;
         if (!c.airborne) c.jump();
@@ -53,8 +61,11 @@ export class Brain {
       } else {
         const d = Math.abs(edge - c.root.x);
         move.x = Math.sign(edge - c.root.x);
-        if (!c.airborne && d < 1.2 && b.max.y > c.rootY + 1.15) c.jump();          // low blocks get vaulted instead
+        const high = b.max.y > c.rootY + 2.0;
+        if (!c.airborne && d < (high ? 0.7 : 1.2) && b.max.y > c.rootY + 1.15) c.jump();          // low blocks get vaulted instead
         else if (c.airborne && c.vy < 1 && c.airJumps > 0 && b.max.y > c.rootY + 1.5) c.jump();
+        // a high ledge: don't drift in under it before you're up high enough to grab it
+        if (c.airborne && b.max.y > c.rootY + 1.55 && d < 0.9) move.x *= 0.1;
       }
       return true;
     }

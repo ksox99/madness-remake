@@ -108,9 +108,9 @@ function boxAdder(group, boxes) {
 }
 
 export function buildLevel(scene) {
-  const hx = 28, hz = 2.2, height = 5;
+  const hx = 30, hz = 2.2, height = 8;
   scene.background = new THREE.Color(0x0b0c0f);
-  scene.fog = new THREE.Fog(0x0b0c0f, 18, 40);
+  scene.fog = new THREE.Fog(0x0b0c0f, 28, 64);
   const group = new THREE.Group(); scene.add(group);
   const { wt, lamps } = shell(group, hx, hz, height, 10.5);
   // background props, out of the lane but close enough to catch blood
@@ -134,9 +134,9 @@ export function buildLevel(scene) {
 // ------------------------------------------------------------------ random maps
 export function generateLevel(scene, wave = 1) {
   const R = (a, b) => a + Math.random() * (b - a);
-  const hx = Math.round(R(30, 38 + Math.min(8, wave))), hz = 2.2, height = 8;
+  const hx = Math.round(R(34, 42 + Math.min(10, wave))), hz = 2.2, height = 11.5;
   scene.background = new THREE.Color(0x0b0c0f);
-  scene.fog = new THREE.Fog(0x0b0c0f, 18, 44);
+  scene.fog = new THREE.Fog(0x0b0c0f, 30, 72);
   const group = new THREE.Group(); scene.add(group);
   const { wt, lamps } = shell(group, hx, hz, height, 9);
   const boxes = [];
@@ -177,27 +177,28 @@ export function generateLevel(scene, wave = 1) {
   spots.push({ x0: -hx + 8, x1: hx - 2, y: 0, floor: true });
   while (x < hx - 6) {
     const r = Math.random();
-    if (r < 0.2) { // vaultable crate stack
-      const w = R(1.2, 2.4); block(x, x + w, R(0.75, 1.1), true); x += w + R(2, 4);
-    } else if (r < 0.36) { // tall block: jump & mantle onto it, maybe with a perch above
+    // tiers sit ~2.5 m apart, so there's full headroom under every catwalk
+    if (r < 0.18) { // vaultable crate stack
+      const w = R(1.2, 2.4); block(x, x + w, R(0.75, 1.1), true); x += w + R(4, 7);
+    } else if (r < 0.32) { // tall block: jump & mantle onto it, maybe with a perch above
       const w = R(1.8, 3.2), h = R(1.5, 1.9); block(x, x + w, h, false);
-      if (Math.random() < 0.5) catwalk(x - R(0.5, 1.5), x + w + R(0.5, 1.5), h + R(1.7, 2.0));
-      x += w + R(2.5, 4.5);
-    } else if (r < 0.7) { // catwalk, sometimes a second tier, sometimes a high perch
-      const len = R(3.5, 7.5), y = R(1.6, 2.0);
+      if (Math.random() < 0.45) catwalk(x - R(0.5, 1.5), x + w + R(0.5, 1.5), h + R(2.4, 2.7));
+      x += w + R(4.5, 7.5);
+    } else if (r < 0.62) { // catwalk, sometimes a second tier, sometimes a high perch
+      const len = R(4, 8.5), y = R(2.5, 2.85);
       catwalk(x, x + len, y, Math.random() < 0.6);
-      if (Math.random() < 0.55) {
-        const l2 = R(3, 5.5), off = R(-1.5, len - 2), y2 = y + R(1.65, 1.95);
+      if (Math.random() < 0.5) {
+        const l2 = R(3.5, 6), off = R(-1.5, len - 2), y2 = y + R(2.4, 2.75);
         catwalk(x + off, x + off + l2, y2);
-        if (Math.random() < 0.35) { const l3 = R(2.5, 4), o3 = off + R(-1, l2 - 1.5); catwalk(x + o3, x + o3 + l3, y2 + R(1.6, 1.85)); }
+        if (Math.random() < 0.3) { const l3 = R(3, 4.5), o3 = off + R(-1, l2 - 1.5); catwalk(x + o3, x + o3 + l3, y2 + R(2.4, 2.7)); }
       }
-      x += len + R(2.5, 5);
-    } else if (r < 0.82) { // long high walkway with a step up to it
-      const len = R(7, 12), y = R(3.3, 3.7);
+      x += len + R(5, 8.5);
+    } else if (r < 0.76) { // long high walkway with a step up to it
+      const len = R(8, 13), y = R(4.2, 4.6);
       block(x, x + R(1.4, 2), R(1.6, 1.85), false);
       catwalk(x + 1, x + 1 + len, y);
-      x += len + R(3, 5);
-    } else x += R(3, 6); // open floor
+      x += len + R(5, 8);
+    } else x += R(6, 11); // open floor
   }
   // background dressing
   const pillarMat = new THREE.MeshStandardMaterial({ map: wt, color: 0x9aa3ab, roughness: 0.9 });

@@ -29,6 +29,10 @@ class Game {
     this.blood = new BloodSystem(this.scene, this.env);
     this.audio = new Audio();
     this.music = new Music(this.audio);
+    // display toggles (remembered): laser sight and the aim reticle
+    this.view = Object.assign({ laser: true, reticle: true }, JSON.parse(localStorage.getItem('bleedout.view') || '{}'));
+    for (const key of ['laser', 'reticle']) $('view' + key).addEventListener('click', () => this.toggleView(key));
+    this.renderView();
     this.gunfire = new Gunfire(this);
     this.fx = new Effects(this);
     this.wheelMem = {};
@@ -42,7 +46,7 @@ class Game {
     this.shake = 0; this.hurt = 0;
     this.acc = 0;
     this.camTarget = new THREE.Vector3();
-    this.zoom = 1;
+    this.zoom = 1.3;        // camera distance scale: further out, so the halls feel open
     this.messages = [];
     this.running = false; this.paused = false;
     this.mode = 'waves';
@@ -126,6 +130,8 @@ class Game {
     if (!this.running) { if (k === 'enter') this.begin('waves'); return; }
     const pl = this.player;
     if (k === 'r' && (this.over || this.mode === 'sandbox')) { this.reset(); this.announce(this.mode === 'sandbox' ? 'EXPERIMENTAL' : `WAVE ${this.wave}`); return; }
+    if (k === 'l') { this.toggleView('laser'); return; }
+    if (k === 'k') { this.toggleView('reticle'); return; }
     if (k === 'm') { if (this.music.pos < 0) this.music.play(0); else this.music.next(); return; }
     if (k === 'escape' || k === 'p') { this.paused = !this.paused; $('paused').style.display = this.paused ? 'flex' : 'none'; return; }
     if (this.mode === 'sandbox') {
@@ -613,6 +619,16 @@ class Game {
   }
   onFall(c, why) { if (!c.isPlayer && why === 'kick') this.msg('KICKED DOWN'); }
 
+  toggleView(key) {
+    this.view[key] = !this.view[key];
+    localStorage.setItem('bleedout.view', JSON.stringify(this.view));
+    this.renderView();
+    if (this.running) this.msg(`${key === 'laser' ? 'LASER' : 'RETICLE'} ${this.view[key] ? 'ON' : 'OFF'}`);
+  }
+  renderView() {
+    $('viewlaser').textContent = `LASER: ${this.view.laser ? 'ON' : 'OFF'}`;
+    $('viewreticle').textContent = `RETICLE: ${this.view.reticle ? 'ON' : 'OFF'}`;
+  }
   onCombat() { this.lastCombat = performance.now() / 1000; }
   msg(text) {
     this.messages.push({ text, t: 2.2 });
@@ -654,9 +670,11 @@ class Game {
       }
       if (best) pl.aimPoint.copy(best.point);
     }
-    // face the cursor's side (with a little dead zone so it doesn't flicker)
-    const dx = pl.aimPoint.x - pl.particles[P.NECK].p.x;
-    if (dx > 0.15) pl.wantHeading = Math.PI / 2; else if (dx < -0.15) pl.wantHeading = -Math.PI / 2;
+    // you face the way you move; the arms aim wherever, behind you included (standing still keeps your facing)
+    if (!pl.rappel && !pl.mantle && pl.airLock <= 0) {
+      const mx = pl.moveIntent.x;
+      if (mx > 0.1) pl.wantHeading = Math.PI / 2; else if (mx < -0.1) pl.wantHeading = -Math.PI / 2;
+    }
     pl.aiming = true;
     // bandage
     if (k.b && pl.standing && pl.worstWound()) {
@@ -817,8 +835,8 @@ class Game {
       const pos = this.laser.geometry.attributes.position;
       const m = pl.muzzle(_v, _dir);
       pos.setXYZ(0, m.x, m.y, m.z); pos.setXYZ(1, pl.aimPoint.x, pl.aimPoint.y, m.z); pos.needsUpdate = true;
-      this.laser.visible = true; this.aimDot.visible = true; this.aimDot.position.set(pl.aimPoint.x, pl.aimPoint.y, m.z);
-    } else { this.laser.visible = false; this.aimDot.visible = pl.alive; this.aimDot.position.copy(pl.aimPoint); }
+      this.laser.visible = this.view.laser; this.aimDot.visible = this.view.reticle; this.aimDot.position.set(pl.aimPoint.x, pl.aimPoint.y, m.z);
+    } else { this.laser.visible = false; this.aimDot.visible = pl.alive && this.view.reticle; this.aimDot.position.copy(pl.aimPoint); }
     this.renderer.render(this.scene, this.camera);
     this.hud(real);
   }

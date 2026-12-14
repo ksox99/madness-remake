@@ -55,16 +55,35 @@ export function integrate(particles, damping = 0.995) {
 
 // Muscles: a PD controller expressed as position corrections. Modifying p without o
 // injects velocity, so this behaves like a damped spring towards the target pose.
-export function applyMuscles(particles, tone) {
+// A muscle with a parent is internal: it pulls the limb toward its target and pushes the parent
+// back by the same amount (momentum is kept), with damping on the velocity relative to the parent.
+// Limbs can't drag a body around the world that way; only the root "balance" muscles (no parent) can.
+// With rel, the target is taken relative to where the parent really is, not where it should be,
+// so a shoved body carries its limb poses along with it.
+export function applyMuscles(particles, tone, parents = null, rel = false, dampScale = 1) {
   if (tone <= 0) return;
-  for (const pt of particles) {
+  for (let i = 0; i < particles.length; i++) {
+    const pt = particles[i];
     if (pt.k <= 0 || pt.detached) continue;
     const k = Math.min(0.6, pt.k * tone);
-    const kd = Math.min(0.55, 1.4 * Math.sqrt(k) * 0.55);
+    const kd = Math.min(0.55, 0.77 * Math.sqrt(k)) * dampScale;
     const p = pt.p, o = pt.o, t = pt.t;
-    p.x += (t.x - p.x) * k - (p.x - o.x) * kd;
-    p.y += (t.y - p.y) * k - (p.y - o.y) * kd;
-    p.z += (t.z - p.z) * k - (p.z - o.z) * kd;
+    const qi = parents && i < parents.length ? parents[i] : -1;
+    const q = qi >= 0 ? particles[qi] : null;
+    if (!q || q.detached) {
+      p.x += (t.x - p.x) * k - (p.x - o.x) * kd;
+      p.y += (t.y - p.y) * k - (p.y - o.y) * kd;
+      p.z += (t.z - p.z) * k - (p.z - o.z) * kd;
+      continue;
+    }
+    const qp = q.p, qo = q.o;
+    const tx = rel ? qp.x + t.x - q.t.x : t.x, ty = rel ? qp.y + t.y - q.t.y : t.y, tz = rel ? qp.z + t.z - q.t.z : t.z;
+    const dx = (tx - p.x) * k - ((p.x - o.x) - (qp.x - qo.x)) * kd;
+    const dy = (ty - p.y) * k - ((p.y - o.y) - (qp.y - qo.y)) * kd;
+    const dz = (tz - p.z) * k - ((p.z - o.z) - (qp.z - qo.z)) * kd;
+    const m = pt.mass + q.mass, wi = q.mass / m, wq = pt.mass / m;
+    p.x += dx * wi; p.y += dy * wi; p.z += dz * wi;
+    qp.x -= dx * wq; qp.y -= dy * wq; qp.z -= dz * wq;
   }
 }
 
