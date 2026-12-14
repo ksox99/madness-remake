@@ -82,12 +82,26 @@ class Game {
 
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
-    this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio) * (this.view?.quality ?? 1));
+    // render resolution: device pixels, but at most ~4K worth (an ultrawide at 150% scaling is far more)
+    let pr = Math.min(2, window.devicePixelRatio) * (this.view?.quality ?? 1);
+    pr = Math.min(pr, Math.sqrt(8.3e6 / (w * h)));
+    this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
+    // the browser silently clamps a drawing buffer that's too big for the GPU, and three.js would
+    // then draw at the requested size into the smaller buffer: only the bottom-left corner shows.
+    // Check what we actually got and drop the resolution until it fits.
+    const gl = this.renderer.getContext(), cv = this.renderer.domElement;
+    for (let i = 0; i < 4 && (gl.drawingBufferWidth < cv.width || gl.drawingBufferHeight < cv.height); i++) {
+      pr *= Math.min(gl.drawingBufferWidth / cv.width, gl.drawingBufferHeight / cv.height) * 0.98;
+      this.renderer.setPixelRatio(pr);
+      this.renderer.setSize(w, h, false);
+    }
+    this.renderPR = pr;
     this._size = `${w}x${h}@${window.devicePixelRatio}`;
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
-    this.blood.points.material.uniforms.scale.value = h * 0.9;
-    this.fx.resize(h);
+    // point sprites are sized in drawing-buffer pixels, so scale them with the render resolution
+    this.blood.points.material.uniforms.scale.value = h * pr * 0.9;
+    this.fx.resize(h * pr);
   }
 
   bindInput() {
@@ -135,6 +149,10 @@ class Game {
     if (!this.running) on = false;
     this.paused = on;
     $('paused').style.display = on ? 'flex' : 'none';
+    if (on) { // display numbers, to diagnose sizing trouble on odd monitors
+      const gl = this.renderer.getContext(), cv = this.renderer.domElement;
+      $('diag').textContent = `window ${innerWidth}×${innerHeight} @${devicePixelRatio} · canvas ${cv.clientWidth}×${cv.clientHeight} · render ${cv.width}×${cv.height} · buffer ${gl.drawingBufferWidth}×${gl.drawingBufferHeight} · max ${gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)}`;
+    }
     this.keys = {};   // keys held when the window lost focus never get their keyup
   }
   toggleFullscreen() {
