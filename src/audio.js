@@ -51,6 +51,24 @@ export class Audio {
       case 'ric': this.tone(t, 0.12, 2400 + Math.random() * 1500, 900, 0.07 * k, 'triangle'); this.burst(t, 0.05, 4000, 1, 0.2 * k, 'highpass'); break;
       case 'heart': this.tone(t, 0.12, 55, 40, 0.9 * k); this.tone(t + 0.16, 0.1, 50, 38, 0.6 * k); break;
       case 'switch': this.tone(t, 0.05, 900, 600, 0.15 * k, 'square'); break;
+      case 'silenced': this.burst(t, 0.07, 1400, 1.5, 0.35 * k, 'bandpass'); this.tone(t, 0.04, 300, 120, 0.12 * k); break;
+      case 'magnum': this.burst(t, 0.3, 2000, 0.6, 1.2 * k); this.tone(t, 0.2, 120, 35, 0.9 * k); break;
+      case 'heavy': this.burst(t, 0.18, 2200, 0.7, 0.95 * k); this.tone(t, 0.12, 140, 45, 0.6 * k); break;
+      case 'minigun': this.burst(t, 0.06, 2600, 0.9, 0.55 * k); this.tone(t, 0.04, 170, 80, 0.3 * k); break;
+      case 'spin': this.tone(t, 0.06, 220 + Math.random() * 40, 200, 0.05 * k, 'sawtooth'); break;
+      case 'rail': this.tone(t, 0.5, 2400, 180, 0.4 * k, 'sawtooth'); this.burst(t, 0.35, 5000, 0.8, 0.8 * k, 'highpass'); this.tone(t, 0.3, 90, 30, 0.8 * k); break;
+      case 'rocket': this.burst(t, 0.6, 900, 0.6, 1.0 * k); this.tone(t, 0.4, 160, 60, 0.4 * k); break;
+      case 'gl': this.tone(t, 0.12, 180, 70, 0.9 * k); this.burst(t, 0.1, 700, 1, 0.5 * k); break;
+      case 'flame': this.burst(t, 0.3, 600, 0.4, 0.45 * k); break;
+      case 'ignite': this.burst(t, 0.5, 400, 0.5, 0.7 * k); this.burst(t, 0.2, 2500, 1, 0.2 * k, 'highpass'); break;
+      case 'jet': this.burst(t, 0.3, 350, 0.5, 0.5 * k); break;
+      case 'zap': for (let i = 0; i < 4; i++) this.tone(t + i * 0.03, 0.03, 1800 + Math.random() * 1500, 900, 0.08 * k, 'square'); this.burst(t, 0.12, 6000, 1, 0.25 * k, 'highpass'); break;
+      case 'beep': this.tone(t, 0.08, 1850, 1850, 0.22 * k, 'square'); break;
+      case 'explode': this.burst(t, 1.4, 500, 0.4, 1.8 * k); this.burst(t, 0.3, 2500, 0.5, 1.0 * k); this.tone(t, 0.8, 70, 22, 1.4 * k); break;
+      case 'shatter':
+        this.burst(t, 0.25, 4500, 1.5, 0.9 * k, 'highpass'); this.tone(t, 0.15, 160, 60, 0.5 * k);
+        for (let i = 0; i < 7; i++) this.tone(t + 0.02 + Math.random() * 0.25, 0.08, 3000 + Math.random() * 3500, 2500, 0.06 * k, 'triangle');
+        break;
     }
   }
 }

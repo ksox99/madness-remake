@@ -12,7 +12,9 @@ export class Brain {
     this.aimErr = new THREE.Vector3(rand(-0.6, 0.6), rand(-0.4, 0.6), 0);
     this.reaction = rand(0.7, 1.5);
     this.burstLeft = 0;
-    this.range = rand(4.5, 9);
+    const r = char.weapon?.ai || [4.5, 9];
+    this.range = rand(r[0], r[1]);
+    this.panicT = 0; this.panicDir = 1;
     this.seen = false;
     this.swing = -1; this.swingStyle = 0;
     this.hold = rand(0, 1);
@@ -26,7 +28,16 @@ export class Brain {
 
   update(dt) {
     const c = this.c, game = this.game, pl = game.player;
-    if (!c.alive || !c.conscious || !pl) { c.moveIntent.set(0, 0, 0); return; }
+    if (!c.alive || !c.conscious || !pl || c.shockT > 0) { c.moveIntent.set(0, 0, 0); return; }
+    // on fire: blind panic, running and flailing
+    if (c.burn > 0.25 && c.standing) {
+      this.panicT -= dt;
+      if (this.panicT <= 0) { this.panicT = rand(0.35, 0.9); this.panicDir = Math.random() < 0.5 ? -1 : 1; }
+      c.moveIntent.set(this.panicDir, 0, 0); c.speed = 3.8; c.aiming = false;
+      c.wantHeading = this.panicDir * Math.PI / 2;
+      c.staggerTime = Math.max(c.staggerTime, 0.1);
+      return;
+    }
     const target = pl.alive ? pl : null;
     if (c.state === 'down') {
       if (c.downPlan === 'shoot' && target && c.canFire() && !c.weapon.melee) {
@@ -72,7 +83,7 @@ export class Brain {
         } else if (t > 0.9) this.swing = -1;
       }
     } else {
-      c.speed = 2.2;
+      c.speed = 2.2 / Math.max(1, w.weight * 0.8);
       c.aiming = this.seen;
       if (adx > this.range + 1.5) move.x = face;
       else if (adx < this.range - 2) move.x = -face * 0.8;
@@ -85,7 +96,9 @@ export class Brain {
       if (tv > 2) this.aimErr.add(_v.set(rand(-1, 1), rand(-0.5, 0.5), 0).multiplyScalar(dt * 0.7));
       c.aimPoint.copy(target.chest).add(this.aimErr).addScaledVector(target.rootVel, 0.08);
       if (los && this.seen && adx < 16) this.reaction -= dt; else this.reaction = Math.min(this.reaction + dt, 1.2);
-      if (los && this.reaction <= 0 && c.canFire()) {
+      const inRange = adx < (w.maxFire || 16) && adx > (w.minFire || 0);
+      if (los && this.reaction <= 0 && inRange && w.spinup) c.spinHeld = 0.2;
+      if (los && this.reaction <= 0 && inRange && c.canFire()) {
         game.fireWeapon(c);
         if (w.burst) {
           if (this.burstLeft <= 0) this.burstLeft = w.burst;

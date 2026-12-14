@@ -56,6 +56,12 @@
   #wheel .seg.on .slice{fill:rgba(212,160,23,.92)}
   #wheel .seg.on .icon{fill:#111;color:#111}
   #wheelname{position:absolute;left:50%;top:50%;transform:translate(-50%,-62%);font-size:17px;letter-spacing:3px;color:#e6e1d5;text-align:center;white-space:nowrap}
+  #wheel .cat{font:9px monospace;letter-spacing:2px;fill:#8d887d;text-anchor:middle}
+  #wheel .cnt{font:9px monospace;letter-spacing:1px;fill:#6f6a60;text-anchor:middle}
+  #wheel .seg.on .cat,#wheel .seg.on .cnt{fill:#2a2208}
+  #wheel .seg.empty .slice{fill:rgba(20,21,24,.5)}
+  #wheel .seg.empty .cat{fill:#4a4740}
+  #wheelhint{position:absolute;left:50%;top:50%;transform:translate(-50%,240%);font-size:8px;letter-spacing:2px;color:#6f6a60;white-space:nowrap}
   #wheelsub{position:absolute;left:50%;top:50%;transform:translate(-50%,80%);font-size:10px;letter-spacing:3px;color:#9a958a}
   #sandboxhint{left:50%;bottom:18px;transform:translateX(-50%);font-size:12px;letter-spacing:2px;color:#9a958a;display:none}
 </style>
@@ -78,7 +84,7 @@
 <div class="hud" id="msgs"></div>
 <div class="hud" id="announce"></div>
 <div id="wheel"></div>
-<div class="hud" id="sandboxhint">SPACE spawn enemy · TAB / Q weapon wheel (every weapon) · R reset</div>
+<div class="hud" id="sandboxhint">SPACE spawn enemy · TAB / Q weapon wheel (every weapon, scroll to cycle) · R reset</div>
 
 <div class="overlay" id="title">
   <h1>BLEED<span>OUT</span></h1>
@@ -87,11 +93,13 @@
     <b>A / D · W · S</b><span>move · jump · crouch (fast-fall in the air)</span>
     <b>MOUSE</b><span>your hand follows the cursor · click to fire</span>
     <b>SWING THE MOUSE</b><span>melee with anything, guns too · faster swings hit harder</span>
-    <b>G / MIDDLE CLICK</b><span>let go of your weapon · mid-swing it's a throw</span>
-    <b>HOLD TAB / Q</b><span>weapon wheel (time nearly stops)</span>
+    <b>HOLD RIGHT CLICK</b><span>focus: both hands on the weapon, camera &amp; handling tighten in</span>
+    <b>MIDDLE CLICK</b><span>toggle a two-handed grip (just for looks)</span>
+    <b>G</b><span>let go of your weapon · mid-swing it's a throw</span>
+    <b>HOLD TAB / Q</b><span>weapon wheel: point at a category, scroll or click to cycle (time nearly stops)</span>
     <b>1–9 / SCROLL</b><span>quick-switch weapons (wave mode)</span>
     <b>F / SPACE</b><span>kick</span>
-    <b>E / RMB</b><span>pick up a weapon · grab &amp; drag a body</span>
+    <b>E</b><span>pick up a weapon · grab &amp; drag a body</span>
     <b>HOLD B</b><span>bandage your worst wound</span>
     <b>HOLD SHIFT</b><span>slow motion</span>
     <b>P / ESC</b><span>pause</span>

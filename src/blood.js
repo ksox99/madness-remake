@@ -222,6 +222,31 @@ export class BloodSystem {
     }
   }
 
+  // blast scorch: a soot burst on the floor under the explosion, and on the back wall behind it
+  scorch(pos, r) {
+    const soot = (ctx, u, v, rr) => {
+      const g = ctx.createRadialGradient(u, v, 0, u, v, rr);
+      g.addColorStop(0, 'rgba(8,7,6,0.85)'); g.addColorStop(0.5, 'rgba(14,12,10,0.5)'); g.addColorStop(1, 'rgba(20,18,16,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(u, v, rr, 0, Math.PI * 2); ctx.fill();
+      for (let k = 0; k < 10; k++) { // streaks radiating out
+        const a = Math.random() * Math.PI * 2, l = rr * (0.8 + Math.random() * 0.6);
+        ctx.strokeStyle = 'rgba(10,9,8,0.35)'; ctx.lineWidth = rr * 0.06;
+        ctx.beginPath(); ctx.moveTo(u, v); ctx.lineTo(u + Math.cos(a) * l, v + Math.sin(a) * l); ctx.stroke();
+      }
+    };
+    const fr = r * Math.max(0, 1 - pos.y / (r * 2.5));
+    if (fr > 0.1) { const u = pos.x + this.hx, v = pos.z + this.hz; this.floor.paint(u, v, fr * 1.5, (ctx) => soot(ctx, u, v, fr)); }
+    const wr = r * Math.max(0, 1 - (pos.z + this.hz) / (r * 2.2));
+    if (wr > 0.1) { const [u, v] = this.wallUV(0, pos.x, pos.y, pos.z); this.walls[0].paint(u, v, wr * 1.5, (ctx) => soot(ctx, u, v, wr)); }
+    for (const w of [2, 3]) {
+      const d = w === 2 ? pos.x + this.hx : this.hx - pos.x;
+      const er = r * Math.max(0, 1 - d / (r * 2));
+      if (er > 0.1) { const [u, v] = this.wallUV(w, pos.x, pos.y, pos.z); this.walls[w].paint(u, v, er * 1.5, (ctx) => soot(ctx, u, v, er)); }
+    }
+    // the heat cooks off nearby wet blood
+    const c = this.cell(pos.x, pos.z); if (c >= 0) this.wet[c] *= 0.3;
+  }
+
   footprint(x, z, angle, left, alpha) {
     const u = x + this.hx, v = z + this.hz;
     this.floor.paint(u, v, 0.2, (ctx) => {

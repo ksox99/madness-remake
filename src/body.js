@@ -3,6 +3,7 @@
 // (blood volume, heart rate, consciousness) and dismemberment.
 import * as THREE from 'three';
 import { Particle, Constraint, integrate, applyMuscles, rayCapsule, segSeg, H } from './physics.js';
+import { WEAPONS, makeWeaponMesh } from './weapons.js';
 
 export const P = { HEAD: 0, NECK: 1, LSH: 2, LEL: 3, LHA: 4, RSH: 5, REL: 6, RHA: 7, PELV: 8, LHIP: 9, LKN: 10, LFT: 11, RHIP: 12, RKN: 13, RFT: 14 };
 // rest pose, character facing +z, its left is +x
@@ -27,12 +28,14 @@ export const STYLES = {
 };
 
 const BLOOD_COL = new THREE.Color(0x5a0208);
+const CHAR_COL = new THREE.Color(0x15110e);
 const UP = new THREE.Vector3(0, 1, 0);
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = THREE.MathUtils.clamp;
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _m = new THREE.Matrix4();
 
 let uid = 0;
+const _ra = new THREE.Vector3(), _rb = new THREE.Vector3();
 
 export class Character {
   constructor(game, kind, x, z, heading, weapon) {
@@ -116,6 +119,12 @@ export class Character {
     this.prevTip = null; this.meleeHits = new Map();
     this.staggerTime = 0;
     this.bandaging = 0;
+    this.burn = 0; this.burnT = 0; this.charred = 0; this.burnSpreadT = 0; // on fire / charring
+    this.shockT = 0;                                   // tased: locked up and convulsing
+    this.twoHand = false; this.focus = 0;              // two-handed grip toggle (cosmetic) / held focus (0..1)
+    this.spin = 0; this.spinHeld = 0;                  // minigun barrels
+    this.burstQ = 0; this.burstT = 0;                  // M16 3-round burst
+    this.jetpack = null; this.jetThrust = false;       // worn jetpack (mesh) and thrust request
 
     // ---- weapon ----
     this.weapon = weapon || null;
@@ -375,6 +384,7 @@ export class Character {
     for (const { m } of this.meshes) { scene.remove(m); m.geometry.dispose(); }
     for (const w of this.wounds) if (w.mesh) scene.remove(w.mesh);
     if (this.gunMesh) scene.remove(this.gunMesh);
+    if (this.jetpack) scene.remove(this.jetpack);
     this.embed = null;
     this.removed = true;
   }
@@ -419,6 +429,69 @@ export class Character {
     }
     this.bleed(dt);
     if (this.cooldown > 0) this.cooldown -= dt;
+    // minigun barrels spin up while the trigger is held, and coast down after
+    if (this.spinHeld > 0) { this.spinHeld -= dt; this.spin = Math.min(1, this.spin + dt / (this.weapon?.spinup || 0.6)); }
+    else this.spin = Math.max(0, this.spin - dt * 0.9);
+    if (this.shockT > 0) this.updateShock(dt);
+    if (this.burn > 0 || this.burnT > 0) this.updateBurn(dt);
+  }
+
+  // Tased: every muscle locks and spasms; nothing voluntary happens until the current stops.
+  updateShock(dt) {
+    this.shockT -= dt;
+    if (this.standing && this.alive) this.fall(this.fallDir, 'shock');
+    for (const pt of this.particles) {
+      if (pt.detached) continue;
+      pt.k *= 0.15;
+      if (Math.random() < dt * 30) pt.addVel(rand(-1, 1) * 1.6, rand(-0.5, 1.4) * 1.6, rand(-1, 1) * 0.5);
+    }
+    if (this.alive) { this.shock = Math.max(this.shock, 40); this.hr = Math.min(185, this.hr + dt * 30); }
+    if (Math.random() < dt * 8) this.game.audio.play('zap', 0.35, this.pelvis);
+  }
+
+  ignite(a) {
+    if (a <= 0) return;
+    if (this.burn <= 0) this.game.audio.play('ignite', 0.6, this.pelvis);
+    this.burn = Math.min(1.2, this.burn + a);
+    this.burnT = Math.max(this.burnT, 3 + 4 * this.burn);
+  }
+  burnDamage(k) {
+    if (!this.alive) return;
+    this.health.torso -= 1.2 * k; this.shock += 2 * k;
+    if (this.health.torso <= -40) this.kill('burned');
+  }
+  // On fire: damage over time, panic (the brain reads `burn`), charring, flames licking off the body,
+  // and it spreads to anyone pressed up against the burning person.
+  updateBurn(dt) {
+    const fx = this.game.fx;
+    if (this.burnT > 0) this.burnT -= dt; else this.burn = Math.max(0, this.burn - dt * 0.45);
+    const b = this.burn;
+    if (b <= 0) return;
+    this.charred = Math.min(1, this.charred + dt * 0.1 * b);
+    if (this.alive) {
+      this.health.torso -= dt * 7 * b; this.shock += dt * 14 * b;
+      for (const r of ['larm', 'rarm', 'lleg', 'rleg']) this.health[r] -= dt * 3 * b;
+      if (this.health.torso <= -40) this.kill('burned');
+      if (this.isPlayer) this.game.hurt = Math.min(1, this.game.hurt + dt * b);
+    }
+    // flames
+    if (fx) {
+      const n = Math.random() < dt * 60 * b ? 1 + (Math.random() < b * 0.5 ? 1 : 0) : 0;
+      for (let i = 0; i < n; i++) {
+        const pt = this.particles[Math.floor(Math.random() * this.particles.length)];
+        fx.flameAt(_v.copy(pt.p).add(_v2.set(rand(-0.06, 0.06), rand(-0.04, 0.06), rand(-0.06, 0.06))), _v3.set(rand(-0.2, 0.2), rand(0.4, 1.2), 0), rand(0.3, 0.6), rand(0.12, 0.26) * (0.6 + b * 0.5));
+      }
+      if (Math.random() < dt * 8 * b) fx.smokeAt(this.particles[P.NECK].p, _v.set(rand(-0.2, 0.2), rand(0.4, 0.9), 0), rand(1.5, 2.5), 0.35, 0.12);
+    }
+    // spread to anyone touching
+    this.burnSpreadT -= dt;
+    if (this.burnSpreadT <= 0 && b > 0.2) {
+      this.burnSpreadT = 0.25;
+      for (const o of this.game.characters) {
+        if (o === this || o.removed || o.burn > b) continue;
+        if (Math.abs(o.pelvis.x - this.pelvis.x) < 0.65 && Math.abs(o.pelvis.y - this.pelvis.y) < 1) o.ignite(0.12 * b);
+      }
+    }
   }
 
   updatePhysiology(dt) {
@@ -484,8 +557,16 @@ export class Character {
     dh = Math.atan2(Math.sin(dh), Math.cos(dh));
     this.heading += dh * Math.min(1, dt * 10);
     // jumping: the controller flies ballistically and the muscles carry the body with it
+    if (this.jetpack && this.jetThrust && !this.legOut[0] && !this.legOut[1]) {
+      // jetpack: thrust lifts the controller, and the body with it
+      if (!this.airborne) { this.airborne = true; this.vy = Math.max(this.vy, 0.5); this.landT = 0; }
+      this.vy = Math.min(4.2, this.vy + 22 * dt);
+      for (const pt of this.particles) if (!pt.detached) pt.addVel(0, 9.81 * dt * 0.7, 0);
+      this.jetFx(dt);
+    }
     if (this.airborne) {
       this.vy -= (this.fastFall ? 26 : 9.81) * dt;
+      if (this.rootY > this.game.env.height - 2.1 && this.vy > 0) this.vy *= 0.5;
       this.rootY += this.vy * dt;
       if (this.rootY <= 0 && this.vy < 0) {
         this.rootY = 0; this.airborne = false; this.landT = 0.18 + Math.min(0.2, -this.vy * 0.03);
@@ -596,9 +677,15 @@ export class Character {
     if (staggering && !this.isPlayer) windmill(1);
     else if (this.hasGun && w && this.aiming && armOk(1)) {
       const sh = p[P.RSH].t;
-      const reach = 0.53 * sc;
+      // focus (held right click): tucked in tighter and steadier, like shouldering it
+      const foc = this.focus || 0;
+      const reach = 0.53 * sc * (1 - 0.1 * foc);
+      const kf = 1 + 0.35 * foc;
+      // both hands on it: by choice (middle click), while focusing, or because it needs two
+      const freeL = armOk(0) && !this.clutch && this.bandaging <= 0 && !(this.game.grab && this.game.grab.by === this);
+      const both = freeL && (w.twoHanded || this.twoHand || foc > 0.3);
       const to = _v2.subVectors(this.aimPoint, sh);
-      if (w.melee) to.z = 0; // blades move in the screen plane only: up/down swings, in/out stabs
+      to.z = 0; // every weapon moves in the screen plane only: a full circle around the body, never toward/away from the camera
       const dist = Math.max(1e-3, to.length());
       const a = to.multiplyScalar(1 / dist).clone();
       // elbow bends outward/downward, away from the body
@@ -609,18 +696,31 @@ export class Character {
         const hd = clamp(dist, 0.18 * sc, reach);
         p[P.RHA].t.copy(sh).addScaledVector(a, hd);
         p[P.REL].t.copy(sh).addScaledVector(a, hd * 0.5).addScaledVector(UP, -0.06 * sc).addScaledVector(out, Math.sqrt(Math.max(0, reach * reach - hd * hd)) * 0.5);
-        ks.push([P.RHA, this.isPlayer ? 0.5 : 0.45], [P.REL, 0.2]);
+        // heavy things lag behind the hand (an urinal or axe swings slower than a knife)
+        // a two-handed grip carries the weight better
+        const wf = clamp(1.25 - 0.32 * w.weight * (both ? 0.6 : 1), 0.42, 1.1) * kf;
+        ks.push([P.RHA, (this.isPlayer ? 0.5 : 0.45) * wf], [P.REL, 0.2 * wf]);
+        if (both) {
+          // off hand lower on the handle (fists: a guard beside the lead hand)
+          p[P.LHA].t.copy(p[P.RHA].t).addScaledVector(a, w.invisible ? -0.04 * sc : -0.1 * sc).addScaledVector(left, 0.04 * sc);
+          if (w.invisible) p[P.LHA].t.addScaledVector(UP, -0.06 * sc);
+          p[P.LEL].t.copy(p[P.LSH].t).lerp(p[P.LHA].t, 0.5).addScaledVector(UP, -0.12 * sc);
+          ks.push([P.LHA, 0.4 * wf], [P.LEL, 0.14]);
+        }
       } else {
         const hd = clamp(dist, 0.3 * sc, reach * (w.twoHanded ? 0.8 : 0.96));
         p[P.RHA].t.copy(sh).addScaledVector(a, hd);
         if (w.twoHanded) p[P.RHA].t.addScaledVector(left, 0.08 * sc).addScaledVector(UP, -0.03 * sc);
         p[P.REL].t.copy(sh).addScaledVector(a, hd * 0.5).addScaledVector(UP, -0.08 * sc).addScaledVector(out, 0.06 * sc);
-        if (w.twoHanded && armOk(0) && !this.clutch && this.bandaging <= 0 && !(this.game.grab && this.game.grab.by === this)) {
-          p[P.LHA].t.copy(p[P.RHA].t).addScaledVector(a, 0.28 * sc);
+        if (both) {
+          // long guns: support hand out on the fore-end; pistols: cupped under the grip hand
+          if (w.twoHanded) p[P.LHA].t.copy(p[P.RHA].t).addScaledVector(a, 0.28 * sc);
+          else p[P.LHA].t.copy(p[P.RHA].t).addScaledVector(a, 0.03 * sc).addScaledVector(UP, -0.035 * sc).addScaledVector(left, 0.03 * sc);
           p[P.LEL].t.copy(p[P.LSH].t).lerp(p[P.LHA].t, 0.5).addScaledVector(UP, -0.14 * sc);
           ks.push([P.LHA, 0.32], [P.LEL, 0.12]);
         }
-        ks.push([P.RHA, 0.4], [P.REL, 0.16]);
+        const wf = clamp(1.2 - 0.2 * w.weight * (both ? 0.7 : 1), 0.7, 1) * kf;
+        ks.push([P.RHA, 0.4 * wf], [P.REL, 0.16 * wf]);
       }
     } else hang(1);
 
@@ -748,7 +848,7 @@ export class Character {
         if (s2 === side && u > 0.5) this.crawlPush.copy(this.crawlDir).multiplyScalar(0.55 * weak);
       }
       p[P.HEAD].t.addScaledVector(this.crawlDir, 0.1);
-    } else if (w) {
+    } else if (w && w.bone) {
       const side = w.bone.region === 'larm' ? 1 : 0;
       for (const s2 of [side, w.bone.region === 'torso' || w.bone.region === 'neck' ? 1 - side : -1]) {
         if (s2 < 0) continue;
@@ -762,7 +862,7 @@ export class Character {
     }
     // get back up?
     const legsOk = !this.legOut[0] && !this.legOut[1] && !this.severed.has('lThigh') && !this.severed.has('rThigh') && !this.severed.has('lShin') && !this.severed.has('rShin');
-    if (legsOk && this.blood > 0.7 * this.bloodMax && this.shock < 30 && this.downTime > this.getupDelay && !this.grabbedBy && this.alive) {
+    if (legsOk && this.blood > 0.7 * this.bloodMax && this.shock < 30 && this.shockT <= 0 && this.downTime > this.getupDelay && !this.grabbedBy && this.alive) {
       this.state = 'getup'; this.stateTime = 0;
       this.root.set(p[P.PELV].p.x, 0, p[P.PELV].p.z);
       this.game.env.collideCircle(this.root, 0.28);
@@ -1013,6 +1113,18 @@ export class Character {
       this.embed = { victim: v, bone: hit.bone, s: hit.t, L: Math.max(0.12, ha.p.distanceTo(point)), pull: 0 };
       this.game.audio.play('stab', 0.8, point);
     } else ha.addVel(-dir.x * speed * 0.25, -dir.y * speed * 0.25, -dir.z * speed * 0.25); // the blow jars the arm
+    // breakables: a hard enough blow shatters it down to its next stage
+    if (w.shatter && speed > SHATTER_SPEED) this.shatterWeapon(point, dir);
+  }
+
+  shatterWeapon(point, dir) {
+    const next = WEAPONS[this.weapon.shatter];
+    if (!next) return;
+    this.game.fx?.shards(point, dir, this.weapon.key === 'urinal' ? 11 : 8);
+    this.game.audio.play('shatter', 1, point);
+    const old = this.weapon.key;
+    this.weapon = next; this.buildGun(); this.prevTip = null;
+    if (this.isPlayer) this.game.onWeaponShatter?.(old, next.key);
   }
 
   // While a blade is stuck, hand and victim are tied together: you can drag them around by it.
@@ -1082,13 +1194,15 @@ export class Character {
   }
 
   // ------------------------------------------------------------------ getting shot
-  raycast(o, d, L) {
+  // flat: test bones in the ray's own depth plane (side-on shots hit anyone they cross)
+  raycast(o, d, L, flat = false) {
     let best = null;
     for (const bone of this.bones) {
       let hit;
+      const A = flat ? _ra.set(bone.a.p.x, bone.a.p.y, o.z) : bone.a.p, B = flat ? _rb.set(bone.b.p.x, bone.b.p.y, o.z) : bone.b.p;
       if (bone.kind === 'head') {
-        hit = raySphere(o, d, L, bone.a.p, bone.r * 1.08);
-      } else hit = rayCapsule(o, d, L, bone.a.p, bone.b.p, bone.kind === 'torso' ? 0.175 * this.sc : bone.r);
+        hit = raySphere(o, d, L, A, bone.r * 1.08);
+      } else hit = rayCapsule(o, d, L, A, B, bone.kind === 'torso' ? 0.175 * this.sc : bone.r);
       if (hit && (!best || hit.t < best.t)) best = { t: hit.t, s: hit.s, bone, char: this };
     }
     if (best) best.point = new THREE.Vector3().copy(o).addScaledVector(d, best.t);
@@ -1112,7 +1226,7 @@ export class Character {
     const a = bone.a, b = bone.b;
     const kick = (pt, f) => { if (f > 0) pt.addVel(dir.x * J * f / pt.mass * 6, (dir.y * J * f / pt.mass + 0.05 * J / pt.mass) * 6, dir.z * J * f / pt.mass * 6); };
     if (a === b) kick(a, 1); else { kick(a, 1 - s); kick(b, s); }
-    if (bone.region === 'head' || !this.severed.has('head')) this.knockHeadwear(region, bone.kind === 'torso' ? s : 0.5, J, dir);
+    if (bone.region === 'head' || !this.severed.has('head')) this.knockHeadwear(wpn.blast ? 'head' : region, bone.kind === 'torso' ? s : 0.5, wpn.blast ? dmg * 0.4 : J, dir);
     if (!a.detached) {
       // a little goes to the whole body so hits rock it
       for (const pt of this.particles) if (!pt.detached) pt.addVel(dir.x * J * 0.05, 0, dir.z * J * 0.05);
@@ -1243,7 +1357,7 @@ export class Character {
     return outPos.copy(ha.p).addScaledVector(outDir, (this.weapon?.mesh[2] || 0.2) * 0.85);
   }
 
-  canFire() { return this.hasGun && this.cooldown <= 0 && this.alive && this.conscious && !this.armOut[1] && (this.standing || this.downPlan === 'shoot') && this.bandaging <= 0; }
+  canFire() { return this.hasGun && this.cooldown <= 0 && this.alive && this.conscious && this.shockT <= 0 && !this.armOut[1] && (this.standing || this.downPlan === 'shoot') && this.bandaging <= 0 && (!this.weapon.spinup || this.spin >= 1); }
 
   // ------------------------------------------------------------------ rendering
   sync() {
@@ -1276,7 +1390,7 @@ export class Character {
         const parts = m.userData.parts;
         if (parts) { for (const q of parts) bl += q.blood; bl /= parts.length; }
       }
-      if (e.base) m.material.color.copy(e.base).lerp(BLOOD_COL, Math.min(0.88, bl * 1.1));
+      if (e.base) { m.material.color.copy(e.base).lerp(BLOOD_COL, Math.min(0.88, bl * 1.1)); if (this.charred > 0) m.material.color.lerp(CHAR_COL, this.charred * 0.88); }
     }
     if (this.visor && !this.alive) this.visor.material.emissiveIntensity = Math.max(0, this.visor.material.emissiveIntensity - 0.02);
     // weapon
@@ -1306,15 +1420,61 @@ export class Character {
           _v2.subVectors(ha.p, el.p).normalize();
           this.gunDir.copy(_v).lerp(_v2, 0.5).normalize();
         } else this.gunDir.subVectors(ha.p, el.p).normalize();
-        const up = _v.copy(f.up);
-        if (this.weapon.melee) up.set(-this.gunDir.y, this.gunDir.x, 0); // flat of the blade faces the camera
-        if (up.lengthSq() < 1e-4 || Math.abs(up.dot(this.gunDir)) > 0.95) up.copy(f.fwd);
+        // the weapon only ever points around the body in the screen plane
+        this.gunDir.z = 0;
+        if (this.gunDir.lengthSq() < 1e-6) this.gunDir.set(Math.sin(this.heading) || 1, 0, 0);
+        this.gunDir.normalize();
+        const up = _v.set(-this.gunDir.y, this.gunDir.x, 0); // weapon's top stays in the plane (flat faces the camera)
+        // guns keep their top side up: pointing behind you flips the roll, it doesn't hang upside down
+        if (!this.weapon.melee && this.gunDir.x < -0.05) up.negate();
+        else if (!this.weapon.melee && Math.abs(this.gunDir.x) <= 0.05 && Math.sin(this.heading) < 0) up.negate();
         // Matrix4.lookAt makes +z point from target to eye, so this aims +z along gunDir
         _m.lookAt(this.gunDir, _v2.set(0, 0, 0), up);
         this.gunMesh.quaternion.setFromRotationMatrix(_m);
         this.gunMesh.position.copy(ha.p);
+        const ud = this.gunMesh.userData;
+        if (ud.spin) ud.spin.rotation.z += this.spin * 0.9;
+        if (ud.warhead) ud.warhead.visible = this.cooldown <= 0.05;
       }
     }
+    if (this.jetpack) {
+      setBasis(this.jetpack, f.left, f.up, f.fwd);
+      this.jetpack.position.copy(this.particles[P.NECK].p).lerp(this.particles[P.PELV].p, 0.38).addScaledVector(f.fwd, -0.17 * this.sc);
+    }
+  }
+
+  setJetpack(on) {
+    if (!on) { if (this.jetpack) this.game.scene.remove(this.jetpack); this.jetpack = null; return; }
+    if (this.jetpack) return;
+    const g = new THREE.Group(), sc = this.sc;
+    const metal = new THREE.MeshStandardMaterial({ color: 0x8a8f96, roughness: 0.35, metalness: 0.7 });
+    const red = new THREE.MeshStandardMaterial({ color: 0xa3221c, roughness: 0.5, metalness: 0.3 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x1d1f22, roughness: 0.5, metalness: 0.5 });
+    for (const sx of [-1, 1]) {
+      const tank = new THREE.Mesh(new THREE.CapsuleGeometry(0.06 * sc, 0.26 * sc, 4, 12), red);
+      tank.position.set(sx * 0.08 * sc, 0, 0); tank.castShadow = true; g.add(tank);
+      const noz = new THREE.Mesh(new THREE.CylinderGeometry(0.035 * sc, 0.05 * sc, 0.08 * sc, 10), dark);
+      noz.position.set(sx * 0.08 * sc, -0.22 * sc, 0); g.add(noz);
+    }
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.22 * sc, 0.3 * sc, 0.04 * sc), metal);
+    frame.position.z = 0.06 * sc; g.add(frame);
+    this.jetpack = g; this.game.scene.add(g);
+  }
+
+  // exhaust from both nozzles, straight down the body's axis
+  jetFx(dt) {
+    const fx = this.game.fx; if (!fx || !this.jetpack) return;
+    const f = this.frame();
+    for (const sx of [-1, 1]) {
+      const at = _v.copy(this.jetpack.position).addScaledVector(f.left, sx * 0.08 * this.sc).addScaledVector(f.up, -0.27 * this.sc);
+      const v = _v2.copy(f.up).multiplyScalar(-rand(4, 6)).add(_v3.set(rand(-0.4, 0.4), 0, 0));
+      fx.flameAt(at, v, rand(0.12, 0.22), 0.11);
+      if (Math.random() < 0.35) fx.smokeAt(at, _v3.copy(v).multiplyScalar(0.3), 1, 0.2, 0.4);
+    }
+    // the exhaust scorches and burns whoever is underneath
+    const below = _v.copy(this.jetpack.position); below.y -= 0.8;
+    for (const o of this.game.characters) if (o !== this && !o.removed && Math.abs(o.pelvis.x - below.x) < 0.4 && o.particles[P.HEAD].p.y > below.y - 0.4 && o.particles[P.HEAD].p.y < this.jetpack.position.y) o.ignite(dt * 0.6);
+    if (Math.random() < dt * 4) this.game.audio.play('jet', 0.5, this.pelvis);
   }
 }
 
@@ -1344,13 +1504,19 @@ export class Prop {
   }
   substep(env) {
     if (this.stuck) return;
+    // breakables: how much speed the world itself takes away on contact (not the stick's own spin)
+    const brk = !!this.weapon.shatter;
+    let impact = 0;
     integrate(this.parts, 0.997);
     const fast = this.sharp && this.b.vel(_v).length() > 5;
     for (let i = 0; i < 3; i++) {
       this.c.solve();
+      if (brk) _v3.copy(this.a.p);
       env.collideParticle(this.a);
+      if (brk) impact = Math.max(impact, _v3.distanceTo(this.a.p) / H);
       const before = _v3.copy(this.b.p);
       env.collideParticle(this.b);
+      if (brk) impact = Math.max(impact, before.distanceTo(this.b.p) / H);
       // a blade that hits a surface point-first at speed sinks in and stays
       if (fast && !this.stuck && before.distanceToSquared(this.b.p) > 1e-10) {
         const along = _v.subVectors(this.b.p, this.a.p).normalize();
@@ -1364,9 +1530,26 @@ export class Prop {
       }
     }
     if (this.stuck) { this.a.o.copy(this.a.p); this.b.o.copy(this.b.p); }
+    if (impact > SHATTER_SPEED && !this.pendingShatter) this.pendingShatter = this.b.p.y < this.a.p.y ? this.b.p.clone() : this.a.p.clone();
+  }
+  // break down to the next stage in flight: new mesh, shorter stick, same motion
+  shatter(point, dir) {
+    const next = WEAPONS[this.weapon.shatter];
+    if (!next) return;
+    this.game.fx?.shards(point, dir, this.weapon.key === 'urinal' ? 11 : 8);
+    this.game.audio.play('shatter', 1, point);
+    this.weapon = next;
+    this.game.scene.remove(this.mesh);
+    this.mesh = makeWeaponMesh(next); this.game.scene.add(this.mesh);
+    this.len = this.c.rest = next.mesh[2];
+    this.hitCool.clear();
   }
   update(dt) {
     this.age += dt;
+    if (this.pendingShatter) {
+      const at = this.pendingShatter; this.pendingShatter = null;
+      this.shatter(at, this.a.vel(_v2).normalize().clone());
+    }
     for (const [k, t] of this.hitCool) if (t - dt <= 0) this.hitCool.delete(k); else this.hitCool.set(k, t - dt);
     if (this.stuck) {
       if (this.stuck.kind === 'body') {
@@ -1400,6 +1583,7 @@ export class Prop {
       this.game.audio.play('stab', 1, point);
     } else {
       this.game.audio.play('thud', Math.min(1, scale), point);
+      if (this.weapon.shatter && spd > SHATTER_SPEED) this.shatter(point, dir);
       // bounce off
       for (const pt of this.parts) { const pv = pt.vel(_v2); pt.o.copy(pt.p).addScaledVector(pv, H * 0.3); }
     }
@@ -1422,19 +1606,8 @@ export class Prop {
   }
 }
 
-export function makeWeaponMesh(w) {
-  const g = new THREE.Group();
-  if (w.invisible) return g;
-  const body = new THREE.Mesh(new THREE.BoxGeometry(w.mesh[0], w.mesh[1], w.mesh[2]), new THREE.MeshStandardMaterial({ color: w.color, roughness: 0.45, metalness: 0.6 }));
-  body.position.z = w.mesh[2] * (w.melee ? 0.42 : 0.35);
-  body.castShadow = true;
-  g.add(body);
-  if (w.melee && !w.blunt) { // a grip so blades read as blades
-    const grip = new THREE.Mesh(new THREE.BoxGeometry(w.mesh[0] * 1.6, w.mesh[1] * 0.5, 0.14), new THREE.MeshStandardMaterial({ color: 0x2a211b, roughness: 0.8 }));
-    grip.position.z = -0.02; g.add(grip);
-  }
-  return g;
-}
+// breakables shatter above this impact speed (m/s at the tip)
+export const SHATTER_SPEED = 6.2;
 
 // Gun butts, bat ends, flat of a blade: everything works as a club.
 const bashCache = new Map();
