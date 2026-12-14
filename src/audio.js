@@ -6,6 +6,17 @@ export class Audio {
     try {
       this.ctx = new (window.AudioContext || window.webkitAudioContext)();
       this.master = this.ctx.createGain(); this.master.gain.value = 0.55; this.master.connect(this.ctx.destination);
+      // room reverb bus, shared by sound effects and music: convolver -> darkening lowpass -> out
+      const c = this.ctx;
+      this.verb = c.createConvolver();
+      this.verbLP = c.createBiquadFilter(); this.verbLP.type = 'lowpass'; this.verbLP.frequency.value = 6500;
+      this.verbOut = c.createGain(); this.verbOut.gain.value = 1;
+      this.verb.connect(this.verbLP); this.verbLP.connect(this.verbOut); this.verbOut.connect(c.destination);
+      this.sfxSend = c.createGain(); this.sfxSend.gain.value = 0.3; this.master.connect(this.sfxSend); this.sfxSend.connect(this.verb);
+      // music: its own dry bus plus a send into the same room
+      this.musicBus = c.createGain(); this.musicBus.gain.value = 1; this.musicBus.connect(c.destination);
+      this.musicSend = c.createGain(); this.musicSend.gain.value = 0.35; this.musicBus.connect(this.musicSend); this.musicSend.connect(this.verb);
+      this.setRoom(this.roomSize || { hx: 28, height: 5 });
       const len = this.ctx.sampleRate;
       this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const d = this.noise.getChannelData(0);
@@ -13,6 +24,43 @@ export class Audio {
     } catch { this.ctx = null; }
   }
   setRate(r) { this.rate = r; }
+  // A new room: synthesize an impulse response sized to it. Bigger, taller halls ring longer and wetter.
+  setRoom({ hx, height }) {
+    this.roomSize = { hx, height };
+    if (!this.ctx) return;
+    const c = this.ctx, sr = c.sampleRate;
+    const size = Math.min(1, Math.max(0, (hx - 20) / 26 * 0.7 + (height - 4) / 4 * 0.3));
+    const T = 0.8 + size * 1.5;                       // RT60-ish decay, seconds
+    const len = Math.floor(sr * (T + 0.15)), pre = Math.floor(sr * (0.012 + size * 0.02));
+    const ir = c.createBuffer(2, len, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = ir.getChannelData(ch);
+      let lp = 0;
+      for (let i = pre; i < len; i++) {
+        const t = (i - pre) / sr;
+        // noise tail, getting duller as it decays (concrete eats the highs)
+        const a = 0.25 + 0.7 * Math.min(1, t / T);
+        lp += (Math.random() * 2 - 1 - lp) * (1 - a * 0.9);
+        d[i] = lp * Math.pow(0.001, t / T);
+      }
+      // a few discrete early reflections off the walls, floor and ceiling
+      for (let k = 0; k < 7; k++) {
+        const t = 0.008 + Math.random() * (0.03 + size * 0.07), i = pre + Math.floor(t * sr);
+        if (i < len) d[i] += (Math.random() < 0.5 ? -1 : 1) * (0.5 - k * 0.05);
+      }
+    }
+    this.verb.buffer = ir;
+    this.roomWet = 0.75 + size * 0.5;
+    this.setEnclosure(1, true);
+  }
+  // How open the space around the listener is (0 = cramped under a catwalk, 1 = open hall):
+  // cramped spots get a drier, darker tail
+  setEnclosure(open, now) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime, tc = now ? 0.01 : 0.35;
+    this.verbOut.gain.setTargetAtTime((this.roomWet || 1) * (0.5 + 0.5 * open), t, tc);
+    this.verbLP.frequency.setTargetAtTime(2200 + 5200 * open, t, tc);
+  }
   vol(pos) {
     if (!pos || !this.listener) return 1;
     const d = Math.hypot(pos.x - this.listener.x, pos.z - this.listener.z);

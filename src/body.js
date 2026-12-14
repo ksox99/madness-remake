@@ -1430,7 +1430,11 @@ export class Character {
     const region = bone.region;
     const dmg = wpn.dmg * dmgScale;
     const mult = { head: this.isPlayer ? 1.3 : 2.2, neck: 1.6, torso: 1, larm: 0.8, rarm: 0.8, lleg: 0.85, rleg: 0.85 }[region];
-    this.health[region] -= dmg * mult;
+    // enemies are bullet sponges to the body: the torso soaks most of it (heads stay one-shot,
+    // limbs still break and come off), so fights last and bodies get thrown around longer
+    this.game.onCombat?.();
+    const sponge = !this.isPlayer && region === 'torso' && !wpn.blast ? BODY_SPONGE : 1;
+    this.health[region] -= dmg * mult * sponge;
     const res = { killed: false, severed: null, region };
 
     // impulse (J / m)
@@ -1461,9 +1465,10 @@ export class Character {
     }
     if (!a.detached) {
       const base = { head: 0.05, neck: 0.12, torso: 0.045, larm: 0.025, rarm: 0.025, lleg: 0.035, rleg: 0.035 }[region];
-      let arterial = false, rate = base * (0.6 + dmg / 30);
+      const bodyWound = !this.isPlayer && region !== 'head' && region !== 'neck';
+      let arterial = false, rate = base * (0.6 + dmg / 30) * (bodyWound ? BODY_BLEED : 1);
       if (region === 'neck' && Math.random() < 0.7) arterial = true;
-      if (region === 'torso' && Math.random() < 0.14) arterial = true;
+      if (region === 'torso' && Math.random() < (this.isPlayer ? 0.14 : 0.08)) arterial = true;
       if ((bone.name === 'lThigh' || bone.name === 'rThigh') && Math.random() < 0.22) arterial = true; // femoral
       if ((region === 'larm' || region === 'rarm') && Math.random() < 0.08) arterial = true;
       if (arterial) rate *= 3.2;
@@ -1825,6 +1830,8 @@ export class Prop {
 }
 
 // breakables shatter above this impact speed (m/s at the tip)
+// enemy body-shot tuning: share of torso damage taken, and bleed-rate scale for body wounds
+export const BODY_SPONGE = 0.42, BODY_BLEED = 0.55;
 export const SHATTER_SPEED = 6.2;
 
 // Gun butts, bat ends, flat of a blade: everything works as a club.

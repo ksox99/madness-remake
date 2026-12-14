@@ -46,6 +46,18 @@
   #paused{display:none}
   button.alt{background:#2b2f35}
   button.alt:hover{background:#3c424a}
+  #music{display:none;position:fixed;right:18px;top:18px;width:300px;padding:12px 14px;background:rgba(14,15,18,.92);border:1px solid #2b2f35;font-size:12px;letter-spacing:1px;z-index:5}
+  #music .lbl{color:#d4a017;letter-spacing:4px;margin-bottom:6px}
+  #musicfolder{color:#e6e1d5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left}
+  #musiccount,#musicnow{color:#9a958a;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #music .row{display:flex;gap:6px;margin-top:8px;align-items:center}
+  #music button{font-size:11px;letter-spacing:2px;padding:6px 9px;background:#2b2f35}
+  #music button:hover{background:#3c424a}
+  #music button:disabled{opacity:.35;cursor:default}
+  #music input[type=range]{flex:1;accent-color:#9b0b14}
+  #nowplaying{top:18px;left:50%;transform:translateX(-50%);font-size:13px;letter-spacing:3px;color:#e6e1d5;opacity:0;white-space:nowrap}
+  #nowplaying.show{animation:np 4.5s ease-out}
+  @keyframes np{0%{opacity:0}10%{opacity:.9}75%{opacity:.9}100%{opacity:0}}
   #wheel{display:none;position:fixed;left:50%;top:50%;width:460px;height:460px;transform:translate(-50%,-50%);pointer-events:none}
   #wheel svg{position:absolute;inset:0;filter:drop-shadow(0 4px 18px rgba(0,0,0,.6))}
   #wheel .rim{fill:rgba(8,9,11,.55);stroke:rgba(230,225,213,.12);stroke-width:2}
@@ -87,6 +99,16 @@
 <div class="hud" id="announce"></div>
 <div id="wheel"></div>
 <div class="hud" id="prompt"></div>
+<div class="hud" id="nowplaying"></div>
+<div id="music">
+  <div class="lbl">MUSIC</div>
+  <div id="musicfolder"></div>
+  <div id="musiccount"></div>
+  <div id="musicnow"></div>
+  <div class="row"><button id="musicpick">CHOOSE FOLDER</button><button id="musicscan">RESCAN</button></div>
+  <div class="row"><button id="musicprev">◀◀</button><button id="musicnext">▶▶</button><button id="musicmute">MUTE</button><input id="musicvol" type="range" min="0" max="100"></div>
+  <input id="musicfiles" type="file" webkitdirectory multiple style="display:none">
+</div>
 <div id="fade"></div>
 <div class="hud" id="sandboxhint">SPACE spawn enemy · TAB / Q weapon wheel (every weapon, scroll to cycle) · R reset</div>
 
@@ -109,6 +131,7 @@
     <b>E</b><span>pick up a weapon · grab &amp; drag a body</span>
     <b>HOLD B</b><span>bandage your worst wound</span>
     <b>HOLD SHIFT</b><span>slow motion</span>
+    <b>M</b><span>next music track (pick a music folder here or in the pause menu)</span>
     <b>P / ESC</b><span>pause</span>
   </div>
   <div style="display:flex;gap:16px"><button id="start">START</button><button id="sandbox" class="alt">EXPERIMENTAL</button></div>

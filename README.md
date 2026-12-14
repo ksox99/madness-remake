@@ -29,6 +29,11 @@ The GitHub Actions workflow `build-desktop` builds both when run by hand or on a
 
 **Experimental mode** is a flat hall with no waves and no pickups. Space spawns an enemy with a random weapon, and the wheel holds every weapon.
 
+## Music
+Pick a folder of your own music from the panel on the title screen or in the pause menu. In the desktop app the folder is remembered between launches, and RESCAN picks up files you add later. Subfolders are included, and mp3, wav, ogg, flac, m4a, aac and opus all play. Tracks shuffle. M skips to the next one.
+
+The music is part of the room. When nothing's happening it plays quietly through a thin, boxy "ceiling speaker" and is heard mostly through the reverb. When fighting starts it swells to full range, dry and up front, then settles back a few seconds after the last shot. Each room's reverb is built from its size. It's drier and darker under a low catwalk. Sound effects share the same reverb. Slow motion drags the music's speed and pitch down.
+
 ## Arsenal
 28 weapons, each with its own icon:
 - **Pistols:** pistol, silenced pistol, Desert Eagle, Automag
@@ -40,7 +45,7 @@ The GitHub Actions workflow `build-desktop` builds both when run by hand or on a
 - **Melee:** baseball bat, knife, baton, axe, urinal
 - **Special:** taser, railgun, jetpack
 
-Explosions gib and scorch. Fire spreads between bodies and chars them. The taser locks up its target's muscles. The railgun goes through everyone in line. A forceful hit shatters the urinal, and it breaks twice, losing chunks each time, before it is left as a plain blunt weapon. That works when it's swung or thrown.
+Enemies are bullet sponges to the body: about 13 pistol rounds to the torso, with slower bleeding from body wounds. The fight lasts and the ragdolls stay in play. Headshots still kill in one, and limbs still break and come off. Explosions gib and scorch. Fire spreads between bodies and chars them. The taser locks up its target's muscles. The railgun goes through everyone in line. A forceful hit shatters the urinal, and it breaks twice, losing chunks each time, before it is left as a plain blunt weapon. That works when it's swung or thrown.
 
 ## Systems
 - **Active ragdolls** (`src/body.js`): each character is a Verlet skeleton pulled toward procedural poses by PD muscles. Characters keep their balance, stagger and step to recover, throw their arms out to break a fall, clutch their wounds, writhe, crawl away, shoot from the ground, and get back up. They go limp as they lose blood.

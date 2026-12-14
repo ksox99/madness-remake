@@ -1,3 +1,4 @@
+import { Music } from './music.js';
 import * as THREE from 'three';
 import { H, collideBodies } from './physics.js';
 import { Character, P, Prop } from './body.js';
@@ -27,6 +28,7 @@ class Game {
     this.env = buildLevel(this.scene);
     this.blood = new BloodSystem(this.scene, this.env);
     this.audio = new Audio();
+    this.music = new Music(this.audio);
     this.gunfire = new Gunfire(this);
     this.fx = new Effects(this);
     this.wheelMem = {};
@@ -108,6 +110,9 @@ class Game {
 
   begin(mode) {
     this.audio.init();
+    // start the music with the game if a folder's been picked and nothing's playing yet
+    this.music.connect();
+    if (this.music.tracks.length && this.music.el.paused && !this.music.muted) this.music.next();
     $('title').style.display = 'none';
     this.running = true;
     this.mode = mode;
@@ -121,6 +126,7 @@ class Game {
     if (!this.running) { if (k === 'enter') this.begin('waves'); return; }
     const pl = this.player;
     if (k === 'r' && (this.over || this.mode === 'sandbox')) { this.reset(); this.announce(this.mode === 'sandbox' ? 'EXPERIMENTAL' : `WAVE ${this.wave}`); return; }
+    if (k === 'm') { if (this.music.pos < 0) this.music.play(0); else this.music.next(); return; }
     if (k === 'escape' || k === 'p') { this.paused = !this.paused; $('paused').style.display = this.paused ? 'flex' : 'none'; return; }
     if (this.mode === 'sandbox') {
       if (k === ' ') { this.spawnRandomEnemy(); return; }
@@ -203,6 +209,7 @@ class Game {
     this.blood.dispose();
     this.env = env;
     this.blood = new BloodSystem(this.scene, env);
+    this.audio.setRoom(env);
     this.resize();
   }
 
@@ -422,6 +429,7 @@ class Game {
   fireWeapon(c) {
     const w = c.weapon;
     if (!w || w.melee) return;
+    this.onCombat();
     c.cooldown = w.cd * (c.isPlayer ? 1 : (w.auto ? 1.25 : 1.6));
     const pos = _v.set(0, 0, 0), dir = _dir.set(0, 0, 1);
     c.muzzle(pos, dir);
@@ -605,6 +613,7 @@ class Game {
   }
   onFall(c, why) { if (!c.isPlayer && why === 'kick') this.msg('KICKED DOWN'); }
 
+  onCombat() { this.lastCombat = performance.now() / 1000; }
   msg(text) {
     this.messages.push({ text, t: 2.2 });
     if (this.messages.length > 5) this.messages.shift();
@@ -706,7 +715,8 @@ class Game {
     requestAnimationFrame((t) => this.frame(t));
     const real = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
-    if (!this.running || this.paused) { this.render(real); return; }
+    $('music').style.display = !this.running || this.paused || $('gameover').style.display === 'flex' ? 'block' : 'none';
+    if (!this.running || this.paused) { this.music.setRate(1); this.render(real); return; }
     // slow motion
     const pl = this.player;
     const wantSlow = (this.keys.shift && this.slowmo > 0.1 && pl.alive) || (this.over && this.overTime < 2.5);
@@ -715,6 +725,21 @@ class Game {
     if (this.keys.shift && pl.alive && this.slowmo > 0) this.slowmo = Math.max(0, this.slowmo - real);
     else this.slowmo = Math.min(5, this.slowmo + real * 0.35);
     this.audio.setRate(0.6 + 0.4 * this.timeScale);
+    this.music.setRate(0.6 + 0.4 * this.timeScale);
+    // music swells on an envelope with the fighting: full in combat, settling back after it
+    {
+      const since = performance.now() / 1000 - (this.lastCombat ?? -99);
+      let near = false;
+      if (pl) for (const c of this.characters) if (!c.isPlayer && c.alive && c.conscious && Math.abs(c.root.x - pl.root.x) < 16) { near = true; break; }
+      this.music.setIntensity(since < 5 ? 1 : near ? 0.62 : 0.42, real);
+    }
+    // reverb follows the space around you: low headroom (under a catwalk) is drier and darker
+    if (pl) {
+      let ceil = this.env.height;
+      const hy = pl.rootY + 1.6;
+      for (const b of this.env.boxes) if (pl.root.x > b.min.x && pl.root.x < b.max.x && b.min.y > hy && b.min.y < ceil) ceil = b.min.y;
+      this.audio.setEnclosure(Math.min(1, Math.max(0, (ceil - hy) / 3.5)));
+    }
     const dt = real * this.timeScale;
 
     this.playerInput(dt);
