@@ -120,7 +120,7 @@ export class BloodSystem {
     this.wet = new Float32Array(this.gridNX * this.gridNZ);
 
     // ---- droplets ----
-    const N = this.N = 7000;
+    const N = this.N = 16000;
     this.pos = new Float32Array(N * 3);
     this.vel = new Float32Array(N * 3);
     this.size = new Float32Array(N);       // visual + volume proxy (metres)
@@ -138,7 +138,7 @@ export class BloodSystem {
       vertexShader: `
         attribute float psize; uniform float scale; varying float vS;
         void main(){ vec4 mv = modelViewMatrix*vec4(position,1.0); vS = psize;
-          gl_PointSize = psize>0.0 ? clamp(psize*scale/ max(-mv.z, 1.0), 1.5, 96.0) : 0.0; gl_Position = projectionMatrix*mv; if (mv.z > -1.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
+          gl_PointSize = psize>0.0 ? clamp(psize*scale*1.8/ max(-mv.z, 1.0), 2.0, 96.0) : 0.0; gl_Position = projectionMatrix*mv; if (mv.z > -1.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
       fragmentShader: `
         varying float vS;
         void main(){ vec2 c = gl_PointCoord-0.5; float d = dot(c,c); if(d>0.25) discard;
@@ -189,7 +189,7 @@ export class BloodSystem {
   splatFloor(x, z, size, vx, vz) {
     const u = x + this.hx, v = z + this.hz;
     const sp = Math.hypot(vx, vz);
-    const r = size * 0.7;
+    const r = size * 1.05;
     const ang = Math.atan2(vz, vx);
     const stretch = 1 + Math.min(3, sp * 0.35);
     this.floor.paint(u, v, r * stretch * 2 + 0.2, (ctx) => {
@@ -211,7 +211,7 @@ export class BloodSystem {
   }
 
   splatDeck(b, x, z, size, vx, vz) {
-    const u = x - b.min.x, v = z - b.min.z, r = size * 0.7;
+    const u = x - b.min.x, v = z - b.min.z, r = size * 1.05;
     const stretch = 1 + Math.min(3, Math.hypot(vx, vz) * 0.35), ang = Math.atan2(vz, vx);
     b.layer.paint(u, v, r * stretch * 2 + 0.1, (ctx) => {
       ctx.fillStyle = bloodColor(0.85);
@@ -222,7 +222,7 @@ export class BloodSystem {
   splatWall(w, x, y, z, size, vel) {
     if (!this.walls[w]) return;
     const [u, v] = this.wallUV(w, x, y, z);
-    const r = size * 0.8;
+    const r = size * 1.15;
     const sp = vel.length();
     this.walls[w].paint(u, v, r * 4 + 0.1, (ctx) => {
       ctx.fillStyle = bloodColor(0.85);
@@ -233,7 +233,7 @@ export class BloodSystem {
         ctx.fill();
       }
     });
-    if (size > 0.02 && Math.random() < 0.18 && y > 0.1)
+    if (size > 0.016 && Math.random() < 0.4 && y > 0.1)
       this.runs.push({ w, u, v, vol: size * rand(3, 9), speed: rand(0.05, 0.2), width: r * rand(0.25, 0.5) });
   }
 
@@ -314,9 +314,14 @@ export class BloodSystem {
     best.vol += litres;
   }
 
+  // a droplet landing in or next to a pool adds to it (doesn't start new ones: spray stays spatter)
+  feedPool(x, z, litres) {
+    for (const p of this.pools) if (Math.abs(p.x - x) < p.drawn + 0.3 && Math.abs(p.z - z) < p.drawn + 0.3) { p.vol += litres; return; }
+  }
+
   updatePools() {
     for (const p of this.pools) {
-      const target = Math.min(1.1, Math.sqrt(p.vol * 0.001 / 0.0025 / Math.PI)); // litres spread as a ~2.5mm film
+      const target = Math.min(1.7, Math.sqrt(p.vol * 0.001 / 0.0016 / Math.PI)); // litres spread as a ~1.6mm film
       if (target - p.drawn < 0.012) continue;
       const r = Math.min(target, p.drawn + 0.03);
       p.drawn = r;
@@ -374,7 +379,7 @@ export class BloodSystem {
       this.life[i] -= dt;
       const x = pos[k], y = pos[k + 1], z = pos[k + 2], s = this.size[i];
       let dead = this.life[i] <= 0;
-      if (y <= 0.005) { this.splatFloor(x, z, s, vel[k], vel[k + 2]); dead = true; }
+      if (y <= 0.005) { this.splatFloor(x, z, s, vel[k], vel[k + 2]); this.feedPool(x, z, s * s * 6); dead = true; }
       else if (x <= -hx || x >= hx || z <= -hz || z >= hz) {
         const w = z <= -hz ? 0 : z >= hz ? 1 : x <= -hx ? 2 : 3;
         if (y < env.height) this.splatWall(w, Math.max(-hx, Math.min(hx, x)), y, Math.max(-hz, Math.min(hz, z)), s, tmp.set(vel[k], vel[k + 1], vel[k + 2]));

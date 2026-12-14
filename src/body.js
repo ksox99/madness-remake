@@ -1396,7 +1396,7 @@ export class Character {
       if (w.mesh) w.mesh.position.copy(pos);
       if (w.bandaged) continue;
       // clotting
-      const tau = (w.chunk ? 5 : w.stump ? 70 : w.arterial ? 80 : 26) * (this.isPlayer ? 0.15 : 1);   // the player's wounds just seep a moment
+      const tau = (w.chunk ? 5 : w.stump ? 70 : w.arterial ? 80 : 26) * (this.isPlayer ? 0.35 : 1);   // the player's wounds spray a while, then close (no bleed-out)
       w.rate *= Math.exp(-dt / tau);
       if (w.rate < 0.0006) continue;
       let flow, speed;
@@ -1404,9 +1404,10 @@ export class Character {
       else if (this.alive) {
         const beat = w.arterial ? 0.25 + 1.9 * this.pulse : 1;
         flow = w.rate * pressure * beat;
-        speed = (w.arterial ? 0.6 + 3.8 * this.pulse : 0.35) * pressure;
+        // every wound spurts with the heartbeat, arteries hard
+        speed = (w.arterial ? 0.8 + 5.2 * this.pulse : 0.7 + 1.5 * this.pulse) * pressure;
       } else {
-        flow = w.rate * 0.12 * Math.exp(-this.stateTime / 25); // gravity ooze after death
+        flow = w.rate * 0.5 * Math.exp(-this.stateTime / 40); // a fresh corpse keeps pouring, then oozes
         speed = 0.05;
       }
       const vol = flow * dt;
@@ -1416,13 +1417,15 @@ export class Character {
       if (w.bone && w.bone.b) w.bone.b.blood = Math.min(1, w.bone.b.blood + vol * 10);
       // body velocity at the wound
       (w.pt || w.bone.a).vel(pv);
-      const nearFloor = pos.y < 0.32;
+      const nearFloor = pos.y < 0.45;
       if (nearFloor && speed < 1.2) {
         // pours onto the floor: most of it goes straight into a pool
-        blood.deposit(pos.x + n.x * 0.05, pos.z + n.z * 0.05, vol * 0.85);
-        w.acc += vol * 0.15;
+        blood.deposit(pos.x + n.x * 0.05, pos.z + n.z * 0.05, vol * 1.3);
+        w.acc += vol * 0.25;
       } else w.acc += vol;
-      const per = 0.0022;
+      const per = 0.0012;
+      // no wound goes quiet while it's open: at least a droplet every few hundredths of a second
+      if (this.alive && (w.spurtT = (w.spurtT ?? 0) - dt) <= 0) { w.spurtT = rand(0.03, 0.07); w.acc = Math.max(w.acc, per * 1.01); }
       let guard = 0;
       while (w.acc > per && guard++ < 40) {
         w.acc -= per;
@@ -1626,12 +1629,14 @@ export class Character {
       if (!wpn.blunt && (wpn.pen > 0 || dmg >= 22 || region === 'larm' || region === 'rarm' || region === 'neck')) {
         this.addWound(bone, bone.kind === 'head' ? 1 - ws : ws, phi + Math.PI, rate * 0.7, arterial);
         const exitP = _v3.copy(point).addScaledVector(dir, bone.kind === 'torso' ? 0.3 : bone.r * 2);
-        blood.spray(exitP, dir, Math.floor(10 + dmg * 0.6), 7 + dmg * 0.08, 0.22, 0.022);
+        blood.spray(exitP, dir, Math.floor(22 + dmg * 1.1), 7 + dmg * 0.08, 0.22, 0.026);
+        blood.spray(exitP, dir, Math.floor(30 + dmg * 0.8), 11 + dmg * 0.1, 0.35, 0.011);   // fine mist out the back
       }
     }
     // back-spatter at the entry
-    blood.spray(point, _v.copy(dir).negate(), 5, 1.8, 0.6, 0.016);
-    if (region === 'head') blood.spray(point, dir, 22, 8, 0.35, 0.024);
+    blood.spray(point, _v.copy(dir).negate(), wpn.blunt ? 8 : 16, 2.4, 0.6, 0.02);
+    if (!wpn.blunt) { _v.copy(dir).negate(); _v.y += 0.4; blood.spray(point, _v.normalize(), 10, 3.5, 0.5, 0.014); }   // upward fan
+    if (region === 'head') { blood.spray(point, dir, 50, 8.5, 0.35, 0.028); blood.spray(point, dir, 40, 12, 0.5, 0.012); }
 
     if (this.alive && !steady) {
       this.shock += dmg * (region === 'torso' || region === 'head' ? 1.0 : 0.65);
@@ -1704,8 +1709,8 @@ export class Character {
     const bodyStump = this.addWound(null, 0, 0, bone.name === 'neck' || bone.name === 'head' ? 0.55 : 0.3, true, { pt: joint, from: p[parentIdx], stump: true });
     this.addWound(null, 0, 0, 0.06, false, { pt: np, from: firstChild, stump: true, chunk: true });
     const blood = this.game.blood;
-    blood.spray(joint.p, _v.subVectors(joint.p, p[parentIdx].p).normalize(), 40, 5, 0.6, 0.028);
-    blood.spray(np.p, dir, 20, 4, 0.7, 0.024);
+    blood.spray(joint.p, _v.subVectors(joint.p, p[parentIdx].p).normalize(), 90, 5.5, 0.6, 0.03);
+    blood.spray(np.p, dir, 45, 4.5, 0.7, 0.026);
     void bodyStump;
     if (bone.region === 'larm') this.armOut[0] = true;
     if (bone.region === 'rarm') { this.armOut[1] = true; this.hasGun = false; }
@@ -2025,7 +2030,7 @@ function sweepHit(p0, p1, chars, skip) {
 }
 
 function pullOutGush(game, victim, bone, A, out) {
-  game.blood.spray(A, out, 26, 3.2, 0.45, 0.026);
+  game.blood.spray(A, out, 50, 3.6, 0.45, 0.028);
   for (const w of victim.wounds) if (w.bone === bone) w.rate *= 1.4;
   game.audio.play('slash', 0.7, A);
 }

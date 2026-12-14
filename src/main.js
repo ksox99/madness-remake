@@ -35,6 +35,8 @@ class Game {
     this.view = Object.assign({ laser: true, reticle: true, shake: true, dot: 6 }, JSON.parse(localStorage.getItem('bleedout.view') || '{}'));
     for (const key of ['laser', 'reticle', 'shake']) $('view' + key).addEventListener('click', () => this.toggleView(key));
     $('dotsize').value = this.view.dot;
+    $('rscale').value = Math.round((this.view.quality ?? 1) * 100);
+    $('rscale').addEventListener('input', (e) => { this.view.quality = +e.target.value / 100; localStorage.setItem('bleedout.view', JSON.stringify(this.view)); this.resize(); this.renderView(); });
     $('dotsize').addEventListener('input', (e) => { this.view.dot = +e.target.value; localStorage.setItem('bleedout.view', JSON.stringify(this.view)); this.renderView(); });
     this.renderView();
     this.gunfire = new Gunfire(this);
@@ -752,6 +754,7 @@ class Game {
     $('viewreticle').textContent = `CURSOR DOT: ${this.view.reticle ? 'ON' : 'OFF'}`;
     $('viewshake').textContent = `SHAKE: ${this.view.shake ? 'ON' : 'OFF'}`;
     $('dotsizeval').textContent = `${this.view.dot}px`;
+    $('rscaleval').textContent = `${Math.round((this.view.quality ?? 1) * 100)}%`;
     const d = $('dot'); d.style.width = d.style.height = `${this.view.dot}px`;
   }
   onCombat() { this.lastCombat = performance.now() / 1000; }

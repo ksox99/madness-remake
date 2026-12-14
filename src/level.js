@@ -146,6 +146,7 @@ export function generateLevel(scene, wave = 1) {
   const deckMat = (len) => { const t = gt.clone(); t.repeat.set(len / 0.8, hz * 2 / 0.8); t.needsUpdate = true; return new THREE.MeshStandardMaterial({ map: t, roughness: 0.6, metalness: 0.55 }); };
   const trimMat = new THREE.MeshStandardMaterial({ color: 0x8a6d1c, roughness: 0.6, metalness: 0.4 });
   const postMat = new THREE.MeshStandardMaterial({ color: 0x2a2d31, roughness: 0.5, metalness: 0.6 });
+  const edgeMat = new THREE.MeshStandardMaterial({ color: 0x33373c, roughness: 0.55, metalness: 0.55 });
   const crateMats = [0x6d6150, 0x5d5a4c, 0x4f5a4a].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 }));
   const blockMat = new THREE.MeshStandardMaterial({ map: wt, color: 0xb0b6bc, roughness: 0.92 });
   const D = hz * 2; // features span the whole lane depth: in side view they're floors and walls
@@ -153,8 +154,12 @@ export function generateLevel(scene, wave = 1) {
   const spots = [];   // {x, y, z, w}: places to stand (enemies, pickups)
   const catwalk = (x0, x1, y, hang = true) => {
     const len = x1 - x0, cx = (x0 + x1) / 2;
-    const b = add(cx, 0, len, 0.22, D, deckMat(len), y - 0.22, { oneWay: true, full: true, deck: true });
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(len, 0.08, 0.06), trimMat); trim.position.set(cx, y - 0.04, hz - 0.03); group.add(trim);
+    // grating on the top and underside only: stretched over the thin edges it turns into dense
+    // stripes that shimmer as the camera moves. The edges get plain steel.
+    const dm = deckMat(len);
+    const b = add(cx, 0, len, 0.22, D, [edgeMat, edgeMat, dm, dm, edgeMat, edgeMat], y - 0.22, { oneWay: true, full: true, deck: true });
+    // the yellow edge trim stands a hair proud of the deck so their faces never share a plane
+    const trim = new THREE.Mesh(new THREE.BoxGeometry(len + 0.01, 0.09, 0.07), trimMat); trim.position.set(cx, y - 0.04, hz - 0.03); group.add(trim);
     // supports: posts at the back to the floor, or chains up to the beams
     for (const px of [x0 + 0.2, x1 - 0.2]) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.1, hang ? height - y : y - 0.22, 0.1), postMat);
