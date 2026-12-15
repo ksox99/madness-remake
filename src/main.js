@@ -22,7 +22,7 @@ const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
 // first person (arena): free aim the way Insurgency does it. The mouse moves the gun first, inside
 // a deadzone; only when the gun reaches the deadzone's edge does it drag the view round with it.
-const FP_SENS = 0.0021, FP_DZ_X = 0.13, FP_DZ_Y = 0.075, FP_FOV = 74, FP_FOV_ADS = 52;
+const FP_SENS = 0.0021, FP_DZ_X = 0.26, FP_DZ_Y = 0.15, FP_FOV = 74, FP_FOV_ADS = 52;
 const ARENA_ARSENAL = ['pistol', 'shotgun', 'm16'];
 
 function countLights(scene) { let n = 0; scene.traverse(o => { if (o.isPointLight) n++; }); return n; }
@@ -148,21 +148,24 @@ class Game {
     window.addEventListener('blur', () => { this.keys = {}; this.mouseDown = false; this.focusHeld = false; });
     const c = $('c');
     window.addEventListener('mousemove', (e) => {
-      this.mousePx.set(e.clientX, e.clientY); if (this.wheel) this.updateWheel();
-      if (this.fp && document.pointerLockElement === c) { this.lookDX += e.movementX; this.lookDY += e.movementY; }
+      const locked = document.pointerLockElement === c;
+      if (locked && this.fp) { this.lookDX += e.movementX; this.lookDY += e.movementY; }
+      else if (locked) {
+        // side-on with the mouse captured: steer a virtual cursor that can't leave the window
+        this.mousePx.set(clampN(this.mousePx.x + e.movementX, 0, window.innerWidth - 1), clampN(this.mousePx.y + e.movementY, 0, window.innerHeight - 1));
+      } else this.mousePx.set(e.clientX, e.clientY);
+      this.mouse.set(this.mousePx.x / window.innerWidth * 2 - 1, -(this.mousePx.y / window.innerHeight) * 2 + 1);
+      if (this.wheel) this.updateWheel();
     });
-    // first person: the mouse is captured while playing; losing it (Esc) pauses
+    // the mouse is captured while playing (it can't wander onto another screen); losing it (Esc) pauses
     document.addEventListener('pointerlockchange', () => {
       if (document.pointerLockElement === c) return;
       this.lockLostAt = performance.now();
-      if (this.fp && this.running && !this.paused && !this.over) this.setPaused(true);
-    });
-    c.addEventListener('mousemove', (e) => {
-      this.mouse.set(e.clientX / window.innerWidth * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
+      if (this.running && !this.paused && !this.over) this.setPaused(true);
     });
     window.addEventListener('mousedown', (e) => { if (this.wheel) { e.preventDefault(); this.cycleWheel(e.button === 2 ? -1 : 1); } });
     c.addEventListener('mousedown', (e) => {
-      if (this.fp && this.running && !this.paused && document.pointerLockElement !== c) { c.requestPointerLock?.(); return; }
+      if (this.running && !this.paused && document.pointerLockElement !== c) { this.lockMouse(); return; }
       if (this.wheel) return; if (e.button === 0) { this.mouseDown = true; this.firedThisPress = false; } if (e.button === 2) this.focusHeld = true; if (e.button === 1) { e.preventDefault(); this.toggleTwoHand(); } });
     window.addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseDown = false; if (e.button === 2) this.focusHeld = false; });
     c.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -192,7 +195,7 @@ class Game {
     if (!this.running) on = false;
     this.paused = on;
     $('paused').style.display = on ? 'flex' : 'none';
-    if (this.fp) { if (on) document.exitPointerLock?.(); else if (this.running) $('c').requestPointerLock?.(); }
+    if (on) document.exitPointerLock?.(); else if (this.running) this.lockMouse();
     if (on) { // display numbers, to diagnose sizing trouble on odd monitors
       const gl = this.renderer.getContext(), cv = this.renderer.domElement;
       $('diag').textContent = `build ${BUILD} · window ${innerWidth}×${innerHeight} @${devicePixelRatio} · canvas ${cv.clientWidth}×${cv.clientHeight} · render ${cv.width}×${cv.height} (×${(this.renderPR || 0).toFixed(2)}, quality ${Math.round((this.view?.quality ?? 1) * 100)}%) · buffer ${gl.drawingBufferWidth}×${gl.drawingBufferHeight} · max ${gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)} · ${gpuName(gl)}`;
@@ -205,8 +208,10 @@ class Game {
     else document.documentElement.requestFullscreen?.().catch(() => {});
   }
   quitToTitle() {
+    this.running = false;   // (first, so unpausing doesn't grab the mouse again)
     this.setPaused(false);
     this.setFP(false);
+    if (document.pointerLockElement) document.exitPointerLock?.();
     this.over = false;
     $('gameover').style.display = 'none';
     this.running = false;
@@ -223,6 +228,7 @@ class Game {
     this.running = true;
     this.mode = mode;
     this.setFP(mode === 'arena');
+    this.lockMouse();
     if (mode === 'sandbox') this.setLevel(buildLevel(this.scene));
     this.reset();
     this.announce(mode === 'sandbox' ? 'EXPERIMENTAL' : `WAVE ${this.wave}`);
@@ -233,7 +239,12 @@ class Game {
     this.fp = on;
     this.camera.near = on ? 0.04 : 0.1; this.camera.fov = on ? FP_FOV : 42; this.camera.updateProjectionMatrix();
     this.fpEyeY = null; this.ads = 0; this.thirdPerson = false;
-    if (on) $('c').requestPointerLock?.(); else if (document.pointerLockElement) document.exitPointerLock?.();
+  }
+  // capture the mouse for play (asked for on a click or key press: browsers only allow it then)
+  lockMouse() {
+    const c = $('c');
+    if (document.pointerLockElement === c) return;
+    try { const r = c.requestPointerLock?.(); if (r && r.catch) r.catch(() => {}); } catch {}
   }
 
   onKeyDown(k) {
@@ -247,7 +258,7 @@ class Game {
     if (k === 'j') { this.toggleView('shake'); return; }
     if (k === 'm') { if (this.music.pos < 0) this.music.play(0); else this.music.next(); return; }
     if (k === 'escape' || k === 'p') {
-      if (this.fp && k === 'escape' && performance.now() - (this.lockLostAt || 0) < 400) return;
+      if (k === 'escape' && performance.now() - (this.lockLostAt || 0) < 400) return;
       this.setPaused(!this.paused); return;
     }
     if (this.mode === 'sandbox') {
@@ -304,7 +315,7 @@ class Game {
     this.player = new Character(this, 'player', this.env.start.x, arena ? this.env.start.z : 0, arena ? Math.PI : Math.PI / 2, WEAPONS.pistol);
     this.player.speed = 4.2;
     this.player.laneZ = arena ? this.env.start.z : 0.15;
-    this.look = { yaw: 0, pitch: 0, aimYaw: 0, aimPitch: 0 }; this.fpEyeY = null; this.thirdPerson = false;
+    this.look = { yaw: 0, pitch: 0, aimYaw: 0, aimPitch: 0 }; this.fpEyeY = null; this.thirdPerson = false; this.vmAim = this.vmOff = null; this.vmT = null;
     this.characters.push(this.player);
     this.slowmo = 5;
     $('gameover').style.display = 'none';
@@ -313,7 +324,8 @@ class Game {
   }
 
   queueWave(n) {
-    const count = Math.min(28, (2 + n * 2) * 2);
+    // (the arena trickles them in: fewer, and they arrive over time instead of all at once)
+    const count = this.env.arena ? Math.min(16, 3 + n * 2) : Math.min(28, (2 + n * 2) * 2);
     for (let i = 0; i < count; i++) {
       const r = Math.random();
       let kind = 'drone';
@@ -323,7 +335,7 @@ class Game {
       this.spawnQueue.push(kind);
     }
     // most of the wave is already waiting around the map; the rest arrive through the doors
-    const placed = Math.round(this.spawnQueue.length * 0.6);
+    const placed = this.env.arena ? Math.min(2, Math.floor(n / 2)) : Math.round(this.spawnQueue.length * 0.6);
     for (let i = 0; i < placed; i++) {
       const s = this.env.arena ? this.env.randomSpot(11, 60, this.player.root) : this.env.randomSpot(9);
       this.spawn(this.spawnQueue.shift(), null, s);
@@ -1044,7 +1056,13 @@ class Game {
     let t = 60;
     const eh = this.env.raycast(this.fpEye, d, t); if (eh) t = eh.t;
     for (const c of this.characters) { if (c === pl) continue; const h = c.raycast(this.fpEye, d, t); if (h && h.t < t) t = h.t; }
-    pl.aimPoint.copy(this.fpEye).addScaledVector(d, Math.max(1.5, t));
+    // the view model trails the aim a touch: smoothed direction and convergence distance, so the
+    // gun sways into a turn and settles instead of snapping with every mouse count
+    const sm = 1 - Math.exp(-dt * 15);
+    const va = this.vmAim || (this.vmAim = d.clone());
+    va.lerp(d, sm).normalize();
+    this.vmT = this.vmT == null ? t : this.vmT + (t - this.vmT) * (1 - Math.exp(-dt * 8));
+    pl.aimPoint.copy(this.fpEye).addScaledVector(va, Math.max(3, this.vmT));
     // the view model: the gun hand at the hip of the view, or up on the sights
     const hand = pl.fpHand || (pl.fpHand = new THREE.Vector3());
     const twoH = pl.weapon?.twoHanded;
@@ -1056,8 +1074,13 @@ class Game {
     const bob = Math.min(1, pl.rootVel.length() / 4) * (pl.airborne ? 0 : 1) * (1 - 0.7 * ads);
     this.fpBobT = (this.fpBobT || 0) + dt * pl.rootVel.length() * 2.1;
     hand.addScaledVector(u, Math.abs(Math.sin(this.fpBobT)) * -0.012 * bob).addScaledVector(r, Math.sin(this.fpBobT) * 0.01 * bob);
-    (pl.fpAim || (pl.fpAim = new THREE.Vector3())).copy(d);
-    (pl.fpTip || (pl.fpTip = new THREE.Vector3())).copy(hand).addScaledVector(d, 0.6);
+    // and the hand eases to its place relative to the eye (so walking doesn't drag it behind)
+    const off = _v.subVectors(hand, this.fpEye);
+    if (!this.vmOff || this.vmOff.distanceToSquared(off) > 1) this.vmOff = off.clone();
+    this.vmOff.lerp(off, 1 - Math.exp(-dt * 13));
+    hand.copy(this.fpEye).add(this.vmOff);
+    (pl.fpAim || (pl.fpAim = new THREE.Vector3())).copy(va);
+    (pl.fpTip || (pl.fpTip = new THREE.Vector3())).copy(hand).addScaledVector(va, 0.6);
     // fire
     const w = pl.weapon;
     if (this.mouseDown && pl.hasGun && w.spinup && pl.state === 'active') pl.spinHeld = 0.12;
@@ -1203,7 +1226,8 @@ class Game {
     else if (this.spawnQueue.length) {
       this.spawnTimer -= dt;
       const alive = this.characters.filter(c => !c.isPlayer && c.alive && c.conscious).length;
-      if (this.spawnTimer <= 0 && alive < 18) { this.spawn(this.spawnQueue.shift()); this.spawnTimer = rand(0.4, 0.9); }
+      const cap = this.env.arena ? Math.min(9, 3 + this.wave) : 18;
+      if (this.spawnTimer <= 0 && alive < cap) { this.spawn(this.spawnQueue.shift()); this.spawnTimer = this.env.arena ? rand(2.5, 4.5) : rand(0.4, 0.9); }
     } else if (pl.alive && this.threats() === 0 && this.env.arena) {
       this.waveClearT += real;
       if (this.waveClearT > 1 && !this.clearSaid) { this.clearSaid = true; this.announce('CLEAR'); }

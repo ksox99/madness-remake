@@ -41,7 +41,9 @@ function scanResult() {
   return { folder: dir, tracks: tracks.map((f, i) => ({ name: path.basename(f, path.extname(f)), url: `music://track/${i}` })) };
 }
 ipcMain.handle('music:scan', () => scanResult());
-ipcMain.handle('win:fullscreen', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) w.setFullScreen(!w.isFullScreen()); return w?.isFullScreen(); });
+// fullscreen is a borderless window over the whole screen; the choice is remembered for next launch
+const setFull = (w, on) => { w.setFullScreen(on); saveSettings({ ...loadSettings(), fullscreen: on }); };
+ipcMain.handle('win:fullscreen', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) setFull(w, !w.isFullScreen()); return w?.isFullScreen(); });
 ipcMain.handle('log:save', (e, name, text) => {
   const safe = String(name).replace(/[^\w.-]/g, '_').slice(0, 80) || 'bleedout-log.txt';
   let dir = app.getPath('downloads');
@@ -63,6 +65,7 @@ function createWindow() {
   const win = new BrowserWindow({
     width: 1600, height: 900, minWidth: 960, minHeight: 540,
     backgroundColor: '#07080a',
+    fullscreen: !!loadSettings().fullscreen,
     title: 'BLEEDOUT',
     autoHideMenuBar: true,
     show: false,
@@ -71,7 +74,7 @@ function createWindow() {
   win.once('ready-to-show', () => win.show());
   // F11 toggles fullscreen; the game itself owns Esc (pause)
   win.webContents.on('before-input-event', (e, input) => {
-    if (input.type === 'keyDown' && input.key === 'F11') { win.setFullScreen(!win.isFullScreen()); e.preventDefault(); }
+    if (input.type === 'keyDown' && input.key === 'F11') { setFull(win, !win.isFullScreen()); e.preventDefault(); }
   });
   win.loadURL('app://game/index.html');
 }

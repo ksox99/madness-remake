@@ -1912,21 +1912,30 @@ export class Character {
     }
     return u.upperK;
   }
+  // hands, cuffs, elbow joints and arm bands: the arm pieces that aren't bones
+  armPiece(m) {
+    const ps = m.userData.parts, p = this.particles;
+    if (!ps || !ps.length) return false;
+    const armP = (q) => q === p[P.LEL] || q === p[P.REL] || q === p[P.LHA] || q === p[P.RHA];
+    return ps.every(q => armP(q) || q === p[P.LSH] || q === p[P.RSH]) && ps.some(armP);
+  }
   elbowPiece(m) { const ps = m.userData.parts; return !!ps && ps.length === 1 && (ps[0] === this.particles[P.LEL] || ps[0] === this.particles[P.REL]); }
   sync() {
     if (this.removed) return;
     const f = this.frame();
     const p = this.particles;
     // wound marks ride on the body (placed here, at draw time, so they move with the smoothed pose)
-    if (this.wounds.length) { const wp = this._wsp || (this._wsp = new THREE.Vector3()), wn = this._wsn || (this._wsn = new THREE.Vector3()); for (const w of this.wounds) if (w.mesh) { this.woundPos(w, wp, wn); w.mesh.position.copy(wp); } }
-    // first person: your own head, neck and trunk (and what's worn on them) sit round the camera
-    // and would fill the view; they aren't drawn. Arms, hands, gun and legs are.
-    const noHead = this.isPlayer && this.game.fp && this.alive && !this.game.thirdPerson;
+    const fpBody = this.isPlayer && this.game.fp && this.alive && !this.game.thirdPerson;
+    if (this.wounds.length) { const wp = this._wsp || (this._wsp = new THREE.Vector3()), wn = this._wsn || (this._wsn = new THREE.Vector3()); for (const w of this.wounds) if (w.mesh) { this.woundPos(w, wp, wn); w.mesh.position.copy(wp); w.mesh.visible = !fpBody; } }
+    // first person: only your arms are drawn (and the gun in them); the rest of the body would
+    // only crowd the camera. (Looking well down, even the upper arms go: they start beside the eye.)
     for (const e of this.meshes) {
       const { m, bone } = e;
-      if (bone ? (bone.kind === 'head' || bone.kind === 'torso' || bone.name === 'neck') : this.upperPiece(m)) m.visible = !noHead;
-      // (looking well down, the upper arms run from right beside the eye: they'd fill the screen)
-      else if (bone ? (bone.name === 'lUpperArm' || bone.name === 'rUpperArm') : this.elbowPiece(m)) m.visible = !(noHead && this.game.look.pitch < -0.55);
+      if (fpBody) {
+        const arm = bone ? bone.region === 'larm' || bone.region === 'rarm' : this.armPiece(m);
+        const upper = bone ? bone.name === 'lUpperArm' || bone.name === 'rUpperArm' : this.elbowPiece(m);
+        m.visible = arm && !(upper && this.game.look.pitch < -0.55);
+      } else if (!m.visible) m.visible = true;
       let bl = 0;
       if (bone) {
         if (bone.kind === 'head') {
@@ -1951,6 +1960,7 @@ export class Character {
         const parts = m.userData.parts;
         if (parts) { for (const q of parts) bl += q.blood; bl /= parts.length; }
       }
+      if (fpBody) bl = 0;   // (no blood soaked into your own arms in first person: it's right in your face)
       if (e.base) { m.material.color.copy(e.base).lerp(BLOOD_COL, Math.min(0.88, bl * 1.1)); if (this.charred > 0) m.material.color.lerp(CHAR_COL, this.charred * 0.88); }
     }
     if (this.visor && !this.alive) this.visor.material.emissiveIntensity = Math.max(0, this.visor.material.emissiveIntensity - 0.02);
