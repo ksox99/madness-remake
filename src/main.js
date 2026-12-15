@@ -244,7 +244,14 @@ class Game {
   lockMouse() {
     const c = $('c');
     if (document.pointerLockElement === c) return;
-    try { const r = c.requestPointerLock?.(); if (r && r.catch) r.catch(() => {}); } catch {}
+    // raw input (unadjustedMovement): the motion comes straight from the mouse, not from an OS cursor
+    // that can pin against the edge of the screen (and no Windows pointer acceleration); plain lock
+    // where that isn't offered
+    const plain = () => { try { const r = c.requestPointerLock?.(); if (r && r.catch) r.catch(() => {}); } catch {} };
+    try {
+      const r = c.requestPointerLock?.({ unadjustedMovement: true });
+      if (r && r.catch) r.catch(() => { if (document.pointerLockElement !== c) plain(); });
+    } catch { plain(); }
   }
 
   onKeyDown(k) {
@@ -315,7 +322,7 @@ class Game {
     this.player = new Character(this, 'player', this.env.start.x, arena ? this.env.start.z : 0, arena ? Math.PI : Math.PI / 2, WEAPONS.pistol);
     this.player.speed = 4.2;
     this.player.laneZ = arena ? this.env.start.z : 0.15;
-    this.look = { yaw: 0, pitch: 0, aimYaw: 0, aimPitch: 0 }; this.fpEyeY = null; this.thirdPerson = false; this.vmAim = this.vmOff = null; this.vmT = null;
+    this.look = { yaw: 0, pitch: 0, aimYaw: 0, aimPitch: 0 }; this.fpEyeY = null; this.thirdPerson = false;
     this.characters.push(this.player);
     this.slowmo = 5;
     $('gameover').style.display = 'none';
@@ -1056,13 +1063,7 @@ class Game {
     let t = 60;
     const eh = this.env.raycast(this.fpEye, d, t); if (eh) t = eh.t;
     for (const c of this.characters) { if (c === pl) continue; const h = c.raycast(this.fpEye, d, t); if (h && h.t < t) t = h.t; }
-    // the view model trails the aim a touch: smoothed direction and convergence distance, so the
-    // gun sways into a turn and settles instead of snapping with every mouse count
-    const sm = 1 - Math.exp(-dt * 15);
-    const va = this.vmAim || (this.vmAim = d.clone());
-    va.lerp(d, sm).normalize();
-    this.vmT = this.vmT == null ? t : this.vmT + (t - this.vmT) * (1 - Math.exp(-dt * 8));
-    pl.aimPoint.copy(this.fpEye).addScaledVector(va, Math.max(3, this.vmT));
+    pl.aimPoint.copy(this.fpEye).addScaledVector(d, Math.max(3, t));
     // the view model: the gun hand at the hip of the view, or up on the sights
     const hand = pl.fpHand || (pl.fpHand = new THREE.Vector3());
     const twoH = pl.weapon?.twoHanded;
@@ -1074,13 +1075,8 @@ class Game {
     const bob = Math.min(1, pl.rootVel.length() / 4) * (pl.airborne ? 0 : 1) * (1 - 0.7 * ads);
     this.fpBobT = (this.fpBobT || 0) + dt * pl.rootVel.length() * 2.1;
     hand.addScaledVector(u, Math.abs(Math.sin(this.fpBobT)) * -0.012 * bob).addScaledVector(r, Math.sin(this.fpBobT) * 0.01 * bob);
-    // and the hand eases to its place relative to the eye (so walking doesn't drag it behind)
-    const off = _v.subVectors(hand, this.fpEye);
-    if (!this.vmOff || this.vmOff.distanceToSquared(off) > 1) this.vmOff = off.clone();
-    this.vmOff.lerp(off, 1 - Math.exp(-dt * 13));
-    hand.copy(this.fpEye).add(this.vmOff);
-    (pl.fpAim || (pl.fpAim = new THREE.Vector3())).copy(va);
-    (pl.fpTip || (pl.fpTip = new THREE.Vector3())).copy(hand).addScaledVector(va, 0.6);
+    (pl.fpAim || (pl.fpAim = new THREE.Vector3())).copy(d);
+    (pl.fpTip || (pl.fpTip = new THREE.Vector3())).copy(hand).addScaledVector(d, 0.6);
     // fire
     const w = pl.weapon;
     if (this.mouseDown && pl.hasGun && w.spinup && pl.state === 'active') pl.spinHeld = 0.12;
