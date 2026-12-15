@@ -17,15 +17,30 @@ const MEDKIT_HEAL = 0.45, MEDKIT_DROP = 0.15;   // a medkit gives back 45% of yo
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _dir = new THREE.Vector3();
 const _qf = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
 
+function gpuName(gl) {
+  const d = gl.getExtension('WEBGL_debug_renderer_info');
+  return String(d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)).slice(0, 80);
+}
+
 class Game {
   constructor() {
     const canvas = $('c');
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    // No multisampling on the screen buffer itself: on some machines the browser can't allocate an
+    // antialiased screen buffer at full size and silently hands back a smaller one (the picture then
+    // came out tiny, or only its bottom-left showed). The scene is drawn into our own antialiased
+    // offscreen image at full resolution instead, then copied to whatever buffer the screen has.
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.35;
+    const ex = this.renderer.extensions;
+    this.rt = new THREE.WebGLRenderTarget(1, 1, { samples: 4, type: ex.has('EXT_color_buffer_float') || ex.has('EXT_color_buffer_half_float') ? THREE.HalfFloatType : THREE.UnsignedByteType });
+    this.blitScene = new THREE.Scene();
+    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: this.rt.texture, depthTest: false, depthWrite: false }));
+    quad.position.z = -0.5; quad.frustumCulled = false; this.blitScene.add(quad);
+    this.blitCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 120);
     this.env = buildLevel(this.scene);
@@ -97,10 +112,7 @@ class Game {
       const vp = gl.getParameter(gl.MAX_VIEWPORT_DIMS), rb = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), tx = gl.getParameter(gl.MAX_TEXTURE_SIZE);
       if (vp && rb && tx) pr = Math.min(pr, Math.min(rb, tx, vp[0]) / w, Math.min(rb, tx, vp[1]) / h);
     }
-    // ...and, if a clamp still shows up frame after frame (checked in frame()), the scale it forced
     const size = `${w}x${h}@${window.devicePixelRatio}`;
-    if (size !== this._clampFor) { this.clampScale = 1; this._clampFor = size; }
-    pr *= this.clampScale || 1;
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
     this.renderPR = pr;
@@ -158,7 +170,7 @@ class Game {
     $('paused').style.display = on ? 'flex' : 'none';
     if (on) { // display numbers, to diagnose sizing trouble on odd monitors
       const gl = this.renderer.getContext(), cv = this.renderer.domElement;
-      $('diag').textContent = `build ${BUILD} · window ${innerWidth}×${innerHeight} @${devicePixelRatio} · canvas ${cv.clientWidth}×${cv.clientHeight} · render ${cv.width}×${cv.height} (×${(this.renderPR || 0).toFixed(2)}, quality ${Math.round((this.view?.quality ?? 1) * 100)}%, clamp ${(this.clampScale || 1).toFixed(2)}) · buffer ${gl.drawingBufferWidth}×${gl.drawingBufferHeight} · max ${gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)}`;
+      $('diag').textContent = `build ${BUILD} · window ${innerWidth}×${innerHeight} @${devicePixelRatio} · canvas ${cv.clientWidth}×${cv.clientHeight} · render ${cv.width}×${cv.height} (×${(this.renderPR || 0).toFixed(2)}, quality ${Math.round((this.view?.quality ?? 1) * 100)}%) · image ${this.rt.width}×${this.rt.height} · buffer ${gl.drawingBufferWidth}×${gl.drawingBufferHeight} · max ${gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)} · ${gpuName(gl)}`;
     }
     this.keys = {};   // keys held when the window lost focus never get their keyup
   }
@@ -900,19 +912,6 @@ class Game {
     requestAnimationFrame((t) => this.frame(t));
     // fullscreen / monitor switches don't always fire 'resize' (ultrawide alt+enter): check every frame
     if (this._size !== `${window.innerWidth}x${window.innerHeight}@${window.devicePixelRatio}`) this.resize();
-    {
-      // a drawing buffer smaller than the canvas for several frames running: the GPU clamped it.
-      // (One odd reading, mid fullscreen switch or with the context lost, is ignored.)
-      const gl = this.renderer.getContext(), cv = this.renderer.domElement;
-      const bw = gl.drawingBufferWidth, bh = gl.drawingBufferHeight;
-      if (!gl.isContextLost() && bw > 0 && bh > 0 && (bw < cv.width - 1 || bh < cv.height - 1)) {
-        if (++this.clampFrames > 5) {
-          this.clampFrames = 0;
-          this.clampScale = Math.max(0.6, (this.clampScale || 1) * Math.min(bw / cv.width, bh / cv.height) * 0.98);
-          this._size = ''; this.resize();
-        }
-      } else this.clampFrames = 0;
-    }
     if (this.contextLost) return;
     const real = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
@@ -1049,8 +1048,21 @@ class Game {
       d.style.display = ingame && this.view.reticle && pl.alive ? 'block' : 'none';
       d.style.left = `${this.mousePx.x}px`; d.style.top = `${this.mousePx.y}px`;
     }
-    this.renderer.render(this.scene, this.camera);
+    this.draw();
     this.hud(real);
+  }
+
+  // the scene at full resolution into the offscreen image, then that stretched over the whole of
+  // whatever drawing buffer the browser actually gave the screen
+  draw() {
+    const r = this.renderer, gl = r.getContext(), cv = r.domElement;
+    if (this.rt.width !== cv.width || this.rt.height !== cv.height) this.rt.setSize(cv.width, cv.height);
+    r.setRenderTarget(this.rt);
+    r.render(this.scene, this.camera);
+    r.setRenderTarget(null);
+    const pr = r.getPixelRatio(), bw = gl.drawingBufferWidth || cv.width, bh = gl.drawingBufferHeight || cv.height;
+    r.setViewport(0, 0, bw / pr, bh / pr);
+    r.render(this.blitScene, this.blitCam);
   }
 
   // ------------------------------------------------------------ HUD
