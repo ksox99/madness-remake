@@ -249,7 +249,7 @@ export class Gunfire {
     this.lines.frustumCulled = false;
     game.scene.add(this.lines);
     this.flashes = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 2; i++) {   // (every light costs every lit pixel, lit or not: keep few)
       const l = new THREE.PointLight(0xffc46b, 0, 7, 2);
       game.scene.add(l);
       this.flashes.push({ l, t: 0, k: 1 });

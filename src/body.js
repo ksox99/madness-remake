@@ -154,7 +154,8 @@ export class Character {
     const st = this.style, scene = this.game.scene, sc = this.sc;
     this.meshes = [];
     const mat = (c, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.78, metalness: 0.02, ...extra });
-    const add = (m, bone, update) => { m.castShadow = true; m.receiveShadow = true; scene.add(m); this.meshes.push({ m, bone, update, base: m.material.color ? m.material.color.clone() : null }); return m; };
+    const add = (m, bone, update) => { m.castShadow = !!bone;   // (only the main pieces: every caster is drawn again into the shadow map)
+      m.receiveShadow = true; scene.add(m); this.meshes.push({ m, bone, update, base: m.material.color ? m.material.color.clone() : null }); return m; };
     for (const bone of this.bones) {
       let geo, m;
       if (bone.kind === 'head') {
@@ -1535,7 +1536,6 @@ export class Character {
     for (const w of this.wounds) {
       w.age += dt;
       this.woundPos(w, pos, n);
-      if (w.mesh) w.mesh.position.copy(pos);
       if (w.bandaged) continue;
       // clotting
       const tau = (w.chunk ? 5 : w.stump ? 70 : w.arterial ? 80 : 26) * (this.isPlayer ? 0.35 : 1);   // the player's wounds spray a while, then close (no bleed-out)
@@ -1892,6 +1892,8 @@ export class Character {
     if (this.removed) return;
     const f = this.frame();
     const p = this.particles;
+    // wound marks ride on the body (placed here, at draw time, so they move with the smoothed pose)
+    if (this.wounds.length) { const wp = this._wsp || (this._wsp = new THREE.Vector3()), wn = this._wsn || (this._wsn = new THREE.Vector3()); for (const w of this.wounds) if (w.mesh) { this.woundPos(w, wp, wn); w.mesh.position.copy(wp); } }
     for (const e of this.meshes) {
       const { m, bone } = e;
       let bl = 0;

@@ -278,7 +278,7 @@ export function spikePit(ctx, x0, x1) {
     for (const z of [-hz + 0.5, -0.9, -0.3, 0.3, 0.9, hz - 0.5]) {
       const m = new THREE.Mesh(spikeGeo, ctx.mats.spike);
       m.position.set(x + (Math.random() - 0.5) * 0.06, base + 0.275, z + (Math.random() - 0.5) * 0.1);
-      m.rotation.z = (Math.random() - 0.5) * 0.15; m.castShadow = true; group.add(m);
+      m.rotation.z = (Math.random() - 0.5) * 0.15; group.add(m);
     }
   }
   const pins = [];   // {pt, x, y, z, t}

@@ -13,6 +13,7 @@ import { Audio } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 const rand = (a, b) => a + Math.random() * (b - a);
+const LAMP_POOL = 4;   // real lights kept for the hall's lamps (see poolLamps)
 const MEDKIT_HEAL = 0.45, MEDKIT_DROP = 0.15;   // a medkit gives back 45% of your health; 15% of kills drop one
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _dir = new THREE.Vector3();
 const _qf = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
@@ -37,13 +38,13 @@ class Game {
     this.renderer.toneMappingExposure = 1.35;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 120);
-    this.env = buildLevel(this.scene);
+    this.env = buildLevel(this.scene); this.poolLamps(this.env);
     this.blood = new BloodSystem(this.scene, this.env);
     this.audio = new Audio();
     this.music = new Music(this.audio);
     // display toggles (remembered): laser sight and the aim reticle
-    this.view = Object.assign({ laser: true, reticle: true, shake: true, dot: 6 }, JSON.parse(localStorage.getItem('bleedout.view') || '{}'));
-    for (const key of ['laser', 'reticle', 'shake']) $('view' + key).addEventListener('click', () => this.toggleView(key));
+    this.view = Object.assign({ laser: true, reticle: true, shake: true, shadows: true, dot: 6 }, JSON.parse(localStorage.getItem('bleedout.view') || '{}'));
+    for (const key of ['laser', 'reticle', 'shake', 'shadows']) $('view' + key).addEventListener('click', () => this.toggleView(key));
     $('dotsize').value = this.view.dot;
     $('buildid').textContent = `BUILD ${BUILD}`;
     $('rscale').value = Math.round((this.view.quality ?? 1) * 100);
@@ -282,12 +283,36 @@ class Game {
     this.spawnTimer = 2.5;
   }
 
+  // Every lit pixel is shaded against every light in the scene, so a hall full of real lamps is slow.
+  // Only a few lamps are ever on screen: keep LAMP_POOL real lights and move them, each frame, to the
+  // lamps nearest the camera. The other fixtures still glow; they just don't light anything.
+  poolLamps(env) {
+    if (env.lampsPooled) return;
+    env.lampsPooled = true;
+    for (const L of env.lamps) L.pos = L.l.position.clone();
+    env.lampPool = env.lamps.slice(0, LAMP_POOL).map(L => L.l);
+    for (const L of env.lamps.slice(LAMP_POOL)) L.l.parent?.remove(L.l);
+  }
+  placeLamps() {
+    const env = this.env;
+    if (!env.lampPool) return;
+    const cx = this.camera.position.x;
+    const near = env.lamps.slice().sort((a, b) => Math.abs(a.pos.x - cx) - Math.abs(b.pos.x - cx));
+    env.lampPool.forEach((l, i) => {
+      const L = near[i];
+      if (!L) { l.intensity = 0; return; }
+      l.position.copy(L.pos);
+      l.intensity = L.flick && Math.random() < 0.03 ? L.base * 0.2 : L.base;
+    });
+  }
+
   // swap the stage: old geometry and blood go, a fresh blood system paints the new one
   setLevel(env) {
     if (this.env === env) return;
     disposeLevel(this.scene, this.env);
     this.blood.dispose();
     this.env = env;
+    this.poolLamps(env);
     this.blood = new BloodSystem(this.scene, env);
     this.audio.setRoom(env);
     this.resize();
@@ -772,6 +797,12 @@ class Game {
     $('viewlaser').textContent = `LASER: ${this.view.laser ? 'ON' : 'OFF'}`;
     $('viewreticle').textContent = `CURSOR DOT: ${this.view.reticle ? 'ON' : 'OFF'}`;
     $('viewshake').textContent = `SHAKE: ${this.view.shake ? 'ON' : 'OFF'}`;
+    $('viewshadows').textContent = `SHADOWS: ${this.view.shadows ? 'ON' : 'OFF'}`;
+    // shadows off: no shadow map pass at all (the biggest single cost after the lights)
+    if (this.renderer.shadowMap.enabled !== !!this.view.shadows) {
+      this.renderer.shadowMap.enabled = !!this.view.shadows;
+      this.scene.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
+    }
     $('dotsizeval').textContent = `${this.view.dot}px`;
     $('rscaleval').textContent = `${Math.round((this.view.quality ?? 1) * 100)}%`;
     const d = $('dot'); d.style.width = d.style.height = `${this.view.dot}px`;
@@ -859,6 +890,9 @@ class Game {
     let steps = 0;
     const chars = this.characters;
     while (this.acc >= H && steps < 5) {
+      // the pose before this step, so drawing can blend between the last two (see smoothPose)
+      for (const c of chars) for (const pt of c.particles) (pt.ip || (pt.ip = new THREE.Vector3())).copy(pt.p);
+      for (const pr of this.props) for (const pt of pr.parts || []) (pt.ip || (pt.ip = new THREE.Vector3())).copy(pt.p);
       this.env.stepFeatures?.(H, this);
       for (const c of chars) c.substep(this.env);
       for (const pr of this.props) pr.substep(this.env);
@@ -983,8 +1017,26 @@ class Game {
     this.render(real);
   }
 
+  // Physics runs at a fixed 120 steps a second; the screen refreshes at its own rate (60, 144, 165...),
+  // so some frames see a step and some don't. Drawing the raw pose would judder: instead bodies and
+  // loose objects are drawn blended between the last two steps by how far we are into the next one.
+  // on=true swaps the blended pose in for drawing, on=false puts the real one back.
+  smoothPose(on) {
+    const a = Math.min(1, Math.max(0, this.acc / H));
+    const each = (pt) => {
+      if (!pt.ip) return;
+      if (on) {
+        (pt.sp || (pt.sp = new THREE.Vector3())).copy(pt.p);
+        if (pt.ip.distanceToSquared(pt.p) < 1) pt.p.lerpVectors(pt.ip, pt.sp, a);   // (not across a teleport)
+      } else pt.p.copy(pt.sp);
+    };
+    for (const c of this.characters) for (const pt of c.particles) each(pt);
+    for (const pr of this.props) if (!pr.float) for (const pt of pr.parts || []) each(pt);
+  }
+
   render(real) {
     const pl = this.player;
+    this.smoothPose(true);
     for (const c of this.characters) c.sync();
     for (const pr of this.props) {
       if (pr.float) this.floatProp(pr, real);
@@ -995,19 +1047,15 @@ class Game {
         pr.mesh.position.sub(pr._spinC).applyQuaternion(_qf).add(pr._spinC);
       }
     }
-    for (const l of this.env.lamps) if (l.flick) l.l.intensity = l.base * (Math.random() < 0.03 ? 0.2 : 1);
+    this.placeLamps();
     // camera: side-on, follows the player and leads toward the cursor
     const focus = (this.camFollow || pl).pelvis;   // camFollow: a debug hook to watch someone else
     const foc = pl.focus || 0;
-    // look ahead the way you're moving: swings out to ~4 m in front within a second of running,
-    // and drifts back more slowly once you stop
-    const mv = this.camFollow ? 0 : THREE.MathUtils.clamp(pl.rootVel.x / 3.5, -1, 1);
-    this.camLead = (this.camLead || 0) + (mv * 4 - (this.camLead || 0)) * Math.min(1, real * (Math.abs(mv) > 0.2 ? 3 : 0.8));
-    if (!Number.isFinite(this.camLead)) this.camLead = 0;
-    const lead = this.camLead;
+    const lead = this.camFollow ? 0 : THREE.MathUtils.clamp((pl.aimPoint.x - focus.x) * (0.25 + 0.12 * foc), -2.5 - foc, 2.5 + foc);
     const lim = this.env.hx - 5;
+    // and up/down toward the cursor the same way, a little less (the view is wider than tall)
     const baseY = Math.max(pl.rootY, focus.y - 0.9) + 1.35;
-    const leadY = 0;
+    const leadY = this.camFollow ? 0 : THREE.MathUtils.clamp((pl.aimPoint.y - focus.y) * (0.3 + 0.12 * foc), -2 - foc * 0.6, 2 + foc * 0.6);
     const camY = THREE.MathUtils.clamp(baseY + leadY, 0.9, Math.max(1.35, this.env.height - 1.6));
     _v2.set(THREE.MathUtils.clamp(focus.x + lead, -lim, lim), camY, 0);
     if (Number.isFinite(_v2.x + _v2.y)) this.camTarget.lerp(_v2, Math.min(1, real * 5));
@@ -1044,6 +1092,7 @@ class Game {
     }
     this.draw();
     this.hud(real);
+    this.smoothPose(false);
   }
 
   // draw over the whole of whatever drawing buffer the browser actually gave us (it can be smaller

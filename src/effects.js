@@ -74,7 +74,7 @@ export class Effects {
     this.beams = [];
     this.tethers = [];
     this.lights = [];
-    for (let i = 0; i < 3; i++) { const l = new THREE.PointLight(0xffa040, 0, 16, 1.6); scene.add(l); this.lights.push({ l, t: 0, T: 1, I: 0 }); }
+    for (let i = 0; i < 2; i++) { const l = new THREE.PointLight(0xffa040, 0, 16, 1.6); scene.add(l); this.lights.push({ l, t: 0, T: 1, I: 0 }); }
     this.lightIdx = 0;
     this.rocketGeo = new THREE.CylinderGeometry(0.03, 0.045, 0.32, 10); this.rocketGeo.rotateX(Math.PI / 2);
     this.grenadeGeo = new THREE.SphereGeometry(0.045, 10, 8); this.grenadeGeo.scale(1, 1, 1.5);
