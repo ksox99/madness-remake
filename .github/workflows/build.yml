@@ -1,5 +1,6 @@
 # Builds the Linux and Windows executables. Runs only when started by hand (Actions tab → Run workflow)
-# or when a version tag like v0.1.0 is pushed; the zipped builds are attached to the run as artifacts.
+# or when a version tag like v0.1.0 is pushed; the zipped builds are attached to the run as artifacts
+# and published to the "latest-build" release.
 name: build-desktop
 on:
   workflow_dispatch:
@@ -27,3 +28,32 @@ jobs:
         with:
           name: ${{ matrix.folder }}
           path: dist/${{ matrix.folder }}
+
+  # Also publish the builds to a rolling "latest-build" release: release downloads come off GitHub's
+  # CDN, far faster than run artifacts. Besides the full builds there's a small game-files zip: unzip it
+  # over resources/app in an existing install to update without fetching Electron again.
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Zip the builds
+        run: |
+          chmod +x dist/BLEEDOUT-linux-x64/BLEEDOUT dist/BLEEDOUT-linux-x64/chrome_crashpad_handler dist/BLEEDOUT-linux-x64/chrome-sandbox 2>/dev/null || true
+          (cd dist && zip -qr9 ../BLEEDOUT-linux-x64.zip BLEEDOUT-linux-x64 && zip -qr9 ../BLEEDOUT-win32-x64.zip BLEEDOUT-win32-x64)
+          (cd dist/BLEEDOUT-win32-x64/resources/app && zip -qr9 ../../../../BLEEDOUT-game-files.zip .)
+          ls -la *.zip
+      - name: Publish to the latest-build release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release delete latest-build --cleanup-tag -y || true
+          gh release create latest-build --prerelease --target "$GITHUB_SHA" \
+            --title "Latest build (${GITHUB_SHA::7})" \
+            --notes "Built from ${GITHUB_SHA::7}. Full builds for Windows and Linux, or BLEEDOUT-game-files.zip: unzip it into resources/app of an existing install (replacing what's there) to update." \
+            BLEEDOUT-win32-x64.zip BLEEDOUT-linux-x64.zip BLEEDOUT-game-files.zip
