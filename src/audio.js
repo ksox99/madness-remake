@@ -107,16 +107,31 @@ export class Audio {
       this.burst(t, 0.008 + Math.random() * 0.02, freq * (0.6 + Math.random() * 0.9), 2.5, gain * (0.5 + Math.random() * 0.6), 'bandpass', this.grit);
     }
   }
-  // wet: a squelch whose filter wobbles open and shut
+  // wet: a squelch, broad-band noise through a low-Q filter that lurches about (a narrow, smoothly
+  // swept filter rings like a whistle, so this one is wide and jumps)
   squelch(t0, dur, freq, gain) {
     const c = this.ctx, src = c.createBufferSource();
     src.buffer = this.noise; src.playbackRate.value = this.rate || 1;
-    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 4;
-    f.frequency.setValueAtTime(freq * 1.8, t0);
-    for (let i = 1; i <= 5; i++) f.frequency.linearRampToValueAtTime(freq * (0.5 + Math.random() * 1.2), t0 + dur * i / 5);
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.9;
+    f.frequency.setValueAtTime(freq * 1.6, t0);
+    for (let i = 1; i <= 7; i++) f.frequency.setValueAtTime(freq * (0.5 + Math.random() * 1.3), t0 + dur * i / 8);
     const g = c.createGain(); g.gain.setValueAtTime(gain, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
     src.connect(f); f.connect(g); g.connect(this.grit);
     src.start(t0, Math.random() * 0.5); src.stop(t0 + dur + 0.05);
+  }
+  // a spray: a soft-attacked hiss of fine droplets, with a little wet patter on the floor after it
+  spray(t0, dur, gain) {
+    const c = this.ctx, src = c.createBufferSource();
+    src.buffer = this.noise; src.playbackRate.value = this.rate || 1;
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800; hp.Q.value = 0.5;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.5;
+    lp.frequency.setValueAtTime(9000, t0); lp.frequency.exponentialRampToValueAtTime(3500, t0 + dur);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain, t0 + 0.025);
+    g.gain.setValueAtTime(gain, t0 + dur * 0.4); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    src.connect(hp); hp.connect(lp); lp.connect(g); g.connect(this.master);
+    src.start(t0, Math.random() * 0.5); src.stop(t0 + dur + 0.05);
+    for (let i = 0; i < 5; i++) this.burst(t0 + dur * 0.5 + Math.random() * 0.25, 0.012, 1800 + Math.random() * 1500, 0.8, gain * 0.35, 'bandpass');
   }
   // a gunshot: snap, a deep shove of air, a ragged distorted blast and the room's tail
   shot(t, k, { snap = 1, body = 1, lo = 120, bright = 2600, len = 0.18, tail = 0.45 }) {
@@ -153,7 +168,7 @@ export class Audio {
       // saw teeth in meat and bone
       case 'grind': this.crunch(t, 0.16, 2600, 0.9 * k, 14); this.tone(t, 0.18, 900, 700, 0.15 * k, 'sawtooth'); break;
       // arterial spurt
-      case 'squirt': this.squelch(t, 0.12 + Math.random() * 0.08, 900 + Math.random() * 500, 0.2 * k); break;
+      case 'squirt': this.spray(t, 0.16 + Math.random() * 0.1, 0.22 * k); break;
       case 'ric': this.tone(t, 0.12, 2400 + Math.random() * 1500, 900, 0.07 * k, 'triangle'); this.burst(t, 0.05, 4000, 1, 0.2 * k, 'highpass'); break;
       case 'heart': this.tone(t, 0.12, 55, 40, 0.9 * k); this.tone(t + 0.16, 0.1, 50, 38, 0.6 * k); break;
       case 'switch': this.tone(t, 0.05, 900, 600, 0.15 * k, 'square'); break;

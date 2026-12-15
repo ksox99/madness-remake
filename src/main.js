@@ -87,19 +87,22 @@ class Game {
     // render resolution: device pixels, but at most ~4K worth (an ultrawide at 150% scaling is far more)
     let pr = Math.min(2, window.devicePixelRatio) * (this.view?.quality ?? 1);
     pr = Math.min(pr, Math.sqrt(8.3e6 / (w * h)));
-    this.renderer.setPixelRatio(pr);
-    this.renderer.setSize(w, h, false);
     // the browser silently clamps a drawing buffer that's too big for the GPU, and three.js would
     // then draw at the requested size into the smaller buffer: only the bottom-left corner shows.
-    // Check what we actually got and drop the resolution until it fits.
+    // Stay inside what the GPU says it can do...
     const gl = this.renderer.getContext(), cv = this.renderer.domElement;
-    for (let i = 0; i < 4 && (gl.drawingBufferWidth < cv.width || gl.drawingBufferHeight < cv.height); i++) {
-      pr *= Math.min(gl.drawingBufferWidth / cv.width, gl.drawingBufferHeight / cv.height) * 0.98;
-      this.renderer.setPixelRatio(pr);
-      this.renderer.setSize(w, h, false);
+    if (!gl.isContextLost()) {
+      const vp = gl.getParameter(gl.MAX_VIEWPORT_DIMS), rb = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), tx = gl.getParameter(gl.MAX_TEXTURE_SIZE);
+      if (vp && rb && tx) pr = Math.min(pr, Math.min(rb, tx, vp[0]) / w, Math.min(rb, tx, vp[1]) / h);
     }
+    // ...and, if a clamp still shows up frame after frame (checked in frame()), the scale it forced
+    const size = `${w}x${h}@${window.devicePixelRatio}`;
+    if (size !== this._clampFor) { this.clampScale = 1; this._clampFor = size; }
+    pr *= this.clampScale || 1;
+    this.renderer.setPixelRatio(pr);
+    this.renderer.setSize(w, h, false);
     this.renderPR = pr;
-    this._size = `${w}x${h}@${window.devicePixelRatio}`;
+    this._size = size;
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     // point sprites are sized in drawing-buffer pixels, so scale them with the render resolution
     this.blood.points.material.uniforms.scale.value = h * pr * 0.9;
@@ -153,7 +156,7 @@ class Game {
     $('paused').style.display = on ? 'flex' : 'none';
     if (on) { // display numbers, to diagnose sizing trouble on odd monitors
       const gl = this.renderer.getContext(), cv = this.renderer.domElement;
-      $('diag').textContent = `window ${innerWidth}×${innerHeight} @${devicePixelRatio} · canvas ${cv.clientWidth}×${cv.clientHeight} · render ${cv.width}×${cv.height} · buffer ${gl.drawingBufferWidth}×${gl.drawingBufferHeight} · max ${gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)}`;
+      $('diag').textContent = `window ${innerWidth}×${innerHeight} @${devicePixelRatio} · canvas ${cv.clientWidth}×${cv.clientHeight} · render ${cv.width}×${cv.height} (×${(this.renderPR || 0).toFixed(2)}, quality ${Math.round((this.view?.quality ?? 1) * 100)}%, clamp ${(this.clampScale || 1).toFixed(2)}) · buffer ${gl.drawingBufferWidth}×${gl.drawingBufferHeight} · max ${gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)}`;
     }
     this.keys = {};   // keys held when the window lost focus never get their keyup
   }
@@ -253,7 +256,7 @@ class Game {
   }
 
   queueWave(n) {
-    const count = Math.min(14, 2 + n * 2);
+    const count = Math.min(28, (2 + n * 2) * 2);
     for (let i = 0; i < count; i++) {
       const r = Math.random();
       let kind = 'drone';
@@ -887,6 +890,19 @@ class Game {
     requestAnimationFrame((t) => this.frame(t));
     // fullscreen / monitor switches don't always fire 'resize' (ultrawide alt+enter): check every frame
     if (this._size !== `${window.innerWidth}x${window.innerHeight}@${window.devicePixelRatio}`) this.resize();
+    {
+      // a drawing buffer smaller than the canvas for several frames running: the GPU clamped it.
+      // (One odd reading, mid fullscreen switch or with the context lost, is ignored.)
+      const gl = this.renderer.getContext(), cv = this.renderer.domElement;
+      const bw = gl.drawingBufferWidth, bh = gl.drawingBufferHeight;
+      if (!gl.isContextLost() && bw > 0 && bh > 0 && (bw < cv.width - 1 || bh < cv.height - 1)) {
+        if (++this.clampFrames > 5) {
+          this.clampFrames = 0;
+          this.clampScale = Math.max(0.6, (this.clampScale || 1) * Math.min(bw / cv.width, bh / cv.height) * 0.98);
+          this._size = ''; this.resize();
+        }
+      } else this.clampFrames = 0;
+    }
     if (this.contextLost) return;
     const real = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
@@ -942,7 +958,7 @@ class Game {
     else if (this.spawnQueue.length) {
       this.spawnTimer -= dt;
       const alive = this.characters.filter(c => !c.isPlayer && c.alive && c.conscious).length;
-      if (this.spawnTimer <= 0 && alive < 9) { this.spawn(this.spawnQueue.shift()); this.spawnTimer = rand(0.8, 1.8); }
+      if (this.spawnTimer <= 0 && alive < 18) { this.spawn(this.spawnQueue.shift()); this.spawnTimer = rand(0.4, 0.9); }
     } else if (pl.alive && this.threats() === 0) {
       this.waveClearT += dt;
       if (this.waveClearT > 2.2 && !this.fading) { this.fading = 1; this.announce('CLEAR'); }
@@ -980,9 +996,12 @@ class Game {
     // camera: side-on, follows the player and leads toward the cursor
     const focus = (this.camFollow || pl).pelvis;   // camFollow: a debug hook to watch someone else
     const foc = pl.focus || 0;
-    const lead = 0;   // the camera stays on you: no leading toward the cursor
+    // look ahead the way you're moving: eases out to ~2.6 m in front at a run, drifts back when you stop
+    const mv = this.camFollow ? 0 : THREE.MathUtils.clamp(pl.rootVel.x / 4, -1, 1);
+    this.camLead = (this.camLead || 0) + (mv * 2.6 - (this.camLead || 0)) * Math.min(1, real * (Math.abs(mv) > 0.2 ? 1.4 : 0.6));
+    if (!Number.isFinite(this.camLead)) this.camLead = 0;
+    const lead = this.camLead;
     const lim = this.env.hx - 5;
-    // (no cursor lead either way: the camera just follows you)
     const baseY = Math.max(pl.rootY, focus.y - 0.9) + 1.35;
     const leadY = 0;
     const camY = THREE.MathUtils.clamp(baseY + leadY, 0.9, Math.max(1.35, this.env.height - 1.6));
