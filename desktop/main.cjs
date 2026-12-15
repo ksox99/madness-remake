@@ -109,8 +109,12 @@ ipcMain.handle('music:pick', async (e) => {
 });
 
 function createWindow() {
+  // open on the primary monitor (left alone, the window manager may pick another one)
+  const wa = screen.getPrimaryDisplay().workArea;
+  const W = Math.min(1600, wa.width), H = Math.min(900, wa.height);
   const win = new BrowserWindow({
-    width: 1600, height: 900, minWidth: 960, minHeight: 540,
+    x: wa.x + Math.round((wa.width - W) / 2), y: wa.y + Math.round((wa.height - H) / 2),
+    width: W, height: H, minWidth: 960, minHeight: 540,
     backgroundColor: '#07080a',
     fullscreen: !!loadSettings().fullscreen,
     title: 'BLEEDOUT',

@@ -22,6 +22,9 @@ const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
 // first person (arena): free aim the way Insurgency does it. The mouse moves the gun first, inside
 // a deadzone; only when the gun reaches the deadzone's edge does it drag the view round with it.
+// edge aim (for when the mouse can't be locked): the cursor's place in the window swings the gun this far
+// either way, and past EDGE_Z (of the half-width) the view turns, faster the deeper in
+const EDGE_X = 0.42, EDGE_Y = 0.26, EDGE_Z = 0.8, EDGE_YAW = 3.4, EDGE_PITCH = 1.9;
 const FP_SENS = 0.0021, FP_DZ_X = 0.26, FP_DZ_Y = 0.15, FP_FOV = 74, FP_FOV_ADS = 52;
 const ARENA_ARSENAL = ['pistol', 'shotgun', 'm16'];
 
@@ -147,7 +150,9 @@ class Game {
     });
     window.addEventListener('blur', () => { this.keys = {}; this.mouseDown = false; this.focusHeld = false; });
     const c = $('c');
+    document.addEventListener('mouseleave', () => { this.mouseIn = false; });
     window.addEventListener('mousemove', (e) => {
+      this.mouseIn = true;
       const locked = document.pointerLockElement === c;
       const mv = this.mv || (this.mv = { n: 0, l: 0, r: 0, u: 0, d: 0, free: 0 });
       mv.n++; if (!locked) mv.free++;
@@ -195,7 +200,7 @@ class Game {
     window.__bleedoutRelock = () => { this.lockMouse(); return true; };
     window.addEventListener('mousedown', (e) => { if (this.wheel) { e.preventDefault(); this.cycleWheel(e.button === 2 ? -1 : 1); } });
     c.addEventListener('mousedown', (e) => {
-      if (this.running && !this.paused && document.pointerLockElement !== c) { this.lockMouse(); return; }
+      if (this.running && !this.paused && !this.edgeAim && document.pointerLockElement !== c) { this.lockMouse(); return; }
       if (this.wheel) return; if (e.button === 0) { this.mouseDown = true; this.firedThisPress = false; } if (e.button === 2) this.focusHeld = true; if (e.button === 1) { e.preventDefault(); this.toggleTwoHand(); } });
     window.addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseDown = false; if (e.button === 2) this.focusHeld = false; });
     c.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -209,7 +214,13 @@ class Game {
     $('pfull').addEventListener('click', () => this.toggleFullscreen());
     $('plog').addEventListener('click', () => this.saveLog());
     this.logT0 = performance.now(); this.perfLog = [];
-    window.bleedoutWindow?.info?.().then((i) => { this.sysInfo = i; }).catch(() => {});
+    window.bleedoutWindow?.info?.().then((i) => {
+      this.sysInfo = i;
+      // a native Wayland window here gets no real mouse lock (KDE lets the pointer run into the screen
+      // edge; the page only sees its position): aim by where the cursor is instead, turning at the edges
+      this.edgeAim = i.platform === 'linux' && i.wayland && i.ozone !== 'x11';
+      if (this.edgeAim) { this.logEvent('edge aim (no mouse lock on native Wayland)'); if (document.pointerLockElement) document.exitPointerLock(); }
+    }).catch(() => {});
     const where = (st) => (st || '').split('\n').slice(1, 7).map(l => l.trim().replace(/\(?(app|https?):\/\/[^/]+\//, '(')).join(' < ');
     window.addEventListener('error', (e) => this.logEvent(`ERROR ${e.message} @ ${(e.filename || '').split('/').pop()}:${e.lineno}  ${where(e.error?.stack)}`));
     window.addEventListener('unhandledrejection', (e) => this.logEvent(`ERROR (promise) ${e.reason?.message || e.reason}`));
@@ -273,6 +284,7 @@ class Game {
   }
   // capture the mouse for play (asked for on a click or key press: browsers only allow it then)
   lockMouse() {
+    if (this.edgeAim) return;
     const c = $('c');
     if (document.pointerLockElement === c) return;
     // raw input (unadjustedMovement): the motion comes straight from the mouse, not from an OS cursor
@@ -796,7 +808,8 @@ class Game {
     const kz = arena ? -dir.z : 0;
     if (c.isPlayer && this.fp) {
       // first person: the muzzle climbs (the sights ride up and settle) and the view jolts a little
-      this.look.aimPitch += 0.011 * k * (0.6 + 0.4 * Math.random());
+      const kick = 0.011 * k * (0.6 + 0.4 * Math.random());
+      if (this.edgeAim) this.fpKick = Math.min(0.35, (this.fpKick || 0) + kick); else this.look.aimPitch += kick;
       this.look.aimYaw += (Math.random() - 0.5) * 0.008 * k;
       this.camPunchV.y += 0.5 * k; this.camPunchV.x += (Math.random() - 0.5) * 0.3 * k;
       c.particles[P.RHA].addVel(-dir.x * k * 0.35, 0.5 * k, kz * k * 0.35);
@@ -1055,7 +1068,21 @@ class Game {
   playerInputFP(dt) {
     const pl = this.player, k = this.keys, L = this.look;
     const ads = this.ads;
-    if (pl.alive) {
+    if (pl.alive && this.edgeAim) {
+      // edge aim: the gun goes where the cursor is in the window; at the edges the view turns
+      const px = this.mouse.x, py = this.mouse.y;
+      const turn = (v) => { const a = Math.abs(v); return a > EDGE_Z ? Math.sign(v) * Math.min(1, (a - EDGE_Z) / (1 - EDGE_Z)) : 0; };
+      if (this.mouseIn) {
+        const tk = 1 - 0.55 * ads, tx = turn(px), ty = turn(py);
+        L.yaw -= tx * Math.abs(tx) * EDGE_YAW * tk * dt;
+        L.pitch += ty * Math.abs(ty) * EDGE_PITCH * tk * dt;
+      }
+      L.pitch = clampN(L.pitch, -1.3, 1.3);
+      this.fpKick = (this.fpKick || 0) * Math.exp(-dt * 7);
+      const sx = EDGE_X * (1 - 0.6 * ads), sy = EDGE_Y * (1 - 0.6 * ads);
+      L.aimYaw = L.yaw - clampN(px / EDGE_Z, -1, 1) * sx;
+      L.aimPitch = clampN(L.pitch + clampN(py / EDGE_Z, -1, 1) * sy + this.fpKick, -1.3, 1.3);
+    } else if (pl.alive) {
       const sens = FP_SENS * (1 - 0.4 * ads);
       L.aimYaw -= this.lookDX * sens; L.aimPitch -= this.lookDY * sens;
       L.aimPitch = clampN(L.aimPitch, -1.3, 1.3);
@@ -1114,7 +1141,7 @@ class Game {
     const w = pl.weapon;
     if (this.mouseDown && pl.hasGun && w.spinup && pl.state === 'active') pl.spinHeld = 0.12;
     if (pl.spin > 0.05 && Math.random() < pl.spin * 0.5) this.audio.play('spin', 0.3 * pl.spin);
-    if (this.mouseDown && document.pointerLockElement && pl.canFire() && pl.state === 'active' && !w.melee && (w.auto || !this.firedThisPress)) {
+    if (this.mouseDown && (document.pointerLockElement || this.edgeAim) && pl.canFire() && pl.state === 'active' && !w.melee && (w.auto || !this.firedThisPress)) {
       this.fireWeapon(pl);
       this.firedThisPress = true;
     }
@@ -1520,7 +1547,7 @@ class Game {
       `settings   ${JSON.stringify(this.view)}`,
       `gpu timer  ${this._gpuExt ? 'yes' : 'no'}`,
       `display    ${this.sysInfo ? JSON.stringify(this.sysInfo) : 'n/a'}`,
-      `mouse      lock ${this.lockKind || 'never asked'}, re-centred ${this.relocks || 0}x`,
+      `mouse      ${this.edgeAim ? 'edge aim (no lock)' : `lock ${this.lockKind || 'never asked'}`}, re-centred ${this.relocks || 0}x`,
       ``,
       `one line per second of play (pauses skipped). ms are averages per frame; "worst" is the longest frame; hitches = frames over 22 ms`,
       ...this.perfLog,
