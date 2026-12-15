@@ -412,14 +412,14 @@ export class Character {
     const sc = this.sc || 1;
     this.particles.forEach((pt, i) => { const r = REST[i]; pt.p.set(x + r[2] * sc, y + r[1] * sc, z + r[0] * sc); pt.o.copy(pt.p); });
     this.root.set(x, 0, z); this.rootPrev.copy(this.root); this.rootY = y; this.rootVel.set(0, 0, 0);
-    this.vy = 0; this.mantle = null; if (this.rappel) this.endRappel();
+    this.vy = 0; this.mantle = null; this.dropRope();
     this.prevTip = null;
   }
   teleport(x, y, z = this.root.z) {
     const dx = x - this.root.x, dy = y - this.rootY, dz = z - this.root.z;
     for (const pt of this.particles) { pt.p.x += dx; pt.p.y += dy; pt.p.z += dz; pt.o.copy(pt.p); }
     this.root.set(x, 0, z); this.rootPrev.copy(this.root); this.rootY = y; this.rootVel.set(0, 0, 0);
-    this.airborne = false; this.vy = 0; this.mantle = null; if (this.rappel) this.endRappel();
+    this.airborne = false; this.vy = 0; this.mantle = null; this.dropRope();
     this.prevTip = null;
   }
 
@@ -642,7 +642,7 @@ export class Character {
   fall(dir, why) {
     this.stumble = null;
     if (!this.standing) return;
-    this.vy = 0; this.jetOn = false; this.airborne = false; this.mantle = null; this.wallSliding = false; if (this.rappel) this.endRappel();
+    this.vy = 0; this.jetOn = false; this.airborne = false; this.mantle = null; this.wallSliding = false; this.dropRope();
     this.fallDir.set(dir.x, 0, dir.z);
     if (this.fallDir.lengthSq() < 1e-4) this.fallDir.set(Math.sin(this.heading), 0, Math.cos(this.heading));
     this.fallDir.normalize();
@@ -692,6 +692,7 @@ export class Character {
     let dh = this.wantHeading - this.heading;
     dh = Math.atan2(Math.sin(dh), Math.cos(dh));
     this.heading += dh * Math.min(1, dt * 10);
+    this.ropeTick(dt);
     if (this.mantle) { this.updateMantle(dt); return; }
 
     // horizontal: full control on the ground, less in the air (none right after a wall jump)
@@ -711,7 +712,7 @@ export class Character {
     if (!this.airborne) {
       const g = env.groundAt(this.root.x, this.root.z, this.rootY + 0.45, this.dropT > 0);
       if (g < this.rootY - 0.12) {
-        // walked off an edge: holding F drops a rope from it, otherwise you fall
+        // walked off an edge: on the rope you swing down under the lip, otherwise you fall
         if (this.rappelWant && !this.legOut[0] && !this.legOut[1]) this.startRappel(prevX);
         else { this.airborne = true; this.vy = 0; this.airJumps = 1; this.peakY = this.rootY; this.leftAt = { x: prevX, y: this.rootY, t: 0.8 }; }
       } else this.rootY += (g - this.rootY) * Math.min(1, dt * 14);
@@ -725,7 +726,7 @@ export class Character {
     if (this.jetOn && (!this.jetpack || this.legOut[0] || this.legOut[1] || !this.alive)) this.jetOn = false;
     if (this.jetOn) {
       // jetpack lit: it holds you up; W climbs, S sinks, A/D fly you along (ordinary air control)
-      if (this.rappel) this.endRappel();
+      this.dropRope();
       if (!this.airborne) { this.airborne = true; this.vy = Math.max(this.vy, 2.6); this.landT = 0; this.airJumps = 1; this.jetLift = 0.4; }
       if (this.jetLift > 0) this.jetLift -= dt;   // lighting it on the ground lifts you clear first
       const want = this.jetUp || this.jetLift > 0 ? 4.2 : this.jetDown ? -3.2 : 0;
@@ -814,11 +815,10 @@ export class Character {
     if (this.state !== 'active' || this.mantle || this.legOut[0] || this.legOut[1]) return false;
     const push = (vy) => { for (const pt of this.particles) if (!pt.detached) { const v = pt.vel(_v3).y; pt.addVel(this.rootVel.x * 0.15, Math.max(0, vy - v), 0); } };
     if (this.rappel) {
-      // on the rope W climbs; Space while pushing away from the wall kicks off it
-      const d = this.rappel.dir;
-      if (Math.sign(this.moveIntent.x) !== d) return false;
-      this.endRappel();
-      this.vy = 3.6; this.rootVel.x = d * 3.5; this.airLock = 0.2; push(3);
+      // on the rope: let go and jump, keeping the swing (plus a push the way you're steering)
+      const r = this.rappel;
+      this.dropRope();
+      this.vy = Math.max(r.vy, 0) + 3.4; this.rootVel.x = r.vx + this.moveIntent.x * 2; this.airLock = 0.15; push(3);
       return true;
     }
     if (!this.airborne) {
@@ -853,7 +853,7 @@ export class Character {
   startMantle(ledge, dir) {
     this.mantle = { t: 0, T: 0.55 + Math.max(0, ledge.top - this.rootY - 0.8) * 0.25, x0: this.root.x, y0: this.rootY, edge: ledge.x, top: ledge.top, dir };
     this.airborne = false; this.vy = 0; this.rootVel.set(0, 0, 0); this.wallSliding = false;
-    if (this.rappel) this.endRappel();
+    this.endRappel();   // a planted rope stays in hand while F is held
     this.game.audio.play('thud', 0.2, this.root);
   }
   updateMantle(dt) {
@@ -879,19 +879,36 @@ export class Character {
     if (u >= 1) { this.mantle = null; this.rootY = m.top; this.airJumps = 1; this.landT = 0.08; }
   }
 
-  // ---------------- rappelling: a rope from the edge you walked off ----------------
+  // ---------------- the rope ----------------
+  // Hold F and you plant a rope where you stand (an NPC plants it at once; for the player a quick
+  // tap is still a kick). Walk about freely, paying it out. Go off an edge and you hang from it,
+  // swinging around the lip like a pendulum: A/D pump the swing, W climbs, S lets it run, and on
+  // its own it pays out slowly. Let go of F and you drop; Space jumps off with your swing.
+  ropeTick(dt) {
+    const held = this.rappelWant && this.state === 'active' && !this.legOut[0] && !this.legOut[1] && !this.jetOn && !this.mantle;
+    if (!held) { this.ropeHeld = 0; if (!this.mantle && (this.ropeAnchor || this.rappel)) this.dropRope(); return; }
+    this.ropeHeld = (this.ropeHeld || 0) + dt;
+    if (this.isPlayer && !this.ropeAnchor && !this.airborne && this.ropeHeld > 0.18) this.plantRope(this.root.x, this.rootY);
+  }
+  plantRope(x, y) {
+    this.ropeAnchor = new THREE.Vector3(x, y + 0.04, this.root.z);
+    const h = this.particles[P.LHA].p, N = 26;
+    this.ropeChain = [];
+    for (let i = 0; i < N; i++) { const q = new Particle(0, 0, 0, 1, 0.02); q.p.copy(this.ropeAnchor).lerp(h, i / (N - 1)); q.o.copy(q.p); q.friction = 0.6; this.ropeChain.push(q); }
+    this.showRope();
+  }
+  // walked off an edge with the rope planted: hang from the lip
   startRappel(prevX) {
     const env = this.game.env;
     const dir = Math.sign(this.root.x - prevX) || Math.sign(Math.sin(this.heading)) || 1;
-    // the edge we just left
     let edge = this.root.x;
     for (let k = 0; k < 12; k++) { const x = this.root.x - dir * k * 0.05; if (env.groundAt(x, this.root.z, this.rootY + 0.05, false, 0) >= this.rootY - 0.05) { edge = x; break; } }
-    this.rappel = { ax: edge, ay: this.rootY, dir, x: edge + dir * 0.34 };
+    if (!this.ropeAnchor) this.plantRope(edge - dir * 0.1, this.rootY);
+    const hy = this.rootY + 1.72 * this.sc;
+    this.rappel = { px: edge, py: this.rootY, dir, L: 1.2, hx: this.root.x, hy, vx: this.rootVel.x, vy: 0 };
     this.airborne = true; this.vy = 0; this.peakY = this.rootY; this.airJumps = 1;
-    this.root.x = this.rappel.x; this.rootVel.set(0, 0, 0);
-    this.showRope();
   }
-  // mid-air: find the edge we left (at the height we left it) close behind us and hang from it
+  // mid-air just after leaving a ledge: throw the rope over it and swing in under the edge
   catchRope() {
     const env = this.game.env, a = this.leftAt;
     if (this.legOut[0] || this.legOut[1] || this.state !== 'active') return false;
@@ -903,48 +920,106 @@ export class Character {
       if (env.groundAt(x, this.root.z, a.y + 0.05, false, 0) >= a.y - 0.05) { edge = x; break; }
     }
     if (edge === null) return false;
-    this.rappel = { ax: edge, ay: a.y, dir, x: edge + dir * 0.34 };
-    this.vy *= 0.25; this.peakY = this.rootY; this.airJumps = 1; this.leftAt = null;
-    this.rootVel.set(0, 0, 0);
-    // the rope snaps taut: jolt the body
-    for (const pt of this.particles) if (!pt.detached) pt.addVel(-dir * 0.6, 1.2, 0);
-    this.showRope();
+    this.plantRope(edge - dir * 0.1, a.y);
+    const hx = this.root.x, hy = this.rootY + 1.72 * this.sc;
+    this.rappel = { px: edge, py: a.y, dir, L: Math.max(0.6, Math.hypot(hx - edge, hy - a.y)), hx, hy, vx: this.rootVel.x, vy: this.vy };
+    this.peakY = this.rootY; this.airJumps = 1; this.leftAt = null;
     return true;
   }
   showRope() {
     if (!this.rope) {
-      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
-      this.rope = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xc9b27c }));
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(26 * 3), 3));
+      this.rope = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xd8c08a }));
       this.rope.frustumCulled = false; this.game.scene.add(this.rope);
     }
     this.rope.visible = true;
     this.game.audio.play('swing', 0.5, this.root);
   }
   updateRappel(dt) {
-    const r = this.rappel, env = this.game.env;
-    if (!this.rappelWant || this.state !== 'active') { this.endRappel(); return; }
-    // S: let it run, W: climb back up, otherwise a steady controlled descent
-    const want = this.climbWant ? 1.3 : this.crouchWant ? -4.2 : -1.9;
-    this.vy += (want - this.vy) * Math.min(1, dt * 6);
-    this.rootY = Math.min(r.ay, this.rootY + this.vy * dt);
-    this.peakY = this.rootY;
-    this.root.x += (r.x - this.root.x) * Math.min(1, dt * 8);
-    if (this.climbWant && this.rootY >= r.ay - 0.02) { // back at the top: climb over the edge
-      this.endRappel(); this.startMantle({ x: r.ax, top: r.ay }, -r.dir); return;
+    const r = this.rappel, env = this.game.env, sc = this.sc;
+    // pay out: on its own just until you hang below the lip, then it holds; S lets it run, W hauls you up
+    const taut = Math.hypot(r.hx - r.px, r.hy - r.py) > r.L - 0.05;
+    const pay = this.climbWant ? -1.4 : this.crouchWant || !this.isPlayer ? 3.5 : r.L < 1.7 ? 1.2 : 0;
+    if (pay < 0 || taut) r.L = Math.max(0.25, r.L + pay * dt);
+    if (this.climbWant && r.L <= 0.3) { // up at the lip: climb over it
+      const top = r.py, ex = r.px, d = r.dir;
+      this.endRappel(); this.startMantle({ x: ex, top }, -d); return;
     }
-    const g = env.groundAt(this.root.x, this.root.z, this.rootY + 0.06);
-    if (this.rootY <= g) { this.endRappel(); this.vy = -1; this.land(g); }
+    // the hand is a pendulum bob on the rope; A/D pump it
+    const n = 4, h = dt / n;
+    for (let i = 0; i < n; i++) {
+      r.vy -= 9.81 * h;
+      r.vx += this.moveIntent.x * 7 * h;
+      r.vx *= 1 - 0.12 * h; r.vy *= 1 - 0.12 * h;
+      r.hx += r.vx * h; r.hy += r.vy * h;
+      const dx = r.hx - r.px, dy = r.hy - r.py, d = Math.hypot(dx, dy);
+      if (d > r.L) {
+        const nx = dx / d, ny = dy / d;
+        r.hx = r.px + nx * r.L; r.hy = r.py + ny * r.L;
+        const vr = r.vx * nx + r.vy * ny;
+        if (vr > 0) { r.vx -= nx * vr; r.vy -= ny * vr; }
+      }
+    }
+    this.root.x = r.hx; this.rootY = r.hy - 1.72 * sc;
+    // swinging into a wall: bump off it
+    const bx = this.root.x;
+    env.collideCircle(this.root, 0.28 * sc, this.rootY, this.rootY + 1.7 * sc);
+    if (Math.abs(this.root.x - bx) > 1e-5) { r.hx = this.root.x; if (Math.sign(r.vx) === Math.sign(bx - this.root.x)) r.vx *= -0.25; }
+    this.rootVel.set(r.vx, 0, 0); this.vy = r.vy;
+    this.peakY = this.rootY;
+    const g = env.groundAt(this.root.x, this.root.z, this.rootY + 0.3);
+    if (this.rootY <= g) { this.endRappel(); this.vy = Math.min(-1, this.vy); this.land(g); }   // feet down: walking again, rope still in hand
   }
   rappelPose() {
-    const r = this.rappel, p = this.particles, sc = this.sc;
+    const r = this.rappel, p = this.particles;
     if (!r || p[P.LHA].detached) return;
-    // off hand up on the rope, feet braced back toward the wall
-    p[P.LHA].t.set(r.x - r.dir * 0.05, this.rootY + 1.72 * sc, this.root.z);
+    // off hand up on the rope; legs left to dangle
+    p[P.LHA].t.set(r.hx, r.hy, this.root.z);
     p[P.LEL].t.copy(p[P.LHA].t).lerp(p[P.LSH].p, 0.5).addScaledVector(UP, -0.05);
-    p[P.LHA].k = 0.45; p[P.LEL].k = 0.15;
-    for (const fi of [P.LFT, P.RFT]) { p[fi].t.x = r.ax + r.dir * 0.08; p[fi].k = 0.3; }
+    p[P.LHA].k = 0.5; p[P.LEL].k = 0.15;
   }
-  endRappel() { this.rappel = null; if (this.rope) this.rope.visible = false; }
+  // stop hanging (feet down, or climbed over): the rope stays planted while F is held
+  endRappel() { this.rappel = null; }
+  // let go of the rope altogether
+  dropRope() {
+    const r = this.rappel;
+    if (r) { this.rappel = null; this.airborne = true; this.vy = r.vy; this.rootVel.x = r.vx; this.peakY = this.rootY; }
+    this.ropeAnchor = null; this.ropeChain = null;
+    if (this.rope) this.rope.visible = false;
+  }
+  // the rope itself: a floppy chain from the anchor to your hand that sags, drapes over the lip
+  // and swings about
+  updateRopeChain(dt) {
+    const c = this.ropeChain; if (!c || !this.ropeAnchor) return;
+    const env = this.game.env, N = c.length, z = this.root.z;
+    const hand = this.particles[P.LHA].detached ? this.particles[P.RHA].p : this.particles[P.LHA].p;
+    const a = this.ropeAnchor, r = this.rappel;
+    const total = r ? Math.hypot(a.x - r.px, a.y - r.py) + r.L + 0.1 : a.distanceTo(hand) * 1.06 + 0.25;
+    const rest = total / (N - 1);
+    const g = -9.81 * dt * dt;
+    for (let i = 1; i < N - 1; i++) {
+      const q = c[i], vx = (q.p.x - q.o.x) * 0.985, vy = (q.p.y - q.o.y) * 0.985;
+      q.o.copy(q.p); q.p.x += vx; q.p.y += vy + g; q.p.z = z;
+    }
+    c[0].p.copy(a); c[0].o.copy(a);
+    c[N - 1].p.set(hand.x, hand.y, z); c[N - 1].o.copy(c[N - 1].p);
+    for (let it = 0; it < 14; it++) {
+      for (let i = 0; i < N - 1; i++) {
+        const q0 = c[i], q1 = c[i + 1];
+        const dx = q1.p.x - q0.p.x, dy = q1.p.y - q0.p.y, d = Math.hypot(dx, dy) || 1e-6;
+        if (d <= rest) continue;   // a rope goes slack, it never pushes
+        const k = (d - rest) / d * 0.5;
+        const w0 = i === 0 ? 0 : 1, w1 = i + 1 === N - 1 ? 0 : 1, ws = w0 + w1 || 1;
+        q0.p.x += dx * k * 2 * w0 / ws; q0.p.y += dy * k * 2 * w0 / ws;
+        q1.p.x -= dx * k * 2 * w1 / ws; q1.p.y -= dy * k * 2 * w1 / ws;
+      }
+      if (it % 3 === 2) for (let i = 1; i < N - 1; i++) { c[i].noOneWay = false; env.collideParticle(c[i]); }
+    }
+    const pos = this.rope.geometry.attributes.position;
+    for (let i = 0; i < N; i++) pos.setXYZ(i, c[i].p.x, c[i].p.y, z);
+    pos.needsUpdate = true;
+  }
+
 
   computeStandingTargets(dt, crouch, kScale) {
     const p = this.particles, sc = this.sc;
@@ -1876,10 +1951,7 @@ export class Character {
         if (ud.warhead) ud.warhead.visible = this.cooldown <= 0.05;
       }
     }
-    if (this.rope && this.rappel) {
-      const pos = this.rope.geometry.attributes.position, h = p[P.LHA].p;
-      pos.setXYZ(0, this.rappel.ax, this.rappel.ay + 0.02, this.root.z); pos.setXYZ(1, h.x, h.y, h.z); pos.needsUpdate = true;
-    }
+    if (this.rope && this.ropeChain) this.updateRopeChain(1 / 60);
     if (this.jetpack) {
       setBasis(this.jetpack, f.left, f.up, f.fwd);
       this.jetpack.position.copy(this.particles[P.NECK].p).lerp(this.particles[P.PELV].p, 0.38).addScaledVector(f.fwd, -0.17 * this.sc);

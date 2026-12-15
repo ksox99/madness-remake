@@ -784,7 +784,7 @@ class Game {
     pl.crouchWant = !!k.s; pl.fastFall = !!k.s;
     pl.jetUp = !!k.w; pl.jetDown = !!k.s;
     pl.rappelWant = !!k.f; pl.climbWant = !!k.w;
-    if (pl.rappel) this.usedRope = true;
+    if (pl.rappel || pl.ropeAnchor) this.usedRope = true;
     // aim: the cursor projected onto the player's lane plane. Guns snap to bodies under the cursor;
     // melee weapons follow the cursor itself so the hand traces the mouse.
     if (this.wheel) { pl.moveIntent.set(0, 0, 0); return; }
