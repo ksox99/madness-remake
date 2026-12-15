@@ -25,22 +25,16 @@ function gpuName(gl) {
 class Game {
   constructor() {
     const canvas = $('c');
-    // No multisampling on the screen buffer itself: on some machines the browser can't allocate an
-    // antialiased screen buffer at full size and silently hands back a smaller one (the picture then
-    // came out tiny, or only its bottom-left showed). The scene is drawn into our own antialiased
-    // offscreen image at full resolution instead, then copied to whatever buffer the screen has.
+    // No multisampling on the screen buffer: on some machines (another GPU-heavy app open) the browser
+    // can't allocate an antialiased screen buffer at full size and silently hands back a smaller one
+    // (the picture came out tiny, or only its bottom-left showed). draw() also always fits the
+    // picture to whatever buffer we actually got.
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.35;
-    const ex = this.renderer.extensions;
-    this.rt = new THREE.WebGLRenderTarget(1, 1, { samples: 4, type: ex.has('EXT_color_buffer_float') || ex.has('EXT_color_buffer_half_float') ? THREE.HalfFloatType : THREE.UnsignedByteType });
-    this.blitScene = new THREE.Scene();
-    const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ map: this.rt.texture, depthTest: false, depthWrite: false }));
-    quad.position.z = -0.5; quad.frustumCulled = false; this.blitScene.add(quad);
-    this.blitCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 120);
     this.env = buildLevel(this.scene);
@@ -120,7 +114,7 @@ class Game {
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     // point sprites are sized in drawing-buffer pixels, so scale them with the render resolution
     this.blood.points.material.uniforms.scale.value = h * pr * 0.9;
-    this.fx.resize(h * pr);
+    this.fx.resize(h * pr); this._bw = 0;
   }
 
   bindInput() {
@@ -170,7 +164,7 @@ class Game {
     $('paused').style.display = on ? 'flex' : 'none';
     if (on) { // display numbers, to diagnose sizing trouble on odd monitors
       const gl = this.renderer.getContext(), cv = this.renderer.domElement;
-      $('diag').textContent = `build ${BUILD} · window ${innerWidth}×${innerHeight} @${devicePixelRatio} · canvas ${cv.clientWidth}×${cv.clientHeight} · render ${cv.width}×${cv.height} (×${(this.renderPR || 0).toFixed(2)}, quality ${Math.round((this.view?.quality ?? 1) * 100)}%) · image ${this.rt.width}×${this.rt.height} · buffer ${gl.drawingBufferWidth}×${gl.drawingBufferHeight} · max ${gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)} · ${gpuName(gl)}`;
+      $('diag').textContent = `build ${BUILD} · window ${innerWidth}×${innerHeight} @${devicePixelRatio} · canvas ${cv.clientWidth}×${cv.clientHeight} · render ${cv.width}×${cv.height} (×${(this.renderPR || 0).toFixed(2)}, quality ${Math.round((this.view?.quality ?? 1) * 100)}%) · buffer ${gl.drawingBufferWidth}×${gl.drawingBufferHeight} · max ${gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)} · ${gpuName(gl)}`;
     }
     this.keys = {};   // keys held when the window lost focus never get their keyup
   }
@@ -1052,17 +1046,18 @@ class Game {
     this.hud(real);
   }
 
-  // the scene at full resolution into the offscreen image, then that stretched over the whole of
-  // whatever drawing buffer the browser actually gave the screen
+  // draw over the whole of whatever drawing buffer the browser actually gave us (it can be smaller
+  // than asked for); point sprites are sized to that buffer too
   draw() {
     const r = this.renderer, gl = r.getContext(), cv = r.domElement;
-    if (this.rt.width !== cv.width || this.rt.height !== cv.height) this.rt.setSize(cv.width, cv.height);
-    r.setRenderTarget(this.rt);
-    r.render(this.scene, this.camera);
-    r.setRenderTarget(null);
     const pr = r.getPixelRatio(), bw = gl.drawingBufferWidth || cv.width, bh = gl.drawingBufferHeight || cv.height;
+    if (bw !== this._bw || bh !== this._bh) {
+      this._bw = bw; this._bh = bh;
+      this.blood.points.material.uniforms.scale.value = bh * 0.9;
+      this.fx.resize(bh);
+    }
     r.setViewport(0, 0, bw / pr, bh / pr);
-    r.render(this.blitScene, this.blitCam);
+    r.render(this.scene, this.camera);
   }
 
   // ------------------------------------------------------------ HUD
