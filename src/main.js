@@ -149,6 +149,10 @@ class Game {
     const c = $('c');
     window.addEventListener('mousemove', (e) => {
       const locked = document.pointerLockElement === c;
+      const mv = this.mv || (this.mv = { n: 0, l: 0, r: 0, u: 0, d: 0, free: 0 });
+      mv.n++; if (!locked) mv.free++;
+      if (e.movementX < 0) mv.l -= e.movementX; else mv.r += e.movementX;
+      if (e.movementY < 0) mv.u -= e.movementY; else mv.d += e.movementY;
       if (this.skipMove > 0) { this.skipMove--; if (locked) return; }   // (the jump of a re-centred pointer)
       if (locked && this.fp) { this.lookDX += e.movementX; this.lookDY += e.movementY; }
       else if (locked) {
@@ -1471,7 +1475,7 @@ class Game {
       res: `${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`, other: avg(A.frame) - avg(A.physics) - avg(A.blood) - avg(A.draw),
     };
     const f = (v, d = 1) => v == null ? '  -' : v.toFixed(d);
-    this.perfLog.push(`${f(S.t, 0).padStart(5)}s fps ${f(S.fps, 0).padStart(3)} | gap ${f(S.gap)} worst ${f(S.worst, 0)} hitches ${S.spikes} | cpu ${f(S.frame)} = phys ${f(S.phys)} blood ${f(S.blood)} draw ${f(S.draw)} other ${f(S.other)} | gpu ${f(S.gpu)} | calls ${f(S.calls, 0)} uploads ${f(S.ups)} | bodies ${S.alive}/${S.bodies} drops ${S.pts} | ${S.res} wave ${this.wave} ${this.mode}`);
+    this.perfLog.push(`${f(S.t, 0).padStart(5)}s fps ${f(S.fps, 0).padStart(3)} | gap ${f(S.gap)} worst ${f(S.worst, 0)} hitches ${S.spikes} | cpu ${f(S.frame)} = phys ${f(S.phys)} blood ${f(S.blood)} draw ${f(S.draw)} other ${f(S.other)} | gpu ${f(S.gpu)} | calls ${f(S.calls, 0)} uploads ${f(S.ups)} | bodies ${S.alive}/${S.bodies} drops ${S.pts} | ${S.res} wave ${this.wave} ${this.mode}${this.mouseLine()}`);
     if (this.perfLog.length > 1800) this.perfLog.splice(0, 300);
     if (this.perfOn) {
       const p = (v) => f(v, 2).padStart(6);
@@ -1490,6 +1494,12 @@ class Game {
         `F4 saves a log`;
     }
     this.perfReset(now);
+  }
+  // mouse motion this second, for the log: events, and the counts moved each way (locked or not)
+  mouseLine() {
+    const m = this.mv; this.mv = { n: 0, l: 0, r: 0, u: 0, d: 0, free: 0 };
+    if (!m || !m.n) return ' | mouse -';
+    return ` | mouse ${m.n} ev ←${m.l} →${m.r} ↑${m.u} ↓${m.d}${m.free ? ` UNLOCKED ${m.free}` : ''}`;
   }
   perfReset(now) { this.perfAcc = { t0: now, n: 0, frame: 0, gap: 0, worst: 0, spikes: 0, physics: 0, blood: 0, draw: 0, calls: 0, gpu: 0, gpuN: 0, up0: this.blood?.uploads || 0 }; }
   logEvent(msg) {

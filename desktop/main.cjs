@@ -12,16 +12,10 @@ protocol.registerSchemesAsPrivileged([
 
 const ROOT = path.join(__dirname, '..');
 
-// Linux on a Wayland desktop: run through XWayland (X11), not as a native Wayland window. Native
-// Wayland Chromium doesn't hold the pointer for the page's mouse lock on every compositor (it slides to
-// the edge of the screen and the view stops turning that way); the X11 path grabs it and keeps
-// re-centring it. The switch has to be on the command line, so the app restarts itself once with it.
-// (BLEEDOUT_WAYLAND=1 keeps the native window.)
+// Linux on a Wayland desktop: a native Wayland window (the compositor holds the pointer for the
+// page's mouse lock and reports raw motion). Forcing XWayland instead broke rendering on NVIDIA.
 const OZ = process.argv.find((a) => a.startsWith('--ozone-platform='));
-if (process.platform === 'linux' && !OZ && (process.env.WAYLAND_DISPLAY || process.env.XDG_SESSION_TYPE === 'wayland') && !process.env.BLEEDOUT_WAYLAND) {
-  app.relaunch({ args: [...process.argv.slice(1), '--ozone-platform=x11'] });
-  app.exit(0);
-}
+if (process.platform === 'linux' && !OZ) app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
 
 // what the log should say about the display system
 ipcMain.handle('sys:info', () => ({
@@ -29,7 +23,7 @@ ipcMain.handle('sys:info', () => ({
   session: process.env.XDG_SESSION_TYPE || '?',
   desktop: process.env.XDG_CURRENT_DESKTOP || '?',
   wayland: !!process.env.WAYLAND_DISPLAY,
-  ozone: OZ ? OZ.split('=')[1] : (app.commandLine.getSwitchValue('ozone-platform') || 'default'),
+  ozone: OZ ? OZ.split('=')[1] : (app.commandLine.getSwitchValue('ozone-platform') || app.commandLine.getSwitchValue('ozone-platform-hint') || 'default'),
 }));
 
 // ---- mouse lock watchdog. While the page holds the pointer lock, watch where the real (hidden) OS
