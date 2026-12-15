@@ -88,6 +88,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
+<pre id="perf" style="position:fixed;left:12px;top:110px;margin:0;padding:8px 10px;background:rgba(0,0,0,.6);color:#9fe0a0;font:11px/1.45 monospace;display:none;pointer-events:none;z-index:50"></pre>
 <div id="vignette"></div>
 
 <div class="hud" id="tl"><div class="t">BLEEDOUT</div><div id="wave"></div><div id="kills"></div><div id="threats"></div></div>
@@ -153,9 +154,10 @@
 <div class="overlay" id="gameover"><h2 id="cause">YOU BLED OUT</h2><div class="sub" id="final" style="margin:16px 0 26px;letter-spacing:3px;color:#9a958a"></div><div>press <b style="color:#d4a017">R</b> to go again</div></div>
 <div class="overlay" id="paused"><h2 style="letter-spacing:16px">PAUSED</h2>
   <div style="display:flex;flex-direction:column;gap:12px;min-width:260px">
-    <button id="presume">RESUME</button><button id="pfull" class="alt">FULLSCREEN</button><button id="ptitle" class="alt">QUIT TO TITLE</button>
+    <button id="presume">RESUME</button><button id="pfull" class="alt">FULLSCREEN</button><button id="plog" class="alt">SAVE PERFORMANCE LOG</button><button id="ptitle" class="alt">QUIT TO TITLE</button>
   </div>
   <div class="lbl" style="margin-top:18px;opacity:.6">ESC / P resume · F11 fullscreen</div>
+  <div id="lognote" class="lbl" style="margin-top:6px;opacity:.6;font-size:11px;letter-spacing:1px"></div>
   <div id="diag" class="lbl" style="margin-top:6px;opacity:.35;font-size:10px;letter-spacing:1px"></div></div>
 
 <script type="module" src="./src/main.js"></script>

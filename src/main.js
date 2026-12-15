@@ -18,6 +18,8 @@ const MEDKIT_HEAL = 0.45, MEDKIT_DROP = 0.15;   // a medkit gives back 45% of yo
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _dir = new THREE.Vector3();
 const _qf = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
 
+function countLights(scene) { let n = 0; scene.traverse(o => { if (o.isPointLight) n++; }); return n; }
+
 function gpuName(gl) {
   const d = gl.getExtension('WEBGL_debug_renderer_info');
   return String(d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)).slice(0, 80);
@@ -151,6 +153,10 @@ class Game {
     $('start').addEventListener('click', () => this.begin('waves'));
     $('presume').addEventListener('click', () => this.setPaused(false));
     $('pfull').addEventListener('click', () => this.toggleFullscreen());
+    $('plog').addEventListener('click', () => this.saveLog());
+    this.logT0 = performance.now(); this.perfLog = [];
+    window.addEventListener('error', (e) => this.logEvent(`ERROR ${e.message} @ ${(e.filename || '').split('/').pop()}:${e.lineno}`));
+    window.addEventListener('unhandledrejection', (e) => this.logEvent(`ERROR (promise) ${e.reason?.message || e.reason}`));
     $('viewfull').addEventListener('click', () => this.toggleFullscreen());
     $('ptitle').addEventListener('click', () => this.quitToTitle());
     // clicking out of the window pauses instead of running on unseen
@@ -198,6 +204,8 @@ class Game {
   }
 
   onKeyDown(k) {
+    if (k === 'f4') { this.saveLog(); return; }
+    if (k === 'f3') { this.perfOn = !this.perfOn; $('perf').style.display = this.perfOn ? 'block' : 'none'; return; }
     if (!this.running) { if (k === 'enter') this.begin('waves'); return; }
     const pl = this.player;
     if (k === 'r' && (this.over || this.mode === 'sandbox')) { this.reset(); this.announce(this.mode === 'sandbox' ? 'EXPERIMENTAL' : `WAVE ${this.wave}`); return; }
@@ -309,6 +317,7 @@ class Game {
   // swap the stage: old geometry and blood go, a fresh blood system paints the new one
   setLevel(env) {
     if (this.env === env) return;
+    this.logEvent?.(`level: ${env.features?.length ?? 0} features, ${env.boxes?.length ?? '?'} boxes, ${env.lamps?.length ?? '?'} lamps`);
     disposeLevel(this.scene, this.env);
     this.blood.dispose();
     this.env = env;
@@ -377,6 +386,7 @@ class Game {
   // wave cleared: fade out, build the next map, bring the player through the door
   nextMap() {
     this.wave++;
+    this.logEvent(`wave ${this.wave}`);
     const pl = this.player;
     for (const c of [...this.characters]) if (c !== pl) c.dispose();
     this.characters = [pl]; this.brains = [];
@@ -941,10 +951,13 @@ class Game {
     // fullscreen / monitor switches don't always fire 'resize' (ultrawide alt+enter): check every frame
     if (this._size !== `${window.innerWidth}x${window.innerHeight}@${window.devicePixelRatio}`) this.resize();
     if (this.contextLost) return;
+    const tF = performance.now();
+    if (!this.perfAcc) this.perfReset(tF);
+    { const g = now - this.last, A = this.perfAcc; A.gap += g; if (g > A.worst) A.worst = g; if (g > 1000 / 45) A.spikes++; }
     const real = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
     $('music').style.display = !this.running || this.paused || $('gameover').style.display === 'flex' ? 'block' : 'none';
-    if (!this.running || this.paused) { this.music.setRate(1); this.render(real); return; }
+    if (!this.running || this.paused) { this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
     // slow motion
     const pl = this.player;
     const wantSlow = (this.keys.shift && this.slowmo > 0.1 && pl.alive) || (this.over && this.overTime < 2.5);
@@ -980,9 +993,12 @@ class Game {
       const dx = b.root.x - a.root.x, dz = b.root.z - a.root.z, d = Math.hypot(dx, dz), m = 0.55;
       if (d < m && d > 1e-5) { const f = (m - d) / d * 0.5; a.root.x -= dx * f; a.root.z -= dz * f; b.root.x += dx * f; b.root.z += dz * f; }
     }
+    const tP = performance.now();
     this.physics(dt);
     for (const c of this.characters) c.postPhysics(dt);
+    const tB = performance.now();
     this.blood.update(dt);
+    this.perfAcc.physics += tB - tP; this.perfAcc.blood += performance.now() - tB;
     this.gunfire.update(dt);
     this.fx.update(dt);
     this.updateTriggers(dt);
@@ -1015,6 +1031,7 @@ class Game {
     }
     this.audio.listener = pl.root;
     this.render(real);
+    this.perfAcc.frame += performance.now() - tF; this.perfAcc.n++; this.perfTick(performance.now());
   }
 
   // Physics runs at a fixed 120 steps a second; the screen refreshes at its own rate (60, 144, 165...),
@@ -1099,6 +1116,8 @@ class Game {
   // than asked for); point sprites are sized to that buffer too
   draw() {
     const r = this.renderer, gl = r.getContext(), cv = r.domElement;
+    const t0 = performance.now();
+    const q = this.running && !this.paused && this.perfAcc && this.gpuTimer();
     const pr = r.getPixelRatio(), bw = gl.drawingBufferWidth || cv.width, bh = gl.drawingBufferHeight || cv.height;
     if (bw !== this._bw || bh !== this._bh) {
       this._bw = bw; this._bh = bh;
@@ -1107,7 +1126,107 @@ class Game {
     }
     r.setViewport(0, 0, bw / pr, bh / pr);
     r.render(this.scene, this.camera);
+    if (q) q.end();
+    if (this.perfAcc) { this.perfAcc.draw += performance.now() - t0; this.perfAcc.calls += r.info.render.calls; }
   }
+
+  // GPU time of the draw, measured with a timer query (results arrive a few frames late)
+  gpuTimer() {
+    const gl = this.renderer.getContext();
+    if (this._gpuExt === undefined) this._gpuExt = gl.getExtension('EXT_disjoint_timer_query_webgl2') || null;
+    const ext = this._gpuExt; if (!ext) return null;
+    this._gpuQ = this._gpuQ || [];
+    // collect finished queries
+    for (let i = this._gpuQ.length - 1; i >= 0; i--) {
+      const qq = this._gpuQ[i];
+      if (gl.getQueryParameter(qq, gl.QUERY_RESULT_AVAILABLE)) {
+        if (!gl.getParameter(ext.GPU_DISJOINT_EXT)) { this.perfAcc.gpu += gl.getQueryParameter(qq, gl.QUERY_RESULT) / 1e6; this.perfAcc.gpuN++; }
+        gl.deleteQuery(qq); this._gpuQ.splice(i, 1);
+      }
+    }
+    if (this._gpuQ.length > 6) { // results never arrive on some drivers: give up rather than leak
+      if (++this._gpuStall > 120) { for (const qq of this._gpuQ) gl.deleteQuery(qq); this._gpuQ = []; this._gpuExt = null; }
+      return null;
+    }
+    this._gpuStall = 0;
+    const qq = gl.createQuery(); gl.beginQuery(ext.TIME_ELAPSED_EXT, qq); this._gpuQ.push(qq);
+    return { end: () => gl.endQuery(ext.TIME_ELAPSED_EXT) };
+  }
+
+  // every second: average what frames cost; shown on F3, and kept as a log that F4 / the pause menu saves
+  perfTick(now) {
+    const A = this.perfAcc;
+    if (now - A.t0 < 1000 || !A.n) return;
+    const n = A.n, sec = (now - A.t0) / 1000, avg = (v) => v / n;
+    const ups = Math.max(0, (this.blood.uploads || 0) - A.up0) / n;
+    const cv = this.renderer.domElement, gl = this.renderer.getContext();
+    const S = {
+      t: (now - this.logT0) / 1000, fps: n / sec, frame: avg(A.frame), gap: avg(A.gap), worst: A.worst, spikes: A.spikes,
+      phys: avg(A.physics), blood: avg(A.blood), draw: avg(A.draw), gpu: A.gpuN ? A.gpu / A.gpuN : null,
+      calls: avg(A.calls), ups, bodies: this.characters.length, alive: this.characters.filter(c => c.alive).length,
+      pts: this.blood.alive?.reduce ? this.blood.alive.reduce((s, v) => s + v, 0) : 0,
+      res: `${gl.drawingBufferWidth}x${gl.drawingBufferHeight}`, other: avg(A.frame) - avg(A.physics) - avg(A.blood) - avg(A.draw),
+    };
+    const f = (v, d = 1) => v == null ? '  -' : v.toFixed(d);
+    this.perfLog.push(`${f(S.t, 0).padStart(5)}s fps ${f(S.fps, 0).padStart(3)} | gap ${f(S.gap)} worst ${f(S.worst, 0)} hitches ${S.spikes} | cpu ${f(S.frame)} = phys ${f(S.phys)} blood ${f(S.blood)} draw ${f(S.draw)} other ${f(S.other)} | gpu ${f(S.gpu)} | calls ${f(S.calls, 0)} uploads ${f(S.ups)} | bodies ${S.alive}/${S.bodies} drops ${S.pts} | ${S.res} wave ${this.wave} ${this.mode}`);
+    if (this.perfLog.length > 1800) this.perfLog.splice(0, 300);
+    if (this.perfOn) {
+      const p = (v) => f(v, 2).padStart(6);
+      $('perf').textContent =
+        `fps        ${f(S.fps, 0)}   (worst gap ${f(S.worst, 0)} ms, ${S.spikes} hitches)\n` +
+        `cpu frame  ${p(S.frame)} ms   (between frames ${p(S.gap)} ms)\n` +
+        `  physics  ${p(S.phys)} ms\n` +
+        `  blood    ${p(S.blood)} ms\n` +
+        `  draw cpu ${p(S.draw)} ms\n` +
+        `  other    ${p(S.other)} ms\n` +
+        `gpu        ${S.gpu != null ? p(S.gpu) + ' ms' : (this._gpuExt === null ? '   n/a (no timer)' : '   ...')}\n` +
+        `draw calls ${f(S.calls, 0)}\n` +
+        `uploads    ${f(S.ups)} tiles/frame\n` +
+        `bodies     ${S.bodies} (${S.alive} alive)  drops ${S.pts}\n` +
+        `render     ${cv.width}x${cv.height}  buffer ${S.res}  lights ${countLights(this.scene)}\n` +
+        `F4 saves a log`;
+    }
+    this.perfReset(now);
+  }
+  perfReset(now) { this.perfAcc = { t0: now, n: 0, frame: 0, gap: 0, worst: 0, spikes: 0, physics: 0, blood: 0, draw: 0, calls: 0, gpu: 0, gpuN: 0, up0: this.blood?.uploads || 0 }; }
+  logEvent(msg) {
+    if (!this.perfLog) return;
+    this.perfLog.push(`${((performance.now() - this.logT0) / 1000).toFixed(0).padStart(5)}s ** ${msg}`);
+  }
+  logText() {
+    const gl = this.renderer.getContext(), cv = this.renderer.domElement;
+    const mem = performance.memory ? `${(performance.memory.usedJSHeapSize / 1048576).toFixed(0)} / ${(performance.memory.jsHeapSizeLimit / 1048576).toFixed(0)} MB` : 'n/a';
+    return [
+      `BLEEDOUT performance log`,
+      `build      ${BUILD}`,
+      `saved      ${new Date().toISOString()}  (session ${((performance.now() - this.logT0) / 60000).toFixed(1)} min)`,
+      `gpu        ${gpuName(gl)}`,
+      `browser    ${navigator.userAgent}`,
+      `cpu        ${navigator.hardwareConcurrency} threads, memory ${navigator.deviceMemory ?? '?'} GB, js heap ${mem}`,
+      `window     ${innerWidth}x${innerHeight} @${devicePixelRatio}  canvas ${cv.width}x${cv.height}  buffer ${gl.drawingBufferWidth}x${gl.drawingBufferHeight}  max ${gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)}`,
+      `settings   ${JSON.stringify(this.view)}`,
+      `gpu timer  ${this._gpuExt ? 'yes' : 'no'}`,
+      ``,
+      `one line per second of play (pauses skipped). ms are averages per frame; "worst" is the longest frame; hitches = frames over 22 ms`,
+      ...this.perfLog,
+    ].join('\n') + '\n';
+  }
+  async saveLog() {
+    const text = this.logText();
+    const name = `bleedout-log-${new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19)}.txt`;
+    try {
+      if (window.bleedoutLog) {
+        const where = await window.bleedoutLog.save(name, text);
+        this.announce('LOG SAVED'); this.logNote(where);
+      } else {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = name; a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        this.announce('LOG SAVED'); this.logNote(`your downloads folder: ${name}`);
+      }
+    } catch (e) { this.announce('LOG FAILED'); this.logNote(String(e?.message || e)); }
+  }
+  logNote(text) { const el = $('lognote'); if (el) el.textContent = `log saved to ${text}`; }
 
   // ------------------------------------------------------------ HUD
   updateWeaponHud() {

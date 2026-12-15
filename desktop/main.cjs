@@ -1,6 +1,6 @@
 // Desktop shell: runs BLEEDOUT in its own window as a native app (Linux / Windows).
 // Game files are served over a private app:// scheme so ES modules load exactly as on the web.
-const { app, BrowserWindow, protocol, net, Menu, ipcMain, dialog } = require('electron');
+const { app, BrowserWindow, protocol, net, Menu, ipcMain, dialog, shell } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
@@ -42,6 +42,15 @@ function scanResult() {
 }
 ipcMain.handle('music:scan', () => scanResult());
 ipcMain.handle('win:fullscreen', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) w.setFullScreen(!w.isFullScreen()); return w?.isFullScreen(); });
+ipcMain.handle('log:save', (e, name, text) => {
+  const safe = String(name).replace(/[^\w.-]/g, '_').slice(0, 80) || 'bleedout-log.txt';
+  let dir = app.getPath('downloads');
+  try { fs.mkdirSync(dir, { recursive: true }); } catch { dir = app.getPath('userData'); }
+  const file = path.join(dir, safe.endsWith('.txt') ? safe : safe + '.txt');
+  fs.writeFileSync(file, String(text).slice(0, 4e6));
+  shell.showItemInFolder(file);
+  return file;
+});
 ipcMain.handle('music:pick', async (e) => {
   const win = BrowserWindow.fromWebContents(e.sender);
   const r = await dialog.showOpenDialog(win, { title: 'Choose a music folder', properties: ['openDirectory'], defaultPath: loadSettings().musicDir || app.getPath('music') });

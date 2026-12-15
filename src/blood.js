@@ -26,7 +26,7 @@ class PaintLayer {
       const tex = new THREE.CanvasTexture(c);
       tex.colorSpace = THREE.SRGBColorSpace;
       tex.anisotropy = 4;
-      this.tiles.push({ i, j, c, ctx, tex, dirty: false });
+      this.tiles.push({ i, j, c, ctx, tex, dirty: false, sent: 0 });
     }
   }
   // draw(ctx) is called with ctx transformed so that 1 unit = 1 metre in (u,v)
@@ -43,7 +43,18 @@ class PaintLayer {
       tile.dirty = true;
     }
   }
-  flush() { for (const t of this.tiles) if (t.dirty) { t.tex.needsUpdate = true; t.dirty = false; } }
+  // Send changed tiles to the GPU. A tile is re-uploaded whole (and its mipmaps rebuilt), so with
+  // bodies bleeding everywhere this was megabytes a frame: now each tile goes at most every
+  // ~0.1 s, and only `budget` tiles per call (the longest-waiting first). Returns how many went.
+  flush(budget = 2, now = performance.now()) {
+    let sent = 0;
+    const due = this.tiles.filter(t => t.dirty && now - t.sent > 100).sort((a, b) => a.sent - b.sent);
+    for (const t of due) {
+      if (sent >= budget) break;
+      t.tex.needsUpdate = true; t.dirty = false; t.sent = now; sent++;
+    }
+    return sent;
+  }
   clear() { for (const t of this.tiles) { t.ctx.setTransform(1, 0, 0, 1, 0, 0); t.ctx.clearRect(0, 0, t.c.width, t.c.height); t.tex.needsUpdate = true; } }
 }
 
@@ -404,9 +415,12 @@ export class BloodSystem {
     // puddles slowly soak into concrete / dry, so footprints don't last forever
     const decay = 1 - dt * 0.004;
     for (let i = 0; i < this.wet.length; i++) if (this.wet[i] > 0) this.wet[i] *= decay;
-    this.floor.flush();
-    for (const w of this.walls) if (w) w.flush();
-    for (const d of this.decks) d.flush();
+    // a shared budget of tile uploads per frame across every painted surface
+    let budget = 3; const now = performance.now();
+    budget -= this.floor.flush(budget, now);
+    for (const w of this.walls) if (w && budget > 0) budget -= w.flush(budget, now);
+    for (const d of this.decks) if (budget > 0) budget -= d.flush(budget, now);
+    this.uploads = (this.uploads || 0) + 3 - budget;
   }
 
   dispose() {
