@@ -149,6 +149,7 @@ class Game {
     const c = $('c');
     window.addEventListener('mousemove', (e) => {
       const locked = document.pointerLockElement === c;
+      if (this.skipMove > 0) { this.skipMove--; if (locked) return; }   // (the jump of a re-centred pointer)
       if (locked && this.fp) { this.lookDX += e.movementX; this.lookDY += e.movementY; }
       else if (locked) {
         // side-on with the mouse captured: steer a virtual cursor that can't leave the window
@@ -159,10 +160,35 @@ class Game {
     });
     // the mouse is captured while playing (it can't wander onto another screen); losing it (Esc) pauses
     document.addEventListener('pointerlockchange', () => {
-      if (document.pointerLockElement === c) return;
+      const on = document.pointerLockElement === c;
+      window.bleedoutWindow?.lockState?.(on);
+      if (on) {
+        if (this.relocking) { this.relocking = false; clearTimeout(this.relockTimer); this.skipMove = 2; }
+        else this.logEvent(`mouse locked (${this.lockKind || '?'})`);
+        return;
+      }
+      if (this.relocking) return;   // the desktop shell is putting the pointer back in the middle
+      this.logEvent('mouse released');
       this.lockLostAt = performance.now();
       if (this.running && !this.paused && !this.over) this.setPaused(true);
     });
+    document.addEventListener('pointerlockerror', () => this.logEvent('mouse lock refused'));
+    // the desktop shell's watchdog: the hidden pointer has crept to the edge of the screen (where the
+    // mouse stops reporting motion that way): let go of the lock, then take it again, which re-centres it
+    window.__bleedoutUnlock = (x, y) => {
+      if (document.pointerLockElement !== c || this.paused || !this.running) return false;
+      this.relocks = (this.relocks || 0) + 1;
+      if (this.relocks <= 5 || this.relocks % 50 === 0) this.logEvent(`pointer pinned at ${x},${y}: re-centred (${this.relocks})`);
+      this.relocking = true;
+      clearTimeout(this.relockTimer);
+      // if it can't be taken back, fall back to the normal behaviour (pause)
+      this.relockTimer = setTimeout(() => { if (this.relocking && document.pointerLockElement !== c) { this.relocking = false; this.logEvent('re-lock failed'); this.lockLostAt = performance.now(); if (this.running && !this.over) this.setPaused(true); } }, 800);
+      return new Promise((res) => {
+        document.addEventListener('pointerlockchange', () => res(true), { once: true });
+        document.exitPointerLock();
+      });
+    };
+    window.__bleedoutRelock = () => { this.lockMouse(); return true; };
     window.addEventListener('mousedown', (e) => { if (this.wheel) { e.preventDefault(); this.cycleWheel(e.button === 2 ? -1 : 1); } });
     c.addEventListener('mousedown', (e) => {
       if (this.running && !this.paused && document.pointerLockElement !== c) { this.lockMouse(); return; }
@@ -179,6 +205,7 @@ class Game {
     $('pfull').addEventListener('click', () => this.toggleFullscreen());
     $('plog').addEventListener('click', () => this.saveLog());
     this.logT0 = performance.now(); this.perfLog = [];
+    window.bleedoutWindow?.info?.().then((i) => { this.sysInfo = i; }).catch(() => {});
     const where = (st) => (st || '').split('\n').slice(1, 7).map(l => l.trim().replace(/\(?(app|https?):\/\/[^/]+\//, '(')).join(' < ');
     window.addEventListener('error', (e) => this.logEvent(`ERROR ${e.message} @ ${(e.filename || '').split('/').pop()}:${e.lineno}  ${where(e.error?.stack)}`));
     window.addEventListener('unhandledrejection', (e) => this.logEvent(`ERROR (promise) ${e.reason?.message || e.reason}`));
@@ -247,11 +274,13 @@ class Game {
     // raw input (unadjustedMovement): the motion comes straight from the mouse, not from an OS cursor
     // that can pin against the edge of the screen (and no Windows pointer acceleration); plain lock
     // where that isn't offered
-    const plain = () => { try { const r = c.requestPointerLock?.(); if (r && r.catch) r.catch(() => {}); } catch {} };
+    const plain = () => { this.lockKind = 'plain'; try { const r = c.requestPointerLock?.(); if (r && r.catch) r.catch((e) => this.logEvent(`mouse lock refused: ${e?.message || e}`)); } catch (e) { this.logEvent(`mouse lock refused: ${e?.message || e}`); } };
+    if (this.rawRefused) { plain(); return; }
     try {
+      this.lockKind = 'raw';
       const r = c.requestPointerLock?.({ unadjustedMovement: true });
-      if (r && r.catch) r.catch(() => { if (document.pointerLockElement !== c) plain(); });
-    } catch { plain(); }
+      if (r && r.catch) r.catch((e) => { if (!this.rawRefused) this.logEvent(`raw mouse refused (${e?.name || e}), plain lock instead`); this.rawRefused = true; if (document.pointerLockElement !== c) plain(); });
+    } catch { this.rawRefused = true; plain(); }
   }
 
   onKeyDown(k) {
@@ -1480,6 +1509,8 @@ class Game {
       `window     ${innerWidth}x${innerHeight} @${devicePixelRatio}  canvas ${cv.width}x${cv.height}  buffer ${gl.drawingBufferWidth}x${gl.drawingBufferHeight}  max ${gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)}`,
       `settings   ${JSON.stringify(this.view)}`,
       `gpu timer  ${this._gpuExt ? 'yes' : 'no'}`,
+      `display    ${this.sysInfo ? JSON.stringify(this.sysInfo) : 'n/a'}`,
+      `mouse      lock ${this.lockKind || 'never asked'}, re-centred ${this.relocks || 0}x`,
       ``,
       `one line per second of play (pauses skipped). ms are averages per frame; "worst" is the longest frame; hitches = frames over 22 ms`,
       ...this.perfLog,

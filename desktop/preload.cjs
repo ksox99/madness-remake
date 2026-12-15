@@ -11,4 +11,6 @@ contextBridge.exposeInMainWorld('bleedoutLog', {
 // window controls for the pause menu
 contextBridge.exposeInMainWorld('bleedoutWindow', {
   toggleFullscreen: () => ipcRenderer.invoke('win:fullscreen'),
+  lockState: (on) => ipcRenderer.send('cursor:lock', !!on),
+  info: () => ipcRenderer.invoke('sys:info'),
 });

@@ -1,6 +1,6 @@
 // Desktop shell: runs BLEEDOUT in its own window as a native app (Linux / Windows).
 // Game files are served over a private app:// scheme so ES modules load exactly as on the web.
-const { app, BrowserWindow, protocol, net, Menu, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, protocol, net, Menu, ipcMain, dialog, shell, screen } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { pathToFileURL } = require('node:url');
@@ -11,6 +11,47 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 const ROOT = path.join(__dirname, '..');
+
+// Linux: run as a native Wayland client where there is one. Under XWayland the page's mouse lock can't
+// pull the (hidden) pointer back to the middle of the window, so it pins against the edge of the screen
+// and the mouse stops turning the view; a native Wayland window gets a real compositor pointer lock.
+if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+
+// what the log should say about the display system
+ipcMain.handle('sys:info', () => ({
+  platform: process.platform,
+  session: process.env.XDG_SESSION_TYPE || '?',
+  desktop: process.env.XDG_CURRENT_DESKTOP || '?',
+  wayland: !!process.env.WAYLAND_DISPLAY,
+  ozone: app.commandLine.getSwitchValue('ozone-platform-hint') || app.commandLine.getSwitchValue('ozone-platform') || 'default',
+}));
+
+// ---- mouse lock watchdog. While the page holds the pointer lock, watch where the real (hidden) OS
+// pointer is. Chromium is supposed to keep it in the middle of the window; where it can't (XWayland and
+// the like) it creeps to an edge of the screen and sticks there, and the mouse stops reporting motion
+// that way. When it reaches an edge the page lets go of the lock and takes it again, which puts the
+// pointer back in the middle.
+const watch = new Map();   // webContents id -> interval
+ipcMain.on('cursor:lock', (e, on) => {
+  const wc = e.sender, id = wc.id, win = BrowserWindow.fromWebContents(wc);
+  clearInterval(watch.get(id)); watch.delete(id);
+  if (!on || !win) return;
+  let last = null, busy = false, lastFix = 0;
+  watch.set(id, setInterval(async () => {
+    if (busy || wc.isDestroyed() || win.isDestroyed() || !win.isFocused()) return;
+    const p = screen.getCursorScreenPoint(), b = win.getContentBounds(), m = 3;
+    const moved = !last || last.x !== p.x || last.y !== p.y; last = p;
+    const edge = p.x <= b.x + m || p.y <= b.y + m || p.x >= b.x + b.width - 1 - m || p.y >= b.y + b.height - 1 - m;
+    if (!edge || !moved || Date.now() - lastFix < 300) return;
+    busy = true; lastFix = Date.now();
+    try {
+      const freed = await wc.executeJavaScript(`window.__bleedoutUnlock ? window.__bleedoutUnlock(${p.x - b.x}, ${p.y - b.y}) : false`, true);
+      if (freed) await wc.executeJavaScript('window.__bleedoutRelock && window.__bleedoutRelock()', true);
+    } catch {}
+    busy = false;
+  }, 20));
+});
+
 
 // ---- music: the player picks a folder; we scan it (subfolders too) for audio and serve only those files
 const AUDIO_EXT = new Set(['.mp3', '.wav', '.ogg', '.flac', '.m4a', '.aac', '.opus']);
