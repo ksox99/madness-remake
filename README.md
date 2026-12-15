@@ -34,6 +34,16 @@ The GitHub Actions workflow `build-desktop` builds both when run by hand or on a
 
 **Experimental mode** is a flat hall with no waves and no pickups. N spawns an enemy with a random weapon, and the wheel holds every weapon.
 
+## Arena (first person)
+
+ARENA on the title screen starts a first-person wave mode in a generated hall you can cross in any direction, with cover, pillars and raised platforms. You are the same ragdoll body as in the side view; the camera sits in your head, and your head and torso aren't drawn.
+
+- **Mouse:** free aim, as in Insurgency. The gun moves first, inside a deadzone, and the view only turns once the gun reaches the deadzone's edge.
+- **Right click:** raise the sights. The view swings onto the gun, zooms in, and the deadzone closes.
+- **Crosshair:** shows where the barrel actually points, not the centre of the screen. K toggles it.
+- **WASD** move, **Space** jump, **Ctrl / C** crouch, **1–3 / wheel** switch weapons, **Esc** pause (releases the mouse).
+- Enemies come in through doors in all four walls. Only firearms so far: no melee, throwing, kicks or rope in first person yet.
+
 ## Music
 Pick a folder of your own music from the panel on the title screen or in the pause menu. In the desktop app the folder is remembered between launches, and RESCAN picks up files you add later. Subfolders are included, and mp3, wav, ogg, flac, m4a, aac and opus all play. Tracks shuffle. M skips to the next one.
 
@@ -48,9 +58,9 @@ The music is part of the room. When nothing's happening it plays quietly through
 - **Heavy:** M60, minigun (spins up), flamegun
 - **Explosives:** RPG, grenade launcher, suicide bomb
 - **Melee:** baseball bat, knife, baton, axe, urinal
-- **Special:** taser, railgun, jetpack
+- **Special:** stun gun, railgun, jetpack
 
-Enemies are bullet sponges to the body: about 13 pistol rounds to the torso, with slower bleeding from body wounds. The fight lasts and the ragdolls stay in play. Headshots still kill in one, and limbs still break and come off. Explosions gib and scorch. Fire spreads between bodies and chars them. The taser locks up its target's muscles. The railgun goes through everyone in line. A forceful hit shatters the urinal, and it breaks twice, losing chunks each time, before it is left as a plain blunt weapon. That works when it's swung or thrown.
+Enemies are bullet sponges to the body: about 13 pistol rounds to the torso, with slower bleeding from body wounds. The fight lasts and the ragdolls stay in play. Headshots still kill in one, and limbs still break and come off. Explosions gib and scorch. Fire spreads between bodies and chars them. The stun gun is a contact weapon: jab it into someone and their muscles lock up, then it needs 3 seconds to recharge. The railgun goes through everyone in line. A forceful hit shatters the urinal, and it breaks twice, losing chunks each time, before it is left as a plain blunt weapon. That works when it's swung or thrown.
 
 ## Systems
 - **Active ragdolls** (`src/body.js`): each character is a Verlet skeleton driven toward procedural poses by PD muscles. Only the balance muscles (trunk and feet) act on the world. Limb muscles are internal: they push back on the body as hard as they pull, so a falling body moves under gravity and momentum alone and isn't dragged into the floor. Enemies stand and walk on physics (`src/balance.js`, in the spirit of SIMBICON and capture-point control). Planted legs prop the hips up with limited strength. Feet stick by static friction. Each step is placed where the capture point says the body can be caught. Walking is controlled falling. The trunk is held upright, and turning is a real twist of the body. Nothing animates the legs, so a shove makes them backpedal, stagger or go over depending on how hard it was. Walk into one and keep pushing and it backs off, then falls. A shot leg is weaker: it sags under load and is hurried off of, so they limp, and the hit hunches them over the wound. Jumps, mantles, ropes and drops hand over to the kinematic controller. Characters keep their balance, stagger and step to recover, throw their arms out to break a fall, clutch their wounds, writhe, crawl away, shoot from the ground, and get back up. They go limp as they lose blood.

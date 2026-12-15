@@ -184,3 +184,138 @@ export class Brain {
     if (move.lengthSq() > 1) move.normalize();
   }
 }
+
+// ------------------------------------------------------------------ arena (first person)
+// The same intents (move, aim point, fire) in the round: walk toward the player around cover,
+// hold at range and shoot when there's a line of sight, strafe a little, close in when there
+// isn't one. Melee enemies rush and swing through the target the same physical way.
+const _f = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Vector3();
+export class ArenaBrain {
+  constructor(char, game) {
+    this.c = char; this.game = game;
+    this.aimErr = new THREE.Vector3(rand(-0.7, 0.7), rand(-0.4, 0.6), rand(-0.7, 0.7));
+    this.reaction = rand(0.8, 1.6);
+    this.burstLeft = 0;
+    const r = char.weapon?.ai || [5, 11];
+    this.range = rand(r[0], r[1]) * 1.3;
+    this.seen = false; this.lastSeen = null; this.noLos = 0;
+    this.strafe = Math.random() < 0.5 ? -1 : 1; this.strafeT = rand(1, 3);
+    this.swing = -1; this.swingStyle = 0; this.hold = rand(0, 1);
+    this.detour = 0; this.detourT = 0;
+  }
+  hasLOS(from, to) {
+    _d.subVectors(to, from); const dist = _d.length(); _d.multiplyScalar(1 / dist);
+    return !this.game.env.raycast(from, _d, dist);
+  }
+  // steer toward `want` (xz unit vector), swinging round anything waist-high in the way
+  steer(want, out) {
+    const c = this.c, env = this.game.env;
+    _e.set(c.root.x, c.rootY + 0.7, c.root.z);
+    const blocked = (dx, dz) => { _d.set(dx, 0, dz); const h = env.raycast(_e, _d, 1.3); return !!h; };
+    if (this.detourT > 0) {
+      this.detourT -= 1 / 60;
+      const a = Math.atan2(want.x, want.z) + this.detour;
+      if (!blocked(Math.sin(a), Math.cos(a))) { out.set(Math.sin(a), 0, Math.cos(a)); return; }
+    }
+    if (!blocked(want.x, want.z)) { out.copy(want); this.detourT = 0; return; }
+    const base = Math.atan2(want.x, want.z);
+    for (const off of [0.6, -0.6, 1.1, -1.1, 1.6, -1.6, 2.3, -2.3]) {
+      const o = off * (this.strafe > 0 ? 1 : -1), a = base + o;
+      if (!blocked(Math.sin(a), Math.cos(a))) { this.detour = o; this.detourT = 0.7; out.set(Math.sin(a), 0, Math.cos(a)); return; }
+    }
+    out.set(-want.x, 0, -want.z);
+  }
+  update(dt) {
+    const c = this.c, game = this.game, pl = game.player;
+    if (!c.alive || !c.conscious || !pl || c.shockT > 0) { c.moveIntent.set(0, 0, 0); return; }
+    if (c.burn > 0.25 && c.standing) {   // on fire: blind panic
+      this.panicT = (this.panicT || 0) - dt;
+      if (this.panicT <= 0) { this.panicT = rand(0.35, 0.9); this.panicA = rand(0, Math.PI * 2); }
+      c.moveIntent.set(Math.sin(this.panicA), 0, Math.cos(this.panicA)); c.speed = 3.8; c.aiming = false;
+      c.wantHeading = this.panicA; c.staggerTime = Math.max(c.staggerTime, 0.1);
+      return;
+    }
+    const target = pl.alive ? pl : null;
+    if (c.state === 'down') {
+      if (c.downPlan === 'shoot' && target && c.canFire() && !c.weapon.melee && this.hasLOS(_v.copy(c.particles[1].p), target.chest) && Math.random() < dt * 1.2) {
+        c.aimPoint.copy(target.chest); game.fireWeapon(c); c.cooldown = rand(1.2, 2.4);
+      }
+      return;
+    }
+    if (!c.standing) return;
+    const move = c.moveIntent.set(0, 0, 0);
+    if (!target) { c.aiming = false; return; }
+    _to.set(target.pelvis.x - c.root.x, 0, target.pelvis.z - c.root.z);
+    const dist = _to.length(); _f.copy(_to).multiplyScalar(1 / Math.max(1e-3, dist));
+    c.wantHeading = Math.atan2(_f.x, _f.z);
+    const w = c.weapon, sh = c.particles[5].p;
+    const eye = _v.copy(c.particles[1].p);
+    const los = this.hasLOS(eye, target.chest);
+    if (los) { this.lastSeen = (this.lastSeen || new THREE.Vector3()).copy(target.root); this.noLos = 0; } else this.noLos += dt;
+    // where to go: at the player if they're in sight, else where they were last seen, else straight at them
+    const goal = !los && this.lastSeen && this.noLos < 6 ? this.lastSeen : target.root;
+    _s.set(goal.x - c.root.x, 0, goal.z - c.root.z);
+    const gd = _s.length(); if (gd > 1e-3) _s.multiplyScalar(1 / gd);
+
+    if (!c.hasGun) {
+      c.speed = 2.4; c.aiming = false; this.steer(_s.set(-_f.x, 0, -_f.z), move);   // disarmed: back off
+    } else if (w.melee) {
+      c.speed = c.kind === 'brute' ? 3.6 : 3.2;
+      c.aiming = true;
+      if (dist > 1.05) this.steer(_s, move);
+      else if (dist < 0.6) move.set(-_f.x * 0.6, 0, -_f.z * 0.6);
+      if (this.swing < 0) {
+        c.aimPoint.copy(sh).addScaledVector(_f, 0.4); c.aimPoint.y += 0.15;
+        this.hold -= dt;
+        if (dist < 1.6 && this.hold <= 0 && c.cooldown <= 0) { this.swing = 0; this.swingStyle = Math.random() < 0.6 ? 0 : 1; c.cooldown = w.cd; this.hold = rand(0.2, 0.8); }
+      } else {
+        this.swing += dt;
+        const t = this.swing;
+        if (t < 0.32) {
+          c.aimPoint.copy(sh).addScaledVector(_f, this.swingStyle === 0 ? -0.25 : -0.45); c.aimPoint.y += this.swingStyle === 0 ? 0.6 : -0.35;
+        } else if (t < 0.55) {
+          const tgt = this.swingStyle === 0 ? target.particles[0].p : target.chest;
+          c.aimPoint.copy(tgt).addScaledVector(_f, 0.6); c.aimPoint.y += this.swingStyle === 0 ? -0.5 : 0.3;
+          if (t - dt < 0.32) game.audio.play('swing', 0.6, c.root);
+        } else if (t > 0.9) this.swing = -1;
+      }
+    } else {
+      c.speed = 2.2 / Math.max(1, w.weight * 0.8);
+      c.aiming = this.seen;
+      if (los && dist < 30) this.seen = true;
+      if (!los || dist > this.range + 2) this.steer(_s, move);
+      else if (dist < this.range - 3) this.steer(_s.set(-_f.x, 0, -_f.z), move);
+      else {
+        // in range with a shot: sidestep now and then
+        this.strafeT -= dt;
+        if (this.strafeT <= 0) { this.strafeT = rand(1.2, 3.2); this.strafe = Math.random() < 0.35 ? 0 : (Math.random() < 0.5 ? -1 : 1); }
+        if (this.strafe) this.steer(_s.set(_f.z * this.strafe, 0, -_f.x * this.strafe), move), move.multiplyScalar(0.55);
+      }
+      // aim: error shrinks while tracking, grows when the target moves fast
+      const tv = target.rootVel.length();
+      this.aimErr.multiplyScalar(Math.exp(-dt * 0.45));
+      if (tv > 2) this.aimErr.add(_e.set(rand(-1, 1), rand(-0.5, 0.5), rand(-1, 1)).multiplyScalar(dt * 0.8));
+      c.aimPoint.copy(target.chest).add(this.aimErr).addScaledVector(target.rootVel, 0.08);
+      if (los && this.seen) this.reaction -= dt; else this.reaction = Math.min(this.reaction + dt, 1.4);
+      const inRange = dist < (w.maxFire || 22) * 1.3 && dist > (w.minFire || 0);
+      // only fire once actually turned to face the target
+      const facing = Math.cos(c.heading - c.wantHeading) > 0.85;
+      if (los && this.reaction <= 0 && inRange && w.spinup) c.spinHeld = 0.2;
+      if (los && facing && this.reaction <= 0 && inRange && c.canFire()) {
+        game.fireWeapon(c);
+        if (w.burst) {
+          if (this.burstLeft <= 0) this.burstLeft = w.burst;
+          this.burstLeft--;
+          c.cooldown = this.burstLeft > 0 ? w.cd : rand(1.0, 2.0);
+        } else c.cooldown = w.cd * rand(1, 1.8);
+      }
+    }
+    // don't bunch up
+    for (const o of game.characters) {
+      if (o === c || o.isPlayer || !o.standing) continue;
+      const ox = c.root.x - o.root.x, oz = c.root.z - o.root.z, od = Math.hypot(ox, oz);
+      if (od < 0.9 && od > 1e-4) { move.x += ox / od * 0.5; move.z += oz / od * 0.5; }
+    }
+    if (move.lengthSq() > 1) move.normalize();
+  }
+}

@@ -292,3 +292,165 @@ export function disposeLevel(scene, env) {
   scene.remove(env.group);
   env.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
 }
+
+// ------------------------------------------------------------------ first-person arenas
+// A walled hall you can cross in any direction: perimeter doors enemies come through, cover
+// scattered across the floor (crates, low barriers, concrete blocks, pillars) and a few raised
+// platforms with steps up to them. Everything is plain boxes, so the same collision, blood and
+// AI line-of-sight code works as in the side-on stages.
+export function generateArena(scene, wave = 1) {
+  const R = (a, b) => a + Math.random() * (b - a);
+  const hx = Math.round(R(15, 19)), hz = Math.round(R(13, 17)), height = 8.5;
+  scene.background = new THREE.Color(0x0b0c0f);
+  scene.fog = new THREE.Fog(0x0b0c0f, 26, 70);
+  const group = new THREE.Group(); scene.add(group);
+  group.add(new THREE.Object3D());
+  const boxes = [];
+  const add = boxAdder(group, boxes);
+
+  // ---- shell: floor, four walls, ceiling with beams
+  const ft = concreteTexture(256, '#5a5e61', true); ft.repeat.set(hx * 2 / 2.5, hz * 2 / 2.5);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(hx * 2, hz * 2), new THREE.MeshStandardMaterial({ map: ft, roughness: 0.9 }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; group.add(floor);
+  const wt = concreteTexture(256, '#454c53', false, 6);
+  const wallMat = (len) => { const t = wt.clone(); t.repeat.set(len / 4, height / 4); t.needsUpdate = true; return new THREE.MeshStandardMaterial({ map: t, roughness: 0.95 }); };
+  for (const [w, d, x, z] of [[hx * 2 + 1, 0.5, 0, -hz - 0.25], [hx * 2 + 1, 0.5, 0, hz + 0.25], [0.5, hz * 2 + 1, -hx - 0.25, 0], [0.5, hz * 2 + 1, hx + 0.25, 0]]) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, height, d), wallMat(Math.max(w, d))); m.position.set(x, height / 2, z); m.receiveShadow = true; group.add(m);
+  }
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(hx * 2 + 1, hz * 2 + 1), new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 1 }));
+  ceil.rotation.x = Math.PI / 2; ceil.position.y = height; group.add(ceil);
+  const beamMat = new THREE.MeshStandardMaterial({ color: 0x23262a, roughness: 0.8 });
+  for (let x = -hx + 3; x < hx; x += 6) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.5, hz * 2), beamMat); b.position.set(x, height - 0.25, 0); group.add(b); }
+  const stripeMat = new THREE.MeshStandardMaterial({ color: 0x6b5a2a, roughness: 0.8 });
+  for (const [w, d, x, z] of [[hx * 2, 0.02, 0, -hz + 0.01], [hx * 2, 0.02, 0, hz - 0.01], [0.02, hz * 2, -hx + 0.01, 0], [0.02, hz * 2, hx - 0.01, 0]]) {
+    const s = new THREE.Mesh(new THREE.BoxGeometry(w, 0.22, d), stripeMat); s.position.set(x, 0.11, z); group.add(s);
+  }
+
+  // ---- doors: two on each wall; enemies walk in through them
+  const doorMat = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.6, metalness: 0.4 });
+  const spawns = [];
+  for (const side of [0, 1, 2, 3]) for (const f of [-0.45, 0.45]) {
+    const along = side < 2 ? f * hx * 2 * 0.8 : f * hz * 2 * 0.8;
+    const d = new THREE.Mesh(new THREE.BoxGeometry(side < 2 ? 1.6 : 0.1, 2.6, side < 2 ? 0.1 : 1.6), doorMat);
+    const x = side < 2 ? along : (side === 2 ? -hx + 0.04 : hx - 0.04), z = side < 2 ? (side === 0 ? -hz + 0.04 : hz - 0.04) : along;
+    d.position.set(x, 1.3, z); group.add(d);
+    spawns.push(new THREE.Vector3(side < 2 ? x : x - Math.sign(x) * 0.8, 0, side < 2 ? z - Math.sign(z) * 0.8 : z));
+  }
+
+  // ---- light: a soft key light for shadows, lamps hung in a grid
+  group.add(new THREE.HemisphereLight(0x9fb2cc, 0x2a221c, 1.1));
+  const key = new THREE.DirectionalLight(0xdfe8ff, 1.5);
+  key.position.set(-8, 30, 10); key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
+  const sc = key.shadow.camera; sc.left = -Math.max(hx, hz) - 3; sc.right = -sc.left; sc.top = -sc.left; sc.bottom = sc.left; sc.near = 1; sc.far = 70;
+  sc.updateProjectionMatrix();
+  key.shadow.bias = -0.0005; key.shadow.normalBias = 0.04;
+  key.target.position.set(0, 0, 0); group.add(key); group.add(key.target);
+  const lamps = [];
+  for (let x = -hx + 4.5; x < hx; x += 9) for (let z = -hz + 4.5; z < hz; z += 9) {
+    const l = new THREE.PointLight(0xffb26b, 14, 14, 1.6);
+    l.position.set(x, height - 0.9, z); group.add(l);
+    const fix = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 0.3), new THREE.MeshBasicMaterial({ color: 0xffe0b0 }));
+    fix.position.set(x, height - 0.55, z); group.add(fix);
+    lamps.push({ l, base: 14, flick: Math.random() < 0.3 });
+  }
+
+  // ---- cover and structures, kept apart so there's always a way round
+  const crateMats = [0x6d6150, 0x5d5a4c, 0x4f5a4a].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85 }));
+  const blockMat = new THREE.MeshStandardMaterial({ map: wt, color: 0xb0b6bc, roughness: 0.92 });
+  const pillarMat = new THREE.MeshStandardMaterial({ map: wt, color: 0x9aa3ab, roughness: 0.9 });
+  const deckMat = new THREE.MeshStandardMaterial({ map: grateTexture(), roughness: 0.6, metalness: 0.55 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: 0x8a6d1c, roughness: 0.6, metalness: 0.4 });
+  const placed = [];   // footprints {x0,x1,z0,z1} (with clearance) already used
+  const start = new THREE.Vector3(0, 0, hz - 3);
+  const free = (x0, x1, z0, z1, gap = 1.6) => {
+    if (x0 < -hx + 1.2 || x1 > hx - 1.2 || z0 < -hz + 1.2 || z1 > hz - 1.2) return false;
+    for (const s of spawns) if (s.x > x0 - 2.5 && s.x < x1 + 2.5 && s.z > z0 - 2.5 && s.z < z1 + 2.5) return false;
+    if (start.x > x0 - 2 && start.x < x1 + 2 && start.z > z0 - 2 && start.z < z1 + 2) return false;
+    return !placed.some(p => x0 < p.x1 + gap && x1 > p.x0 - gap && z0 < p.z1 + gap && z1 > p.z0 - gap);
+  };
+  const tryPlace = (w, d, make, gap) => {
+    for (let i = 0; i < 40; i++) {
+      const rot = Math.random() < 0.5, W = rot ? d : w, Dd = rot ? w : d;
+      const cx = R(-hx + W / 2 + 1.2, hx - W / 2 - 1.2), cz = R(-hz + Dd / 2 + 1.2, hz - Dd / 2 - 1.2);
+      if (!free(cx - W / 2, cx + W / 2, cz - Dd / 2, cz + Dd / 2, gap)) continue;
+      placed.push({ x0: cx - W / 2, x1: cx + W / 2, z0: cz - Dd / 2, z1: cz + Dd / 2 });
+      make(cx, cz, W, Dd, rot);
+      return true;
+    }
+    return false;
+  };
+  const spots = [];   // raised places to stand: {x0,x1,z0,z1,y}
+  // raised platforms: a deck on legs with a flight of steps up one side
+  const nPlat = 1 + Math.floor(Math.random() * 2) + (hx > 17 ? 1 : 0);
+  for (let i = 0; i < nPlat; i++) {
+    const y = R(1.8, 2.6), w = R(4, 6.5), d = R(3, 4.5);
+    tryPlace(w + 3.2, d, (cx, cz, W, Dd, rot) => {
+      // steps run along the longer axis, on one end
+      const along = rot ? 'z' : 'x', len = rot ? Dd : W, wid = rot ? W : Dd, s = Math.random() < 0.5 ? -1 : 1;
+      const pLen = len - 3.2, pc = s * -1.6;   // platform centre offset along that axis
+      const P = (a, b) => along === 'x' ? [cx + a, cz + b] : [cx + b, cz + a];
+      const [px, pz] = P(pc, 0);
+      const pw = along === 'x' ? pLen : wid, pd = along === 'x' ? wid : pLen;
+      const b = add(px, pz, pw, 0.25, pd, deckMat, y - 0.25, { deck: true });
+      b.mesh.material = [trimMat, trimMat, deckMat, deckMat, trimMat, trimMat];
+      for (const [lx, lz] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, y - 0.25, 0.16), beamMat);
+        leg.position.set(px + lx * (pw / 2 - 0.15), (y - 0.25) / 2, pz + lz * (pd / 2 - 0.15)); leg.castShadow = true; group.add(leg);
+      }
+      // steps: 0.3 m risers, 0.38 m treads, filled down to the floor
+      const nSteps = Math.ceil(y / 0.3), rise = y / nSteps, tread = Math.min(0.38, 3.0 / nSteps);
+      for (let k = 0; k < nSteps - 1; k++) {
+        const h = rise * (k + 1), off = pc + s * (pLen / 2 + 3.0 - tread * (k + 0.5));
+        const [sx, sz] = P(off, 0);
+        add(sx, sz, along === 'x' ? tread : wid * 0.6, h, along === 'x' ? wid * 0.6 : tread, blockMat, 0, { stair: true });
+      }
+      spots.push({ x0: px - pw / 2 + 0.4, x1: px + pw / 2 - 0.4, z0: pz - pd / 2 + 0.4, z1: pz + pd / 2 - 0.4, y });
+    }, 2.2);
+  }
+  // pillars: full height, hard cover you can't see over
+  for (let i = 0, n = 2 + Math.floor(Math.random() * 3); i < n; i++) tryPlace(0.9, 0.9, (cx, cz) => add(cx, cz, 0.9, height, 0.9, pillarMat), 2.4);
+  // concrete blocks: chest high, can be mantled
+  for (let i = 0, n = 3 + Math.floor(Math.random() * 3); i < n; i++) {
+    const w = R(1.4, 3), d = R(1, 1.6), h = R(1.2, 1.6);
+    tryPlace(w, d, (cx, cz, W, Dd) => { add(cx, cz, W, h, Dd, blockMat, 0, { deck: true }); spots.push({ x0: cx - W / 2 + 0.3, x1: cx + W / 2 - 0.3, z0: cz - Dd / 2 + 0.3, z1: cz + Dd / 2 - 0.3, y: h }); }, 1.8);
+  }
+  // low barriers: waist high, long, crouch behind them
+  for (let i = 0, n = 3 + Math.floor(Math.random() * 3); i < n; i++) {
+    const w = R(2.5, 4.5);
+    tryPlace(w, 0.35, (cx, cz, W, Dd) => add(cx, cz, W, 1.0, Dd, blockMat), 1.6);
+  }
+  // crate stacks
+  for (let i = 0, n = 4 + Math.floor(Math.random() * 4); i < n; i++) {
+    const s = R(0.9, 1.3);
+    tryPlace(s * 2.2, s * 1.1, (cx, cz, W, Dd) => {
+      const along = W > Dd, m = () => crateMats[Math.floor(Math.random() * 3)];
+      for (const k of [-1, 1]) add(cx + (along ? k * s * 0.55 : 0), cz + (along ? 0 : k * s * 0.55), s, s, s, m(), 0, { deck: true });
+      if (Math.random() < 0.5) add(cx + R(-0.2, 0.2), cz + R(-0.2, 0.2), s * 0.85, s * 0.85, s * 0.85, m(), s, { deck: true });
+    }, 1.6);
+  }
+
+  const env = new Env(hx, hz, height, boxes);
+  env.arena = true;
+  env.spawns = spawns;
+  env.lamps = lamps; env.group = group;
+  env.spots = spots;
+  env.features = [];
+  env.stepFeatures = () => {};
+  env.start = start;
+  // somewhere to stand at least minD from the start (or from `from`): {x, y, z}
+  env.randomSpot = (minD = 8, tries = 60, from = start) => {
+    for (let i = 0; i < tries; i++) {
+      let x, z, y = 0;
+      if (spots.length && Math.random() < 0.25) {
+        const s = spots[Math.floor(Math.random() * spots.length)];
+        x = R(s.x0, s.x1); z = R(s.z0, s.z1); y = s.y;
+      } else { x = R(-hx + 1, hx - 1); z = R(-hz + 1, hz - 1); }
+      if (Math.hypot(x - from.x, z - from.z) < minD) continue;
+      if (Math.abs(env.groundAt(x, z, y + 0.05) - y) > 0.02) continue;
+      if (boxes.some(b => x > b.min.x - 0.4 && x < b.max.x + 0.4 && z > b.min.z - 0.4 && z < b.max.z + 0.4 && b.min.y < y + 1.8 && b.max.y > y + 0.05)) continue;
+      return { x, y, z };
+    }
+    return { x: R(-hx + 2, hx - 2), y: 0, z: -hz + 2 };
+  };
+  return env;
+}

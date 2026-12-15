@@ -234,7 +234,7 @@ export function makeWeaponMesh(w) {
   return g;
 }
 
-const _d = new THREE.Vector3(), _end = new THREE.Vector3();
+const _d = new THREE.Vector3(), _end = new THREE.Vector3(), _s1 = new THREE.Vector3(), _s2 = new THREE.Vector3(), _fm = new THREE.Matrix4();
 
 export class Gunfire {
   constructor(game) {
@@ -280,7 +280,7 @@ export class Gunfire {
     game.scene.add(this.sparkPts);
   }
 
-  flash(pos, dir, k = 1, color = 0xffc46b) {
+  flash(pos, dir, k = 1, color = 0xffc46b, size = 1) {
     const f = this.flashes[this.flashIdx++ % this.flashes.length];
     f.l.color.setHex(color);
     f.l.position.copy(pos); f.k = k; f.l.intensity = 14 * k; f.t = 0.07;
@@ -290,9 +290,18 @@ export class Gunfire {
       const fm = this.flashMeshes[this.fmIdx++ % this.flashMeshes.length];
       fm.m.material.map = this.flashTex[Math.floor(Math.random() * this.flashTex.length)];
       fm.m.position.copy(pos).addScaledVector(dir, 0.02);
-      fm.m.position.z += 0.02;
-      fm.m.rotation.set(0, 0, Math.atan2(dir.y, dir.x) + (Math.random() - 0.5) * 0.25);
-      const sz = (layer ? 0.55 : 0.95 + Math.random() * 0.5) * k;
+      if (this.game.env.arena) {
+        // in the round the burst lies along the barrel, turned to face the camera as far as it can
+        _s2.subVectors(this.game.camera.position, pos); _s2.addScaledVector(dir, -_s2.dot(dir));
+        if (_s2.lengthSq() < 1e-6) _s2.set(0, 1, 0).addScaledVector(dir, -dir.y);
+        _s2.normalize(); _s1.crossVectors(_s2, dir).normalize();
+        _fm.makeBasis(dir, _s1, _s2); fm.m.quaternion.setFromRotationMatrix(_fm);
+        fm.m.rotateX((Math.random() - 0.5) * 0.4);
+      } else {
+        fm.m.position.z += 0.02;
+        fm.m.rotation.set(0, 0, Math.atan2(dir.y, dir.x) + (Math.random() - 0.5) * 0.25);
+      }
+      const sz = (layer ? 0.55 : 0.95 + Math.random() * 0.5) * k * size;
       fm.m.scale.set(sz, sz * (Math.random() < 0.5 ? -1 : 1), 1);
       fm.m.material.color.setHex(color === 0xffc46b ? 0xffffff : color);
       fm.m.material.opacity = 1; fm.T = fm.t = layer ? 0.035 : 0.05;
@@ -303,13 +312,23 @@ export class Gunfire {
   fire(shooter, origin, dir, wpn) {
     const game = this.game;
     game.audio.play(wpn.sound, shooter.isPlayer ? 1 : 0.55, origin);
-    this.flash(origin, dir, wpn.silenced ? 0.15 : wpn.pellets > 1 ? 1.7 : wpn.dmg > 45 ? 1.6 : wpn.weight > 1.5 ? 1.35 : 1.1);
+    // (your own, right in front of the camera in first person, is drawn smaller)
+    this.flash(origin, dir, wpn.silenced ? 0.15 : wpn.pellets > 1 ? 1.7 : wpn.dmg > 45 ? 1.6 : wpn.weight > 1.5 ? 1.35 : 1.1, undefined, shooter.isPlayer && game.fp ? 0.4 : 1);
     // focusing (held right click) tightens the spread
     const spread = (wpn.spread + (shooter.isPlayer ? 0 : 0.02)) * (1 - 0.55 * (shooter.focus || 0));
+    const arena = game.env.arena;
     for (let k = 0; k < wpn.pellets; k++) {
-      // spread is an angle in the plane: pellets fan out up/down, never in depth
-      const a = Math.atan2(dir.y, dir.x) + (Math.random() - 0.5) * 2 * spread;
-      _d.set(Math.cos(a), Math.sin(a), 0);
+      if (arena) {
+        // in the round: a cone around the barrel
+        const r = Math.sqrt(Math.random()) * spread, th = Math.random() * Math.PI * 2;
+        _s1.set(-dir.z, 0, dir.x); if (_s1.lengthSq() < 1e-6) _s1.set(1, 0, 0); _s1.normalize();
+        _s2.crossVectors(dir, _s1);
+        _d.copy(dir).addScaledVector(_s1, Math.cos(th) * r).addScaledVector(_s2, Math.sin(th) * r).normalize();
+      } else {
+        // side-on, spread is an angle in the plane: pellets fan out up/down, never in depth
+        const a = Math.atan2(dir.y, dir.x) + (Math.random() - 0.5) * 2 * spread;
+        _d.set(Math.cos(a), Math.sin(a), 0);
+      }
       this.trace(shooter, origin, _d.clone(), wpn);
     }
   }
@@ -317,11 +336,12 @@ export class Gunfire {
   // nearest character hit along a planar ray (bones are tested in the ray's own depth plane)
   hitChar(o, d, maxT, ignore) {
     let best = null;
+    const arena = this.game.env.arena;
     for (const c of this.game.characters) {
       if (ignore.has(c) || c.removed) continue;
-      const along = (c.pelvis.x - o.x) * d.x + (c.pelvis.y - o.y) * d.y;
+      const along = (c.pelvis.x - o.x) * d.x + (c.pelvis.y - o.y) * d.y + (arena ? (c.pelvis.z - o.z) * d.z : 0);
       if ((along < -1.5 || along > maxT + 1.5) && !c.severed.size) continue;
-      const h = c.raycast(o, d, maxT, true);
+      const h = c.raycast(o, d, maxT, !arena);
       if (h && (!best || h.t < best.t)) best = h;
     }
     return best;

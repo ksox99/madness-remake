@@ -224,7 +224,7 @@ export class Character {
       for (const sg of [1, -1]) { // pouches
         const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.09 * sc, 0.1 * sc, 0.05 * sc), mat(o.vest * 0 + 0x2c2a24, { roughness: 0.9 }));
         add(pouch, null, (m, f) => { setBasis(m, f.left, f.up, f.fwd); m.position.copy(this.particles[P.PELV].p).lerp(this.particles[P.NECK].p, 0.5).addScaledVector(f.fwd, 0.15 * sc).addScaledVector(f.left, 0.09 * sg * sc); });
-        pouch.userData.parts = [this.particles[P.PELV]];
+        pouch.userData.parts = [this.particles[P.PELV]]; pouch.userData.upper = true;
       }
     }
     if (o.gloves) {
@@ -711,7 +711,7 @@ export class Character {
     this.rootVel.lerp(_v, Math.min(1, dt * ctl));
     const prevX = this.root.x;
     if (!this.rappel) this.root.addScaledVector(this.rootVel, dt);
-    this.root.z += (this.laneZ - this.root.z) * Math.min(1, dt * 2.5);
+    if (!this.game.env.arena) this.root.z += (this.laneZ - this.root.z) * Math.min(1, dt * 2.5);
     const bx = this.root.x;
     env.collideCircle(this.root, 0.28 * sc, this.rootY, this.rootY + 1.7 * sc, this.dropT > 0);
     this.wallSide = Math.abs(this.root.x - bx) > 1e-5 ? Math.sign(bx - this.root.x) : 0;
@@ -1145,10 +1145,11 @@ export class Character {
       // the player's hand goes straight for the cursor, measured from where the shoulder really is
       // (not where the pose wants it), so the body's sway doesn't drag the hand around
       const shW = this.isPlayer ? p[P.RSH].p : sh;
-      const to = _v2.subVectors(this.aimPoint, shW);
-      to.z = 0; // every weapon moves in the screen plane only: a full circle around the body, never toward/away from the camera
+      const fpv = this.isPlayer && this.fpHand && this.game.fp;
+      const to = _v2.subVectors(fpv ? this.fpTip : this.aimPoint, shW);
+      if (!this.game.env.arena) to.z = 0; // side-on, every weapon moves in the screen plane only: a full circle around the body, never toward/away from the camera
       const dist = Math.max(1e-3, to.length());
-      const a = to.multiplyScalar(1 / dist).clone();
+      const a = fpv ? this.fpAim.clone() : to.multiplyScalar(1 / dist).clone();
       // elbow bends outward/downward, away from the body
       const out = _v3.crossVectors(a, UP);
       if (out.lengthSq() < 1e-3) out.copy(left); else out.normalize();
@@ -1188,7 +1189,7 @@ export class Character {
         // It's pulled there directly (not relative to the shoulder): the mouse is the hand.
         const off = _v.subVectors(p[P.RHA].t, sh);
         const hw = this.handGoal || (this.handGoal = new THREE.Vector3());
-        hw.copy(shW).add(off);
+        if (fpv) hw.copy(this.fpHand); else hw.copy(shW).add(off);
         const lOff = both ? _v3.subVectors(p[P.LHA].t, p[P.RHA].t) : null;
         p[P.RHA].t.copy(hw);
         if (lOff) p[P.LHA].t.copy(hw).add(lOff);
@@ -1902,14 +1903,30 @@ export class Character {
   canFire() { return !(this.stumble && this.stumble.str > 0.8 && !this.isPlayer) && this.hasGun && this.cooldown <= 0 && this.alive && this.conscious && this.shockT <= 0 && !this.armOut[1] && (this.standing || this.downPlan === 'shoot') && (!this.weapon.spinup || this.spin >= 1); }
 
   // ------------------------------------------------------------------ rendering
+  // worn on the neck or shoulders (or flagged as chest gear): hidden with the trunk in first person
+  upperPiece(m) {
+    const u = m.userData;
+    if (u.upperK === undefined) {
+      const p = this.particles, ps = u.parts || [];
+      u.upperK = !!u.upper || ps.includes(p[P.NECK]) || (ps.length === 1 && (ps[0] === p[P.LSH] || ps[0] === p[P.RSH]));
+    }
+    return u.upperK;
+  }
+  elbowPiece(m) { const ps = m.userData.parts; return !!ps && ps.length === 1 && (ps[0] === this.particles[P.LEL] || ps[0] === this.particles[P.REL]); }
   sync() {
     if (this.removed) return;
     const f = this.frame();
     const p = this.particles;
     // wound marks ride on the body (placed here, at draw time, so they move with the smoothed pose)
     if (this.wounds.length) { const wp = this._wsp || (this._wsp = new THREE.Vector3()), wn = this._wsn || (this._wsn = new THREE.Vector3()); for (const w of this.wounds) if (w.mesh) { this.woundPos(w, wp, wn); w.mesh.position.copy(wp); } }
+    // first person: your own head, neck and trunk (and what's worn on them) sit round the camera
+    // and would fill the view; they aren't drawn. Arms, hands, gun and legs are.
+    const noHead = this.isPlayer && this.game.fp && this.alive && !this.game.thirdPerson;
     for (const e of this.meshes) {
       const { m, bone } = e;
+      if (bone ? (bone.kind === 'head' || bone.kind === 'torso' || bone.name === 'neck') : this.upperPiece(m)) m.visible = !noHead;
+      // (looking well down, the upper arms run from right beside the eye: they'd fill the screen)
+      else if (bone ? (bone.name === 'lUpperArm' || bone.name === 'rUpperArm') : this.elbowPiece(m)) m.visible = !(noHead && this.game.look.pitch < -0.55);
       let bl = 0;
       if (bone) {
         if (bone.kind === 'head') {
@@ -1940,7 +1957,7 @@ export class Character {
     // weapon
     if (this.gunMesh) {
       {
-        const ha = p[P.RHA], el = p[P.REL];
+        const ha = p[P.RHA], el = p[P.REL], arena = this.game.env.arena;
         if (this.state === 'active' && this.aiming && this.hasGun && !this.weapon.melee && !ha.detached) {
           _v.subVectors(this.aimPoint, ha.p).normalize();
           // blend with actual forearm so a staggered arm throws the aim off
@@ -1950,13 +1967,13 @@ export class Character {
         } else if (this.embed && !ha.detached) {
           // stuck in someone: the blade runs from the hand through the anchor point
           const e = this.embed;
-          this.gunDir.copy(e.bone.a.p).lerp(e.bone.b.p, e.s).sub(ha.p); this.gunDir.z = 0; this.gunDir.normalize();
+          this.gunDir.copy(e.bone.a.p).lerp(e.bone.b.p, e.s).sub(ha.p); if (!arena) this.gunDir.z = 0; this.gunDir.normalize();
         } else if (this.weapon.melee && !ha.detached) {
           const sh = this.particles[P.RSH].p;
-          _v.subVectors(ha.p, sh); _v.z = 0; _v.normalize();
-          _v2.subVectors(this.aimPoint, ha.p); _v2.z = 0;
+          _v.subVectors(ha.p, sh); if (!arena) _v.z = 0; _v.normalize();
+          _v2.subVectors(this.aimPoint, ha.p); if (!arena) _v2.z = 0;
           if (this.standing && this.aiming && _v2.lengthSq() > 0.02) _v.lerp(_v2.normalize(), 0.5);
-          else { _v2.subVectors(ha.p, el.p); _v2.z = 0; _v.lerp(_v2.normalize(), 0.5); }
+          else { _v2.subVectors(ha.p, el.p); if (!arena) _v2.z = 0; _v.lerp(_v2.normalize(), 0.5); }
           if (_v.lengthSq() < 1e-6) _v.set(Math.sin(this.heading), 0, 0);
           this.gunDir.copy(_v).normalize();
         } else if (this.downPlan === 'shoot' && this.state === 'down') {
@@ -1964,13 +1981,21 @@ export class Character {
           _v2.subVectors(ha.p, el.p).normalize();
           this.gunDir.copy(_v).lerp(_v2, 0.5).normalize();
         } else this.gunDir.subVectors(ha.p, el.p).normalize();
-        // the weapon only ever points around the body in the screen plane
-        this.gunDir.z = 0;
+        // side-on, the weapon only ever points around the body in the screen plane
+        if (!arena) this.gunDir.z = 0;
         if (this.gunDir.lengthSq() < 1e-6) this.gunDir.set(Math.sin(this.heading) || 1, 0, 0);
         this.gunDir.normalize();
-        const up = _v.set(-this.gunDir.y, this.gunDir.x, 0); // weapon's top stays in the plane (flat faces the camera)
-        // the top of a gun is up relative to the way you face: reach back behind you and it's upside down
-        if (!this.weapon.melee && Math.sin(this.heading) < 0) up.negate();
+        let up;
+        if (arena) {
+          // in the round: the top of the gun is up (world up, square to the barrel)
+          up = _v.set(0, 1, 0).addScaledVector(this.gunDir, -this.gunDir.y);
+          if (up.lengthSq() < 1e-4) up.set(Math.sin(this.heading), 0, Math.cos(this.heading));
+          up.normalize();
+        } else {
+          up = _v.set(-this.gunDir.y, this.gunDir.x, 0); // weapon's top stays in the plane (flat faces the camera)
+          // the top of a gun is up relative to the way you face: reach back behind you and it's upside down
+          if (!this.weapon.melee && Math.sin(this.heading) < 0) up.negate();
+        }
         // Matrix4.lookAt makes +z point from target to eye, so this aims +z along gunDir
         _m.lookAt(this.gunDir, _v2.set(0, 0, 0), up);
         this.gunMesh.quaternion.setFromRotationMatrix(_m);

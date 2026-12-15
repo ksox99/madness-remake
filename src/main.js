@@ -3,11 +3,11 @@ import * as THREE from 'three';
 import { H, collideBodies } from './physics.js';
 import { Character, P, Prop } from './body.js';
 import { BloodSystem } from './blood.js';
-import { buildLevel, generateLevel, disposeLevel } from './level.js';
+import { buildLevel, generateLevel, generateArena, disposeLevel } from './level.js';
 import { BUILD } from './version.js';
 import { Gunfire, WEAPONS, PLAYER_ARSENAL, ALL_WEAPONS, CATEGORIES, pickupKey, weaponTag, enemyLoadout, randomLoadout, pickupLoadout, makeWeaponMesh } from './weapons.js';
 import { Effects } from './effects.js';
-import { Brain } from './ai.js';
+import { Brain, ArenaBrain } from './ai.js';
 import { ICONS } from './icons.js';
 import { Audio } from './audio.js';
 
@@ -17,6 +17,13 @@ const LAMP_POOL = 4;   // real lights kept for the hall's lamps (see poolLamps)
 const MEDKIT_HEAL = 0.45, MEDKIT_DROP = 0.15;   // a medkit gives back 45% of your health; 15% of kills drop one
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _dir = new THREE.Vector3();
 const _qf = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
+const _ar = new THREE.Vector3(), _au = new THREE.Vector3(), _ad = new THREE.Vector3();
+const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
+// first person (arena): free aim the way Insurgency does it. The mouse moves the gun first, inside
+// a deadzone; only when the gun reaches the deadzone's edge does it drag the view round with it.
+const FP_SENS = 0.0021, FP_DZ_X = 0.13, FP_DZ_Y = 0.075, FP_FOV = 74, FP_FOV_ADS = 52;
+const ARENA_ARSENAL = ['pistol', 'shotgun', 'm16'];
 
 function countLights(scene) { let n = 0; scene.traverse(o => { if (o.isPointLight) n++; }); return n; }
 
@@ -74,6 +81,9 @@ class Game {
     this.wheel = null; this.mousePx = new THREE.Vector2(window.innerWidth / 2, window.innerHeight / 2);
     this.ecg = new Float32Array(160); this.ecgI = 0; this.lastBeat = 0;
     this.stats = { kills: 0, headshots: 0, severed: 0 };
+    this.fp = false;     // first person (arena mode)
+    this.look = { yaw: 0, pitch: 0, aimYaw: 0, aimPitch: 0 }; this.lookDX = 0; this.lookDY = 0; this.ads = 0;
+    this.fpEye = new THREE.Vector3(); this.fpEyeY = null;
 
     // laser sight
     const lg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
@@ -137,12 +147,23 @@ class Game {
     });
     window.addEventListener('blur', () => { this.keys = {}; this.mouseDown = false; this.focusHeld = false; });
     const c = $('c');
-    window.addEventListener('mousemove', (e) => { this.mousePx.set(e.clientX, e.clientY); if (this.wheel) this.updateWheel(); });
+    window.addEventListener('mousemove', (e) => {
+      this.mousePx.set(e.clientX, e.clientY); if (this.wheel) this.updateWheel();
+      if (this.fp && document.pointerLockElement === c) { this.lookDX += e.movementX; this.lookDY += e.movementY; }
+    });
+    // first person: the mouse is captured while playing; losing it (Esc) pauses
+    document.addEventListener('pointerlockchange', () => {
+      if (document.pointerLockElement === c) return;
+      this.lockLostAt = performance.now();
+      if (this.fp && this.running && !this.paused && !this.over) this.setPaused(true);
+    });
     c.addEventListener('mousemove', (e) => {
       this.mouse.set(e.clientX / window.innerWidth * 2 - 1, -(e.clientY / window.innerHeight) * 2 + 1);
     });
     window.addEventListener('mousedown', (e) => { if (this.wheel) { e.preventDefault(); this.cycleWheel(e.button === 2 ? -1 : 1); } });
-    c.addEventListener('mousedown', (e) => { if (this.wheel) return; if (e.button === 0) { this.mouseDown = true; this.firedThisPress = false; } if (e.button === 2) this.focusHeld = true; if (e.button === 1) { e.preventDefault(); this.toggleTwoHand(); } });
+    c.addEventListener('mousedown', (e) => {
+      if (this.fp && this.running && !this.paused && document.pointerLockElement !== c) { c.requestPointerLock?.(); return; }
+      if (this.wheel) return; if (e.button === 0) { this.mouseDown = true; this.firedThisPress = false; } if (e.button === 2) this.focusHeld = true; if (e.button === 1) { e.preventDefault(); this.toggleTwoHand(); } });
     window.addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseDown = false; if (e.button === 2) this.focusHeld = false; });
     c.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('wheel', (e) => {
@@ -164,12 +185,14 @@ class Game {
     window.addEventListener('blur', () => { if (this.running && !this.over) this.setPaused(true); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.running && !this.over) this.setPaused(true); });
     $('sandbox').addEventListener('click', () => this.begin('sandbox'));
+    $('arena').addEventListener('click', () => this.begin('arena'));
   }
 
   setPaused(on) {
     if (!this.running) on = false;
     this.paused = on;
     $('paused').style.display = on ? 'flex' : 'none';
+    if (this.fp) { if (on) document.exitPointerLock?.(); else if (this.running) $('c').requestPointerLock?.(); }
     if (on) { // display numbers, to diagnose sizing trouble on odd monitors
       const gl = this.renderer.getContext(), cv = this.renderer.domElement;
       $('diag').textContent = `build ${BUILD} · window ${innerWidth}×${innerHeight} @${devicePixelRatio} · canvas ${cv.clientWidth}×${cv.clientHeight} · render ${cv.width}×${cv.height} (×${(this.renderPR || 0).toFixed(2)}, quality ${Math.round((this.view?.quality ?? 1) * 100)}%) · buffer ${gl.drawingBufferWidth}×${gl.drawingBufferHeight} · max ${gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)} · ${gpuName(gl)}`;
@@ -183,6 +206,7 @@ class Game {
   }
   quitToTitle() {
     this.setPaused(false);
+    this.setFP(false);
     this.over = false;
     $('gameover').style.display = 'none';
     this.running = false;
@@ -198,10 +222,18 @@ class Game {
     $('title').style.display = 'none';
     this.running = true;
     this.mode = mode;
+    this.setFP(mode === 'arena');
     if (mode === 'sandbox') this.setLevel(buildLevel(this.scene));
     this.reset();
     this.announce(mode === 'sandbox' ? 'EXPERIMENTAL' : `WAVE ${this.wave}`);
     $('sandboxhint').style.display = mode === 'sandbox' ? 'block' : 'none';
+  }
+  // into or out of first person: camera lens, captured mouse
+  setFP(on) {
+    this.fp = on;
+    this.camera.near = on ? 0.04 : 0.1; this.camera.fov = on ? FP_FOV : 42; this.camera.updateProjectionMatrix();
+    this.fpEyeY = null; this.ads = 0; this.thirdPerson = false;
+    if (on) $('c').requestPointerLock?.(); else if (document.pointerLockElement) document.exitPointerLock?.();
   }
 
   onKeyDown(k) {
@@ -214,7 +246,10 @@ class Game {
     if (k === 'k') { this.toggleView('reticle'); return; }
     if (k === 'j') { this.toggleView('shake'); return; }
     if (k === 'm') { if (this.music.pos < 0) this.music.play(0); else this.music.next(); return; }
-    if (k === 'escape' || k === 'p') { this.setPaused(!this.paused); return; }
+    if (k === 'escape' || k === 'p') {
+      if (this.fp && k === 'escape' && performance.now() - (this.lockLostAt || 0) < 400) return;
+      this.setPaused(!this.paused); return;
+    }
     if (this.mode === 'sandbox') {
       if (k === 'n') { this.spawnRandomEnemy(); return; }
     }
@@ -222,7 +257,8 @@ class Game {
     // knocked down: mash W to get back up
     if (k === 'w' && (pl.state === 'down' || pl.state === 'falling')) { pl.getupMash = Math.min(1, (pl.getupMash || 0) + 0.17); if (pl.getupMash > 0.99) pl.getupMash = 1; this.getupPulse = 1; return; }
     if (this.mode !== 'sandbox' && k.length === 1 && k >= '1' && k <= '9') this.switchWeapon(+k - 1);
-    if ((k === 'tab' || k === 'q') && !this.wheel) this.openWheel();
+    if ((k === 'tab' || k === 'q') && !this.wheel && !this.fp) this.openWheel();
+    if (this.fp) { if (k === ' ') pl.jump(); return; }   // (no kick, grab, rope or throwing in first person yet)
     // Space: jump (wall jump, double jump) - or, wearing the jetpack, light it / cut it
     if (k === ' ') { if (pl.jetpack) pl.setJetOn(!pl.jetOn); else pl.jump(); }
     if (k === 'g') this.throwPlayerWeapon();
@@ -256,16 +292,19 @@ class Game {
     this.clearMedkits();
     this.fx.reset();
     if (this.running && this.mode === 'waves') this.setLevel(generateLevel(this.scene, 1));
-    this.inventory = this.mode === 'sandbox' ? ['pistol'] : [...PLAYER_ARSENAL];
+    if (this.running && this.mode === 'arena') this.setLevel(generateArena(this.scene, 1));
+    this.inventory = this.mode === 'sandbox' ? ['pistol'] : this.mode === 'arena' ? [...ARENA_ARSENAL] : [...PLAYER_ARSENAL];
     this.blood.reset();
     this.grab = null;
     this.over = false; this.overTime = 0;
     this.wave = 1; this.spawnQueue = []; this.spawnTimer = 0; this.waveClearT = 0;
     this.stats = { kills: 0, headshots: 0, severed: 0 };
     this.weaponIdx = 0;
-    this.player = new Character(this, 'player', this.env.start.x, 0, Math.PI / 2, WEAPONS.pistol);
+    const arena = this.env.arena;
+    this.player = new Character(this, 'player', this.env.start.x, arena ? this.env.start.z : 0, arena ? Math.PI : Math.PI / 2, WEAPONS.pistol);
     this.player.speed = 4.2;
-    this.player.laneZ = 0.15;
+    this.player.laneZ = arena ? this.env.start.z : 0.15;
+    this.look = { yaw: 0, pitch: 0, aimYaw: 0, aimPitch: 0 }; this.fpEyeY = null; this.thirdPerson = false;
     this.characters.push(this.player);
     this.slowmo = 5;
     $('gameover').style.display = 'none';
@@ -286,7 +325,7 @@ class Game {
     // most of the wave is already waiting around the map; the rest arrive through the doors
     const placed = Math.round(this.spawnQueue.length * 0.6);
     for (let i = 0; i < placed; i++) {
-      const s = this.env.randomSpot(9);
+      const s = this.env.arena ? this.env.randomSpot(11, 60, this.player.root) : this.env.randomSpot(9);
       this.spawn(this.spawnQueue.shift(), null, s);
     }
     this.spawnTimer = 2.5;
@@ -339,8 +378,13 @@ class Game {
   placeLamps() {
     const env = this.env;
     if (!env.lampPool) return;
-    const cx = this.camera.position.x;
-    const near = env.lamps.slice().sort((a, b) => Math.abs(a.pos.x - cx) - Math.abs(b.pos.x - cx));
+    const cp = this.camera.position, cx = cp.x;
+    let near;
+    if (env.arena) {
+      this.camera.getWorldDirection(_v2);
+      const score = (L) => { _v.subVectors(L.pos, cp); const dd = _v.length(); return dd - 0.45 * _v.dot(_v2); };
+      near = env.lamps.slice().sort((a, b) => score(a) - score(b));
+    } else near = env.lamps.slice().sort((a, b) => Math.abs(a.pos.x - cx) - Math.abs(b.pos.x - cx));
     env.lampPool.forEach((l, i) => {
       const L = near[i];
       if (!L) { l.intensity = 0; return; }
@@ -366,17 +410,21 @@ class Game {
   placePickups() {
     const n = 3 + Math.min(4, Math.floor(this.wave / 2)) + Math.floor(Math.random() * 2);
     for (let i = 0; i < n; i++) {
-      const s = this.env.randomSpot(4);
-      const w = WEAPONS[pickupLoadout(this.wave)];
+      const s = this.env.arena ? this.env.randomSpot(4, 60, this.player.root) : this.env.randomSpot(4);
+      let key = pickupLoadout(this.wave);
+      // arena: firearms only, for now
+      for (let t = 0; this.env.arena && WEAPONS[key].kind !== 'bullet' && t < 30; t++) key = pickupLoadout(this.wave);
+      if (this.env.arena && WEAPONS[key].kind !== 'bullet') key = 'smg';
+      const w = WEAPONS[key];
       const mesh = makeWeaponMesh(w); this.scene.add(mesh);
-      const pr = new Prop(this, w, mesh, new THREE.Vector3(s.x - w.len / 2, s.y + 0.08, rand(-0.3, 0.3)), new THREE.Vector3(1, 0, 0));
+      const pr = new Prop(this, w, mesh, new THREE.Vector3(s.x - w.len / 2, s.y + 0.08, s.z ?? rand(-0.3, 0.3)), new THREE.Vector3(1, 0, 0));
       // map pickups hover and turn like medkits until something knocks them out of the air
       pr.float = { x: s.x, y: s.y, z: pr.a.p.z, t: Math.random() * 6 };
       this.addProp(pr);
     }
     // and a medkit or two
     const m = 1 + (this.wave >= 3 ? 1 : 0) + (Math.random() < 0.4 ? 1 : 0);
-    for (let i = 0; i < m; i++) { const s = this.env.randomSpot(6); this.addMedkit(s.x, s.y, rand(-0.3, 0.3)); }
+    for (let i = 0; i < m; i++) { const s = this.env.arena ? this.env.randomSpot(6, 60, this.player.root) : this.env.randomSpot(6); this.addMedkit(s.x, s.y, s.z ?? rand(-0.3, 0.3)); }
   }
 
   // ---- medkits: walk over one to heal (only picked up when you're hurt)
@@ -407,7 +455,7 @@ class Game {
       m.mesh.position.y = m.y + 0.16 + Math.sin(m.t * 2.6) * 0.04;
       m.mesh.rotation.y = Math.sin(m.t * 0.9) * 0.5;
       if (!pl || !pl.alive || !pl.standing || (pl.hp >= pl.hpMax && !pl.wounds.some(w => w.rate > 0))) continue;
-      if (Math.abs(pl.root.x - m.x) < 0.5 && Math.abs(pl.rootY - m.y) < 1.0) {
+      if (Math.abs(pl.root.x - m.x) < 0.5 && Math.abs(pl.rootY - m.y) < 1.0 && (!this.env.arena || Math.abs(pl.root.z - m.z) < 0.6)) {
         const before = pl.hp;
         pl.heal(pl.hpMax * MEDKIT_HEAL); pl.healWounds();
         this.msg(`MEDKIT +${Math.round((pl.hp - before) / pl.hpMax * 100)}%`);
@@ -423,6 +471,10 @@ class Game {
     this.wave++;
     this.logEvent(`wave ${this.wave}`);
     const pl = this.player;
+    if (this.env.arena) {   // the arena stays: the next wave pours in through the doors
+      this.queueWave(this.wave); this.placePickups(); this.announce(`WAVE ${this.wave}`);
+      return;
+    }
     for (const c of [...this.characters]) if (c !== pl) c.dispose();
     this.characters = [pl]; this.brains = [];
     for (const l of this.loose) this.scene.remove(l.obj);
@@ -549,8 +601,9 @@ class Game {
   }
 
   spawn(kind, wpnOverride, at) {
-    // enemies come through the doors at either end, more often the far one
     const pl = this.player;
+    if (this.env.arena) return this.spawnArena(kind, wpnOverride, at);
+    // enemies come through the doors at either end, more often the far one
     const [a, b] = this.env.spawns;
     const far = Math.abs(a.x - pl.root.x) > Math.abs(b.x - pl.root.x) ? a : b, near = far === a ? b : a;
     const best = Math.random() < 0.7 ? far : near;
@@ -625,19 +678,41 @@ class Game {
     return _v.z < 1 && Math.abs(_v.x) < 1 - margin && Math.abs(_v.y) < 1 - margin;
   }
 
+  // arena: in through a door you're not standing next to (or onto a given spot), facing you
+  spawnArena(kind, wpnOverride, at) {
+    const pl = this.player;
+    let p = at;
+    if (!p) {
+      const doors = this.env.spawns.filter(s => Math.hypot(s.x - pl.root.x, s.z - pl.root.z) > 9);
+      const d = (doors.length ? doors : this.env.spawns)[Math.floor(Math.random() * (doors.length || this.env.spawns.length))];
+      p = { x: d.x + rand(-0.3, 0.3), y: 0, z: d.z + rand(-0.3, 0.3) };
+    }
+    const wpn = wpnOverride || WEAPONS[enemyLoadout(kind, this.wave)];
+    const c = new Character(this, kind, p.x, p.z, Math.atan2(pl.root.x - p.x, pl.root.z - p.z), wpn);
+    if (p.y > 0) c.teleport(p.x, p.y, p.z);
+    c.speed = 2.3;
+    c.physical = false;   // the balance walker only knows side-on; in the round they walk kinematically
+    c.laneZ = p.z;
+    this.characters.push(c);
+    this.brains.push(new ArenaBrain(c, this));
+  }
+
   fireWeapon(c) {
-    if (!c.isPlayer && !this.onScreen(c)) return;
+    // side-on, enemies hold fire until you can see them; in the arena, until they're in range
+    if (!c.isPlayer && (this.env.arena ? c.root.distanceTo(this.player.root) > 34 : !this.onScreen(c))) return;
     const w = c.weapon;
     if (!w || w.melee) return;
     this.onCombat();
     c.cooldown = w.cd * (c.isPlayer ? 1 : (w.auto ? 1.25 : 1.6));
     const pos = _v.set(0, 0, 0), dir = _dir.set(0, 0, 1);
     c.muzzle(pos, dir);
-    if (c.isPlayer) {
-      const want = _v2.subVectors(c.aimPoint, pos); want.z = 0;
+    const arena = this.env.arena;
+    if (c.isPlayer && !this.fp) {
+      const want = _v2.subVectors(c.aimPoint, pos); if (!arena) want.z = 0;
       if (want.lengthSq() > 0.04) { want.normalize(); if (want.dot(dir) > 0.6) dir.copy(want); }
     }
-    dir.z = 0; dir.normalize(); // the screen plane, always
+    if (!arena) dir.z = 0;   // side-on: the screen plane, always
+    dir.normalize();
     let k = 1.8;
     const steady = 1 - 0.45 * (c.focus || 0);
     switch (w.kind) {
@@ -666,8 +741,18 @@ class Game {
     // recoil kicks the arm and rocks the body a little
     // (the player's is big and punchy: the gun snaps up and back, the shoulders take it, the camera jolts)
     k *= steady * (c.isPlayer ? 2.1 : 1);
-    c.particles[P.RHA].addVel(-dir.x * k, -dir.y * k + 1.5 * k, 0);
-    c.particles[P.REL].addVel(-dir.x * k * 0.5, 0.5 * k, 0);
+    const kz = arena ? -dir.z : 0;
+    if (c.isPlayer && this.fp) {
+      // first person: the muzzle climbs (the sights ride up and settle) and the view jolts a little
+      this.look.aimPitch += 0.011 * k * (0.6 + 0.4 * Math.random());
+      this.look.aimYaw += (Math.random() - 0.5) * 0.008 * k;
+      this.camPunchV.y += 0.5 * k; this.camPunchV.x += (Math.random() - 0.5) * 0.3 * k;
+      c.particles[P.RHA].addVel(-dir.x * k * 0.35, 0.5 * k, kz * k * 0.35);
+      this.shake = Math.min(0.5, this.shake + w.shake * 0.6 * steady);
+      return;
+    }
+    c.particles[P.RHA].addVel(-dir.x * k, -dir.y * k + 1.5 * k, kz * k);
+    c.particles[P.REL].addVel(-dir.x * k * 0.5, 0.5 * k, kz * k * 0.5);
     if (c.isPlayer) {
       for (const i of [P.RSH, P.NECK, P.HEAD]) c.particles[i].addVel(-dir.x * k * 0.12, 0.04 * k, 0);
       this.shake = Math.min(0.8, this.shake + w.shake * 1.6 * steady);
@@ -861,6 +946,7 @@ class Game {
 
   // ------------------------------------------------------------ per-frame
   playerInput(dt) {
+    if (this.fp) return this.playerInputFP(dt);
     const pl = this.player;
     if (!pl.alive) { pl.moveIntent.set(0, 0, 0); pl.jetUp = pl.jetDown = false; return; }
     const k = this.keys;
@@ -911,6 +997,77 @@ class Game {
     if (pl.kickTime > 0.14 && !this.kickDone) { this.kickDone = true; this.doKick(); }
   }
 
+  // First person. Mouse turns the gun (aimYaw/aimPitch); the view (yaw/pitch) follows only once the
+  // gun leaves the deadzone. Right click raises the sights: the view swings onto the gun, the lens
+  // narrows and the deadzone closes up.
+  playerInputFP(dt) {
+    const pl = this.player, k = this.keys, L = this.look;
+    const ads = this.ads;
+    if (pl.alive) {
+      const sens = FP_SENS * (1 - 0.4 * ads);
+      L.aimYaw -= this.lookDX * sens; L.aimPitch -= this.lookDY * sens;
+      L.aimPitch = clampN(L.aimPitch, -1.3, 1.3);
+      const dzX = FP_DZ_X * (1 - ads), dzY = FP_DZ_Y * (1 - ads);
+      const ox = wrapA(L.aimYaw - L.yaw), oy = L.aimPitch - L.pitch;
+      if (ox > dzX) L.yaw += ox - dzX; else if (ox < -dzX) L.yaw += ox + dzX;
+      if (oy > dzY) L.pitch += oy - dzY; else if (oy < -dzY) L.pitch += oy + dzY;
+      if (ads > 0.01) { const s = 1 - Math.exp(-dt * 18 * ads); L.yaw += wrapA(L.aimYaw - L.yaw) * s; L.pitch += (L.aimPitch - L.pitch) * s; }
+      L.pitch = clampN(L.pitch, -1.3, 1.3);
+    }
+    this.lookDX = this.lookDY = 0;
+    if (!pl.alive) { pl.moveIntent.set(0, 0, 0); return; }
+    const canAds = this.focusHeld && pl.state === 'active' && pl.hasGun && !pl.weapon.melee;
+    this.ads += ((canAds ? 1 : 0) - this.ads) * Math.min(1, dt * 11);
+    pl.focus = this.ads;
+    // walk where you look
+    const fw = (k.w ? 1 : 0) - (k.s ? 1 : 0), st = (k.d ? 1 : 0) - (k.a ? 1 : 0);
+    const sy = Math.sin(L.yaw), cy = Math.cos(L.yaw);
+    const mv = pl.moveIntent.set(-sy * fw + cy * st, 0, -cy * fw - sy * st);
+    if (mv.lengthSq() > 1) mv.normalize();
+    const crouch = !!(k.control || k.c);
+    pl.crouchWant = crouch; pl.fastFall = false; pl.jetUp = pl.jetDown = false; pl.rappelWant = false; pl.climbWant = false;
+    pl.speed = (crouch ? 1.9 : 4.2) * (1 - 0.45 * this.ads);
+    pl.wantHeading = L.yaw + Math.PI;    // the body faces the view
+    pl.aiming = true;
+    // the eye: over the feet, at standing (or crouched) height, a little forward of the neck
+    const eyeH = 1.62 * pl.sc * (1 - 0.3 * (pl.crouchAmt || 0));
+    const ey = pl.rootY + eyeH;
+    this.fpEyeY = this.fpEyeY == null || Math.abs(this.fpEyeY - ey) > 1.5 ? ey : this.fpEyeY + (ey - this.fpEyeY) * Math.min(1, dt * 16);
+    // looking down, the eye slides forward over the chest (the way RDR2 does it) so you see your
+    // legs and feet rather than the inside of your own shoulders
+    const fwdOff = 0.1 + 0.15 * Math.max(0, -L.pitch);
+    this.fpEye.set(pl.root.x - sy * fwdOff, this.fpEyeY - 0.08 * Math.max(0, -L.pitch), pl.root.z - cy * fwdOff);
+    // where the gun points, and what's under it
+    const ay = L.aimYaw, ap = L.aimPitch;
+    const d = _ad.set(-Math.sin(ay) * Math.cos(ap), Math.sin(ap), -Math.cos(ay) * Math.cos(ap));
+    const r = _ar.set(Math.cos(ay), 0, -Math.sin(ay)), u = _au.crossVectors(r, d);
+    let t = 60;
+    const eh = this.env.raycast(this.fpEye, d, t); if (eh) t = eh.t;
+    for (const c of this.characters) { if (c === pl) continue; const h = c.raycast(this.fpEye, d, t); if (h && h.t < t) t = h.t; }
+    pl.aimPoint.copy(this.fpEye).addScaledVector(d, Math.max(1.5, t));
+    // the view model: the gun hand at the hip of the view, or up on the sights
+    const hand = pl.fpHand || (pl.fpHand = new THREE.Vector3());
+    const twoH = pl.weapon?.twoHanded;
+    hand.copy(this.fpEye)
+      .addScaledVector(d, THREE.MathUtils.lerp(twoH ? 0.36 : 0.42, twoH ? 0.34 : 0.5, ads))
+      .addScaledVector(r, THREE.MathUtils.lerp(0.15, 0, ads))
+      .addScaledVector(u, THREE.MathUtils.lerp(-0.17, -0.1, ads));
+    // walking bob
+    const bob = Math.min(1, pl.rootVel.length() / 4) * (pl.airborne ? 0 : 1) * (1 - 0.7 * ads);
+    this.fpBobT = (this.fpBobT || 0) + dt * pl.rootVel.length() * 2.1;
+    hand.addScaledVector(u, Math.abs(Math.sin(this.fpBobT)) * -0.012 * bob).addScaledVector(r, Math.sin(this.fpBobT) * 0.01 * bob);
+    (pl.fpAim || (pl.fpAim = new THREE.Vector3())).copy(d);
+    (pl.fpTip || (pl.fpTip = new THREE.Vector3())).copy(hand).addScaledVector(d, 0.6);
+    // fire
+    const w = pl.weapon;
+    if (this.mouseDown && pl.hasGun && w.spinup && pl.state === 'active') pl.spinHeld = 0.12;
+    if (pl.spin > 0.05 && Math.random() < pl.spin * 0.5) this.audio.play('spin', 0.3 * pl.spin);
+    if (this.mouseDown && document.pointerLockElement && pl.canFire() && pl.state === 'active' && !w.melee && (w.auto || !this.firedThisPress)) {
+      this.fireWeapon(pl);
+      this.firedThisPress = true;
+    }
+  }
+
   // walking into someone, as seen from the camera (a little apart in depth still counts): their upper
   // body is shoved (a capped push, so it's their balance that decides: a nudge, a stagger, a fall),
   // and you slow to lean into it rather than pass through
@@ -945,7 +1102,7 @@ class Game {
       for (let i = 0; i < chars.length; i++) for (let j = i + 1; j < chars.length; j++) {
         const a = chars[i], b = chars[j];
         if (a.pelvis.distanceToSquared(b.pelvis) > 9 && !a.severed.size && !b.severed.size) continue;
-        if ((a === this.player || b === this.player) && a.standing && b.standing) this.shove(a === this.player ? a : b, a === this.player ? b : a);
+        if (!this.env.arena && (a === this.player || b === this.player) && a.standing && b.standing) this.shove(a === this.player ? a : b, a === this.player ? b : a);
         else collideBodies(a.particles, b.particles);
       }
       // dragging
@@ -1047,6 +1204,10 @@ class Game {
       this.spawnTimer -= dt;
       const alive = this.characters.filter(c => !c.isPlayer && c.alive && c.conscious).length;
       if (this.spawnTimer <= 0 && alive < 18) { this.spawn(this.spawnQueue.shift()); this.spawnTimer = rand(0.4, 0.9); }
+    } else if (pl.alive && this.threats() === 0 && this.env.arena) {
+      this.waveClearT += real;
+      if (this.waveClearT > 1 && !this.clearSaid) { this.clearSaid = true; this.announce('CLEAR'); }
+      if (this.waveClearT > 4.5) { this.waveClearT = 0; this.clearSaid = false; this.nextMap(); }
     } else if (pl.alive && this.threats() === 0) {
       this.waveClearT += dt;
       if (this.waveClearT > 2.2 && !this.fading) { this.fading = 1; this.announce('CLEAR'); }
@@ -1100,6 +1261,7 @@ class Game {
       }
     }
     this.placeLamps();
+    if (this.fp) { this.renderFP(real); return; }
     // camera: side-on, follows the player and leads toward the cursor
     const focus = (this.camFollow || pl).pelvis;   // camFollow: a debug hook to watch someone else
     const foc = pl.focus || 0;
@@ -1142,6 +1304,62 @@ class Game {
       d.style.display = ingame && this.view.reticle && pl.alive ? 'block' : 'none';
       d.style.left = `${this.mousePx.x}px`; d.style.top = `${this.mousePx.y}px`;
     }
+    this.draw();
+    this.hud(real);
+    this.smoothPose(false);
+  }
+
+  // first-person camera, the crosshair where the barrel really points, and a death cam
+  renderFP(real) {
+    const pl = this.player, L = this.look, cam = this.camera;
+    for (let n = Math.min(8, Math.ceil(real / 0.008)), i = 0, h = real / Math.max(1, n); i < n; i++) {
+      this.camPunchV.addScaledVector(this.camPunch, -420 * h).multiplyScalar(Math.max(0, 1 - 24 * h));
+      this.camPunch.addScaledVector(this.camPunchV, h);
+    }
+    if (!Number.isFinite(this.camPunch.x + this.camPunch.y + this.camPunchV.x + this.camPunchV.y)) { this.camPunch.set(0, 0, 0); this.camPunchV.set(0, 0, 0); }
+    const fov = THREE.MathUtils.lerp(FP_FOV, FP_FOV_ADS, this.ads);
+    if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
+    const d = $('dot');
+    if (pl.alive) {
+      this.thirdPerson = false;
+      cam.position.copy(this.fpEye);
+      const sk = this.view.shake ? 1 : 0;
+      const shake = this.shake * sk;
+      cam.rotation.set(L.pitch + this.camPunch.y * 0.04 * sk + (Math.random() - 0.5) * shake * 0.03, L.yaw + this.camPunch.x * 0.04 * sk + (Math.random() - 0.5) * shake * 0.03, 0, 'YXZ');
+      this.shake = Math.max(0, this.shake - real * 2.5);
+      // crosshair: where a round would go from the muzzle as the gun actually lies
+      const ingame = this.running && !this.paused && !this.over;
+      document.body.classList.toggle('ingame', ingame);
+      let show = false;
+      if (ingame && this.view.reticle && pl.hasGun && !pl.weapon.melee && pl.state === 'active') {
+        const m = pl.muzzle(_v, _dir);
+        let t = 60;
+        const eh = this.env.raycast(m, _dir, t); if (eh) t = eh.t;
+        for (const c of this.characters) { if (c === pl) continue; const h = c.raycast(m, _dir, t); if (h && h.t < t) t = h.t; }
+        _v2.copy(m).addScaledVector(_dir, t);
+        cam.updateMatrixWorld();
+        _v2.project(cam);
+        if (_v2.z < 1) {
+          show = true;
+          d.style.left = `${(_v2.x + 1) / 2 * window.innerWidth}px`; d.style.top = `${(1 - _v2.y) / 2 * window.innerHeight}px`;
+          d.style.opacity = String(1 - 0.75 * this.ads);
+        }
+      }
+      d.style.display = show ? 'block' : 'none';
+    } else {
+      // dead: the camera pulls out of the body and circles it
+      this.thirdPerson = true;
+      this.deathCamT = (this.deathCamT || 0) + real;
+      const c = pl.pelvis, a = L.yaw + this.deathCamT * 0.25, rr = Math.min(3.2, 0.6 + this.deathCamT * 2);
+      _v.set(c.x + Math.sin(a) * rr, Math.min(this.env.height - 0.5, c.y + 0.6 + this.deathCamT * 0.5), c.z + Math.cos(a) * rr);
+      this.env.collideCircle(_v, 0.2, 0, 3);
+      cam.position.lerp(_v, Math.min(1, real * 4));
+      cam.lookAt(c);
+      d.style.display = 'none';
+      document.body.classList.toggle('ingame', false);
+    }
+    if (pl.alive) this.deathCamT = 0;
+    this.laser.visible = false; this.aimDot.visible = false;
     this.draw();
     this.hud(real);
     this.smoothPose(false);

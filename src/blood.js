@@ -75,24 +75,25 @@ export class BloodSystem {
     this.hx = hx; this.hz = hz;
 
     // ---- floor layer ----
-    const cols = Math.ceil(hx * 2 / 8);
-    this.floor = new PaintLayer(hx * 2, hz * 2, 50, cols, 1);
+    // (a deep arena floor is tiled both ways; the side-on lane is one row)
+    const cols = Math.ceil(hx * 2 / 8), rows = Math.max(1, Math.ceil(hz * 2 / 8));
+    this.floor = new PaintLayer(hx * 2, hz * 2, 50, cols, rows);
     for (const t of this.floor.tiles) {
       // the last canvas tile may be a few px larger than its share: size the plane to match the canvas
       const wM = this.floor.tileW / 50, hM = this.floor.tileH / 50;
       const m = new THREE.Mesh(new THREE.PlaneGeometry(wM, hM), bloodMat(t.tex));
       t.mesh = m; m.visible = false;
       m.rotation.x = -Math.PI / 2;
-      m.position.set(-hx + t.i * wM + wM / 2, 0.004, -hz + hM / 2);
+      m.position.set(-hx + t.i * wM + wM / 2, 0.004, -hz + t.j * hM + hM / 2);
       m.receiveShadow = true;
       m.renderOrder = 1;
       this.group.add(m);
     }
-    // ---- wall layers: 0 = back wall (z=-hz), 2 = left end (x=-hx), 3 = right end (x=+hx). 1 (front) is open.
+    // ---- wall layers: 0 = back wall (z=-hz), 1 = front (z=+hz: only an arena has one), 2 = left end (x=-hx), 3 = right end (x=+hx)
     this.walls = [];
     const wallDefs = [
       { w: 0, len: hx * 2, place: (m, wM, hM, t) => { m.position.set(-hx + t.i * wM + wM / 2, env.height - hM / 2, -hz + 0.004); } },
-      null,
+      env.arena ? { w: 1, len: hx * 2, place: (m, wM, hM, t) => { m.position.set(hx - t.i * wM - wM / 2, env.height - hM / 2, hz - 0.004); m.rotation.y = Math.PI; } } : null,
       { w: 2, len: hz * 2, place: (m, wM, hM) => { m.position.set(-hx + 0.004, env.height - hM / 2, hz - wM / 2); m.rotation.y = Math.PI / 2; } },
       { w: 3, len: hz * 2, place: (m, wM, hM) => { m.position.set(hx - 0.004, env.height - hM / 2, -hz + wM / 2); m.rotation.y = -Math.PI / 2; } },
     ];
@@ -200,7 +201,7 @@ export class BloodSystem {
   wetAt(x, z) { const c = this.cell(x, z); return c >= 0 ? this.wet[c] : 0; }
   takeWet(x, z, amt) { const c = this.cell(x, z); if (c >= 0) this.wet[c] = Math.max(0, this.wet[c] - amt); }
   wallUV(w, x, y, z) {
-    const u = w === 0 ? x + this.hx : w === 2 ? this.hz - z : z + this.hz;
+    const u = w === 0 ? x + this.hx : w === 1 ? this.hx - x : w === 2 ? this.hz - z : z + this.hz;
     return [u, this.env.height - y];
   }
 
