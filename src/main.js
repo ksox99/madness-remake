@@ -155,7 +155,8 @@ class Game {
     $('pfull').addEventListener('click', () => this.toggleFullscreen());
     $('plog').addEventListener('click', () => this.saveLog());
     this.logT0 = performance.now(); this.perfLog = [];
-    window.addEventListener('error', (e) => this.logEvent(`ERROR ${e.message} @ ${(e.filename || '').split('/').pop()}:${e.lineno}`));
+    const where = (st) => (st || '').split('\n').slice(1, 7).map(l => l.trim().replace(/\(?(app|https?):\/\/[^/]+\//, '(')).join(' < ');
+    window.addEventListener('error', (e) => this.logEvent(`ERROR ${e.message} @ ${(e.filename || '').split('/').pop()}:${e.lineno}  ${where(e.error?.stack)}`));
     window.addEventListener('unhandledrejection', (e) => this.logEvent(`ERROR (promise) ${e.reason?.message || e.reason}`));
     $('viewfull').addEventListener('click', () => this.toggleFullscreen());
     $('ptitle').addEventListener('click', () => this.quitToTitle());
