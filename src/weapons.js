@@ -340,7 +340,13 @@ export class Gunfire {
         const falloff = wpn.pellets > 1 ? Math.max(0.35, 1.25 - dist / 14) : 1;
         const res = best.char.applyHit(best, d, wpn, dmgScale * falloff);
         game.onHit?.(shooter, best.char, best, res);
-        game.audio.play('impact', 0.5, best.point);
+        // the round going in: a wet slap, plus a crunch for a skull (shotgun pellets share one sound)
+        if (!(wpn.pellets > 1) || !best.char._pelletSnd || performance.now() - best.char._pelletSnd > 40) {
+          best.char._pelletSnd = performance.now();
+          const hv = Math.min(1.1, 0.55 + wpn.dmg * dmgScale / 80) * (shooter.isPlayer || best.char.isPlayer ? 1 : 0.7);
+          game.audio.play('flesh', hv, best.point);
+          if (best.bone.region === 'head') game.audio.play('bone', hv * 0.9, best.point);
+        }
         if (pen > 0) { pen--; dmgScale *= 0.6; ignore.add(best.char); remaining -= best.t; o = best.point.clone().addScaledVector(d, 0.05); continue; }
         return best;
       }

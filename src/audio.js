@@ -5,9 +5,18 @@ export class Audio {
     if (this.ctx) return;
     try {
       this.ctx = new (window.AudioContext || window.webkitAudioContext)();
-      this.master = this.ctx.createGain(); this.master.gain.value = 0.55; this.master.connect(this.ctx.destination);
-      // room reverb bus, shared by sound effects and music: convolver -> darkening lowpass -> out
       const c = this.ctx;
+      // sound effects: master -> drive (soft-clipping saturation, the crunch) -> a fast, hard
+      // compressor (the punch: everything slams up loud and the transient pokes through) -> out
+      this.master = c.createGain(); this.master.gain.value = 1.0;
+      this.drive = c.createWaveShaper(); this.drive.curve = this.satCurve(2.2); this.drive.oversample = '2x';
+      this.comp = c.createDynamicsCompressor();
+      this.comp.threshold.value = -16; this.comp.knee.value = 6; this.comp.ratio.value = 6; this.comp.attack.value = 0.003; this.comp.release.value = 0.12;
+      this.post = c.createGain(); this.post.gain.value = 1.15;
+      this.master.connect(this.drive); this.drive.connect(this.comp); this.comp.connect(this.post); this.post.connect(c.destination);
+      // a harder-driven distortion send for gore and bone
+      this.grit = c.createWaveShaper(); this.grit.curve = this.satCurve(9); this.grit.connect(this.master);
+      // room reverb bus, shared by sound effects and music: convolver -> darkening lowpass -> out
       this.verb = c.createConvolver();
       this.verbLP = c.createBiquadFilter(); this.verbLP.type = 'lowpass'; this.verbLP.frequency.value = 6500;
       this.verbOut = c.createGain(); this.verbOut.gain.value = 1;
@@ -24,6 +33,11 @@ export class Audio {
     } catch { this.ctx = null; }
   }
   setRate(r) { this.rate = r; }
+  satCurve(k) {
+    const n = 2048, c = new Float32Array(n), norm = Math.tanh(k);
+    for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(k * x) / norm; }
+    return c;
+  }
   // A new room: synthesize an impulse response sized to it. Bigger, taller halls ring longer and wetter.
   setRoom({ hx, height }) {
     this.roomSize = { hx, height };
@@ -66,53 +80,93 @@ export class Audio {
     const d = Math.hypot(pos.x - this.listener.x, pos.z - this.listener.z);
     return 1 / (1 + d * 0.08);
   }
-  burst(t0, dur, freq, q, gain, type = 'lowpass') {
+  burst(t0, dur, freq, q, gain, type = 'lowpass', out = this.master, f1) {
     const c = this.ctx, src = c.createBufferSource();
     src.buffer = this.noise; src.playbackRate.value = this.rate || 1;
-    const f = c.createBiquadFilter(); f.type = type; f.frequency.value = freq; f.Q.value = q;
+    const f = c.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t0); f.Q.value = q;
+    if (f1) f.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
     const g = c.createGain();
     g.gain.setValueAtTime(gain, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-    src.connect(f); f.connect(g); g.connect(this.master);
+    src.connect(f); f.connect(g); g.connect(out);
     src.start(t0, Math.random() * 0.5); src.stop(t0 + dur + 0.05);
   }
-  tone(t0, dur, f0, f1, gain, type = 'sine') {
+  tone(t0, dur, f0, f1, gain, type = 'sine', out = this.master) {
     const c = this.ctx, o = c.createOscillator(), g = c.createGain();
     o.type = type; o.frequency.setValueAtTime(f0, t0); o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t0 + dur);
     g.gain.setValueAtTime(gain, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-    o.connect(g); g.connect(this.master); o.start(t0); o.stop(t0 + dur + 0.05);
+    o.connect(g); g.connect(out); o.start(t0); o.stop(t0 + dur + 0.05);
+  }
+  // the very front of a sound: a few milliseconds of broadband snap
+  crack(t0, gain, freq = 3000) { this.burst(t0, 0.012, freq, 0.5, gain, 'highpass'); this.burst(t0, 0.02, freq * 0.5, 0.7, gain * 0.7, 'bandpass'); }
+  // kick-drum body: a sine whose pitch falls fast, felt more than heard
+  thump(t0, dur, f0, f1, gain) { this.tone(t0, dur, f0, f1, gain); this.tone(t0, dur * 0.4, f0 * 2, f1 * 2, gain * 0.35, 'triangle'); }
+  // crunch: a rattle of tiny gritty bandpassed clicks (bone, gravel, gristle)
+  crunch(t0, dur, freq, gain, n = 9) {
+    for (let i = 0; i < n; i++) {
+      const t = t0 + Math.pow(Math.random(), 1.6) * dur;
+      this.burst(t, 0.008 + Math.random() * 0.02, freq * (0.6 + Math.random() * 0.9), 2.5, gain * (0.5 + Math.random() * 0.6), 'bandpass', this.grit);
+    }
+  }
+  // wet: a squelch whose filter wobbles open and shut
+  squelch(t0, dur, freq, gain) {
+    const c = this.ctx, src = c.createBufferSource();
+    src.buffer = this.noise; src.playbackRate.value = this.rate || 1;
+    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 4;
+    f.frequency.setValueAtTime(freq * 1.8, t0);
+    for (let i = 1; i <= 5; i++) f.frequency.linearRampToValueAtTime(freq * (0.5 + Math.random() * 1.2), t0 + dur * i / 5);
+    const g = c.createGain(); g.gain.setValueAtTime(gain, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    src.connect(f); f.connect(g); g.connect(this.grit);
+    src.start(t0, Math.random() * 0.5); src.stop(t0 + dur + 0.05);
+  }
+  // a gunshot: snap, a deep shove of air, a ragged distorted blast and the room's tail
+  shot(t, k, { snap = 1, body = 1, lo = 120, bright = 2600, len = 0.18, tail = 0.45 }) {
+    this.crack(t, 1.4 * snap * k, bright * 1.3);
+    this.thump(t, 0.09 + len * 0.3, lo, lo * 0.3, 1.3 * body * k);
+    this.burst(t, len, bright, 0.6, 1.1 * body * k, 'lowpass', this.grit, bright * 0.25);
+    this.burst(t + 0.005, len * 2.2, 900, 0.5, tail * k, 'lowpass', this.master, 200);
   }
   play(name, v = 1, pos) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime, k = v * this.vol(pos);
     if (k < 0.02) return;
     switch (name) {
-      case 'pistol': this.burst(t, 0.18, 2500, 0.7, 0.9 * k); this.tone(t, 0.12, 160, 50, 0.6 * k); break;
-      case 'shotgun': this.burst(t, 0.4, 1600, 0.5, 1.2 * k); this.tone(t, 0.25, 110, 35, 0.9 * k); break;
-      case 'rifle': this.burst(t, 0.14, 3200, 0.8, 0.8 * k); this.tone(t, 0.09, 200, 60, 0.5 * k); break;
-      case 'smg': this.burst(t, 0.1, 2800, 0.8, 0.6 * k); break;
-      case 'swing': this.burst(t, 0.22, 900, 2, 0.4 * k, 'bandpass'); break;
-      case 'slash': this.burst(t, 0.16, 1800, 1.2, 0.6 * k, 'bandpass'); this.burst(t + 0.02, 0.25, 380, 2.5, 0.7 * k, 'bandpass'); break;
-      case 'stab': this.burst(t, 0.12, 300, 3, 0.9 * k, 'bandpass'); this.tone(t, 0.1, 140, 70, 0.4 * k); break;
-      case 'thud': this.tone(t, 0.18, 90, 40, 0.9 * k); this.burst(t, 0.12, 500, 1, 0.5 * k); break;
-      case 'impact': this.burst(t, 0.09, 700, 1.5, 0.6 * k, 'bandpass'); this.tone(t, 0.07, 120, 60, 0.3 * k); break;
-      case 'splat': this.burst(t, 0.2, 450, 3, 0.5 * k, 'bandpass'); break;
+      case 'pistol': this.shot(t, k, { lo: 140, bright: 2800, len: 0.16 }); break;
+      case 'shotgun': this.shot(t, k, { snap: 1.2, body: 1.4, lo: 95, bright: 1900, len: 0.32, tail: 0.8 }); this.crunch(t + 0.01, 0.06, 2500, 0.3 * k, 6); break;
+      case 'rifle': this.shot(t, k, { snap: 1.2, lo: 160, bright: 3400, len: 0.13 }); break;
+      case 'smg': this.shot(t, k, { snap: 0.9, body: 0.8, lo: 170, bright: 3000, len: 0.09, tail: 0.3 }); break;
+      case 'swing': this.burst(t, 0.22, 700, 2, 0.45 * k, 'bandpass', this.master, 1600); break;
+      case 'slash': this.crack(t, 0.5 * k, 5000); this.burst(t, 0.16, 2400, 1.2, 0.6 * k, 'bandpass', this.master, 900); this.squelch(t + 0.02, 0.22, 500, 0.9 * k); break;
+      case 'stab': this.thump(t, 0.1, 130, 60, 0.8 * k); this.squelch(t, 0.18, 350, 1.2 * k); this.crunch(t, 0.05, 1600, 0.35 * k, 4); break;
+      case 'thud': this.thump(t, 0.18, 95, 38, 1.1 * k); this.burst(t, 0.1, 600, 1, 0.5 * k); break;
+      case 'impact': this.crack(t, 0.5 * k, 2200); this.thump(t, 0.1, 130, 55, 0.9 * k); this.burst(t, 0.09, 700, 1.5, 0.6 * k, 'bandpass'); break;
+      case 'splat': this.squelch(t, 0.28, 420, 1.2 * k); this.thump(t, 0.1, 90, 45, 0.5 * k); break;
+      // a round going into a body: a wet slap with a meaty thump under it
+      case 'flesh': this.crack(t, 0.35 * k, 1800); this.thump(t, 0.09, 110, 50, 0.8 * k); this.squelch(t, 0.13, 600, 0.9 * k); break;
+      // blunt blow: a hard smack, a body-shaking thump and some crunch
+      case 'smack': this.crack(t, 0.9 * k, 2400); this.thump(t, 0.16, 120, 40, 1.4 * k); this.crunch(t + 0.005, 0.07, 1300, 0.6 * k, 7); break;
+      // skull and bone: a dense crunch
+      case 'bone': this.crack(t, 0.7 * k, 3200); this.crunch(t, 0.12, 1700, 0.9 * k, 14); this.thump(t, 0.12, 90, 40, 0.8 * k); break;
+      // a limb or head coming off
+      case 'gib': this.crunch(t, 0.18, 1200, 1.0 * k, 16); this.squelch(t, 0.45, 380, 1.4 * k); this.thump(t, 0.2, 80, 30, 1.1 * k); break;
+      // arterial spurt
+      case 'squirt': this.squelch(t, 0.12 + Math.random() * 0.08, 900 + Math.random() * 500, 0.2 * k); break;
       case 'ric': this.tone(t, 0.12, 2400 + Math.random() * 1500, 900, 0.07 * k, 'triangle'); this.burst(t, 0.05, 4000, 1, 0.2 * k, 'highpass'); break;
       case 'heart': this.tone(t, 0.12, 55, 40, 0.9 * k); this.tone(t + 0.16, 0.1, 50, 38, 0.6 * k); break;
       case 'switch': this.tone(t, 0.05, 900, 600, 0.15 * k, 'square'); break;
-      case 'silenced': this.burst(t, 0.07, 1400, 1.5, 0.35 * k, 'bandpass'); this.tone(t, 0.04, 300, 120, 0.12 * k); break;
-      case 'magnum': this.burst(t, 0.3, 2000, 0.6, 1.2 * k); this.tone(t, 0.2, 120, 35, 0.9 * k); break;
-      case 'heavy': this.burst(t, 0.18, 2200, 0.7, 0.95 * k); this.tone(t, 0.12, 140, 45, 0.6 * k); break;
-      case 'minigun': this.burst(t, 0.06, 2600, 0.9, 0.55 * k); this.tone(t, 0.04, 170, 80, 0.3 * k); break;
+      case 'silenced': this.crack(t, 0.25 * k, 2500); this.burst(t, 0.07, 1400, 1.5, 0.4 * k, 'bandpass'); this.thump(t, 0.05, 220, 100, 0.25 * k); break;
+      case 'magnum': this.shot(t, k, { snap: 1.4, body: 1.5, lo: 100, bright: 2200, len: 0.28, tail: 0.8 }); break;
+      case 'heavy': this.shot(t, k, { snap: 1.1, body: 1.15, lo: 125, bright: 2400, len: 0.18, tail: 0.55 }); break;
+      case 'minigun': this.shot(t, k, { snap: 0.8, body: 0.7, lo: 160, bright: 2800, len: 0.06, tail: 0.25 }); break;
       case 'spin': this.tone(t, 0.06, 220 + Math.random() * 40, 200, 0.05 * k, 'sawtooth'); break;
-      case 'rail': this.tone(t, 0.5, 2400, 180, 0.4 * k, 'sawtooth'); this.burst(t, 0.35, 5000, 0.8, 0.8 * k, 'highpass'); this.tone(t, 0.3, 90, 30, 0.8 * k); break;
-      case 'rocket': this.burst(t, 0.6, 900, 0.6, 1.0 * k); this.tone(t, 0.4, 160, 60, 0.4 * k); break;
-      case 'gl': this.tone(t, 0.12, 180, 70, 0.9 * k); this.burst(t, 0.1, 700, 1, 0.5 * k); break;
+      case 'rail': this.crack(t, 1.2 * k, 6000); this.tone(t, 0.5, 2400, 180, 0.4 * k, 'sawtooth'); this.burst(t, 0.35, 5000, 0.8, 0.8 * k, 'highpass'); this.thump(t, 0.3, 90, 30, 1.2 * k); break;
+      case 'rocket': this.crack(t, 0.6 * k, 2000); this.burst(t, 0.6, 900, 0.6, 1.0 * k, 'lowpass', this.grit, 300); this.thump(t, 0.3, 120, 45, 0.9 * k); break;
+      case 'gl': this.crack(t, 0.5 * k, 1500); this.thump(t, 0.14, 170, 60, 1.1 * k); this.burst(t, 0.1, 700, 1, 0.5 * k); break;
       case 'flame': this.burst(t, 0.3, 600, 0.4, 0.45 * k); break;
       case 'ignite': this.burst(t, 0.5, 400, 0.5, 0.7 * k); this.burst(t, 0.2, 2500, 1, 0.2 * k, 'highpass'); break;
       case 'jet': this.burst(t, 0.3, 350, 0.5, 0.5 * k); break;
       case 'zap': for (let i = 0; i < 4; i++) this.tone(t + i * 0.03, 0.03, 1800 + Math.random() * 1500, 900, 0.08 * k, 'square'); this.burst(t, 0.12, 6000, 1, 0.25 * k, 'highpass'); break;
       case 'beep': this.tone(t, 0.08, 1850, 1850, 0.22 * k, 'square'); break;
-      case 'explode': this.burst(t, 1.4, 500, 0.4, 1.8 * k); this.burst(t, 0.3, 2500, 0.5, 1.0 * k); this.tone(t, 0.8, 70, 22, 1.4 * k); break;
+      case 'explode': this.crack(t, 1.6 * k, 1500); this.thump(t, 0.9, 75, 20, 2.0 * k); this.burst(t, 1.4, 1400, 0.4, 1.8 * k, 'lowpass', this.grit, 150); this.burst(t, 0.3, 2500, 0.5, 1.0 * k); this.crunch(t + 0.03, 0.5, 1800, 0.5 * k, 18); break;
       case 'shatter':
         this.burst(t, 0.25, 4500, 1.5, 0.9 * k, 'highpass'); this.tone(t, 0.15, 160, 60, 0.5 * k);
         for (let i = 0; i < 7; i++) this.tone(t + 0.02 + Math.random() * 0.25, 0.08, 3000 + Math.random() * 3500, 2500, 0.06 * k, 'triangle');

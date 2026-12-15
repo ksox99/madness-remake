@@ -1559,6 +1559,8 @@ export class Character {
       const per = 0.0012;
       // no wound goes quiet while it's open: at least a droplet every few hundredths of a second
       if (this.alive && (w.spurtT = (w.spurtT ?? 0) - dt) <= 0) { w.spurtT = rand(0.03, 0.07); w.acc = Math.max(w.acc, per * 1.01); }
+      // an artery squirts audibly with each beat
+      if (w.arterial && this.pulse > 0.6 && !w.squirted) { w.squirted = true; this.game.audio.play('squirt', 0.5 + 0.5 * this.pulse, pos); } else if (this.pulse < 0.3) w.squirted = false;
       let guard = 0;
       while (w.acc > per && guard++ < 40) {
         w.acc -= per;
@@ -1601,7 +1603,8 @@ export class Character {
     this.meleeHits.set(v, 0.28);
     const res = v.applyHit({ bone: hit.bone, s: hit.t, point, char: v }, dir, wpn, scale);
     this.game.onHit?.(this, v, { bone: hit.bone, point }, res);
-    this.game.audio.play(wpn.blunt ? 'thud' : 'slash', Math.min(1, scale), point);
+    this.game.audio.play(wpn.blunt ? 'smack' : 'slash', Math.min(1.2, scale), point);
+    if (wpn.blunt && hit.bone.region === 'head' && scale > 0.6) this.game.audio.play('bone', Math.min(1, scale), point);
     if (this.isPlayer) this.game.shake = Math.max(this.game.shake, 0.12 * scale);
     // a blade driven in hard enough stays in
     if (sinks && !res.severed) {
@@ -1798,7 +1801,7 @@ export class Character {
       // dismemberment
       if (wpn.sever > 0 && dmg >= 9) {
         const lim = bone.kind === 'head' || bone.name === 'neck' ? (wpn.melee ? -30 : -45) : -12;
-        if (this.health[region] <= lim && Math.random() < wpn.sever) res.severed = this.severBone(bone, dir);
+        if (this.health[region] <= lim && Math.random() < wpn.sever) { res.severed = this.severBone(bone, dir); if (res.severed) this.game.audio.play('gib', 1, point); }
       }
     }
     if (this.alive && this.standing && !steady) {
@@ -2112,7 +2115,7 @@ export class Prop {
       this.stickInto(c, hit.bone, hit.t);
       this.game.audio.play('stab', 1, point);
     } else {
-      this.game.audio.play('thud', Math.min(1, scale), point);
+      this.game.audio.play('smack', Math.min(1, scale), point);
       if (this.weapon.shatter && spd > SHATTER_SPEED) this.shatter(point, dir);
       // bounce off
       for (const pt of this.parts) { const pv = pt.vel(_v2); pt.o.copy(pt.p).addScaledVector(pv, H * 0.3); }
