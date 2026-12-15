@@ -12,10 +12,16 @@ protocol.registerSchemesAsPrivileged([
 
 const ROOT = path.join(__dirname, '..');
 
-// Linux: run as a native Wayland client where there is one. Under XWayland the page's mouse lock can't
-// pull the (hidden) pointer back to the middle of the window, so it pins against the edge of the screen
-// and the mouse stops turning the view; a native Wayland window gets a real compositor pointer lock.
-if (process.platform === 'linux') app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+// Linux on a Wayland desktop: run through XWayland (X11), not as a native Wayland window. Native
+// Wayland Chromium doesn't hold the pointer for the page's mouse lock on every compositor (it slides to
+// the edge of the screen and the view stops turning that way); the X11 path grabs it and keeps
+// re-centring it. The switch has to be on the command line, so the app restarts itself once with it.
+// (BLEEDOUT_WAYLAND=1 keeps the native window.)
+const OZ = process.argv.find((a) => a.startsWith('--ozone-platform='));
+if (process.platform === 'linux' && !OZ && (process.env.WAYLAND_DISPLAY || process.env.XDG_SESSION_TYPE === 'wayland') && !process.env.BLEEDOUT_WAYLAND) {
+  app.relaunch({ args: [...process.argv.slice(1), '--ozone-platform=x11'] });
+  app.exit(0);
+}
 
 // what the log should say about the display system
 ipcMain.handle('sys:info', () => ({
@@ -23,7 +29,7 @@ ipcMain.handle('sys:info', () => ({
   session: process.env.XDG_SESSION_TYPE || '?',
   desktop: process.env.XDG_CURRENT_DESKTOP || '?',
   wayland: !!process.env.WAYLAND_DISPLAY,
-  ozone: app.commandLine.getSwitchValue('ozone-platform-hint') || app.commandLine.getSwitchValue('ozone-platform') || 'default',
+  ozone: OZ ? OZ.split('=')[1] : (app.commandLine.getSwitchValue('ozone-platform') || 'default'),
 }));
 
 // ---- mouse lock watchdog. While the page holds the pointer lock, watch where the real (hidden) OS
@@ -36,14 +42,20 @@ ipcMain.on('cursor:lock', (e, on) => {
   const wc = e.sender, id = wc.id, win = BrowserWindow.fromWebContents(wc);
   clearInterval(watch.get(id)); watch.delete(id);
   if (!on || !win) return;
-  let last = null, busy = false, lastFix = 0;
+  // a native Wayland window can't see where the pointer is (it reads as the window's corner): no watchdog
+  if (process.platform === 'linux' && (OZ ? OZ.endsWith('=wayland') : !!process.env.WAYLAND_DISPLAY)) return;
+  let last = null, busy = false, lastFix = 0, fixes = [];
   watch.set(id, setInterval(async () => {
     if (busy || wc.isDestroyed() || win.isDestroyed() || !win.isFocused()) return;
     const p = screen.getCursorScreenPoint(), b = win.getContentBounds(), m = 3;
     const moved = !last || last.x !== p.x || last.y !== p.y; last = p;
     const edge = p.x <= b.x + m || p.y <= b.y + m || p.x >= b.x + b.width - 1 - m || p.y >= b.y + b.height - 1 - m;
     if (!edge || !moved || Date.now() - lastFix < 300) return;
-    busy = true; lastFix = Date.now();
+    // a pointer that sits at the edge again straight after being re-centred isn't being held at all:
+    // give up for this lock rather than flick the lock on and off
+    fixes = fixes.filter((t) => Date.now() - t < 3000);
+    if (fixes.length >= 4) { clearInterval(watch.get(id)); watch.delete(id); wc.executeJavaScript('window.game?.logEvent("watchdog gave up: pointer keeps pinning")').catch(() => {}); return; }
+    busy = true; lastFix = Date.now(); fixes.push(lastFix);
     try {
       const freed = await wc.executeJavaScript(`window.__bleedoutUnlock ? window.__bleedoutUnlock(${p.x - b.x}, ${p.y - b.y}) : false`, true);
       if (freed) await wc.executeJavaScript('window.__bleedoutRelock && window.__bleedoutRelock()', true);
