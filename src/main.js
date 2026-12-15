@@ -1072,7 +1072,9 @@ class Game {
       // edge aim: the gun goes where the cursor is in the window; at the edges the view turns
       const px = this.mouse.x, py = this.mouse.y;
       const turn = (v) => { const a = Math.abs(v); return a > EDGE_Z ? Math.sign(v) * Math.min(1, (a - EDGE_Z) / (1 - EDGE_Z)) : 0; };
-      if (this.mouseIn) {
+      // (a cursor that slips out of the window keeps its last place: pushed out past an edge, the
+      // view keeps turning that way until it comes back in)
+      {
         const tk = 1 - 0.55 * ads, tx = turn(px), ty = turn(py);
         L.yaw -= tx * Math.abs(tx) * EDGE_YAW * tk * dt;
         L.pitch += ty * Math.abs(ty) * EDGE_PITCH * tk * dt;
