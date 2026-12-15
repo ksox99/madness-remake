@@ -40,7 +40,7 @@ class Game {
     this.renderer.toneMappingExposure = 1.35;
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 120);
-    this.env = buildLevel(this.scene); this.poolLamps(this.env);
+    this.env = buildLevel(this.scene); this.poolLamps(this.env); this.cheapenLevel(this.env);
     this.blood = new BloodSystem(this.scene, this.env);
     this.audio = new Audio();
     this.music = new Music(this.audio);
@@ -294,6 +294,40 @@ class Game {
   // Every lit pixel is shaded against every light in the scene, so a hall full of real lamps is slow.
   // Only a few lamps are ever on screen: keep LAMP_POOL real lights and move them, each frame, to the
   // lamps nearest the camera. The other fixtures still glow; they just don't light anything.
+  // rough, non-metal surfaces (floor, walls, crates, blocks: most of the screen) have no visible
+  // shine, so they get the plain diffuse material, which costs far less per light per pixel
+  cheapenLevel(env) {
+    const cache = this._lambert || (this._lambert = new Map());
+    env.group.traverse((o) => {
+      const m = o.material;
+      if (!o.isMesh || !m || !m.isMeshStandardMaterial || m.transparent || m.roughness < 0.85 || m.metalness > 0.1) return;
+      let L = cache.get(m);
+      if (!L) {
+        L = new THREE.MeshLambertMaterial({ color: m.color, map: m.map, emissive: m.emissive, emissiveMap: m.emissiveMap, emissiveIntensity: m.emissiveIntensity,
+          side: m.side, flatShading: m.flatShading, vertexColors: m.vertexColors, polygonOffset: m.polygonOffset, polygonOffsetFactor: m.polygonOffsetFactor, polygonOffsetUnits: m.polygonOffsetUnits });
+        cache.set(m, L);
+      }
+      o.material = L;
+    });
+    if (cache.size > 200) cache.clear();
+    this._warmLights = true;
+  }
+  // muzzle-flash and explosion lights cost every pixel even at zero brightness, so they're only
+  // switched on while there's shooting (and stay on for a couple of seconds, so the shaders
+  // aren't switched back and forth); both versions are compiled up front
+  gateLights() {
+    const dyn = this._dynLights || (this._dynLights = [...this.gunfire.flashes.map(f => f.l), ...this.fx.lights.map(L => L.l)]);
+    const now = performance.now();
+    for (const l of dyn) if (l.intensity > 0) { this._dynT = now; break; }
+    const on = now - (this._dynT ?? -1e9) < 2500;
+    if (this._warmLights) {
+      this._warmLights = false;
+      for (const l of dyn) l.visible = !on;
+      try { this.renderer.compile(this.scene, this.camera); } catch {}
+      this._dynOn = undefined;
+    }
+    if (on !== this._dynOn) { this._dynOn = on; for (const l of dyn) l.visible = on; }
+  }
   poolLamps(env) {
     if (env.lampsPooled) return;
     env.lampsPooled = true;
@@ -321,7 +355,7 @@ class Game {
     disposeLevel(this.scene, this.env);
     this.blood.dispose();
     this.env = env;
-    this.poolLamps(env);
+    this.poolLamps(env); this.cheapenLevel(env);
     this.blood = new BloodSystem(this.scene, env);
     this.audio.setRoom(env);
     this.resize();
@@ -1125,6 +1159,7 @@ class Game {
       this.fx.resize(bh);
     }
     r.setViewport(0, 0, bw / pr, bh / pr);
+    this.gateLights();
     r.render(this.scene, this.camera);
     if (q) q.end();
     if (this.perfAcc) { this.perfAcc.draw += performance.now() - t0; this.perfAcc.calls += r.info.render.calls; }

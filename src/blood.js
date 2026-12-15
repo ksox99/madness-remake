@@ -52,14 +52,18 @@ class PaintLayer {
     for (const t of due) {
       if (sent >= budget) break;
       t.tex.needsUpdate = true; t.dirty = false; t.sent = now; sent++;
+      if (t.mesh) t.mesh.visible = true;
     }
     return sent;
   }
-  clear() { for (const t of this.tiles) { t.ctx.setTransform(1, 0, 0, 1, 0, 0); t.ctx.clearRect(0, 0, t.c.width, t.c.height); t.tex.needsUpdate = true; } }
+  clear() { for (const t of this.tiles) { t.ctx.setTransform(1, 0, 0, 1, 0, 0); t.ctx.clearRect(0, 0, t.c.width, t.c.height); t.tex.needsUpdate = true; if (t.mesh) t.mesh.visible = false; } }
 }
 
+// a blood plane covers a whole stretch of floor or wall but is mostly empty: alphaTest throws the
+// empty pixels away before any lighting is worked out (it was ~40% of the GPU's work), and a tile
+// isn't drawn at all until something has been painted on it
 const bloodMat = (tex) => new THREE.MeshStandardMaterial({
-  map: tex, transparent: true, roughness: 0.18, metalness: 0.05, depthWrite: false,
+  map: tex, transparent: true, alphaTest: 0.03, roughness: 0.18, metalness: 0.05, depthWrite: false,
   polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
 });
 
@@ -77,6 +81,7 @@ export class BloodSystem {
       // the last canvas tile may be a few px larger than its share: size the plane to match the canvas
       const wM = this.floor.tileW / 50, hM = this.floor.tileH / 50;
       const m = new THREE.Mesh(new THREE.PlaneGeometry(wM, hM), bloodMat(t.tex));
+      t.mesh = m; m.visible = false;
       m.rotation.x = -Math.PI / 2;
       m.position.set(-hx + t.i * wM + wM / 2, 0.004, -hz + hM / 2);
       m.receiveShadow = true;
@@ -98,6 +103,7 @@ export class BloodSystem {
       for (const t of layer.tiles) {
         const wM = layer.tileW / 50, hM = layer.tileH / 50;
         const m = new THREE.Mesh(new THREE.PlaneGeometry(wM, hM), bloodMat(t.tex));
+        t.mesh = m; m.visible = false;
         m.userData.cols = c;
         def.place(m, wM, hM, t);
         m.receiveShadow = true;
@@ -115,6 +121,7 @@ export class BloodSystem {
       for (const t of layer.tiles) {
         const wM = layer.tileW / 50, hM = layer.tileH / 50;
         const m = new THREE.Mesh(new THREE.PlaneGeometry(wM, hM), bloodMat(t.tex));
+        t.mesh = m; m.visible = false;
         m.rotation.x = -Math.PI / 2;
         m.position.set(b.min.x + t.i * wM + wM / 2, b.max.y + 0.004, b.min.z + hM / 2);
         m.renderOrder = 1;
