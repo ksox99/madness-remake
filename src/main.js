@@ -332,7 +332,7 @@ class Game {
       if (!pl || !pl.alive || !pl.standing || pl.hp >= pl.hpMax) continue;
       if (Math.abs(pl.root.x - m.x) < 0.5 && Math.abs(pl.rootY - m.y) < 1.0) {
         const before = pl.hp;
-        pl.heal(pl.hpMax * MEDKIT_HEAL);
+        pl.heal(pl.hpMax * MEDKIT_HEAL); pl.healWounds();
         this.msg(`MEDKIT +${Math.round((pl.hp - before) / pl.hpMax * 100)}%`);
         this.audio.play('switch', 1, pl.root);
         this.scene.remove(m.mesh); m.used = true;
@@ -881,6 +881,14 @@ class Game {
       console.warn('physics blew up for', c.isPlayer ? 'the player' : 'an NPC', '- recovering');
       if (c === this.player) { const s = this.lastGood || this.env.start; c.rebuild(s.x, s.y ?? 0, 0.15); }
       else { if (this.grab?.char === c) this.grab = null; c.dispose(); this.characters.splice(this.characters.indexOf(c), 1); this.brains = this.brains.filter(b => b.c !== c && b.char !== c && b.body !== c); }
+    }
+    // too many bodies: clear the oldest, off-screen ones first
+    if (steps) {
+      const dead = chars.filter(c => !c.isPlayer && !c.alive && c !== this.grab?.char && c !== this.player?.embed?.victim);
+      if (dead.length > 15) {
+        dead.sort((a, b) => (this.onScreen(a, 0.1) - this.onScreen(b, 0.1)) || (a.diedAt || 0) - (b.diedAt || 0));
+        for (const c of dead.slice(0, dead.length - 15)) { c.dispose(); this.characters.splice(this.characters.indexOf(c), 1); this.brains = this.brains.filter(b => b.c !== c && b.char !== c && b.body !== c); }
+      }
     }
     const pl = this.player;
     if (pl && pl.alive && pl.standing && !pl.airborne) (this.lastGood || (this.lastGood = { x: 0, y: 0 })).x = pl.root.x, this.lastGood.y = pl.rootY;

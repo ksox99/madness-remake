@@ -513,6 +513,13 @@ export class Character {
     if (this.hp <= 0) this.kill(cause);
   }
   heal(amount) { this.hp = Math.min(this.hpMax, this.hp + amount); }
+  // patch everything up: every wound closes and stops bleeding (a stump stays a stump, but sealed)
+  healWounds() {
+    for (const w of this.wounds) if (w.mesh && !w.stump) this.game.scene.remove(w.mesh);
+    for (const w of this.wounds) { w.rate = 0; w.acc = 0; }
+    this.wounds = this.wounds.filter(w => w.stump);
+    for (const pt of this.particles) if (pt.blood) pt.blood = 0;
+  }
 
   ignite(a) {
     if (a <= 0) return;
@@ -588,7 +595,7 @@ export class Character {
 
   kill(cause) {
     if (!this.alive) return;
-    this.alive = false; this.conscious = false; this.cause = cause;
+    this.alive = false; this.conscious = false; this.cause = cause; this.diedAt = performance.now();
     if (this.state !== 'down' && this.state !== 'falling') this.fallDir.copy(this.fallDir);
     this.state = 'dead'; this.stateTime = 0;
     this.twitch = cause === 'head' || cause === 'decapitated' ? 0.4 : 1.6;
@@ -1562,7 +1569,8 @@ export class Character {
       // no wound goes quiet while it's open: at least a droplet every few hundredths of a second
       if (this.alive && (w.spurtT = (w.spurtT ?? 0) - dt) <= 0) { w.spurtT = rand(0.03, 0.07); w.acc = Math.max(w.acc, per * 1.01); }
       // an artery squirts audibly with each beat
-      if (w.arterial && this.pulse > 0.6 && !w.squirted) { w.squirted = true; this.game.audio.play('squirt', 0.5 + 0.5 * this.pulse, pos); } else if (this.pulse < 0.3) w.squirted = false;
+      // (now and then a beat is heard, not every one)
+      if (w.arterial && this.pulse > 0.6 && !w.squirted) { w.squirted = true; if (Math.random() < 0.18) this.game.audio.play('squirt', 0.5 + 0.5 * this.pulse, pos); } else if (this.pulse < 0.3) w.squirted = false;
       let guard = 0;
       while (w.acc > per && guard++ < 40) {
         w.acc -= per;
