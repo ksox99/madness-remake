@@ -1,4 +1,6 @@
 // Tiny procedural sound kit (WebAudio), no asset files needed.
+// Blood's own sounds (sprays, squirts, splats and the wet layer of hits) are switched off for now.
+const BLOOD_SOUNDS = false;
 export class Audio {
   constructor() { this.ctx = null; this.listener = null; }
   init() {
@@ -110,6 +112,7 @@ export class Audio {
   // wet: a squelch, broad-band noise through a low-Q filter that lurches about (a narrow, smoothly
   // swept filter rings like a whistle, so this one is wide and jumps)
   squelch(t0, dur, freq, gain) {
+    if (!BLOOD_SOUNDS) return;
     const c = this.ctx, src = c.createBufferSource();
     src.buffer = this.noise; src.playbackRate.value = this.rate || 1;
     const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.9;
@@ -121,6 +124,7 @@ export class Audio {
   }
   // a spray: a soft-attacked hiss of fine droplets, with a little wet patter on the floor after it
   spray(t0, dur, gain) {
+    if (!BLOOD_SOUNDS) return;
     const c = this.ctx, src = c.createBufferSource();
     src.buffer = this.noise; src.playbackRate.value = this.rate || 1;
     const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800; hp.Q.value = 0.5;
@@ -154,7 +158,7 @@ export class Audio {
       case 'stab': this.thump(t, 0.1, 130, 60, 0.8 * k); this.squelch(t, 0.18, 350, 1.2 * k); this.crunch(t, 0.05, 1600, 0.35 * k, 4); break;
       case 'thud': this.thump(t, 0.18, 95, 38, 1.1 * k); this.burst(t, 0.1, 600, 1, 0.5 * k); break;
       case 'impact': this.crack(t, 0.5 * k, 2200); this.thump(t, 0.1, 130, 55, 0.9 * k); this.burst(t, 0.09, 700, 1.5, 0.6 * k, 'bandpass'); break;
-      case 'splat': this.squelch(t, 0.28, 420, 1.2 * k); this.thump(t, 0.1, 90, 45, 0.5 * k); break;
+      case 'splat': if (!BLOOD_SOUNDS) break; this.squelch(t, 0.28, 420, 1.2 * k); this.thump(t, 0.1, 90, 45, 0.5 * k); break;
       // a round going into a body: a wet slap with a meaty thump under it
       case 'flesh': this.crack(t, 0.35 * k, 1800); this.thump(t, 0.09, 110, 50, 0.8 * k); this.squelch(t, 0.13, 600, 0.9 * k); break;
       // blunt blow: a hard smack, a body-shaking thump and some crunch

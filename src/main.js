@@ -4,6 +4,7 @@ import { H, collideBodies } from './physics.js';
 import { Character, P, Prop } from './body.js';
 import { BloodSystem } from './blood.js';
 import { buildLevel, generateLevel, disposeLevel } from './level.js';
+import { BUILD } from './version.js';
 import { Gunfire, WEAPONS, PLAYER_ARSENAL, ALL_WEAPONS, CATEGORIES, pickupKey, weaponTag, enemyLoadout, randomLoadout, pickupLoadout, makeWeaponMesh } from './weapons.js';
 import { Effects } from './effects.js';
 import { Brain } from './ai.js';
@@ -35,6 +36,7 @@ class Game {
     this.view = Object.assign({ laser: true, reticle: true, shake: true, dot: 6 }, JSON.parse(localStorage.getItem('bleedout.view') || '{}'));
     for (const key of ['laser', 'reticle', 'shake']) $('view' + key).addEventListener('click', () => this.toggleView(key));
     $('dotsize').value = this.view.dot;
+    $('buildid').textContent = `BUILD ${BUILD}`;
     $('rscale').value = Math.round((this.view.quality ?? 1) * 100);
     $('rscale').addEventListener('input', (e) => { this.view.quality = +e.target.value / 100; localStorage.setItem('bleedout.view', JSON.stringify(this.view)); this.resize(); this.renderView(); });
     $('dotsize').addEventListener('input', (e) => { this.view.dot = +e.target.value; localStorage.setItem('bleedout.view', JSON.stringify(this.view)); this.renderView(); });
@@ -156,7 +158,7 @@ class Game {
     $('paused').style.display = on ? 'flex' : 'none';
     if (on) { // display numbers, to diagnose sizing trouble on odd monitors
       const gl = this.renderer.getContext(), cv = this.renderer.domElement;
-      $('diag').textContent = `window ${innerWidth}×${innerHeight} @${devicePixelRatio} · canvas ${cv.clientWidth}×${cv.clientHeight} · render ${cv.width}×${cv.height} (×${(this.renderPR || 0).toFixed(2)}, quality ${Math.round((this.view?.quality ?? 1) * 100)}%, clamp ${(this.clampScale || 1).toFixed(2)}) · buffer ${gl.drawingBufferWidth}×${gl.drawingBufferHeight} · max ${gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)}`;
+      $('diag').textContent = `build ${BUILD} · window ${innerWidth}×${innerHeight} @${devicePixelRatio} · canvas ${cv.clientWidth}×${cv.clientHeight} · render ${cv.width}×${cv.height} (×${(this.renderPR || 0).toFixed(2)}, quality ${Math.round((this.view?.quality ?? 1) * 100)}%, clamp ${(this.clampScale || 1).toFixed(2)}) · buffer ${gl.drawingBufferWidth}×${gl.drawingBufferHeight} · max ${gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)}`;
     }
     this.keys = {};   // keys held when the window lost focus never get their keyup
   }
@@ -329,7 +331,7 @@ class Game {
       m.t += dt;
       m.mesh.position.y = m.y + 0.16 + Math.sin(m.t * 2.6) * 0.04;
       m.mesh.rotation.y = Math.sin(m.t * 0.9) * 0.5;
-      if (!pl || !pl.alive || !pl.standing || pl.hp >= pl.hpMax) continue;
+      if (!pl || !pl.alive || !pl.standing || (pl.hp >= pl.hpMax && !pl.wounds.some(w => w.rate > 0))) continue;
       if (Math.abs(pl.root.x - m.x) < 0.5 && Math.abs(pl.rootY - m.y) < 1.0) {
         const before = pl.hp;
         pl.heal(pl.hpMax * MEDKIT_HEAL); pl.healWounds();
@@ -1004,9 +1006,10 @@ class Game {
     // camera: side-on, follows the player and leads toward the cursor
     const focus = (this.camFollow || pl).pelvis;   // camFollow: a debug hook to watch someone else
     const foc = pl.focus || 0;
-    // look ahead the way you're moving: eases out to ~2.6 m in front at a run, drifts back when you stop
-    const mv = this.camFollow ? 0 : THREE.MathUtils.clamp(pl.rootVel.x / 4, -1, 1);
-    this.camLead = (this.camLead || 0) + (mv * 2.6 - (this.camLead || 0)) * Math.min(1, real * (Math.abs(mv) > 0.2 ? 1.4 : 0.6));
+    // look ahead the way you're moving: swings out to ~4 m in front within a second of running,
+    // and drifts back more slowly once you stop
+    const mv = this.camFollow ? 0 : THREE.MathUtils.clamp(pl.rootVel.x / 3.5, -1, 1);
+    this.camLead = (this.camLead || 0) + (mv * 4 - (this.camLead || 0)) * Math.min(1, real * (Math.abs(mv) > 0.2 ? 3 : 0.8));
     if (!Number.isFinite(this.camLead)) this.camLead = 0;
     const lead = this.camLead;
     const lim = this.env.hx - 5;
