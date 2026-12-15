@@ -104,6 +104,13 @@ export class Brain {
       }
       return;
     }
+    // a pit ahead: jump it (and again in the air if it's falling short)
+    const env = game.env;
+    if (env.holes.length && c.moveIntent.x) {
+      const s = Math.sign(c.moveIntent.x);
+      if (!c.airborne && !env.holeAt(c.root.x) && env.holeAt(c.root.x + s * 0.6)) c.jump();
+      else if (c.airborne && c.vy < -0.5 && c.airJumps > 0 && c.rootY > -0.3 && env.holeAt(c.root.x + s * 0.3)) c.jump();
+    }
     if (!c.standing) return;
     const move = c.moveIntent.set(0, 0, 0);
     if (!target) { c.aiming = false; return; }

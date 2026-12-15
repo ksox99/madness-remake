@@ -28,7 +28,7 @@ The GitHub Actions workflow `build-desktop` builds both when run by hand or on a
 - The flamethrower squirts a stream of burning fuel that arcs out to about twice its old reach; where it lands it keeps burning as a puddle that sets fire to anyone standing in it.
 - Hold Shift for slow motion · L toggles the laser sight, K the cursor dot (it replaces the mouse cursor; size slider in the pause menu), J screen shake · Esc/P pauses (resume, fullscreen, quit to title)
 
-**Waves** take place on a newly generated map each wave: crate stacks, tall blocks, catwalk tiers and high walkways. Enemies are placed across every level and climb or drop to reach you. Weapon pickups float and spin around the map, along with a medkit or two. Enemies sometimes drop one when they die. Walk over a medkit to heal 45% of your health; it's only picked up when you're hurt. Clearing a wave moves you to the next map.
+**Waves** take place on a newly generated map each wave: crate stacks, tall blocks, catwalk tiers and high walkways, stairs, escalators (up or down) and lifts, plus things that kill you: ceiling crushers that flash and slam, floor saws that run along a slot, spike pits that run you through and pin you, and bottomless pits. Enemies are placed across every level and climb, drop, and jump the pits to reach you (or don't). Weapon pickups float and spin around the map, along with a medkit or two. Enemies sometimes drop one when they die. Walk over a medkit to heal 45% of your health; it's only picked up when you're hurt. Clearing a wave moves you to the next map.
 
 **You** have one health pool, four times what it takes to put an enemy down through the body, and medkits are the only way to get it back. You don't bleed out, your limbs don't give out, and bullets and blows don't stagger you. Only explosions knock you around. When you're down, mash W to fill the key and get back up (you get up on your own after a few seconds anyway).
 
@@ -37,7 +37,7 @@ The GitHub Actions workflow `build-desktop` builds both when run by hand or on a
 ## Music
 Pick a folder of your own music from the panel on the title screen or in the pause menu. In the desktop app the folder is remembered between launches, and RESCAN picks up files you add later. Subfolders are included, and mp3, wav, ogg, flac, m4a, aac and opus all play. Tracks shuffle. M skips to the next one.
 
-The music is part of the room. When nothing's happening it plays quietly through a thin, boxy "ceiling speaker" and is heard mostly through the reverb. When fighting starts it swells to full range, dry and up front, then settles back a few seconds after the last shot. Each room's reverb is built from its size. It's drier and darker under a low catwalk. Sound effects share the same reverb. Slow motion drags the music's speed and pitch down.
+The music is part of the room. When nothing's happening it plays quietly through a thin, boxy "ceiling speaker" and is heard mostly through the reverb. When fighting starts it swells to full range, dry and up front, then settles back a few seconds after the last shot. Each room's reverb is built from its size. It's drier and darker under a low catwalk. Sound effects share the same reverb, and run through saturation and a hard compressor so gunshots and hits land with weight: a snap, a deep thump and a gritty body, with wet flesh, bone crunch and gib sounds for what they hit. Slow motion drags the music's speed and pitch down.
 
 ## Arsenal
 28 weapons, each with its own icon:

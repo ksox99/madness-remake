@@ -300,6 +300,7 @@ export class BloodSystem {
 
   // Blood flowing straight out of a body lying on the floor collects into pools
   deposit(x, z, litres) {
+    if (this.env.holes.length && this.env.floorY(x) < 0) return;
     this.totalSpilled += litres;
     let best = null, bd = 0.35;
     for (const p of this.pools) { const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; best = p; } }
@@ -316,6 +317,7 @@ export class BloodSystem {
 
   // a droplet landing in or next to a pool adds to it (doesn't start new ones: spray stays spatter)
   feedPool(x, z, litres) {
+    if (this.env.holes.length && this.env.floorY(x) < 0) return;
     for (const p of this.pools) if (Math.abs(p.x - x) < p.drawn + 0.3 && Math.abs(p.z - z) < p.drawn + 0.3) { p.vol += litres; return; }
   }
 
@@ -379,7 +381,11 @@ export class BloodSystem {
       this.life[i] -= dt;
       const x = pos[k], y = pos[k + 1], z = pos[k + 2], s = this.size[i];
       let dead = this.life[i] <= 0;
-      if (y <= 0.005) { this.splatFloor(x, z, s, vel[k], vel[k + 2]); this.feedPool(x, z, s * s * 6); dead = true; }
+      if (y <= 0.005) {
+        const fy = this.env.holes.length ? this.env.floorY(x) : 0;
+        if (fy === 0) { this.splatFloor(x, z, s, vel[k], vel[k + 2]); this.feedPool(x, z, s * s * 6); dead = true; }
+        else if (y <= fy + 0.005) dead = true;   // into a pit: gone
+      }
       else if (x <= -hx || x >= hx || z <= -hz || z >= hz) {
         const w = z <= -hz ? 0 : z >= hz ? 1 : x <= -hx ? 2 : 3;
         if (y < env.height) this.splatWall(w, Math.max(-hx, Math.min(hx, x)), y, Math.max(-hz, Math.min(hz, z)), s, tmp.set(vel[k], vel[k + 1], vel[k + 2]));

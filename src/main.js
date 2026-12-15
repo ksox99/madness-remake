@@ -516,8 +516,9 @@ class Game {
       const sp = l.w.length();
       if (sp > 1e-3) { q.setFromAxisAngle(ax.copy(l.w).multiplyScalar(1 / sp), sp * dt); l.obj.quaternion.premultiply(q); }
       const p = l.obj.position;
-      if (p.y < l.r) {
-        p.y = l.r;
+      const fl = this.env.floorY(p.x) + l.r;
+      if (p.y < fl) {
+        p.y = fl;
         if (l.v.y < 0) l.v.y *= -0.3;
         l.v.x *= 0.75; l.v.z *= 0.75; l.w.multiplyScalar(0.6);
         // settle flat-ish: ease toward upright (or upside down) when slow
@@ -847,6 +848,7 @@ class Game {
     let steps = 0;
     const chars = this.characters;
     while (this.acc >= H && steps < 5) {
+      this.env.stepFeatures?.(H, this);
       for (const c of chars) c.substep(this.env);
       for (const pr of this.props) pr.substep(this.env);
       // body vs body

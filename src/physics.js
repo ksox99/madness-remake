@@ -91,13 +91,21 @@ export function applyMuscles(particles, tone, parents = null, rel = false, dampS
 export class Env {
   constructor(hx, hz, height, boxes) {
     this.hx = hx; this.hz = hz; this.height = height; this.boxes = boxes; // {min:Vector3,max:Vector3}
+    this.holes = [];   // pits in the floor: {x0, x1, bottom}
   }
+  // the floor's height at x: 0, or the bottom of a pit
+  floorY(x) {
+    for (const h of this.holes) if (x > h.x0 && x < h.x1) return h.bottom;
+    return 0;
+  }
+  holeAt(x) { for (const h of this.holes) if (x > h.x0 && x < h.x1) return h; return null; }
 
   collideParticle(pt) {
     const p = pt.p, r = pt.r;
     pt.grounded = false;
-    if (p.y < r) {
-      p.y = r;
+    const fy = this.holes.length ? this.floorY(p.x) + r : r;
+    if (p.y < fy) {
+      p.y = fy;
       // friction against floor: bleed off horizontal velocity
       const f = pt.friction;
       pt.o.x += (p.x - pt.o.x) * f;
@@ -131,20 +139,33 @@ export class Env {
       }
       const d = Math.sqrt(d2), push = (r - d) / d;
       p.x += dx * push; p.y += dy * push; p.z += dz * push;
-      if (dy > 0.5 * d) { pt.grounded = true; pt.o.x += (p.x - pt.o.x) * pt.friction; pt.o.z += (p.z - pt.o.z) * pt.friction; }
+      if (dy > 0.5 * d) { pt.grounded = true; pt.o.x += (p.x - (b.conv || 0) * H - pt.o.x) * pt.friction; pt.o.z += (p.z - pt.o.z) * pt.friction; }
     }
   }
 
   // Height of the walkable surface under (x,z): the floor, a block top or a catwalk deck, whichever
   // is highest without being above `maxY` (so you only land on things you're above).
   groundAt(x, z, maxY = Infinity, skipOneWay = false, r = 0.12) {
-    let g = 0;
+    let g = this.holes.length ? this.floorY(x) : 0;
     for (const b of this.boxes) {
       if (b.max.y > maxY || b.max.y <= g || (skipOneWay && b.oneWay)) continue;
       if (x < b.min.x - r || x > b.max.x + r || z < b.min.z || z > b.max.z) continue;
       g = b.max.y;
     }
     return g;
+  }
+
+  // An escalator tread's speed under a foot at (x, y), or 0
+  conveyorAt(x, z, y) {
+    // (the same 0.12 m reach as groundAt, so you ride the tread you're actually standing on)
+    for (const b of this.boxes) if (b.conv && x >= b.min.x - 0.12 && x <= b.max.x + 0.12 && Math.abs(b.max.y - y) < 0.08) return b.conv;
+    return 0;
+  }
+
+  // on (or just over) a flight of stairs at height y? Walking down one shouldn't count as falling.
+  stairAt(x, y) {
+    for (const b of this.boxes) if (b.stair && x >= b.min.x - 0.2 && x <= b.max.x + 0.2 && b.max.y <= y + 0.05 && b.max.y > y - 0.36) return true;
+    return false;
   }
 
   // The underside of whatever is overhead at (x,z): the lowest box bottom at or above y (Infinity if open).
@@ -212,7 +233,12 @@ export class Env {
     const consider = (t, kind, nx, ny, nz, wall = -1) => {
       if (t > 1e-4 && t < maxT && (!best || t < best.t)) best = { t, kind, wall, normal: new THREE.Vector3(nx, ny, nz) };
     };
-    if (d.y < -1e-6) consider(-o.y / d.y, 'floor', 0, 1, 0);
+    if (d.y < -1e-6) {
+      let t = -o.y / d.y;
+      const h = this.holes.length && this.holeAt(o.x + d.x * t);
+      if (h) t = (h.bottom - o.y) / d.y;   // down into a pit (its side walls are boxes)
+      consider(t, 'floor', 0, 1, 0);
+    }
     const hx = this.hx, hz = this.hz;
     if (d.z < -1e-6) consider((-hz - o.z) / d.z, 'wall', 0, 0, 1, 0);
     if (d.z > 1e-6) consider((hz - o.z) / d.z, 'wall', 0, 0, -1, 1);
