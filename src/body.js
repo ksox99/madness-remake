@@ -465,6 +465,7 @@ export class Character {
     }
     this.bleed(dt);
     if (this.cooldown > 0) this.cooldown -= dt;
+    if (this.stunT > 0) { this.stunT -= dt; if (this.stunT <= 0 && this.isPlayer && this.weapon?.stun) this.game.audio.play('switch', 0.5, this.root); }
     // minigun barrels spin up while the trigger is held, and coast down after
     if (this.spinHeld > 0) { this.spinHeld -= dt; this.spin = Math.min(1, this.spin + dt / (this.weapon?.spinup || 0.6)); }
     else this.spin = Math.max(0, this.spin - dt * 0.9);
@@ -1597,7 +1598,9 @@ export class Character {
     for (const [k, t] of this.meleeHits) { if (t - dt <= 0) this.meleeHits.delete(k); else this.meleeHits.set(k, t - dt); }
     if (this.embed) return;
     const speed = this.tipVel.length();
-    if (speed < (w.melee ? 3.2 : 4.5) || !this.alive || !this.conscious) return;
+    // a charged stun gun only has to touch: pressed into someone is enough
+    const zap = w.stun && !(this.stunT > 0);
+    if (speed < (zap ? 0.6 : w.melee ? 3.2 : 4.5) || !this.alive || !this.conscious) return;
     const hit = sweepHit(base, tip, this.game.characters, (v) => v === this || this.meleeHits.has(v));
     if (!hit) return;
     const v = hit.char, dir = this.tipVel.clone().normalize();
@@ -1611,6 +1614,17 @@ export class Character {
     const sinks = sharp && pointFirst && speed > 8.5 && !hit.bone.a.detached;
     if (sinks) wpn = stabOf(wpn); // a blade that sinks in carries the body with it instead of knocking it away
     this.meleeHits.set(v, 0.28);
+    if (zap) {
+      // the zap: they seize up and go down; the stun gun is spent until it charges again
+      this.stunT = w.recharge;
+      v.applyHit({ bone: hit.bone, s: hit.t, point, char: v }, dir, w, 0.3);
+      v.shockT = Math.max(v.shockT, this.isPlayer ? 3.2 : 2.2);
+      if (v.standing) v.fall(dir, 'shock');
+      this.game.audio.play('zap', 1, point);
+      this.game.gunfire.spark(point, _v.copy(dir).negate(), 16, 1.2);
+      if (this.isPlayer) this.game.msg?.('TASED');
+      return;
+    }
     const res = v.applyHit({ bone: hit.bone, s: hit.t, point, char: v }, dir, wpn, scale);
     this.game.onHit?.(this, v, { bone: hit.bone, point }, res);
     this.game.audio.play(wpn.blunt ? 'smack' : 'slash', Math.min(1.2, scale), point);

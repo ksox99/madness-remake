@@ -33,7 +33,8 @@ export const WEAPONS = {
   automag: { name: 'AUTOMAG', cat: 'pistols', dmg: 40, cd: 0.1, auto: true, spread: 0.028, impulse: 7, pen: 1, sever: 0.25, range: 70, sound: 'magnum', shake: 0.22, len: 0.27, bash: 16,
     model: [['b', 0.03, 0.04, 0.31, 0, 0.048, 0.125, 'S'], ['b', 0.008, 0.012, 0.3, 0, 0.074, 0.125, 'L'], ['b', 0.027, 0.022, 0.14, 0, 0.02, 0.04, 'S'],
       ['b', 0.03, 0.105, 0.044, 0, -0.022, -0.006, 'K', -0.2]] },
-  taser: { name: 'TASER', cat: 'special', kind: 'taser', dmg: 4, cd: 1.1, spread: 0, impulse: 1, range: 7, sound: 'zap', shake: 0.05, len: 0.16, ai: [2.5, 5], maxFire: 6.5,
+  // a contact stun gun: jab it into someone. One zap, then it has to charge back up
+  taser: { name: 'STUN GUN', cat: 'special', melee: true, blunt: true, stun: true, recharge: 3.0, dmg: 4, cd: 0.5, impulse: 1.5, sever: 0, len: 0.24, weight: 0.4, ai: [0.8, 1.2],
     model: [['b', 0.036, 0.05, 0.13, 0, 0.04, 0.05, 'Y'], ['b', 0.038, 0.054, 0.04, 0, 0.04, 0.13, 'K'], ['b', 0.03, 0.1, 0.042, 0, -0.02, -0.004, 'K', -0.25]] },
 
   // ---------------------------------------------------------------- sub-machine guns
@@ -151,6 +152,7 @@ export const ALL_WEAPONS = CATEGORIES.flatMap(c => c.keys).filter(k => k !== 'ur
 export const PLAYER_ARSENAL = ['pistol', 'shotgun', 'm16', 'knife', 'bat'];
 export function pickupKey(def) { return def.key; }
 export function weaponTag(w) {
+  if (w.stun) return 'STUN · CONTACT, RECHARGES';
   if (w.kind === 'melee') return w.invisible ? 'BARE HANDS' : w.shatter ? 'BLUNT · BREAKABLE' : w.blunt ? 'BLUNT' : 'BLADE';
   return { beam: 'PIERCING BEAM', rocket: 'ROCKET', grenade: 'IMPACT GRENADES', flame: 'INCENDIARY', taser: 'STUN', bomb: 'DETONATOR', jetpack: 'HOLD W TO FLY' }[w.kind]
     || (w.spinup ? 'SPIN-UP' : w.roundBurst ? '3-ROUND BURST' : w.pellets > 1 ? (w.cd < 0.3 ? 'AUTO SCATTER' : 'SCATTER') : w.auto ? 'AUTOMATIC' : w.silenced ? 'SUPPRESSED' : 'SEMI-AUTO');
