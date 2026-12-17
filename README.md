@@ -34,6 +34,14 @@ The GitHub Actions workflow `build-desktop` builds both when run by hand or on a
 
 **Experimental mode** is a flat hall with no waves and no pickups. N spawns an enemy with a random weapon, and the wheel holds every weapon.
 
+### Linux on Wayland (KDE etc.)
+
+A plain Wayland window gets no real mouse lock on some desktops (the cursor runs off into other
+monitors). Play through gamescope instead: install it (`sudo dnf install gamescope`) and start the game
+with `./bleedout-gamescope.sh` from the install folder. It runs at your primary monitor's size and refresh
+rate (override with `BLEEDOUT_W`, `BLEEDOUT_H`, `BLEEDOUT_HZ`). Started normally on Wayland, the game
+falls back to edge aim: the cursor's place aims, pushing into the screen edges turns the view.
+
 ## Arena (first person)
 
 ARENA on the title screen starts a first-person wave mode in a generated hall you can cross in any direction, with cover, pillars and raised platforms. You are the same ragdoll body as in the side view; the camera sits in your head, and your head and torso aren't drawn.
