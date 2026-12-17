@@ -46,11 +46,13 @@ falls back to edge aim: the cursor's place aims, pushing into the screen edges t
 
 ARENA on the title screen starts a first-person wave mode in a generated hall you can cross in any direction, with cover, pillars and raised platforms. You are the same ragdoll body as in the side view; the camera sits in your head, and your head and torso aren't drawn.
 
-- **Mouse:** free aim, as in Insurgency. The gun moves first, inside a deadzone, and the view only turns once the gun reaches the deadzone's edge.
+- **Mouse:** free aim, as in Insurgency. The gun moves first, inside a small round deadzone, and the view drifts after it, turning fully once the gun reaches the edge.
+- **Left click:** fire; with a melee weapon, swing it (a cut across, or a stab with short blades).
 - **Right click:** raise the sights. The view swings onto the gun, zooms in, and the deadzone closes.
-- **Crosshair:** shows where the barrel actually points, not the centre of the screen. K toggles it.
-- **WASD** move, **Space** jump, **Ctrl / C** crouch, **1–3 / wheel** switch weapons, **Esc** pause (releases the mouse).
-- Enemies come in through doors in all four walls. Only firearms so far: no melee, throwing, kicks or rope in first person yet.
+- **Crosshair:** a dot between two brackets, showing where the rounds actually go. When it's dynamic, the brackets open with the spread: sustained fire, moving, jumping. K toggles it; colour, size and dynamic on/off are in the pause menu.
+- **E** picks up the weapon you're standing at (the one you're facing first). Everything the enemies drop can be picked up, plus whatever's lying around the hall.
+- **WASD** move, **Space** jump, **Ctrl / C** crouch, **1–9 / wheel** switch weapons, **Esc** pause (releases the mouse).
+- Enemies come in through doors in all four walls. No throwing, kicks or rope in first person yet.
 
 ## Music
 Pick a folder of your own music from the panel on the title screen or in the pause menu. In the desktop app the folder is remembered between launches, and RESCAN picks up files you add later. Subfolders are included, and mp3, wav, ogg, flac, m4a, aac and opus all play. Tracks shuffle. M skips to the next one.

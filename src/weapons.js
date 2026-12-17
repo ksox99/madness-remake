@@ -270,6 +270,21 @@ export class Gunfire {
       this.flashMeshes.push({ m, t: 0, T: 0.05 });
     }
     this.fmIdx = 0;
+    // first person: your own flash is a 3D burst fixed to the barrel tip of the gun as drawn (a flash
+    // left where the muzzle was at the shot ends up inside the gun once the view model moves on).
+    // Three bursts crossed along the barrel, and a star facing out of the muzzle.
+    this.fp = { g: new THREE.Group(), t: 0, T: 0.055, k: 1, planes: [], disc: null };
+    this.fp.g.visible = false; this.fp.g.frustumCulled = false;
+    for (let i = 0; i < 3; i++) {
+      const m = new THREE.Mesh(flashGeo, new THREE.MeshBasicMaterial({ map: this.flashTex[i], transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+      m.frustumCulled = false; m.renderOrder = 20;
+      m.rotation.x = i * Math.PI / 3;
+      this.fp.g.add(m); this.fp.planes.push(m);
+    }
+    const disc = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateY(Math.PI / 2), new THREE.MeshBasicMaterial({ map: makeStarTexture(), transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    disc.frustumCulled = false; disc.renderOrder = 21;
+    this.fp.g.add(disc); this.fp.disc = disc;
+    game.scene.add(this.fp.g);
     // sparks for environment hits (tiny additive points)
     this.sparks = [];
     const sg = new THREE.BufferGeometry();
@@ -284,7 +299,7 @@ export class Gunfire {
     const f = this.flashes[this.flashIdx++ % this.flashes.length];
     f.l.color.setHex(color);
     f.l.position.copy(pos); f.k = k; f.l.intensity = 14 * k; f.t = 0.07;
-    if (k < 0.3) return; // suppressed: no visible muzzle flame
+    if (k < 0.3 || size <= 0) return; // suppressed (or drawn as the first-person burst): no flame here
     // two layered bursts: a long one along the barrel and a shorter, rounder one at the muzzle
     for (let layer = 0; layer < 2; layer++) {
       const fm = this.flashMeshes[this.fmIdx++ % this.flashMeshes.length];
@@ -308,14 +323,52 @@ export class Gunfire {
     }
   }
 
+  // first person: a fresh burst (placed on the barrel every frame by placeFP)
+  fpFlash(k = 1, color = 0xffffff) {
+    const f = this.fp;
+    f.t = f.T = 0.05 + Math.random() * 0.015; f.k = k;
+    for (const m of f.planes) {
+      m.material.map = this.flashTex[Math.floor(Math.random() * this.flashTex.length)];
+      const L = 0.5 * k * (0.85 + Math.random() * 0.4);
+      m.scale.set(L, L * (Math.random() < 0.5 ? -1 : 1), 1);
+      m.material.color.setHex(color);
+    }
+    f.disc.scale.setScalar(0.2 * k * (0.85 + Math.random() * 0.3));
+    f.disc.material.color.setHex(color);
+    f.g.rotation.set(0, 0, 0); f.roll = Math.random() * Math.PI;
+  }
+  // put the burst on the muzzle of the gun as it's drawn this frame
+  placeFP(c) {
+    const f = this.fp;
+    if (!(f.t > 0) || !c?.gunMesh || !c.alive) { f.g.visible = false; return; }
+    const dir = c.gunDir, len = (c.weapon?.mesh?.[2] || 0.3) * 0.95;
+    _s1.copy(c.gunMesh.position).addScaledVector(dir, len);
+    f.g.position.copy(_s1);
+    _s2.set(0, 1, 0).addScaledVector(dir, -dir.y); if (_s2.lengthSq() < 1e-6) _s2.set(1, 0, 0); _s2.normalize();
+    _end.crossVectors(dir, _s2);
+    _fm.makeBasis(dir, _s2, _end); f.g.quaternion.setFromRotationMatrix(_fm);
+    f.g.rotateX(f.roll);
+    const a = Math.min(1, 1.6 * f.t / f.T);
+    for (const m of f.planes) m.material.opacity = a;
+    f.disc.material.opacity = a;
+    // it billows out a little over its short life
+    const grow = 1 + 0.35 * (1 - f.t / f.T);
+    f.g.scale.set(grow, grow, grow);
+    f.g.visible = true;
+  }
+
   // Fire a bullet weapon from shooter along `dir` (in the screen plane) from `origin`
   fire(shooter, origin, dir, wpn) {
     const game = this.game;
     game.audio.play(wpn.sound, shooter.isPlayer ? 1 : 0.55, origin);
     // (your own, right in front of the camera in first person, is drawn smaller)
-    this.flash(origin, dir, wpn.silenced ? 0.15 : wpn.pellets > 1 ? 1.7 : wpn.dmg > 45 ? 1.6 : wpn.weight > 1.5 ? 1.35 : 1.1, undefined, shooter.isPlayer && game.fp ? 0.4 : 1);
+    const fk = wpn.silenced ? 0.15 : wpn.pellets > 1 ? 1.7 : wpn.dmg > 45 ? 1.6 : wpn.weight > 1.5 ? 1.35 : 1.1;
+    const own = shooter.isPlayer && game.fp;
+    this.flash(origin, dir, fk, undefined, own ? 0 : 1);
+    if (own && fk >= 0.3) this.fpFlash(fk);
     // focusing (held right click) tightens the spread
-    const spread = (wpn.spread + (shooter.isPlayer ? 0 : 0.02)) * (1 - 0.55 * (shooter.focus || 0));
+    // (in first person your own spread also blooms with movement and sustained fire)
+    const spread = (wpn.spread + (shooter.isPlayer ? 0 : 0.02)) * (1 - 0.55 * (shooter.focus || 0)) + (own ? shooter.extraSpread || 0 : 0);
     const arena = game.env.arena;
     for (let k = 0; k < wpn.pellets; k++) {
       if (arena) {
@@ -416,6 +469,7 @@ export class Gunfire {
     this.lines.geometry.attributes.position.needsUpdate = true;
     this.lines.geometry.attributes.color.needsUpdate = true;
     for (const f of this.flashes) { if (f.t > 0) { f.t -= dt; f.l.intensity = f.t > 0 ? 14 * f.k * f.t / 0.07 : 0; } }
+    if (this.fp.t > 0) { this.fp.t -= dt; if (this.fp.t <= 0) this.fp.g.visible = false; }
     for (const f of this.flashMeshes) { if (f.t > 0) { f.t -= dt; f.m.material.opacity = f.t > 0 ? Math.min(1, 1.6 * f.t / f.T) : 0; } }
     let s = 0;
     for (let i = this.sparks.length - 1; i >= 0; i--) {
@@ -441,6 +495,32 @@ const FLASH_SHAPES = [
   [[0, 0.95, 0.3], [0.55, 0.6, 0.16], [-0.55, 0.6, 0.16], [1.0, 0.45, 0.12], [-1.0, 0.45, 0.12], [0.25, 0.8, 0.2], [-0.25, 0.8, 0.2]], // fan
   [[0, 1.0, 0.24], [0.35, 0.7, 0.18], [-0.35, 0.7, 0.18], [Math.PI / 2, 0.25, 0.1, 0.12], [-Math.PI / 2, 0.25, 0.1, 0.12]],          // spiky plume
 ];
+// the muzzle seen end-on: a hot core with jagged rays all round
+function makeStarTexture() {
+  const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'), o = S / 2;
+  g.globalCompositeOperation = 'lighter';
+  let r = 7;
+  const rnd = () => ((r = (r * 9301 + 49297) % 233280) / 233280);
+  for (const [blur, col, k] of [[10, 'rgba(255,95,10,0.35)', 1], [4, 'rgba(255,175,60,0.45)', 0.8], [1.5, 'rgba(255,245,200,0.6)', 0.55]]) {
+    g.filter = `blur(${blur}px)`; g.fillStyle = col;
+    const n = 11;
+    g.beginPath();
+    for (let i = 0; i <= n * 2; i++) {
+      const a = i / (n * 2) * Math.PI * 2, rr = (i % 2 ? 0.16 : 0.32 + rnd() * 0.16) * S * k;
+      const x = o + Math.cos(a) * rr, y = o + Math.sin(a) * rr;
+      i ? g.lineTo(x, y) : g.moveTo(x, y);
+    }
+    g.fill();
+  }
+  g.filter = 'blur(6px)';
+  const gr = g.createRadialGradient(o, o, 0, o, o, S * 0.2);
+  gr.addColorStop(0, 'rgba(255,255,240,1)'); gr.addColorStop(1, 'rgba(255,200,120,0)');
+  g.fillStyle = gr; g.beginPath(); g.arc(o, o, S * 0.2, 0, Math.PI * 2); g.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
 function makeFlashTexture(v) {
   let r = v * 7919 + 104729;
   const rnd = () => ((r = (r * 9301 + 49297) % 233280) / 233280);

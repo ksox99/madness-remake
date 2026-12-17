@@ -27,6 +27,8 @@ const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
 const EDGE_X = 0.42, EDGE_Y = 0.26, EDGE_Z = 0.8, EDGE_YAW = 3.4, EDGE_PITCH = 1.9;
 const FP_SENS = 0.0021, FP_DZ_X = 0.08, FP_DZ_Y = 0.05, FP_FOV = 74, FP_FOV_ADS = 52;
 const ARENA_ARSENAL = ['pistol', 'shotgun', 'm16'];
+// first-person crosshair colours (the pause menu cycles through them)
+const XHAIR_COLORS = [['BLACK', '#000000'], ['WHITE', '#ffffff'], ['RED', '#ff2d2d'], ['GREEN', '#3cff3c'], ['CYAN', '#2ee8ff'], ['YELLOW', '#ffe23a'], ['MAGENTA', '#ff3cf0'], ['ORANGE', '#ff8a1e']];
 
 function countLights(scene) { let n = 0; scene.traverse(o => { if (o.isPointLight) n++; }); return n; }
 
@@ -55,13 +57,18 @@ class Game {
     this.audio = new Audio();
     this.music = new Music(this.audio);
     // display toggles (remembered): laser sight and the aim reticle
-    this.view = Object.assign({ laser: true, reticle: true, shake: true, shadows: true, dot: 6 }, JSON.parse(localStorage.getItem('bleedout.view') || '{}'));
+    this.view = Object.assign({ laser: true, reticle: true, shake: true, shadows: true, dot: 6, xcolor: 0, xsize: 1, xdyn: true }, JSON.parse(localStorage.getItem('bleedout.view') || '{}'));
     for (const key of ['laser', 'reticle', 'shake', 'shadows']) $('view' + key).addEventListener('click', () => this.toggleView(key));
     $('dotsize').value = this.view.dot;
     $('buildid').textContent = `BUILD ${BUILD}`;
     $('rscale').value = Math.round((this.view.quality ?? 1) * 100);
     $('rscale').addEventListener('input', (e) => { this.view.quality = +e.target.value / 100; localStorage.setItem('bleedout.view', JSON.stringify(this.view)); this.resize(); this.renderView(); });
     $('dotsize').addEventListener('input', (e) => { this.view.dot = +e.target.value; localStorage.setItem('bleedout.view', JSON.stringify(this.view)); this.renderView(); });
+    const saveView = () => { localStorage.setItem('bleedout.view', JSON.stringify(this.view)); this._xkey = null; this.renderView(); };
+    $('xcolor').addEventListener('click', () => { this.view.xcolor = (this.view.xcolor + 1) % XHAIR_COLORS.length; saveView(); });
+    $('xdyn').addEventListener('click', () => { this.view.xdyn = !this.view.xdyn; saveView(); });
+    $('xsize').value = Math.round(this.view.xsize * 100);
+    $('xsize').addEventListener('input', (e) => { this.view.xsize = +e.target.value / 100; saveView(); });
     this.renderView();
     this.gunfire = new Gunfire(this);
     this.fx = new Effects(this);
@@ -321,7 +328,7 @@ class Game {
     if (k === 'w' && (pl.state === 'down' || pl.state === 'falling')) { pl.getupMash = Math.min(1, (pl.getupMash || 0) + 0.17); if (pl.getupMash > 0.99) pl.getupMash = 1; this.getupPulse = 1; return; }
     if (this.mode !== 'sandbox' && k.length === 1 && k >= '1' && k <= '9') this.switchWeapon(+k - 1);
     if ((k === 'tab' || k === 'q') && !this.wheel && !this.fp) this.openWheel();
-    if (this.fp) { if (k === ' ') pl.jump(); return; }   // (no kick, grab, rope or throwing in first person yet)
+    if (this.fp) { if (k === ' ') pl.jump(); if (k === 'e') this.tryPickup(); return; }   // (no kick, grab, rope or throwing in first person yet)
     // Space: jump (wall jump, double jump) - or, wearing the jetpack, light it / cut it
     if (k === ' ') { if (pl.jetpack) pl.setJetOn(!pl.jetOn); else pl.jump(); }
     if (k === 'g') this.throwPlayerWeapon();
@@ -367,7 +374,7 @@ class Game {
     this.player = new Character(this, 'player', this.env.start.x, arena ? this.env.start.z : 0, arena ? Math.PI : Math.PI / 2, WEAPONS.pistol);
     this.player.speed = 4.2;
     this.player.laneZ = arena ? this.env.start.z : 0.15;
-    this.look = { yaw: 0, pitch: 0, aimYaw: 0, aimPitch: 0 }; this.fpEyeY = null; this.thirdPerson = false;
+    this.look = { yaw: 0, pitch: 0, aimYaw: 0, aimPitch: 0 }; this.fpEyeY = null; this.thirdPerson = false; this.vmKick = null; this.fpSwing = null; this.fpHeat = 0;
     this.characters.push(this.player);
     this.slowmo = 5;
     $('gameover').style.display = 'none';
@@ -475,10 +482,7 @@ class Game {
     const n = 3 + Math.min(4, Math.floor(this.wave / 2)) + Math.floor(Math.random() * 2);
     for (let i = 0; i < n; i++) {
       const s = this.env.arena ? this.env.randomSpot(4, 60, this.player.root) : this.env.randomSpot(4);
-      let key = pickupLoadout(this.wave);
-      // arena: firearms only, for now
-      for (let t = 0; this.env.arena && WEAPONS[key].kind !== 'bullet' && t < 30; t++) key = pickupLoadout(this.wave);
-      if (this.env.arena && WEAPONS[key].kind !== 'bullet') key = 'smg';
+      const key = pickupLoadout(this.wave);
       const w = WEAPONS[key];
       const mesh = makeWeaponMesh(w); this.scene.add(mesh);
       const pr = new Prop(this, w, mesh, new THREE.Vector3(s.x - w.len / 2, s.y + 0.08, s.z ?? rand(-0.3, 0.3)), new THREE.Vector3(1, 0, 0));
@@ -774,6 +778,11 @@ class Game {
     if (c.isPlayer && !this.fp) {
       const want = _v2.subVectors(c.aimPoint, pos); if (!arena) want.z = 0;
       if (want.lengthSq() > 0.04) { want.normalize(); if (want.dot(dir) > 0.6) dir.copy(want); }
+    } else if (c.isPlayer && this.fp && this.fpAimDir) {
+      // first person: the round goes from the muzzle to where the crosshair says, however the view
+      // model is kicking about
+      const want = _v2.subVectors(c.aimPoint, pos);
+      if (want.lengthSq() > 0.25) dir.copy(want.normalize()); else dir.copy(this.fpAimDir);
     }
     if (!arena) dir.z = 0;   // side-on: the screen plane, always
     dir.normalize();
@@ -811,7 +820,13 @@ class Game {
       const kick = 0.011 * k * (0.6 + 0.4 * Math.random());
       if (this.edgeAim) this.fpKick = Math.min(0.35, (this.fpKick || 0) + kick); else this.look.aimPitch += kick;
       this.look.aimYaw += (Math.random() - 0.5) * 0.008 * k;
-      this.camPunchV.y += 0.5 * k; this.camPunchV.x += (Math.random() - 0.5) * 0.3 * k;
+      this.camPunchV.y += 0.8 * k; this.camPunchV.x += (Math.random() - 0.5) * 0.5 * k;
+      // the view model takes it hard: slammed back into the shoulder, muzzle flipping up, a twist
+      // to one side; a stiff spring snaps it back
+      const kk = Math.min(1.8, k / 2.2) * (1 - 0.35 * this.ads), V = this.vmKick || (this.vmKick = { b: 0, u: 0, p: 0, s: 0, vb: 0, vu: 0, vp: 0, vs: 0 });
+      V.vb += 2.6 * kk; V.vu += 0.7 * kk; V.vp += 11 * kk * (0.8 + 0.4 * Math.random()); V.vs += (Math.random() - 0.5) * 5 * kk;
+      // and sustained fire blooms the spread (the dynamic crosshair opens with it)
+      this.fpHeat = Math.min(0.09, (this.fpHeat || 0) + 0.25 * (w.spread || 0) + 0.006 * kk);
       c.particles[P.RHA].addVel(-dir.x * k * 0.35, 0.5 * k, kz * k * 0.35);
       this.shake = Math.min(0.5, this.shake + w.shake * 0.6 * steady);
       return;
@@ -914,6 +929,20 @@ class Game {
   // pick up the nearest loose weapon (on the floor, stuck in a wall, or stuck in a body)
   nearestPickup() {
     const pl = this.player, hand = pl.particles[P.RHA].p;
+    if (this.env.arena) {
+      // in the round: within reach of your feet, favouring the one you're looking at
+      const L = this.look, fx = -Math.sin(L.yaw), fz = -Math.cos(L.yaw);
+      let best = null, bd = 1.9;
+      for (const pr of this.props) {
+        const mx = (pr.a.p.x + pr.b.p.x) / 2, mz = (pr.a.p.z + pr.b.p.z) / 2, my = Math.min(pr.a.p.y, pr.b.p.y);
+        const dx = mx - pl.root.x, dz = mz - pl.root.z, h = Math.hypot(dx, dz);
+        if (my - pl.rootY > 2 || my - pl.rootY < -1) continue;
+        const facing = h > 0.05 ? (dx * fx + dz * fz) / h : 1;
+        const d = h + Math.abs(my - pl.rootY) * 0.4 - 0.35 * facing;
+        if (d < bd) { bd = d; best = pr; }
+      }
+      return best;
+    }
     let best = null, bd = 1.3;
     for (const pr of this.props) {
       const mx = (pr.a.p.x + pr.b.p.x) / 2;
@@ -999,6 +1028,9 @@ class Game {
       this.scene.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
     }
     $('dotsizeval').textContent = `${this.view.dot}px`;
+    $('xcolor').textContent = `COLOR: ${XHAIR_COLORS[this.view.xcolor % XHAIR_COLORS.length][0]}`;
+    $('xdyn').textContent = `DYNAMIC: ${this.view.xdyn ? 'ON' : 'OFF'}`;
+    $('xsizeval').textContent = `${Math.round(this.view.xsize * 100)}%`;
     $('rscaleval').textContent = `${Math.round((this.view.quality ?? 1) * 100)}%`;
     const d = $('dot'); d.style.width = d.style.height = `${this.view.dot}px`;
   }
@@ -1143,10 +1175,50 @@ class Game {
     const bob = Math.min(1, pl.rootVel.length() / 4) * (pl.airborne ? 0 : 1) * (1 - 0.7 * ads);
     this.fpBobT = (this.fpBobT || 0) + dt * pl.rootVel.length() * 2.1;
     hand.addScaledVector(u, Math.abs(Math.sin(this.fpBobT)) * -0.012 * bob).addScaledVector(r, Math.sin(this.fpBobT) * 0.01 * bob);
-    (pl.fpAim || (pl.fpAim = new THREE.Vector3())).copy(d);
-    (pl.fpTip || (pl.fpTip = new THREE.Vector3())).copy(hand).addScaledVector(d, 0.6);
-    // fire
+    (this.fpAimDir || (this.fpAimDir = new THREE.Vector3())).copy(d);
+    // recoil: a stiff spring on the view model (back, up, muzzle flip, twist), stepped finely
+    const V = this.vmKick || (this.vmKick = { b: 0, u: 0, p: 0, s: 0, vb: 0, vu: 0, vp: 0, vs: 0 });
+    for (let n = Math.min(8, Math.ceil(dt / 0.004)), i = 0, h = dt / Math.max(1, n); i < n; i++) {
+      for (const [x, v] of [['b', 'vb'], ['u', 'vu'], ['p', 'vp'], ['s', 'vs']]) {
+        V[v] += (-340 * V[x] - 24 * V[v]) * h; V[x] += V[v] * h;
+      }
+    }
+    V.b = clampN(V.b, -0.05, 0.16); V.p = clampN(V.p, -0.2, 0.6); V.u = clampN(V.u, -0.06, 0.08); V.s = clampN(V.s, -0.25, 0.25);
+    if (!Number.isFinite(V.b + V.p + V.u + V.s + V.vb + V.vp + V.vu + V.vs)) Object.assign(V, { b: 0, u: 0, p: 0, s: 0, vb: 0, vu: 0, vp: 0, vs: 0 });
+    hand.addScaledVector(d, -V.b).addScaledVector(u, V.u);
+    const va = _v2.copy(d).multiplyScalar(Math.cos(V.p)).addScaledVector(u, Math.sin(V.p)).addScaledVector(r, V.s).normalize();
+    // melee in first person: a click swings it (wind up to the right, cut across and down to the left)
     const w = pl.weapon;
+    if (this.fpSwing) {
+      const S = this.fpSwing; S.t += dt;
+      const f = S.t / S.T;
+      if (f >= 1) this.fpSwing = null;
+      else {
+        const stab = S.stab, ease = (x) => x * x * (3 - 2 * x);
+        let a, rx, uy, fwd;   // a: 0 rest .. 1 wound up .. 2 follow-through
+        if (f < 0.3) a = ease(f / 0.3); else if (f < 0.55) a = 1 + ease((f - 0.3) / 0.25); else a = 2 - 2 * ease((f - 0.55) / 0.45);
+        if (stab) { rx = 0.12 - 0.08 * Math.min(a, 1); uy = -0.12 + 0.06 * Math.min(a, 1); fwd = a <= 1 ? -0.14 * a : -0.14 + 0.42 * (a - 1); if (f >= 0.55) fwd = 0.28 * (1 - ease((f - 0.55) / 0.45)); }
+        // (kept well out in front: pulled in close, the arm fills the screen)
+        else if (a <= 1) { rx = 0.15 + 0.15 * a; uy = -0.17 + 0.15 * a; fwd = 0.04 * a; }
+        else { const b = a - 1; rx = 0.3 - 0.6 * b; uy = -0.02 - 0.28 * b; fwd = 0.04 + 0.16 * b; }
+        if (f >= 0.55 && !stab) { const b = 1 - ease((f - 0.55) / 0.45); rx = 0.15 + (-0.3 - 0.15) * b; uy = -0.17 + (-0.3 + 0.17) * b; fwd = 0.2 * b; }
+        hand.copy(this.fpEye).addScaledVector(d, 0.42 + fwd).addScaledVector(r, rx).addScaledVector(u, uy);
+        // the weapon points up and back while wound up, then cuts across
+        if (!stab) va.copy(d).addScaledVector(u, 1.6 * (uy + 0.05)).addScaledVector(r, 1.4 * rx).normalize();
+      }
+    }
+    (pl.fpAim || (pl.fpAim = new THREE.Vector3())).copy(va);
+    (pl.fpTip || (pl.fpTip = new THREE.Vector3())).copy(hand).addScaledVector(va, 0.6);
+    // spread bloom: sustained fire (fading), moving, in the air; aiming down the sights tightens it
+    this.fpHeat = (this.fpHeat || 0) * Math.exp(-dt * 4.5);
+    pl.extraSpread = (this.fpHeat + Math.min(1, pl.rootVel.length() / 4.2) * 0.022 + (pl.airborne ? 0.035 : 0)) * (1 - 0.6 * ads);
+    if (this.mouseDown && pl.state === 'active' && w.melee && !this.firedThisPress && !this.fpSwing && pl.cooldown <= 0 && (document.pointerLockElement || this.edgeAim)) {
+      this.firedThisPress = true;
+      this.fpSwing = { t: 0, T: w.blunt || (w.len || 0.4) > 0.45 ? 0.46 : 0.34, stab: !w.blunt && (w.len || 0.4) <= 0.35 };
+      pl.cooldown = Math.max(pl.cooldown, (w.cd || 0.35) * 0.6);
+      this.audio.play('swing', 0.8);
+    }
+    // fire
     if (this.mouseDown && pl.hasGun && w.spinup && pl.state === 'active') pl.spinHeld = 0.12;
     if (pl.spin > 0.05 && Math.random() < pl.spin * 0.5) this.audio.play('spin', 0.3 * pl.spin);
     if (this.mouseDown && (document.pointerLockElement || this.edgeAim) && pl.canFire() && pl.state === 'active' && !w.melee && (w.auto || !this.firedThisPress)) {
@@ -1389,6 +1461,7 @@ class Game {
       const ingame = this.running && !this.paused && !this.over;
       document.body.classList.toggle('ingame', ingame);
       const d = $('dot');
+      $('xhair').style.display = 'none';
       d.style.display = ingame && this.view.reticle && pl.alive ? 'block' : 'none';
       d.style.left = `${this.mousePx.x}px`; d.style.top = `${this.mousePx.y}px`;
     }
@@ -1398,6 +1471,30 @@ class Game {
   }
 
   // first-person camera, the crosshair where the barrel really points, and a death cam
+  // the first-person crosshair: a centre dot between two curved brackets ( · ), each with a thin
+  // contrasting outline; gap = how far the brackets stand off the dot for the current spread (px)
+  drawXhair(gap, melee) {
+    const v = this.view, S = (v.xsize || 1) * Math.max(1, window.innerHeight / 1080), col = XHAIR_COLORS[v.xcolor % XHAIR_COLORS.length][1];
+    const R = Math.round((17 * S + Math.min(160, gap)) * 2) / 2;
+    const key = `${R}|${S}|${col}|${melee ? 1 : 0}`;
+    if (key === this._xkey) return;
+    this._xkey = key;
+    const n = parseInt(col.slice(1), 16), lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+    const out = lum > 0.6 ? '#000' : '#fff', ow = 1.3 * S;
+    const a = 0.66, t = 7.5 * S;
+    // one crescent: thick in the middle, tapering to the tips (an outer and an inner arc through the same ends)
+    const cx = R * Math.cos(a), cy = R * Math.sin(a);
+    const arcR = (apex) => { const h = apex - cx; return (cy * cy + h * h) / (2 * h); };
+    const ro = arcR(R + t / 2), ri = arcR(R - t / 2);
+    const cres = `M${cx.toFixed(2)} ${(-cy).toFixed(2)} A${ro.toFixed(2)} ${ro.toFixed(2)} 0 0 1 ${cx.toFixed(2)} ${cy.toFixed(2)} A${ri.toFixed(2)} ${ri.toFixed(2)} 0 0 0 ${cx.toFixed(2)} ${(-cy).toFixed(2)}Z`;
+    const H = Math.ceil(R + t + ow * 2 + 2);
+    const st = `fill="${col}" stroke="${out}" stroke-width="${(ow * 2).toFixed(2)}" stroke-linejoin="round" paint-order="stroke"`;
+    const x = $('xhair');
+    x.setAttribute('width', 2 * H); x.setAttribute('height', 2 * H); x.setAttribute('viewBox', `${-H} ${-H} ${2 * H} ${2 * H}`);
+    x.innerHTML = (melee ? '' : `<path d="${cres}" ${st}/><path d="${cres}" transform="scale(-1,1)" ${st}/>`) +
+      `<circle r="${(3.2 * S).toFixed(2)}" ${st}/>`;
+  }
+
   renderFP(real) {
     const pl = this.player, L = this.look, cam = this.camera;
     for (let n = Math.min(8, Math.ceil(real / 0.008)), i = 0, h = real / Math.max(1, n); i < n; i++) {
@@ -1415,25 +1512,30 @@ class Game {
       const shake = this.shake * sk;
       cam.rotation.set(L.pitch + this.camPunch.y * 0.04 * sk + (Math.random() - 0.5) * shake * 0.03, L.yaw + this.camPunch.x * 0.04 * sk + (Math.random() - 0.5) * shake * 0.03, 0, 'YXZ');
       this.shake = Math.max(0, this.shake - real * 2.5);
-      // crosshair: where a round would go from the muzzle as the gun actually lies
+      // crosshair: where the rounds go (the gun's aim, not the camera's), its brackets opening with
+      // the spread when it's dynamic
       const ingame = this.running && !this.paused && !this.over;
       document.body.classList.toggle('ingame', ingame);
+      const x = $('xhair');
       let show = false;
-      if (ingame && this.view.reticle && pl.hasGun && !pl.weapon.melee && pl.state === 'active') {
-        const m = pl.muzzle(_v, _dir);
-        let t = 60;
-        const eh = this.env.raycast(m, _dir, t); if (eh) t = eh.t;
-        for (const c of this.characters) { if (c === pl) continue; const h = c.raycast(m, _dir, t); if (h && h.t < t) t = h.t; }
-        _v2.copy(m).addScaledVector(_dir, t);
+      if (ingame && this.view.reticle && pl.hasGun && pl.state === 'active') {
         cam.updateMatrixWorld();
-        _v2.project(cam);
+        _v2.copy(pl.aimPoint).project(cam);
         if (_v2.z < 1) {
           show = true;
-          d.style.left = `${(_v2.x + 1) / 2 * window.innerWidth}px`; d.style.top = `${(1 - _v2.y) / 2 * window.innerHeight}px`;
-          d.style.opacity = String(1 - 0.75 * this.ads);
+          x.style.left = `${(_v2.x + 1) / 2 * window.innerWidth}px`; x.style.top = `${(1 - _v2.y) / 2 * window.innerHeight}px`;
+          x.style.opacity = String(1 - 0.7 * this.ads);
+          const w = pl.weapon;
+          let gap = 0;
+          if (this.view.xdyn && !w.melee) {
+            const ang = (w.spread || 0) * (1 - 0.55 * (pl.focus || 0)) + (pl.extraSpread || 0);
+            gap = Math.tan(ang) / Math.tan(cam.fov * Math.PI / 360) * window.innerHeight / 2;
+          }
+          this.drawXhair(gap, w.melee);
         }
       }
-      d.style.display = show ? 'block' : 'none';
+      x.style.display = show ? 'block' : 'none';
+      d.style.display = 'none';
     } else {
       // dead: the camera pulls out of the body and circles it
       this.thirdPerson = true;
@@ -1443,11 +1545,12 @@ class Game {
       this.env.collideCircle(_v, 0.2, 0, 3);
       cam.position.lerp(_v, Math.min(1, real * 4));
       cam.lookAt(c);
-      d.style.display = 'none';
+      d.style.display = 'none'; $('xhair').style.display = 'none';
       document.body.classList.toggle('ingame', false);
     }
     if (pl.alive) this.deathCamT = 0;
     this.laser.visible = false; this.aimDot.visible = false;
+    this.gunfire.placeFP(pl);
     this.draw();
     this.hud(real);
     this.smoothPose(false);

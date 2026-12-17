@@ -8,6 +8,7 @@
   html,body{margin:0;height:100%;background:#07080a;overflow:hidden;font-family:"Courier New",ui-monospace,monospace;color:#e6e1d5;user-select:none}
   #c{width:100vw;height:100vh;display:block;cursor:crosshair}
   body.ingame #c{cursor:none}
+  #xhair{position:fixed;left:0;top:0;pointer-events:none;display:none;transform:translate(-50%,-50%);z-index:5;overflow:visible}
   #dot{position:fixed;left:0;top:0;border-radius:50%;background:#ff3b30;box-shadow:0 0 0 1px rgba(0,0,0,.65);pointer-events:none;display:none;transform:translate(-50%,-50%);z-index:5}
   .hud{position:fixed;pointer-events:none;text-shadow:0 1px 2px #000}
   #tl{top:16px;left:18px;font-size:14px;letter-spacing:2px}
@@ -118,8 +119,12 @@
   <div class="row"><button id="viewfull">FULLSCREEN</button></div>
   <div class="row"><span class="lbl" style="margin:0">RENDER SCALE</span><input id="rscale" type="range" min="40" max="100" step="5"><span id="rscaleval" class="lbl" style="margin:0"></span></div>
   <div class="row"><span class="lbl" style="margin:0">DOT SIZE</span><input id="dotsize" type="range" min="2" max="24" step="1"><span id="dotsizeval" class="lbl" style="margin:0"></span></div>
+  <div class="lbl" style="margin-top:12px">CROSSHAIR · FIRST PERSON</div>
+  <div class="row"><button id="xcolor">COLOR</button><button id="xdyn">DYNAMIC</button></div>
+  <div class="row"><span class="lbl" style="margin:0">SIZE</span><input id="xsize" type="range" min="50" max="250" step="10"><span id="xsizeval" class="lbl" style="margin:0"></span></div>
 </div>
 <div id="dot"></div>
+<svg id="xhair" xmlns="http://www.w3.org/2000/svg"></svg>
 <div id="getup"><div id="getupkey"><div id="getupfill"></div><span>W</span></div><div class="lbl">MASH TO GET UP</div></div>
 <div id="fade"></div>
 <div class="hud" id="sandboxhint">N spawn enemy · TAB / Q weapon wheel (every weapon, scroll to cycle) · R reset</div>

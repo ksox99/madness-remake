@@ -119,11 +119,18 @@ export class Effects {
   // droplets fly ballistically (it arcs and droops like a hose), burn as they go, and whatever
   // lands keeps burning as a puddle
   spitFlame(owner, pos, dir, shooterVel) {
+    const arena = this.game.env.arena;
     for (let i = 0; i < 3; i++) {
-      const a = Math.atan2(dir.y, dir.x) + rand(-0.025, 0.025);
       const sp = rand(15.5, 17);
-      const v = new THREE.Vector3(Math.cos(a) * sp, Math.sin(a) * sp, rand(-0.15, 0.15));
-      if (shooterVel) v.x += shooterVel.x * 0.5;
+      let v;
+      if (arena) {
+        v = new THREE.Vector3(dir.x + rand(-0.025, 0.025), dir.y + rand(-0.025, 0.025), dir.z + rand(-0.025, 0.025)).normalize().multiplyScalar(sp);
+        if (shooterVel) { v.x += shooterVel.x * 0.5; v.z += shooterVel.z * 0.5; }
+      } else {
+        const a = Math.atan2(dir.y, dir.x) + rand(-0.025, 0.025);
+        v = new THREE.Vector3(Math.cos(a) * sp, Math.sin(a) * sp, rand(-0.15, 0.15));
+        if (shooterVel) v.x += shooterVel.x * 0.5;
+      }
       const f = this.flameAt(_v.copy(pos).addScaledVector(dir, rand(0, 0.12)), v, rand(1.0, 1.25), 0.07);
       f.dmg = true; f.fuel = true; f.owner = owner; f.hit = new Set();
       this.flames.push(f);
@@ -137,11 +144,12 @@ export class Effects {
     for (let i = 0; i < 2; i++) this.flameAt(p, _v.set(v.x * 0.08 + rand(-0.6, 0.6), rand(0.4, 1.4), rand(-0.3, 0.3)), rand(0.25, 0.45), rand(0.15, 0.25));
     const g = this.game.env.groundAt(p.x, p.z, p.y + 0.05);
     if (p.y - g > 0.25) return;   // hit a wall or a body mid-air: it just flares
-    let pd = this.puddles.find(q => Math.abs(q.x - p.x) < q.r + 0.15 && Math.abs(q.y - g) < 0.1);
+    const arena = this.game.env.arena;
+    let pd = this.puddles.find(q => Math.abs(q.x - p.x) < q.r + 0.15 && Math.abs(q.y - g) < 0.1 && (!arena || Math.abs(q.z - p.z) < q.r + 0.15));
     if (pd) { pd.fuel = Math.min(6, pd.fuel + amount * 0.25); pd.r = Math.min(0.9, pd.r + 0.012 * amount); pd.t = Math.min(pd.t, 0.5); pd.x += (p.x - pd.x) * 0.05; }
     else {
       if (this.puddles.length > 50) this.puddles.shift();
-      pd = { x: p.x, y: g, z: rand(-0.4, 0.4), r: 0.22, fuel: 1, t: 0, owner };
+      pd = { x: p.x, y: g, z: arena ? p.z : rand(-0.4, 0.4), r: 0.22, fuel: 1, t: 0, owner };
       this.puddles.push(pd);
       if (g < 0.05) this.game.blood.scorch?.(_v.set(p.x, 0.01, pd.z), 0.35);
     }
@@ -160,7 +168,7 @@ export class Effects {
         if (c.removed) continue;
         for (const fi of [P.LFT, P.RFT, P.PELV, P.HEAD]) {
           const q = c.particles[fi].p;
-          if (Math.abs(q.x - pd.x) < pd.r && q.y - pd.y < 0.35 && q.y - pd.y > -0.1) {
+          if (Math.abs(q.x - pd.x) < pd.r && q.y - pd.y < 0.35 && q.y - pd.y > -0.1 && (!game.env.arena || Math.abs(q.z - pd.z) < pd.r + 0.1)) {
             c.ignite(c === game.player ? 0.6 * dt : 1.2 * dt);
             c.burnDamage((pd.owner?.isPlayer ? 1.2 : 0.6) * dt * 10);
             break;
@@ -177,10 +185,11 @@ export class Effects {
     let L = 120;
     if (dir.x > 1e-4) L = Math.min(L, (env.hx - origin.x) / dir.x); else if (dir.x < -1e-4) L = Math.min(L, (-env.hx - origin.x) / dir.x);
     if (dir.y < -1e-4) L = Math.min(L, -origin.y / dir.y); else if (dir.y > 1e-4) L = Math.min(L, (env.height - origin.y) / dir.y);
+    if (env.arena && env.hz) { if (dir.z > 1e-4) L = Math.min(L, (env.hz - origin.z) / dir.z); else if (dir.z < -1e-4) L = Math.min(L, (-env.hz - origin.z) / dir.z); }
     const hits = [];
     for (const c of game.characters) {
       if (c === owner || c.removed) continue;
-      const h = c.raycast(origin, dir, L, true);
+      const h = c.raycast(origin, dir, L, !env.arena);
       if (h) hits.push(h);
     }
     hits.sort((a, b) => a.t - b.t);
@@ -188,11 +197,11 @@ export class Effects {
       const res = h.char.applyHit(h, dir, wpn, owner.isPlayer ? 1 : 0.5);
       game.onHit?.(owner, h.char, h, res);
       // the slug tears through: a second hit on the next bone along gives it a chance to cut clean
-      if (!res.severed && Math.random() < 0.5) { const h2 = h.char.raycast(_v.copy(h.point).addScaledVector(dir, 0.08), dir, 0.6, true); if (h2) h2.char.applyHit(h2, dir, wpn, 0.5); }
+      if (!res.severed && Math.random() < 0.5) { const h2 = h.char.raycast(_v.copy(h.point).addScaledVector(dir, 0.08), dir, 0.6, !env.arena); if (h2) h2.char.applyHit(h2, dir, wpn, 0.5); }
       game.blood.spray(h.point, dir, 60, 9, 0.3, 0.028);
     }
     const end = origin.clone().addScaledVector(dir, L);
-    game.blood.bulletHole({ kind: dir.y < -1e-4 && Math.abs(end.y) < 0.02 ? 'floor' : 'wall', wall: dir.x > 0 ? 3 : 2 }, end);
+    if (!env.arena) game.blood.bulletHole({ kind: dir.y < -1e-4 && Math.abs(end.y) < 0.02 ? 'floor' : 'wall', wall: dir.x > 0 ? 3 : 2 }, end);
     game.gunfire.spark(end, _v.copy(dir).negate(), 14, 1.5);
     // beam visual: bright core + wide glow, fading
     for (const [r, col, op] of [[0.012, 0xe8fbff, 1], [0.05, 0x38d8ff, 0.5], [0.12, 0x1a7cff, 0.18]]) {
@@ -247,12 +256,14 @@ export class Effects {
   // ---------------------------------------------------------------- explosions
   explode(pos, power = 1, owner = null) {
     const game = this.game, R = 3.4 * Math.sqrt(power);
+    // side-on the blast fills the lane (depth counts for little); in the round it's a sphere
+    const zk = game.env.arena ? 1 : 0.35, zd = game.env.arena ? 1 : 0.3;
     game.audio.play('explode', 1, pos);
     this.light(pos, 40 * power, 0.35);
     // fireball + smoke + sparks
     for (let i = 0; i < 46 * power; i++) {
       const a = rand(0, Math.PI * 2), sp = rand(1.5, 7) * Math.sqrt(power);
-      this.flameAt(pos, _v.set(Math.cos(a) * sp, Math.abs(Math.sin(a)) * sp * 0.8 + 1, rand(-0.6, 0.6)), rand(0.3, 0.7), rand(0.3, 0.6) * Math.sqrt(power));
+      this.flameAt(pos, game.env.arena ? _v.set(Math.cos(a) * sp, Math.abs(Math.sin(a)) * sp * 0.8 + 1, rand(-1, 1) * sp) : _v.set(Math.cos(a) * sp, Math.abs(Math.sin(a)) * sp * 0.8 + 1, rand(-0.6, 0.6)), rand(0.3, 0.7), rand(0.3, 0.6) * Math.sqrt(power));
     }
     for (let i = 0; i < 26 * power; i++) this.smokeAt(pos, _v.set(rand(-2.5, 2.5), rand(0.5, 3), rand(-0.5, 0.5)), rand(1.8, 3.2), rand(0.5, 0.9) * Math.sqrt(power), rand(0.08, 0.2));
     game.gunfire.spark(pos, _v.set(0, 1, 0), 30, 2);
@@ -264,16 +275,16 @@ export class Effects {
     for (const c of game.characters) {
       if (c.removed) continue;
       // in-plane distance (depth counts for little: the blast fills the lane)
-      const dist = (pt) => Math.hypot(pt.x - pos.x, pt.y - pos.y, (pt.z - pos.z) * 0.35);
+      const dist = (pt) => Math.hypot(pt.x - pos.x, pt.y - pos.y, (pt.z - pos.z) * zk);
       const dc = dist(c.chest);
       if (dc > R + 1) continue;
       const f = Math.max(0, 1 - dc / R);
       for (const pt of c.particles) {
         const d = Math.max(0.15, dist(pt.p)), k = Math.max(0, 1 - d / (R * 1.1));
         if (k <= 0) continue;
-        _d.subVectors(pt.p, pos); _d.z *= 0.3; _d.normalize();
+        _d.subVectors(pt.p, pos); _d.z *= zd; _d.normalize();
         const s = 16 * k * power / Math.sqrt(pt.mass);
-        pt.addVel(_d.x * s, _d.y * s + 5 * k * power, _d.z * s * 0.3);
+        pt.addVel(_d.x * s, _d.y * s + 5 * k * power, _d.z * s * zd);
       }
       if (f <= 0) continue;
       const bones = [...c.bones].filter(b => !b.a.detached || !b.b.detached)
@@ -281,7 +292,7 @@ export class Effects {
       const dmg = 120 * Math.pow(f, 1.3) * power;
       for (const { b } of bones) {
         const pt = _v2.copy(b.a.p).lerp(b.b.p, 0.5);
-        const dir = _d.subVectors(pt, pos); dir.z *= 0.3; dir.normalize();
+        const dir = _d.subVectors(pt, pos); dir.z *= zd; dir.normalize();
         const res = c.applyHit({ bone: b, s: 0.5, point: pt.clone(), char: c }, dir.clone(), { name: 'BLAST', dmg: dmg / 2, impulse: 0, sever: 0, pen: 0, blunt: false, blast: true }, 1);
         if (owner) game.onHit?.(owner, c, { bone: b, point: pt }, res);
       }
@@ -300,7 +311,7 @@ export class Effects {
     }
     // loose things fly
     for (const pr of game.props) {
-      for (const pt of pr.parts) { const d = Math.max(0.3, pt.p.distanceTo(pos)); if (d < R) { _d.subVectors(pt.p, pos).normalize(); pt.addVel(_d.x * 12 * (1 - d / R), _d.y * 12 * (1 - d / R) + 4, 0); } }
+      for (const pt of pr.parts) { const d = Math.max(0.3, pt.p.distanceTo(pos)); if (d < R) { _d.subVectors(pt.p, pos).normalize(); pt.addVel(_d.x * 12 * (1 - d / R), _d.y * 12 * (1 - d / R) + 4, game.env.arena ? _d.z * 12 * (1 - d / R) : 0); } }
       if (pr.stuck && pr.stuck.kind === 'env' && pr.a.p.distanceTo(pos) < R * 0.6) pr.stuck = null;
     }
     for (const l of game.loose) {
@@ -335,13 +346,13 @@ export class Effects {
       let hitC = null;
       for (const c of game.characters) {
         if (c.removed || (c === pj.owner && pj.t < 0.25)) continue;
-        const h = c.raycast(pj.p, _d, step + 0.08, true);
+        const h = c.raycast(pj.p, _d, step + 0.08, !env.arena);
         if (h && (!hitC || h.t < hitC.t)) hitC = h;
       }
       if (hitC && (!eh || hitC.t < eh.t)) { pj.p.addScaledVector(_d, hitC.t); this.detonate(pj, hitC); continue; }
       if (eh) { pj.p.addScaledVector(_d, Math.max(0, eh.t - 0.05)); this.detonate(pj); continue; }
       pj.p.addScaledVector(pj.v, dt);
-      if (pj.t > 6 || Math.abs(pj.p.x) > env.hx + 1) { this.detonate(pj); continue; }
+      if (pj.t > 6 || Math.abs(pj.p.x) > env.hx + 1 || (env.arena && env.hz && Math.abs(pj.p.z) > env.hz + 1)) { this.detonate(pj); continue; }
       pj.mesh.position.copy(pj.p);
       pj.mesh.lookAt(_v.copy(pj.p).add(pj.v));
     }
@@ -353,14 +364,17 @@ export class Effects {
       for (const c of game.characters) {
         if (c.removed || f.hit.has(c) || (c === f.owner && f.t < 0.3)) continue;
         if (Math.abs(c.pelvis.x - f.p.x) > 1.4) continue;
+        const ar = env.arena;
+        if (ar && Math.abs(c.pelvis.z - f.p.z) > 1.4) continue;
         for (const b of c.bones) {
           const r = (b.kind === 'torso' ? 0.18 : b.r) + 0.12;
-          // distance in the xy plane from the flame to the bone
-          const ax = b.a.p.x, ay = b.a.p.y, bx = b.b.p.x - ax, by = b.b.p.y - ay;
-          const L2 = bx * bx + by * by || 1e-6;
-          const t = Math.max(0, Math.min(1, ((f.p.x - ax) * bx + (f.p.y - ay) * by) / L2));
-          const dx = f.p.x - (ax + bx * t), dy = f.p.y - (ay + by * t);
-          if (dx * dx + dy * dy < r * r) {
+          // distance from the flame to the bone: in the xy plane side-on, in full depth in the round
+          const ax = b.a.p.x, ay = b.a.p.y, az = ar ? b.a.p.z : 0, bx = b.b.p.x - ax, by = b.b.p.y - ay, bz = ar ? b.b.p.z - az : 0;
+          const fz = ar ? f.p.z : 0;
+          const L2 = bx * bx + by * by + bz * bz || 1e-6;
+          const t = Math.max(0, Math.min(1, ((f.p.x - ax) * bx + (f.p.y - ay) * by + (fz - az) * bz) / L2));
+          const dx = f.p.x - (ax + bx * t), dy = f.p.y - (ay + by * t), dz = fz - (az + bz * t);
+          if (dx * dx + dy * dy + dz * dz < r * r) {
             f.hit.add(c);
             c.ignite(c === game.player ? 0.035 : 0.06);
             c.burnDamage(f.owner?.isPlayer ? 1.6 : 0.8);
