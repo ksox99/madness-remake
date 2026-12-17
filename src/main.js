@@ -1483,7 +1483,7 @@ class Game {
     const out = lum > 0.6 ? '#000' : '#fff', ow = 1.3 * S;
     // each bracket is a thick curved stroke with round ends (like a parenthesis), drawn twice:
     // the outline colour a little wider underneath, the colour on top
-    const a = 0.95, t = 6 * S;
+    const a = 0.6, t = 7 * S;   // (short and stubby)
     const ex = R * Math.cos(a), ey = R * Math.sin(a);
     const arc = `M${ex.toFixed(2)} ${(-ey).toFixed(2)} A${R} ${R} 0 0 1 ${ex.toFixed(2)} ${ey.toFixed(2)}`;
     const H = Math.ceil(R + t + ow * 2 + 2);
