@@ -1481,17 +1481,19 @@ class Game {
     this._xkey = key;
     const n = parseInt(col.slice(1), 16), lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
     const out = lum > 0.6 ? '#000' : '#fff', ow = 1.3 * S;
-    const a = 0.66, t = 7.5 * S;
-    // one crescent: thick in the middle, tapering to the tips (an outer and an inner arc through the same ends)
-    const cx = R * Math.cos(a), cy = R * Math.sin(a);
-    const arcR = (apex) => { const h = apex - cx; return (cy * cy + h * h) / (2 * h); };
-    const ro = arcR(R + t / 2), ri = arcR(R - t / 2);
-    const cres = `M${cx.toFixed(2)} ${(-cy).toFixed(2)} A${ro.toFixed(2)} ${ro.toFixed(2)} 0 0 1 ${cx.toFixed(2)} ${cy.toFixed(2)} A${ri.toFixed(2)} ${ri.toFixed(2)} 0 0 0 ${cx.toFixed(2)} ${(-cy).toFixed(2)}Z`;
+    // each bracket is a thick curved stroke with round ends (like a parenthesis), drawn twice:
+    // the outline colour a little wider underneath, the colour on top
+    const a = 0.95, t = 6 * S;
+    const ex = R * Math.cos(a), ey = R * Math.sin(a);
+    const arc = `M${ex.toFixed(2)} ${(-ey).toFixed(2)} A${R} ${R} 0 0 1 ${ex.toFixed(2)} ${ey.toFixed(2)}`;
     const H = Math.ceil(R + t + ow * 2 + 2);
-    const st = `fill="${col}" stroke="${out}" stroke-width="${(ow * 2).toFixed(2)}" stroke-linejoin="round" paint-order="stroke"`;
+    const st = `fill="${col}" stroke="${out}" stroke-width="${(ow * 2).toFixed(2)}" paint-order="stroke"`;
+    const under = `fill="none" stroke="${out}" stroke-width="${(t + ow * 2).toFixed(2)}" stroke-linecap="round"`;
+    const over = `fill="none" stroke="${col}" stroke-width="${t.toFixed(2)}" stroke-linecap="round"`;
     const x = $('xhair');
     x.setAttribute('width', 2 * H); x.setAttribute('height', 2 * H); x.setAttribute('viewBox', `${-H} ${-H} ${2 * H} ${2 * H}`);
-    x.innerHTML = (melee ? '' : `<path d="${cres}" ${st}/><path d="${cres}" transform="scale(-1,1)" ${st}/>`) +
+    const br = (m) => `<path d="${arc}" ${under}${m}/><path d="${arc}" ${over}${m}/>`;
+    x.innerHTML = (melee ? '' : br('') + br(' transform="scale(-1,1)"')) +
       `<circle r="${(3.2 * S).toFixed(2)}" ${st}/>`;
   }
 
