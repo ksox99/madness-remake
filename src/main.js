@@ -25,7 +25,7 @@ const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
 // edge aim (for when the mouse can't be locked): the cursor's place in the window swings the gun this far
 // either way, and past EDGE_Z (of the half-width) the view turns, faster the deeper in
 const EDGE_X = 0.42, EDGE_Y = 0.26, EDGE_Z = 0.8, EDGE_YAW = 3.4, EDGE_PITCH = 1.9;
-const FP_SENS = 0.0021, FP_DZ_X = 0.26, FP_DZ_Y = 0.15, FP_FOV = 74, FP_FOV_ADS = 52;
+const FP_SENS = 0.0021, FP_DZ_X = 0.08, FP_DZ_Y = 0.05, FP_FOV = 74, FP_FOV_ADS = 52;
 const ARENA_ARSENAL = ['pistol', 'shotgun', 'm16'];
 
 function countLights(scene) { let n = 0; scene.traverse(o => { if (o.isPointLight) n++; }); return n; }
@@ -1090,8 +1090,14 @@ class Game {
       L.aimPitch = clampN(L.aimPitch, -1.3, 1.3);
       const dzX = FP_DZ_X * (1 - ads), dzY = FP_DZ_Y * (1 - ads);
       const ox = wrapA(L.aimYaw - L.yaw), oy = L.aimPitch - L.pitch;
-      if (ox > dzX) L.yaw += ox - dzX; else if (ox < -dzX) L.yaw += ox + dzX;
-      if (oy > dzY) L.pitch += oy - dzY; else if (oy < -dzY) L.pitch += oy + dzY;
+      // a round deadzone with a soft rim: inside it the view drifts after the gun, slowly near the
+      // middle and faster toward the rim; past the rim it's dragged along. No hard square to feel.
+      if (dzX > 1e-4 && dzY > 1e-4) {
+        const r = Math.hypot(ox / dzX, oy / dzY);
+        let k = 1 - Math.exp(-dt * 6 * r * r);          // the soft pull, by how far out the gun is
+        if (r > 1) k = Math.max(k, 1 - 1 / r);           // never further out than the rim
+        L.yaw += ox * k; L.pitch += oy * k;
+      } else { L.yaw += ox; L.pitch += oy; }
       if (ads > 0.01) { const s = 1 - Math.exp(-dt * 18 * ads); L.yaw += wrapA(L.aimYaw - L.yaw) * s; L.pitch += (L.aimPitch - L.pitch) * s; }
       L.pitch = clampN(L.pitch, -1.3, 1.3);
     }
