@@ -9,6 +9,7 @@ import { Gunfire, WEAPONS, PLAYER_ARSENAL, ALL_WEAPONS, CATEGORIES, pickupKey, w
 import { Effects } from './effects.js';
 import { Brain, ArenaBrain } from './ai.js';
 import { ICONS } from './icons.js';
+const _fr = new THREE.Vector3(), _ff = new THREE.Vector3(), _fd = new THREE.Vector3(), _fp = new THREE.Vector3(), _fu = new THREE.Vector3();
 import { Audio } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -57,7 +58,7 @@ class Game {
     this.audio = new Audio();
     this.music = new Music(this.audio);
     // display toggles (remembered): laser sight and the aim reticle
-    this.view = Object.assign({ laser: true, reticle: true, shake: true, shadows: true, dot: 6, xcolor: 0, xsize: 1, xdyn: true }, JSON.parse(localStorage.getItem('bleedout.view') || '{}'));
+    this.view = Object.assign({ laser: true, reticle: true, shake: true, shadows: true, dot: 6, xcolor: 0, xsize: 1, xdyn: true, xhollow: false, fov: FP_FOV, vmfov: 68 }, JSON.parse(localStorage.getItem('bleedout.view') || '{}'));
     for (const key of ['laser', 'reticle', 'shake', 'shadows']) $('view' + key).addEventListener('click', () => this.toggleView(key));
     $('dotsize').value = this.view.dot;
     $('buildid').textContent = `BUILD ${BUILD}`;
@@ -67,8 +68,12 @@ class Game {
     const saveView = () => { localStorage.setItem('bleedout.view', JSON.stringify(this.view)); this._xkey = null; this.renderView(); };
     $('xcolor').addEventListener('click', () => { this.view.xcolor = (this.view.xcolor + 1) % XHAIR_COLORS.length; saveView(); });
     $('xdyn').addEventListener('click', () => { this.view.xdyn = !this.view.xdyn; saveView(); });
+    $('xfill').addEventListener('click', () => { this.view.xhollow = !this.view.xhollow; saveView(); });
     $('xsize').value = Math.round(this.view.xsize * 100);
     $('xsize').addEventListener('input', (e) => { this.view.xsize = +e.target.value / 100; saveView(); });
+    $('fovcam').value = this.view.fov; $('fovvm').value = this.view.vmfov;
+    $('fovcam').addEventListener('input', (e) => { this.view.fov = +e.target.value; saveView(); });
+    $('fovvm').addEventListener('input', (e) => { this.view.vmfov = +e.target.value; saveView(); });
     this.renderView();
     this.gunfire = new Gunfire(this);
     this.fx = new Effects(this);
@@ -1030,7 +1035,9 @@ class Game {
     $('dotsizeval').textContent = `${this.view.dot}px`;
     $('xcolor').textContent = `COLOR: ${XHAIR_COLORS[this.view.xcolor % XHAIR_COLORS.length][0]}`;
     $('xdyn').textContent = `DYNAMIC: ${this.view.xdyn ? 'ON' : 'OFF'}`;
+    $('xfill').textContent = `FILL: ${this.view.xhollow ? 'HOLLOW' : 'SOLID'}`;
     $('xsizeval').textContent = `${Math.round(this.view.xsize * 100)}%`;
+    $('fovcamval').textContent = `${this.view.fov}°`; $('fovvmval').textContent = `${this.view.vmfov}°`;
     $('rscaleval').textContent = `${Math.round((this.view.quality ?? 1) * 100)}%`;
     const d = $('dot'); d.style.width = d.style.height = `${this.view.dot}px`;
   }
@@ -1348,7 +1355,7 @@ class Game {
     this.physics(dt);
     for (const c of this.characters) c.postPhysics(dt);
     const tB = performance.now();
-    this.blood.update(dt);
+    this.blood.update(dt, this.camera);
     this.perfAcc.physics += tB - tP; this.perfAcc.blood += performance.now() - tB;
     this.gunfire.update(dt);
     this.fx.update(dt);
@@ -1407,9 +1414,61 @@ class Game {
     for (const pr of this.props) if (!pr.float) for (const pt of pr.parts || []) each(pt);
   }
 
+  // first person: the arms are drawn straight from this frame's aim, not from the physics pose
+  // (which runs at its own rate and trails the springs pulling it): shoulders fixed under the eye,
+  // the gun hand exactly where the view model wants it, the support hand on the fore-end, elbows by
+  // two-bone IK. Only the drawn pose changes; smoothPose(false) puts the real one back afterwards.
+  fpPose(pl) {
+    const p = pl.particles, sc = pl.sc, L = this.look, w = pl.weapon;
+    const sev = (n) => pl.severed.has(n);
+    const armOk = (s) => !pl.armOut?.[s] && !sev(s ? 'rUpperArm' : 'lUpperArm') && !sev(s ? 'rForearm' : 'lForearm');
+    if (!armOk(1) || p[P.RHA].detached || !pl.fpAim) return;
+    if (!pl._armLen) {
+      const len = (a, b) => { const c = pl.constraints.find(c => (c.a === p[a] && c.b === p[b]) || (c.a === p[b] && c.b === p[a])); return c ? c.rest : 0.27 * sc; };
+      pl._armLen = [len(P.RSH, P.REL), len(P.REL, P.RHA), len(P.LSH, P.LEL), len(P.LEL, P.LHA)];
+    }
+    const sy = Math.sin(L.yaw), cy = Math.cos(L.yaw);
+    const right = _fr.set(cy, 0, -sy), fwd = _ff.set(-sy, 0, -cy);
+    const shY = (this.fpEyeY ?? pl.rootY + 1.6 * sc) - 0.25 * sc;
+    const a = pl.fpAim;
+    const ik = (si, ei, hi, l1, l2, side) => {
+      const S = p[si].p, Hh = p[hi].p, E = p[ei].p;
+      _fd.subVectors(Hh, S);
+      let d = _fd.length();
+      const max = (l1 + l2) * 0.995;
+      if (d > max) { S.addScaledVector(_fd, (d - max) / d); _fd.subVectors(Hh, S); d = max; }
+      d = Math.max(d, Math.abs(l1 - l2) + 1e-3, 1e-3);
+      _fd.multiplyScalar(1 / d);
+      const x = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - x * x));
+      // elbows hang down and a little out
+      _fp.set(0, -1, 0).addScaledVector(right, 0.55 * side).addScaledVector(fwd, -0.2);
+      _fp.addScaledVector(_fd, -_fp.dot(_fd));
+      if (_fp.lengthSq() < 1e-6) _fp.copy(right).multiplyScalar(side);
+      _fp.normalize();
+      E.copy(S).addScaledVector(_fd, x).addScaledVector(_fp, h);
+    };
+    // gun arm
+    p[P.RSH].p.set(pl.root.x, shY, pl.root.z).addScaledVector(right, 0.19 * sc).addScaledVector(fwd, -0.02 * sc);
+    p[P.RHA].p.copy(pl.fpHand);
+    ik(P.RSH, P.REL, P.RHA, pl._armLen[0], pl._armLen[1], 1);
+    // off arm
+    if (!armOk(0) || p[P.LHA].detached) return;
+    p[P.LSH].p.set(pl.root.x, shY, pl.root.z).addScaledVector(right, -0.19 * sc).addScaledVector(fwd, -0.02 * sc);
+    const freeL = !pl.clutch && !(this.grab && this.grab.by === pl);
+    const both = freeL && (w.twoHanded || pl.twoHand || (pl.focus || 0) > 0.3);
+    const up = _fu.crossVectors(right, a).normalize();   // the gun's own up
+    const LH = p[P.LHA].p;
+    if (both && w.melee) LH.copy(pl.fpHand).addScaledVector(a, w.invisible ? -0.04 * sc : -0.1 * sc).addScaledVector(right, -0.04 * sc);
+    else if (both && w.twoHanded) LH.copy(pl.fpHand).addScaledVector(a, 0.28 * sc).addScaledVector(up, -0.025 * sc);
+    else if (both) LH.copy(pl.fpHand).addScaledVector(a, 0.03 * sc).addScaledVector(up, -0.035 * sc).addScaledVector(right, -0.03 * sc);
+    else LH.copy(p[P.LSH].p).addScaledVector(fwd, 0.12 * sc).addScaledVector(right, 0.03 * sc).add(_fd.set(0, -(pl._armLen[2] + pl._armLen[3]) * 0.85, 0));
+    ik(P.LSH, P.LEL, P.LHA, pl._armLen[2], pl._armLen[3], -1);
+  }
+
   render(real) {
     const pl = this.player;
     this.smoothPose(true);
+    if (this.fp && pl.alive && !this.thirdPerson && pl.fpHand && pl.state === 'active' && pl.hasGun) this.fpPose(pl);
     for (const c of this.characters) c.sync();
     for (const pr of this.props) {
       if (pr.float) this.floatProp(pr, real);
@@ -1465,9 +1524,26 @@ class Game {
       d.style.display = ingame && this.view.reticle && pl.alive ? 'block' : 'none';
       d.style.left = `${this.mousePx.x}px`; d.style.top = `${this.mousePx.y}px`;
     }
+    this.vmLayers(false);
     this.draw();
     this.hud(real);
     this.smoothPose(false);
+  }
+
+  // first person: your arms and gun go on layer 1 and are drawn in a second pass over the world,
+  // with their own field of view (and never poking into walls). Lights must shine on layer 1 too.
+  vmLayers(on) {
+    const pl = this.player;
+    const set = (o) => o.traverse(c => { if (on) c.layers.set(1); else c.layers.set(0); });
+    if (on) {
+      for (const e of pl.meshes) set(e.m);
+      if (pl.gunMesh) set(pl.gunMesh);
+      if ((this._lightT = (this._lightT || 0) - 1) <= 0) { this._lightT = 60; this.scene.traverse(o => { if (o.isLight) o.layers.enable(1); }); }
+      this._vmOn = true;
+    } else if (this._vmOn) {
+      this._vmOn = false;
+      for (const c of this.characters) { for (const e of c.meshes) set(e.m); if (c.gunMesh) set(c.gunMesh); }
+    }
   }
 
   // first-person camera, the crosshair where the barrel really points, and a death cam
@@ -1476,14 +1552,17 @@ class Game {
   drawXhair(gap, melee) {
     const v = this.view, S = (v.xsize || 1) * Math.max(1, window.innerHeight / 1080), col = XHAIR_COLORS[v.xcolor % XHAIR_COLORS.length][1];
     const R = Math.round((17 * S + Math.min(160, gap)) * 2) / 2;
-    const key = `${R}|${S}|${col}|${melee ? 1 : 0}`;
+    const hollow = !!v.xhollow;
+    const key = `${R}|${S}|${col}|${melee ? 1 : 0}|${hollow ? 1 : 0}`;
     if (key === this._xkey) return;
     this._xkey = key;
     const n = parseInt(col.slice(1), 16), lum = (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
-    const out = lum > 0.6 ? '#000' : '#fff', ow = 1.3 * S;
+    const out = lum > 0.6 ? '#000' : '#fff', ow = (v.xsize < 1 ? 1.1 : 1.3) * S;
     // each bracket is a thick curved stroke with round ends (like a parenthesis), drawn twice:
     // the outline colour a little wider underneath, the colour on top
-    const a = 0.6, t = 7 * S;   // (short and stubby)
+    // (short and stubby, and they stay that way: as the gap opens the arc keeps its length rather
+    // than its angle. Small crosshairs get proportionally thinner strokes.)
+    const t = S * (5.2 + 1.8 * Math.min(1, Math.max(0, (v.xsize || 1) - 0.5) / 0.7)), a = Math.min(0.6, 10.2 * S / R);
     const ex = R * Math.cos(a), ey = R * Math.sin(a);
     const arc = `M${ex.toFixed(2)} ${(-ey).toFixed(2)} A${R} ${R} 0 0 1 ${ex.toFixed(2)} ${ey.toFixed(2)}`;
     const H = Math.ceil(R + t + ow * 2 + 2);
@@ -1492,6 +1571,22 @@ class Game {
     const over = `fill="none" stroke="${col}" stroke-width="${t.toFixed(2)}" stroke-linecap="round"`;
     const x = $('xhair');
     x.setAttribute('width', 2 * H); x.setAttribute('height', 2 * H); x.setAttribute('viewBox', `${-H} ${-H} ${2 * H} ${2 * H}`);
+    if (hollow) {
+      // hollow: only the outline, in the chosen colour, with see-through insides (cut out with a
+      // mask: the wide stroke shows, the narrow one inside it is erased), and a thin dark edge
+      // either side so it still reads on bright walls
+      const ring = (w, c, m) => `<path d="${arc}" fill="none" stroke="${c}" stroke-width="${w.toFixed(2)}" stroke-linecap="round"${m}/>`;
+      const both = (w, c) => ring(w, c, '') + ring(w, c, ' transform="scale(-1,1)"');
+      const lw = Math.max(1.4, 1.5 * S), dr = 3.2 * S;
+      const shape = (w, c) => (melee ? '' : both(w, c)) + `<circle r="${(dr + w / 2 - t / 2).toFixed(2)}" fill="${c}"/>`;
+      const id = 'xm' + (this._xmid = (this._xmid || 0) + 1);
+      const mask = (sfx, outer, inner) => `<mask id="${id}${sfx}" maskUnits="userSpaceOnUse" x="${-H}" y="${-H}" width="${2 * H}" height="${2 * H}"><rect x="${-H}" y="${-H}" width="${2 * H}" height="${2 * H}" fill="#000"/>${shape(t + outer, '#fff')}${shape(t + inner, '#000')}</mask>`;
+      const full = `<rect x="${-H}" y="${-H}" width="${2 * H}" height="${2 * H}"`;
+      x.innerHTML = `<defs>${mask('a', 2 * lw + 2, -2)}${mask('b', 2 * lw, 0)}</defs>` +
+        `${full} fill="${out}" mask="url(#${id}a)" opacity="0.55"/>` +
+        `${full} fill="${col}" mask="url(#${id}b)"/>`;
+      return;
+    }
     const br = (m) => `<path d="${arc}" ${under}${m}/><path d="${arc}" ${over}${m}/>`;
     x.innerHTML = (melee ? '' : br('') + br(' transform="scale(-1,1)"')) +
       `<circle r="${(3.2 * S).toFixed(2)}" ${st}/>`;
@@ -1504,7 +1599,8 @@ class Game {
       this.camPunch.addScaledVector(this.camPunchV, h);
     }
     if (!Number.isFinite(this.camPunch.x + this.camPunch.y + this.camPunchV.x + this.camPunchV.y)) { this.camPunch.set(0, 0, 0); this.camPunchV.set(0, 0, 0); }
-    const fov = THREE.MathUtils.lerp(FP_FOV, FP_FOV_ADS, this.ads);
+    const baseFov = this.view.fov || FP_FOV;
+    const fov = THREE.MathUtils.lerp(baseFov, baseFov * FP_FOV_ADS / FP_FOV, this.ads);
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     const d = $('dot');
     if (pl.alive) {
@@ -1512,7 +1608,10 @@ class Game {
       cam.position.copy(this.fpEye);
       const sk = this.view.shake ? 1 : 0;
       const shake = this.shake * sk;
-      cam.rotation.set(L.pitch + this.camPunch.y * 0.04 * sk + (Math.random() - 0.5) * shake * 0.03, L.yaw + this.camPunch.x * 0.04 * sk + (Math.random() - 0.5) * shake * 0.03, 0, 'YXZ');
+      // shake as smooth noise (a few sines out of step), not a fresh random jolt every frame
+      const st = (this.shakeT = (this.shakeT || 0) + real * 38);
+      const nx = Math.sin(st) * 0.6 + Math.sin(st * 2.31 + 1.7) * 0.4, ny = Math.sin(st * 1.13 + 0.4) * 0.6 + Math.sin(st * 2.77 + 2.9) * 0.4;
+      cam.rotation.set(L.pitch + this.camPunch.y * 0.04 * sk + ny * shake * 0.016, L.yaw + this.camPunch.x * 0.04 * sk + nx * shake * 0.016, 0, 'YXZ');
       this.shake = Math.max(0, this.shake - real * 2.5);
       // crosshair: where the rounds go (the gun's aim, not the camera's), its brackets opening with
       // the spread when it's dynamic
@@ -1533,7 +1632,9 @@ class Game {
             const ang = (w.spread || 0) * (1 - 0.55 * (pl.focus || 0)) + (pl.extraSpread || 0);
             gap = Math.tan(ang) / Math.tan(cam.fov * Math.PI / 360) * window.innerHeight / 2;
           }
-          this.drawXhair(gap, w.melee);
+          // eased, so the brackets breathe with the spread instead of twitching frame to frame
+          this.xGap = this.xGap == null ? gap : this.xGap + (gap - this.xGap) * Math.min(1, real * (gap > this.xGap ? 22 : 9));
+          this.drawXhair(this.xGap, w.melee);
         }
       }
       x.style.display = show ? 'block' : 'none';
@@ -1553,6 +1654,7 @@ class Game {
     if (pl.alive) this.deathCamT = 0;
     this.laser.visible = false; this.aimDot.visible = false;
     this.gunfire.placeFP(pl);
+    this.vmLayers(pl.alive && !this.thirdPerson);
     this.draw();
     this.hud(real);
     this.smoothPose(false);
@@ -1573,6 +1675,21 @@ class Game {
     r.setViewport(0, 0, bw / pr, bh / pr);
     this.gateLights();
     r.render(this.scene, this.camera);
+    if (this._vmOn) {
+      const vc = this.vmCam || (this.vmCam = new THREE.PerspectiveCamera(60, 1, 0.01, 12)), cam = this.camera;
+      vc.layers.set(1);
+      vc.position.copy(cam.position); vc.quaternion.copy(cam.quaternion);
+      const f = THREE.MathUtils.lerp(this.view.vmfov || 68, cam.fov, this.ads);
+      if (vc.fov !== f || vc.aspect !== cam.aspect) { vc.fov = f; vc.aspect = cam.aspect; vc.updateProjectionMatrix(); }
+      const au = r.shadowMap.autoUpdate, ac = r.autoClear;
+      r.shadowMap.autoUpdate = false; r.autoClear = false;
+      // (a colour background makes three clear the screen on every render: drop it for this pass)
+      const bg = this.scene.background; this.scene.background = null;
+      r.clearDepth();
+      r.render(this.scene, vc);
+      this.scene.background = bg;
+      r.shadowMap.autoUpdate = au; r.autoClear = ac;
+    }
     if (q) q.end();
     if (this.perfAcc) { this.perfAcc.draw += performance.now() - t0; this.perfAcc.calls += r.info.render.calls; }
   }

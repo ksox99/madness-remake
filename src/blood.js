@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 
 const rand = (a, b) => a + Math.random() * (b - a);
+const _sv = new THREE.Vector3();
 
 function bloodColor(alpha, dark = 0) {
   const r = Math.floor(rand(105, 140) * (1 - dark * 0.55));
@@ -168,6 +169,29 @@ export class BloodSystem {
     this.points.frustumCulled = false;
     this.group.add(this.points);
 
+    // ---- streams: jets of blood drawn as ribbons through a chain of simulated nodes ----
+    this.streams = [];
+    const SN = this.SN = 6000;
+    const sg = new THREE.BufferGeometry();
+    this.sPos = new Float32Array(SN * 2 * 3); this.sAcr = new Float32Array(SN * 2);
+    this.sPosAttr = new THREE.BufferAttribute(this.sPos, 3).setUsage(THREE.DynamicDrawUsage);
+    this.sAcrAttr = new THREE.BufferAttribute(this.sAcr, 1).setUsage(THREE.DynamicDrawUsage);
+    sg.setAttribute('position', this.sPosAttr); sg.setAttribute('acr', this.sAcrAttr);
+    this.sIdx = new THREE.BufferAttribute(new Uint32Array(SN * 6), 1).setUsage(THREE.DynamicDrawUsage);
+    sg.setIndex(this.sIdx); sg.setDrawRange(0, 0);
+    sg.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e4);
+    this.ribbons = new THREE.Mesh(sg, new THREE.ShaderMaterial({
+      side: THREE.DoubleSide,
+      vertexShader: `attribute float acr; varying float vA; void main(){ vA = acr; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `varying float vA; void main(){ float d = abs(vA);
+          vec3 col = mix(vec3(0.62,0.05,0.07), vec3(0.3,0.0,0.02), d*d);
+          col += smoothstep(0.35,0.0,abs(vA+0.35))*0.22;
+          gl_FragColor = vec4(col,1.0); }`,
+    }));
+    this.ribbons.frustumCulled = false;
+    this.group.add(this.ribbons);
+    this.clock = 0;
+
     this.pools = [];
     this.runs = [];      // wall drips running down
     this.totalSpilled = 0;
@@ -179,6 +203,26 @@ export class BloodSystem {
     this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
     this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
     this.size[i] = size; this.life[i] = 6; this.alive[i] = 1;
+  }
+
+  // A jet: a continuous stream from p along dir for T seconds, losing pressure as it goes.
+  // width in metres; spread: how much it wavers. With anchor {pt, from} it rides a moving body
+  // point and points away from `from` (a severed stump); pulse makes it surge with a heartbeat.
+  jet(p, dir, speed, T, width = 0.026, spread = 0.05, anchor = null, pulse = 0) {
+    if (this.streams.length > 60) this.streams.shift();
+    const s = { nodes: [], e: { p: p.clone(), dir: dir.clone().normalize(), speed, t: 0, T, acc: 0, w: width, spread, anchor, pulse, ph: Math.random() * 6, wx: rand(-1, 1), wz: rand(-1, 1) } };
+    this.streams.push(s);
+    return s;
+  }
+  // add one node to a stream fed from outside (a pumping wound); returns the stream to keep feeding
+  feed(s, x, y, z, vx, vy, vz, w) {
+    if (!s || s.dead) { if (this.streams.length > 60) this.streams.shift(); s = { nodes: [] }; this.streams.push(s); }
+    this.node(s, x, y, z, vx, vy, vz, w);
+    return s;
+  }
+  node(s, x, y, z, vx, vy, vz, w) {
+    if (s.nodes.length >= 90) s.nodes.shift();
+    s.nodes.push({ x, y, z, vx, vy, vz, w, age: 0, t: this.clock, live: true });
   }
 
   // Cone spray, e.g. exit wound mist. dir must be normalised.
@@ -385,7 +429,100 @@ export class BloodSystem {
     }
   }
 
-  update(dt) {
+  // move the stream nodes (each one is a droplet in flight) and splat the ones that land
+  updateStreams(dt, cam) {
+    const env = this.env, hx = this.hx, hz = this.hz, g = -9.81 * dt, drag = 1 - 0.45 * dt, tmp = _sv;
+    this.clock += dt;
+    for (let i = this.streams.length - 1; i >= 0; i--) {
+      const s = this.streams[i], e = s.e;
+      if (e && e.t < e.T) {
+        // emit: ~200 nodes a second while the jet runs
+        e.t += dt; e.acc += dt * 200;
+        if (e.anchor) {
+          const a = e.anchor;
+          e.p.copy(a.pt.p); _sv.subVectors(a.pt.p, a.from.p);
+          if (_sv.lengthSq() > 1e-8) e.dir.copy(_sv.normalize());
+        }
+        // the nodes due this frame, spaced out along the frame as if each left the wound on time
+        // (oldest furthest along), so the stream is a smooth line however long the frame was
+        const m = Math.floor(e.acc); e.acc -= m;
+        for (let j = 0; j < m; j++) {
+          const lag = dt * (m - j) / m;              // how long ago, within this frame, it left
+          const tt = e.t - lag, f = Math.min(1, Math.max(0, tt / e.T));
+          let sp = e.speed * (1 - 0.6 * f);
+          if (e.pulse) sp *= 0.45 + 0.75 * Math.max(0, Math.sin((this.clock - lag) * 9 + e.ph));
+          // a slow waver, so the jet curls rather than ruling a straight line
+          const wv = Math.sin((this.clock - lag) * 7 + e.ph) * e.spread;
+          const vx = e.dir.x + wv * e.wx, vy = e.dir.y + wv * 0.6, vz = e.dir.z + wv * e.wz;
+          const l = Math.hypot(vx, vy, vz) || 1;
+          const ux = vx / l * sp, uy = vy / l * sp, uz = vz / l * sp;
+          this.node(s, e.p.x + ux * lag, e.p.y + uy * lag - 4.9 * lag * lag, e.p.z + uz * lag, ux, uy - 9.81 * lag, uz, e.w * (1 - 0.45 * f));
+          s.nodes[s.nodes.length - 1].t = this.clock - lag;
+          s.nodes[s.nodes.length - 1].fresh = true;
+        }
+      }
+      let live = 0;
+      for (const n of s.nodes) {
+        if (!n.live) continue;
+        if (n.fresh) { n.fresh = false; live++; continue; }
+        n.vy += g; n.vx *= drag; n.vz *= drag;
+        n.x += n.vx * dt; n.y += n.vy * dt; n.z += n.vz * dt; n.age += dt;
+        let dead = n.age > 4;
+        if (n.y <= 0.005) {
+          const fy = env.holes.length ? env.floorY(n.x) : 0;
+          if (fy === 0) { if (Math.random() < 0.5) this.splatFloor(n.x, n.z, n.w * 0.9, n.vx, n.vz); this.feedPool(n.x, n.z, n.w * n.w * 4); this.addWet(n.x, n.z, n.w); dead = true; }
+          else if (n.y <= fy + 0.005) dead = true;
+        } else if (n.x <= -hx || n.x >= hx || n.z <= -hz || n.z >= hz) {
+          const w = n.z <= -hz ? 0 : n.z >= hz ? 1 : n.x <= -hx ? 2 : 3;
+          if (n.y < env.height && Math.random() < 0.5) this.splatWall(w, Math.max(-hx, Math.min(hx, n.x)), n.y, Math.max(-hz, Math.min(hz, n.z)), n.w * 0.9, tmp.set(n.vx, n.vy, n.vz));
+          dead = true;
+        } else {
+          const b = env.insideBox(n.x, n.y, n.z);
+          if (b) { if (b.layer && n.y > b.max.y - 0.15 && n.vy < 0 && Math.random() < 0.5) this.splatDeck(b, n.x, n.z, n.w * 0.9, n.vx, n.vz); dead = true; }
+        }
+        if (dead) n.live = false; else live++;
+      }
+      if (!live && !(e && e.t < e.T)) { s.dead = true; this.streams.splice(i, 1); }
+    }
+    // the ribbons: a strip through each run of live nodes, turned to face the camera
+    let v = 0, ix = 0;
+    const fid = this.fid = (this.fid || 0) + 1;
+    const P = this.sPos, A = this.sAcr, I = this.sIdx.array, SN = this.SN;
+    const cx = cam ? cam.position.x : 0, cy = cam ? cam.position.y : 0, cz = cam ? cam.position.z : 10;
+    for (const s of this.streams) {
+      const ns = s.nodes;
+      for (let k = 0; k < ns.length; k++) {
+        const n = ns[k];
+        if (!n.live || v >= SN) continue;
+        const pr = k > 0 && ns[k - 1].live && n.t - ns[k - 1].t < 0.08 ? ns[k - 1] : null;
+        const nx = k + 1 < ns.length && ns[k + 1].live && ns[k + 1].t - n.t < 0.08 ? ns[k + 1] : null;
+        if (!pr && !nx) continue;
+        const a = pr || n, b = nx || n;
+        let tx = b.x - a.x, ty = b.y - a.y, tz = b.z - a.z;
+        const ox = cx - n.x, oy = cy - n.y, oz = cz - n.z;
+        let sx = ty * oz - tz * oy, sy = tz * ox - tx * oz, sz = tx * oy - ty * ox;
+        const sl = Math.hypot(sx, sy, sz);
+        if (sl < 1e-9) { sx = 0; sy = 1; sz = 0; } else { sx /= sl; sy /= sl; sz /= sl; }
+        // thins as it flies (and at the leading tip)
+        const w = n.w * 0.75 * Math.max(0.25, 1 - n.age * 0.9) * (pr ? 1 : 0.5);
+        const o = v * 6;
+        P[o] = n.x + sx * w; P[o + 1] = n.y + sy * w; P[o + 2] = n.z + sz * w;
+        P[o + 3] = n.x - sx * w; P[o + 4] = n.y - sy * w; P[o + 5] = n.z - sz * w;
+        A[v * 2] = 1; A[v * 2 + 1] = -1;
+        if (pr && pr._f === fid && pr._vi === v - 1) {
+          const p0 = (v - 1) * 2, p1 = v * 2;
+          I[ix++] = p0; I[ix++] = p0 + 1; I[ix++] = p1; I[ix++] = p0 + 1; I[ix++] = p1 + 1; I[ix++] = p1;
+        }
+        n._vi = v; n._f = fid;
+        v++;
+      }
+    }
+    this.sPosAttr.needsUpdate = true; this.sAcrAttr.needsUpdate = true; this.sIdx.needsUpdate = true;
+    this.ribbons.geometry.setDrawRange(0, ix);
+  }
+
+  update(dt, cam) {
+    this.updateStreams(dt, cam);
     const N = this.N, pos = this.pos, vel = this.vel, env = this.env, hx = this.hx, hz = this.hz;
     const sizes = this.sizeAttr.array;
     const g = -9.81 * dt;
@@ -437,7 +574,7 @@ export class BloodSystem {
   }
 
   reset() {
-    this.alive.fill(0); this.pools.length = 0; this.runs.length = 0; this.wet.fill(0);
+    this.alive.fill(0); this.streams.length = 0; this.ribbons.geometry.setDrawRange(0, 0); this.pools.length = 0; this.runs.length = 0; this.wet.fill(0);
     this.floor.clear(); for (const w of this.walls) if (w) w.clear(); for (const d of this.decks) d.clear();
     this.totalSpilled = 0;
   }

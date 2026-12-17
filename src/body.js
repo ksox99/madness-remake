@@ -1574,6 +1574,15 @@ export class Character {
       // (now and then a beat is heard, not every one)
       if (w.arterial && this.pulse > 0.6 && !w.squirted) { w.squirted = true; if (Math.random() < 0.18) this.game.audio.play('squirt', 0.5 + 0.5 * this.pulse, pos); } else if (this.pulse < 0.3) w.squirted = false;
       let guard = 0;
+      // a pumping artery shoots a stream (with the odd loose droplet), the rest drips and dribbles
+      const jetting = w.arterial && this.alive && speed > 1.6 && !nearFloor;
+      if (jetting) {
+        while (w.acc > per * 0.5 && guard++ < 40) {
+          w.acc -= per * 0.5;
+          w.jet = blood.feed(w.jet, pos.x, pos.y, pos.z, n.x * speed + pv.x * 0.8, n.y * speed + pv.y * 0.8 + 0.1, n.z * speed + pv.z * 0.8, 0.026);
+          if (Math.random() < 0.15) blood.emit(pos.x, pos.y, pos.z, n.x * speed + rand(-0.4, 0.4), n.y * speed + rand(-0.1, 0.3), n.z * speed + rand(-0.4, 0.4), rand(0.014, 0.026));
+        }
+      }
       while (w.acc > per && guard++ < 40) {
         w.acc -= per;
         const jitter = 0.25 + speed * 0.12;
@@ -1800,14 +1809,16 @@ export class Character {
       if (!wpn.blunt && (wpn.pen > 0 || dmg >= 22 || region === 'larm' || region === 'rarm' || region === 'neck')) {
         this.addWound(bone, bone.kind === 'head' ? 1 - ws : ws, phi + Math.PI, rate * 0.7, arterial);
         const exitP = _v3.copy(point).addScaledVector(dir, bone.kind === 'torso' ? 0.3 : bone.r * 2);
-        blood.spray(exitP, dir, Math.floor(22 + dmg * 1.1), 7 + dmg * 0.08, 0.22, 0.026);
-        blood.spray(exitP, dir, Math.floor(30 + dmg * 0.8), 11 + dmg * 0.1, 0.35, 0.011);   // fine mist out the back
+        // a jet out the back, with some spatter and mist around it
+        blood.jet(exitP, dir, 6 + dmg * 0.07, 0.14 + Math.min(0.2, dmg * 0.003), 0.03, 0.12);
+        blood.spray(exitP, dir, Math.floor(8 + dmg * 0.35), 7 + dmg * 0.08, 0.22, 0.024);
+        blood.spray(exitP, dir, Math.floor(10 + dmg * 0.3), 11 + dmg * 0.1, 0.35, 0.011);   // fine mist out the back
       }
     }
     // back-spatter at the entry
-    blood.spray(point, _v.copy(dir).negate(), wpn.blunt ? 8 : 16, 2.4, 0.6, 0.02);
-    if (!wpn.blunt) { _v.copy(dir).negate(); _v.y += 0.4; blood.spray(point, _v.normalize(), 10, 3.5, 0.5, 0.014); }   // upward fan
-    if (region === 'head') { blood.spray(point, dir, 50, 8.5, 0.35, 0.028); blood.spray(point, dir, 40, 12, 0.5, 0.012); }
+    blood.spray(point, _v.copy(dir).negate(), wpn.blunt ? 5 : 8, 2.4, 0.6, 0.02);
+    if (!wpn.blunt) { _v.copy(dir).negate(); _v.y += 0.5; blood.jet(point, _v.normalize(), 2.6, 0.1, 0.018, 0.2); blood.spray(point, _v, 5, 3.5, 0.5, 0.014); }   // a spurt back out of the entry
+    if (region === 'head') { blood.jet(point, dir, 8, 0.3, 0.034, 0.15); blood.spray(point, dir, 18, 8.5, 0.35, 0.026); blood.spray(point, dir, 16, 12, 0.5, 0.012); }
 
     if (this.alive && !steady) {
       this.shock += dmg * (region === 'torso' || region === 'head' ? 1.0 : 0.65);
@@ -1880,8 +1891,11 @@ export class Character {
     const bodyStump = this.addWound(null, 0, 0, bone.name === 'neck' || bone.name === 'head' ? 0.55 : 0.3, true, { pt: joint, from: p[parentIdx], stump: true });
     this.addWound(null, 0, 0, 0.06, false, { pt: np, from: firstChild, stump: true, chunk: true });
     const blood = this.game.blood;
-    blood.spray(joint.p, _v.subVectors(joint.p, p[parentIdx].p).normalize(), 90, 5.5, 0.6, 0.03);
-    blood.spray(np.p, dir, 45, 4.5, 0.7, 0.026);
+    // the stump gushes in pulses, riding the body as it falls; the piece throws out a gout
+    blood.jet(joint.p, _v.subVectors(joint.p, p[parentIdx].p).normalize(), 5.5, 1.6, 0.04, 0.18, { pt: joint, from: p[parentIdx] }, 1);
+    blood.spray(joint.p, _v, 28, 5.5, 0.6, 0.028);
+    blood.jet(np.p, dir, 3.8, 0.25, 0.03, 0.25, { pt: np, from: firstChild });
+    blood.spray(np.p, dir, 16, 4.5, 0.7, 0.024);
     void bodyStump;
     if (bone.region === 'larm') this.armOut[0] = true;
     if (bone.region === 'rarm') { this.armOut[1] = true; this.hasGun = false; }
@@ -1968,7 +1982,10 @@ export class Character {
     if (this.gunMesh) {
       {
         const ha = p[P.RHA], el = p[P.REL], arena = this.game.env.arena;
-        if (this.state === 'active' && this.aiming && this.hasGun && !this.weapon.melee && !ha.detached) {
+        if (this.isPlayer && this.game.fp && this.alive && !this.game.thirdPerson && this.fpAim && this.state === 'active' && this.hasGun && !ha.detached) {
+          // first person: the view model's own aim (the arms are posed from it too; see Game.fpPose)
+          this.gunDir.copy(this.fpAim);
+        } else if (this.state === 'active' && this.aiming && this.hasGun && !this.weapon.melee && !ha.detached) {
           _v.subVectors(this.aimPoint, ha.p).normalize();
           // blend with actual forearm so a staggered arm throws the aim off
           _v2.subVectors(ha.p, el.p).normalize();
@@ -2242,7 +2259,8 @@ function sweepHit(p0, p1, chars, skip) {
 }
 
 function pullOutGush(game, victim, bone, A, out) {
-  game.blood.spray(A, out, 50, 3.6, 0.45, 0.028);
+  game.blood.jet(A, out, 3.6, 0.35, 0.032, 0.2);
+  game.blood.spray(A, out, 18, 3.6, 0.45, 0.026);
   for (const w of victim.wounds) if (w.bone === bone) w.rate *= 1.4;
   game.audio.play('slash', 0.7, A);
 }

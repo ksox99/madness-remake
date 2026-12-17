@@ -285,6 +285,7 @@ export class Gunfire {
     disc.frustumCulled = false; disc.renderOrder = 21;
     this.fp.g.add(disc); this.fp.disc = disc;
     game.scene.add(this.fp.g);
+    this.fp.g.traverse(o => o.layers.set(1));   // (drawn in the view model pass, see Game.draw)
     // sparks for environment hits (tiny additive points)
     this.sparks = [];
     const sg = new THREE.BufferGeometry();
@@ -329,11 +330,11 @@ export class Gunfire {
     f.t = f.T = 0.05 + Math.random() * 0.015; f.k = k;
     for (const m of f.planes) {
       m.material.map = this.flashTex[Math.floor(Math.random() * this.flashTex.length)];
-      const L = 0.5 * k * (0.85 + Math.random() * 0.4);
+      const L = 0.72 * k * (0.85 + Math.random() * 0.4);
       m.scale.set(L, L * (Math.random() < 0.5 ? -1 : 1), 1);
       m.material.color.setHex(color);
     }
-    f.disc.scale.setScalar(0.2 * k * (0.85 + Math.random() * 0.3));
+    f.disc.scale.setScalar(0.32 * k * (0.85 + Math.random() * 0.3));
     f.disc.material.color.setHex(color);
     f.g.rotation.set(0, 0, 0); f.roll = Math.random() * Math.PI;
   }

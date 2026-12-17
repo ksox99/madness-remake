@@ -198,7 +198,8 @@ export class Effects {
       game.onHit?.(owner, h.char, h, res);
       // the slug tears through: a second hit on the next bone along gives it a chance to cut clean
       if (!res.severed && Math.random() < 0.5) { const h2 = h.char.raycast(_v.copy(h.point).addScaledVector(dir, 0.08), dir, 0.6, !env.arena); if (h2) h2.char.applyHit(h2, dir, wpn, 0.5); }
-      game.blood.spray(h.point, dir, 60, 9, 0.3, 0.028);
+      game.blood.jet(h.point, dir, 9, 0.25, 0.036, 0.12);
+      game.blood.spray(h.point, dir, 22, 9, 0.3, 0.026);
     }
     const end = origin.clone().addScaledVector(dir, L);
     if (!env.arena) game.blood.bulletHole({ kind: dir.y < -1e-4 && Math.abs(end.y) < 0.02 ? 'floor' : 'wall', wall: dir.x > 0 ? 3 : 2 }, end);

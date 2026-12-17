@@ -44,20 +44,21 @@ falls back to edge aim: the cursor's place aims, pushing into the screen edges t
 
 ## Arena (first person)
 
-ARENA on the title screen starts a first-person wave mode in a generated hall you can cross in any direction, with cover, pillars and raised platforms. You are the same ragdoll body as in the side view; the camera sits in your head, and your head and torso aren't drawn.
+ARENA on the title screen starts a first-person wave mode in a generated arena you can cross in any direction, with cover, pillars and raised platforms. Each one takes a different shape: an open hall, a cross, a ring round a solid core, rooms joined by wide doorways, an L, or a long gallery, in varying sizes and ceiling heights. You are the same ragdoll body as in the side view; the camera sits in your head, and your head and torso aren't drawn.
 
 - **Mouse:** free aim, as in Insurgency. The gun moves first, inside a small round deadzone, and the view drifts after it, turning fully once the gun reaches the edge.
 - **Left click:** fire; with a melee weapon, swing it (a cut across, or a stab with short blades).
 - **Right click:** raise the sights. The view swings onto the gun, zooms in, and the deadzone closes.
-- **Crosshair:** a dot between two brackets, showing where the rounds actually go. When it's dynamic, the brackets open with the spread: sustained fire, moving, jumping. K toggles it; colour, size and dynamic on/off are in the pause menu.
+- **Crosshair:** a dot between two brackets, showing where the rounds actually go. When it's dynamic, the brackets open with the spread: sustained fire, moving, jumping. K toggles it; colour, size, solid or hollow fill, and dynamic on/off are in the pause menu.
+- **Field of view:** the camera FOV and the viewmodel FOV each have a slider in the pause menu. Your arms and gun are drawn in their own pass, so they never poke through walls.
 - **E** picks up the weapon you're standing at (the one you're facing first). Everything the enemies drop can be picked up, plus whatever's lying around the hall.
 - **WASD** move, **Space** jump, **Ctrl / C** crouch, **1–9 / wheel** switch weapons, **Esc** pause (releases the mouse).
-- Enemies come in through doors in all four walls. No throwing, kicks or rope in first person yet.
+- Enemies come in through doors in the outer walls, and find their way round the walls inside. No throwing, kicks or rope in first person yet.
 
 ## Music
 Pick a folder of your own music from the panel on the title screen or in the pause menu. In the desktop app the folder is remembered between launches, and RESCAN picks up files you add later. Subfolders are included, and mp3, wav, ogg, flac, m4a, aac and opus all play. Tracks shuffle. M skips to the next one.
 
-The music is part of the room. When nothing's happening it plays quietly through a thin, boxy "ceiling speaker" and is heard mostly through the reverb. When fighting starts it swells to full range, dry and up front, then settles back a few seconds after the last shot. Each room's reverb is built from its size. It's drier and darker under a low catwalk. Sound effects share the same reverb, and run through saturation and a hard compressor so gunshots and hits land with weight: a snap, a deep thump and a gritty body, with wet flesh, bone crunch and gib sounds for what they hit. Slow motion drags the music's speed and pitch down.
+The music is part of the room. When nothing's happening it plays quietly through a thin, boxy "ceiling speaker" and is heard mostly through the reverb. When fighting starts it swells to full range, dry and up front, then settles back a few seconds after the last shot. Each room's reverb is built from its size. It's drier and darker under a low catwalk. Sound effects share the same reverb, and run through saturation and a hard compressor so gunshots and hits land with weight: a snap, a deep thump and a gritty body, with bone crunch for what they hit. Blood itself makes no sound. Slow motion drags the music's speed and pitch down.
 
 ## Arsenal
 28 weapons, each with its own icon:
@@ -77,4 +78,4 @@ Enemies are bullet sponges to the body: about 13 pistol rounds to the torso, wit
 - **Physiology** (enemies): each wound has its own bleed rate and clots over time. Arterial wounds pulse with a heart rate that climbs as blood volume drops, then fails. Enemies lose consciousness, then bleed out.
 - **Clothing**: characters get randomized outfits: headbands, bandanas, respirators, beanies, caps, fedoras, shades, goggles, gloves and vests. Hats and eyewear can be knocked off by force on the upper body. The higher and harder the hit, the likelier they fly, and they come off as loose props. Respirators come off only from a direct hit to the head. Headbands and bandanas never come off.
 - **Dismemberment**: severed limbs and heads become separate pieces that keep their stumps bleeding.
-- **Blood** (`src/blood.js`): droplets are simulated as particles and paint onto tiled canvas layers on the floor and walls. It forms pools, runs down walls as drips, gets soaked up by clothing, leaves bloody footprints, and smears when bodies are dragged.
+- **Blood** (`src/blood.js`): wounds, severed stumps and exit holes shoot streams: chains of simulated drops drawn as ribbons, which arc, waver and pulse with the heartbeat. Loose droplets are the spatter around them. Both paint onto tiled canvas layers on the floor and walls. It forms pools, runs down walls as drips, gets soaked up by clothing, leaves bloody footprints, and smears when bodies are dragged.

@@ -300,7 +300,15 @@ export function disposeLevel(scene, env) {
 // AI line-of-sight code works as in the side-on stages.
 export function generateArena(scene, wave = 1) {
   const R = (a, b) => a + Math.random() * (b - a);
-  const hx = Math.round(R(15, 19)), hz = Math.round(R(13, 17)), height = 8.5;
+  // the shape of the place: an open hall, a cross, a ring round a solid core, rooms joined by wide
+  // doorways, an L; a long gallery now and then. Size and ceiling height vary too.
+  const LAYOUTS = ['hall', 'cross', 'ring', 'rooms', 'L', 'gallery'];
+  const layout = LAYOUTS[Math.floor(Math.random() * LAYOUTS.length)];
+  let hx, hz;
+  if (layout === 'gallery') { hx = Math.round(R(22, 26)); hz = Math.round(R(8, 10)); }
+  else if (layout === 'hall') { hx = Math.round(R(13, 20)); hz = Math.round(R(11, 17)); }
+  else { hx = Math.round(R(17, 23)); hz = Math.round(R(14, 19)); }
+  const height = Math.round(R(6.5, 11) * 2) / 2;
   scene.background = new THREE.Color(0x0b0c0f);
   scene.fog = new THREE.Fog(0x0b0c0f, 26, 70);
   const group = new THREE.Group(); scene.add(group);
@@ -326,15 +334,69 @@ export function generateArena(scene, wave = 1) {
     const s = new THREE.Mesh(new THREE.BoxGeometry(w, 0.22, d), stripeMat); s.position.set(x, 0.11, z); group.add(s);
   }
 
-  // ---- doors: two on each wall; enemies walk in through them
+  // ---- solid mass inside the shell (full height): what gives each layout its shape
+  const solids = [];   // footprints {x0,x1,z0,z1}
+  const nav = [];      // waypoints for getting round them (see ArenaBrain)
+  const solidMat = (len) => wallMat(len);
+  const solid = (x0, x1, z0, z1) => {
+    if (x1 - x0 < 0.3 || z1 - z0 < 0.3) return;
+    const w = x1 - x0, d = z1 - z0;
+    add((x0 + x1) / 2, (z0 + z1) / 2, w, height, d, solidMat(Math.max(w, d)));
+    solids.push({ x0, x1, z0, z1 });
+  };
+  if (layout === 'cross') {
+    // the corners filled in: a plus-shaped hall with arms 9-12 m wide
+    const ax = Math.min(hx - 4, R(4.5, 6)), az = Math.min(hz - 4, R(4.5, 6));
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const x0 = sx < 0 ? -hx : ax, x1 = sx < 0 ? -ax : hx, z0 = sz < 0 ? -hz : az, z1 = sz < 0 ? -az : hz;
+      solid(x0, x1, z0, z1);
+      nav.push([sx * (ax - 1.4), sz * (az - 1.4)]);
+    }
+  } else if (layout === 'ring') {
+    // a solid core with a corridor all the way round it (sometimes split by a cut through the middle)
+    const cx = R(hx * 0.35, hx * 0.5), cz = R(hz * 0.3, hz * 0.42);
+    if (Math.random() < 0.5) { const g = 1.6; solid(-cx, -g, -cz, cz); solid(g, cx, -cz, cz); nav.push([0, -cz - 1.6], [0, cz + 1.6]); }
+    else solid(-cx, cx, -cz, cz);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) nav.push([sx * (cx + 1.8), sz * (cz + 1.8)]);
+  } else if (layout === 'rooms') {
+    // a wall down the middle (and maybe one across), each with two wide doorways
+    const doorways = (along, at, lo, hi) => {
+      const span = hi - lo, w = R(2.6, 3.4);
+      const c1 = lo + span * R(0.18, 0.32), c2 = lo + span * R(0.68, 0.82);
+      const cuts = [[lo, c1 - w / 2], [c1 + w / 2, c2 - w / 2], [c2 + w / 2, hi]];
+      for (const [a, b] of cuts) {
+        if (along === 'z') solid(at - 0.25, at + 0.25, a, b); else solid(a, b, at - 0.25, at + 0.25);
+      }
+      for (const c of [c1, c2]) for (const o of [-1.4, 1.4]) nav.push(along === 'z' ? [at + o, c] : [c, at + o]);
+    };
+    const xw = R(-hx * 0.2, hx * 0.2);
+    doorways('z', xw, -hz, hz);
+    if (Math.random() < 0.6) { const zw = R(-hz * 0.25, hz * 0.1); const k = Math.random(); doorways('x', zw, k < 0.66 ? -hx : xw + 0.25, k < 0.33 ? xw - 0.25 : hx); }
+  } else if (layout === 'L') {
+    // one corner block taken out of the room (never the one with the way in)
+    const sx = Math.random() < 0.5 ? -1 : 1;
+    const x0 = R(hx * 0.05, hx * 0.3), z0 = R(-hz * 0.15, hz * 0.2);
+    if (sx > 0) solid(x0, hx, -hz, z0); else solid(-hx, -x0, -hz, z0);
+    nav.push([sx * (x0 - 1.6), z0 + 1.6]);
+  }
+  const inSolid = (x, z, m = 0) => solids.some(q => x > q.x0 - m && x < q.x1 + m && z > q.z0 - m && z < q.z1 + m);
+
+  // ---- doors: on the walls wherever there's room in front; enemies walk in through them
   const doorMat = new THREE.MeshStandardMaterial({ color: 0x15171a, roughness: 0.6, metalness: 0.4 });
   const spawns = [];
-  for (const side of [0, 1, 2, 3]) for (const f of [-0.45, 0.45]) {
-    const along = side < 2 ? f * hx * 2 * 0.8 : f * hz * 2 * 0.8;
-    const d = new THREE.Mesh(new THREE.BoxGeometry(side < 2 ? 1.6 : 0.1, 2.6, side < 2 ? 0.1 : 1.6), doorMat);
-    const x = side < 2 ? along : (side === 2 ? -hx + 0.04 : hx - 0.04), z = side < 2 ? (side === 0 ? -hz + 0.04 : hz - 0.04) : along;
-    d.position.set(x, 1.3, z); group.add(d);
-    spawns.push(new THREE.Vector3(side < 2 ? x : x - Math.sign(x) * 0.8, 0, side < 2 ? z - Math.sign(z) * 0.8 : z));
+  for (const side of [0, 1, 2, 3]) {
+    let n = 0;
+    for (const f of [-0.42, 0.42, -0.2, 0.2, 0, -0.3, 0.3]) {
+      if (n >= 2) break;
+      const along = side < 2 ? f * hx * 2 : f * hz * 2;
+      const x = side < 2 ? along : (side === 2 ? -hx + 0.04 : hx - 0.04), z = side < 2 ? (side === 0 ? -hz + 0.04 : hz - 0.04) : along;
+      const sp = new THREE.Vector3(side < 2 ? x : x - Math.sign(x) * 0.8, 0, side < 2 ? z - Math.sign(z) * 0.8 : z);
+      if (inSolid(x - (side < 2 ? 0 : Math.sign(x) * 0.3), z - (side < 2 ? Math.sign(z) * 0.3 : 0), 1.0) || inSolid(sp.x, sp.z, 1.2)) continue;
+      if (spawns.some(o => o.distanceTo(sp) < 4)) continue;
+      const d = new THREE.Mesh(new THREE.BoxGeometry(side < 2 ? 1.6 : 0.1, 2.6, side < 2 ? 0.1 : 1.6), doorMat);
+      d.position.set(x, 1.3, z); group.add(d);
+      spawns.push(sp); n++;
+    }
   }
 
   // ---- light: a soft key light for shadows, lamps hung in a grid
@@ -347,6 +409,7 @@ export function generateArena(scene, wave = 1) {
   key.target.position.set(0, 0, 0); group.add(key); group.add(key.target);
   const lamps = [];
   for (let x = -hx + 4.5; x < hx; x += 9) for (let z = -hz + 4.5; z < hz; z += 9) {
+    if (inSolid(x, z, 0.5)) continue;
     const l = new THREE.PointLight(0xffb26b, 14, 14, 1.6);
     l.position.set(x, height - 0.9, z); group.add(l);
     const fix = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.08, 0.3), new THREE.MeshBasicMaterial({ color: 0xffe0b0 }));
@@ -360,8 +423,12 @@ export function generateArena(scene, wave = 1) {
   const pillarMat = new THREE.MeshStandardMaterial({ map: wt, color: 0x9aa3ab, roughness: 0.9 });
   const deckMat = new THREE.MeshStandardMaterial({ map: grateTexture(), roughness: 0.6, metalness: 0.55 });
   const trimMat = new THREE.MeshStandardMaterial({ color: 0x8a6d1c, roughness: 0.6, metalness: 0.4 });
-  const placed = [];   // footprints {x0,x1,z0,z1} (with clearance) already used
+  const placed = solids.map(q => ({ ...q }));   // footprints {x0,x1,z0,z1} (with clearance) already used
+  // the way in: near the front wall, clear of the walls inside
   const start = new THREE.Vector3(0, 0, hz - 3);
+  for (const [x, z] of [[0, hz - 3], [-hx * 0.5, hz - 3], [hx * 0.5, hz - 3], [-hx + 3, 0], [hx - 3, 0], [0, -hz + 3], [-hx + 3, hz - 3], [hx - 3, hz - 3]]) {
+    if (!inSolid(x, z, 2)) { start.set(x, 0, z); break; }
+  }
   const free = (x0, x1, z0, z1, gap = 1.6) => {
     if (x0 < -hx + 1.2 || x1 > hx - 1.2 || z0 < -hz + 1.2 || z1 > hz - 1.2) return false;
     for (const s of spawns) if (s.x > x0 - 2.5 && s.x < x1 + 2.5 && s.z > z0 - 2.5 && s.z < z1 + 2.5) return false;
@@ -434,6 +501,8 @@ export function generateArena(scene, wave = 1) {
   env.spawns = spawns;
   env.lamps = lamps; env.group = group;
   env.spots = spots;
+  env.layout = layout;
+  env.nav = nav.filter(([x, z]) => Math.abs(x) < hx - 0.8 && Math.abs(z) < hz - 0.8 && !inSolid(x, z, 0.6)).map(([x, z]) => new THREE.Vector3(x, 0, z));
   env.features = [];
   env.stepFeatures = () => {};
   env.start = start;

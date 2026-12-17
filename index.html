@@ -52,7 +52,7 @@
   #paused{display:none}
   button.alt{background:#2b2f35}
   button.alt:hover{background:#3c424a}
-  #music{display:none;position:fixed;right:18px;top:18px;width:300px;padding:12px 14px;background:rgba(14,15,18,.92);border:1px solid #2b2f35;font-size:12px;letter-spacing:1px;z-index:5}
+  #music{display:none;position:fixed;right:18px;top:18px;width:300px;padding:12px 14px;background:rgba(14,15,18,.92);border:1px solid #2b2f35;font-size:12px;letter-spacing:1px;z-index:5;box-sizing:border-box;max-height:calc(100vh - 140px);overflow-y:auto}
   #music .lbl{color:#d4a017;letter-spacing:4px;margin-bottom:6px}
   #musicfolder{color:#e6e1d5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left}
   #musiccount,#musicnow{color:#9a958a;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -120,8 +120,11 @@
   <div class="row"><span class="lbl" style="margin:0">RENDER SCALE</span><input id="rscale" type="range" min="40" max="100" step="5"><span id="rscaleval" class="lbl" style="margin:0"></span></div>
   <div class="row"><span class="lbl" style="margin:0">DOT SIZE</span><input id="dotsize" type="range" min="2" max="24" step="1"><span id="dotsizeval" class="lbl" style="margin:0"></span></div>
   <div class="lbl" style="margin-top:12px">CROSSHAIR · FIRST PERSON</div>
-  <div class="row"><button id="xcolor">COLOR</button><button id="xdyn">DYNAMIC</button></div>
+  <div class="row"><button id="xcolor">COLOR</button><button id="xdyn">DYNAMIC</button><button id="xfill">FILL</button></div>
   <div class="row"><span class="lbl" style="margin:0">SIZE</span><input id="xsize" type="range" min="50" max="250" step="10"><span id="xsizeval" class="lbl" style="margin:0"></span></div>
+  <div class="lbl" style="margin-top:12px">FIELD OF VIEW · FIRST PERSON</div>
+  <div class="row"><span class="lbl" style="margin:0">CAMERA</span><input id="fovcam" type="range" min="60" max="110" step="1"><span id="fovcamval" class="lbl" style="margin:0"></span></div>
+  <div class="row"><span class="lbl" style="margin:0">VIEWMODEL</span><input id="fovvm" type="range" min="40" max="100" step="1"><span id="fovvmval" class="lbl" style="margin:0"></span></div>
 </div>
 <div id="dot"></div>
 <svg id="xhair" xmlns="http://www.w3.org/2000/svg"></svg>

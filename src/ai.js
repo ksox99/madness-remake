@@ -190,6 +190,7 @@ export class Brain {
 // hold at range and shoot when there's a line of sight, strafe a little, close in when there
 // isn't one. Melee enemies rush and swing through the target the same physical way.
 const _f = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Vector3();
+const _g = new THREE.Vector3(), _w = new THREE.Vector3();
 export class ArenaBrain {
   constructor(char, game) {
     this.c = char; this.game = game;
@@ -253,7 +254,30 @@ export class ArenaBrain {
     const los = this.hasLOS(eye, target.chest);
     if (los) { this.lastSeen = (this.lastSeen || new THREE.Vector3()).copy(target.root); this.noLos = 0; } else this.noLos += dt;
     // where to go: at the player if they're in sight, else where they were last seen, else straight at them
-    const goal = !los && this.lastSeen && this.noLos < 6 ? this.lastSeen : target.root;
+    let goal = !los && this.lastSeen && this.noLos < 6 ? this.lastSeen : target.root;
+    // walls in the way (high up: not cover you can step round): head for the waypoint that's in
+    // sight and makes the shortest way round
+    const env = game.env;
+    if (env.nav && env.nav.length) {
+      this.navT = (this.navT || 0) - dt;
+      if (this.navT <= 0) {
+        this.navT = rand(0.35, 0.55); this.wp = null;
+        const hy = Math.min(env.height - 0.5, 3.1);
+        _e.set(c.root.x, hy, c.root.z); _g.set(goal.x, hy, goal.z);
+        if (!this.hasLOS(_e, _g)) {
+          let best = Infinity;
+          for (const w of env.nav) {
+            const dc = Math.hypot(w.x - c.root.x, w.z - c.root.z);
+            if (dc < 0.9) continue;
+            _w.set(w.x, hy, w.z);
+            if (!this.hasLOS(_e, _w)) continue;
+            const score = dc + Math.hypot(goal.x - w.x, goal.z - w.z) + (this.hasLOS(_w, _g) ? 0 : 8);
+            if (score < best) { best = score; this.wp = w; }
+          }
+        }
+      }
+      if (this.wp) goal = this.wp;
+    }
     _s.set(goal.x - c.root.x, 0, goal.z - c.root.z);
     const gd = _s.length(); if (gd > 1e-3) _s.multiplyScalar(1 / gd);
 

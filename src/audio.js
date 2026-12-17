@@ -1,6 +1,6 @@
 // Tiny procedural sound kit (WebAudio), no asset files needed.
 // Blood's own sounds (sprays, squirts, splats and the wet layer of hits) can be switched off here.
-const BLOOD_SOUNDS = true;
+const BLOOD_SOUNDS = false;   // wet sounds (squelches, squirts, splats): off
 export class Audio {
   constructor() { this.ctx = null; this.listener = null; }
   init() {
