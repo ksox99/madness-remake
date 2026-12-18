@@ -379,7 +379,7 @@ class Game {
     this.player = new Character(this, 'player', this.env.start.x, arena ? this.env.start.z : 0, arena ? Math.PI : Math.PI / 2, WEAPONS.pistol);
     this.player.speed = 4.2;
     this.player.laneZ = arena ? this.env.start.z : 0.15;
-    this.look = { yaw: 0, pitch: 0, aimYaw: 0, aimPitch: 0 }; this.fpEyeY = null; this.thirdPerson = false; this.vmKick = null; this.fpSwing = null; this.fpHeat = 0;
+    this.look = { yaw: 0, pitch: 0, aimYaw: 0, aimPitch: 0 }; this.fpEyeY = null; this.thirdPerson = false; this.vmKick = null; this.fpSwing = null; this.fpHeat = 0; this.fpPunch = null; this.fpFiring = 0;
     this.characters.push(this.player);
     this.slowmo = 5;
     $('gameover').style.display = 'none';
@@ -829,7 +829,17 @@ class Game {
       // the view model takes it hard: slammed back into the shoulder, muzzle flipping up, a twist
       // to one side; a stiff spring snaps it back
       const kk = Math.min(1.8, k / 2.2) * (1 - 0.35 * this.ads), V = this.vmKick || (this.vmKick = { b: 0, u: 0, p: 0, s: 0, vb: 0, vu: 0, vp: 0, vs: 0 });
-      V.vb += 2.6 * kk; V.vu += 0.7 * kk; V.vp += 11 * kk * (0.8 + 0.4 * Math.random()); V.vs += (Math.random() - 0.5) * 5 * kk;
+      // long guns from the hip are fought down: driven straight back into the shoulder, held level,
+      // shaking side to side; on the sights (and with a pistol) the muzzle rides up instead
+      const lg = w.twoHanded ? 1 - this.ads : 0;
+      V.vb += 2.6 * kk * (1 + 0.9 * lg); V.vu += kk * (0.7 - 1.1 * lg);
+      V.vp += 11 * kk * (0.8 + 0.4 * Math.random()) * (1 - 0.8 * lg) + (Math.random() - 0.5) * 4 * kk * lg;
+      V.vs += (Math.random() - 0.5) * 5 * kk * (1 + 0.6 * lg);
+      // the camera punch (a sharp snap, not a spring): mostly up, a random flick sideways
+      const pu = this.fpPunch || (this.fpPunch = { p: 0, y: 0 }), pk = k * (1 - 0.5 * this.ads);
+      pu.p = Math.min(0.12, pu.p + 0.009 * pk * (0.5 + 0.5 * Math.random()));
+      pu.y = clampN(pu.y + (Math.random() - 0.5) * 0.008 * pk, -0.06, 0.06);
+      this.fpFiring = 1;
       // and sustained fire blooms the spread (the dynamic crosshair opens with it)
       this.fpHeat = Math.min(0.09, (this.fpHeat || 0) + 0.25 * (w.spread || 0) + 0.006 * kk);
       c.particles[P.RHA].addVel(-dir.x * k * 0.35, 0.5 * k, kz * k * 0.35);
@@ -1190,7 +1200,7 @@ class Game {
         V[v] += (-340 * V[x] - 24 * V[v]) * h; V[x] += V[v] * h;
       }
     }
-    V.b = clampN(V.b, -0.05, 0.16); V.p = clampN(V.p, -0.2, 0.6); V.u = clampN(V.u, -0.06, 0.08); V.s = clampN(V.s, -0.25, 0.25);
+    V.b = clampN(V.b, -0.05, 0.2); V.p = clampN(V.p, -0.2, 0.6); V.u = clampN(V.u, -0.06, 0.08); V.s = clampN(V.s, -0.25, 0.25);
     if (!Number.isFinite(V.b + V.p + V.u + V.s + V.vb + V.vp + V.vu + V.vs)) Object.assign(V, { b: 0, u: 0, p: 0, s: 0, vb: 0, vu: 0, vp: 0, vs: 0 });
     hand.addScaledVector(d, -V.b).addScaledVector(u, V.u);
     const va = _v2.copy(d).multiplyScalar(Math.cos(V.p)).addScaledVector(u, Math.sin(V.p)).addScaledVector(r, V.s).normalize();
@@ -1218,6 +1228,9 @@ class Game {
     (pl.fpTip || (pl.fpTip = new THREE.Vector3())).copy(hand).addScaledVector(va, 0.6);
     // spread bloom: sustained fire (fading), moving, in the air; aiming down the sights tightens it
     this.fpHeat = (this.fpHeat || 0) * Math.exp(-dt * 4.5);
+    this.fpFiring = (this.fpFiring || 0) * Math.exp(-dt * 5);
+    // the punch snaps back fast (faster the further out it is)
+    if (this.fpPunch) for (const a of ['p', 'y']) { const v = this.fpPunch[a]; this.fpPunch[a] = v - Math.sign(v) * Math.min(Math.abs(v), dt * (0.25 + Math.abs(v) * 9)); }
     pl.extraSpread = (this.fpHeat + Math.min(1, pl.rootVel.length() / 4.2) * 0.022 + (pl.airborne ? 0.035 : 0)) * (1 - 0.6 * ads);
     if (this.mouseDown && pl.state === 'active' && w.melee && !this.firedThisPress && !this.fpSwing && pl.cooldown <= 0 && (document.pointerLockElement || this.edgeAim)) {
       this.firedThisPress = true;
@@ -1611,7 +1624,8 @@ class Game {
       // shake as smooth noise (a few sines out of step), not a fresh random jolt every frame
       const st = (this.shakeT = (this.shakeT || 0) + real * 38);
       const nx = Math.sin(st) * 0.6 + Math.sin(st * 2.31 + 1.7) * 0.4, ny = Math.sin(st * 1.13 + 0.4) * 0.6 + Math.sin(st * 2.77 + 2.9) * 0.4;
-      cam.rotation.set(L.pitch + this.camPunch.y * 0.04 * sk + ny * shake * 0.016, L.yaw + this.camPunch.x * 0.04 * sk + nx * shake * 0.016, 0, 'YXZ');
+      const pu = this.fpPunch || { p: 0, y: 0 };
+      cam.rotation.set(L.pitch + this.camPunch.y * 0.04 * sk + ny * shake * 0.016 + pu.p * sk, L.yaw + this.camPunch.x * 0.04 * sk + nx * shake * 0.016 + pu.y * sk, 0, 'YXZ');
       this.shake = Math.max(0, this.shake - real * 2.5);
       // crosshair: where the rounds go (the gun's aim, not the camera's), its brackets opening with
       // the spread when it's dynamic
@@ -1629,7 +1643,9 @@ class Game {
           const w = pl.weapon;
           let gap = 0;
           if (this.view.xdyn && !w.melee) {
-            const ang = (w.spread || 0) * (1 - 0.55 * (pl.focus || 0)) + (pl.extraSpread || 0);
+            // it shows the spread while you're shooting (the weapon's own, and the bloom of sustained
+            // fire); at rest, or just moving, it stays closed
+            const ang = ((w.spread || 0) * (1 - 0.55 * (pl.focus || 0)) * (this.fpFiring || 0) + (this.fpHeat || 0)) * (1 - 0.6 * this.ads);
             gap = Math.tan(ang) / Math.tan(cam.fov * Math.PI / 360) * window.innerHeight / 2;
           }
           // eased, so the brackets breathe with the spread instead of twitching frame to frame

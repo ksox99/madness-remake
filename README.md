@@ -49,7 +49,8 @@ ARENA on the title screen starts a first-person wave mode in a generated arena y
 - **Mouse:** free aim, as in Insurgency. The gun moves first, inside a small round deadzone, and the view drifts after it, turning fully once the gun reaches the edge.
 - **Left click:** fire; with a melee weapon, swing it (a cut across, or a stab with short blades).
 - **Right click:** raise the sights. The view swings onto the gun, zooms in, and the deadzone closes.
-- **Crosshair:** a dot between two brackets, showing where the rounds actually go. When it's dynamic, the brackets open with the spread: sustained fire, moving, jumping. K toggles it; colour, size, solid or hollow fill, and dynamic on/off are in the pause menu.
+- **Recoil:** every shot punches the camera sharply up and sideways. From the hip, long guns are driven back into the shoulder and fought level; pistols, and anything on the sights, flip up.
+- **Crosshair:** a dot between two brackets, showing where the rounds actually go. When it's dynamic, the brackets open while you shoot, wider the longer you hold the trigger, and close again when you stop. K toggles it; colour, size, solid or hollow fill, and dynamic on/off are in the pause menu.
 - **Field of view:** the camera FOV and the viewmodel FOV each have a slider in the pause menu. Your arms and gun are drawn in their own pass, so they never poke through walls.
 - **E** picks up the weapon you're standing at (the one you're facing first). Everything the enemies drop can be picked up, plus whatever's lying around the hall.
 - **WASD** move, **Space** jump, **Ctrl / C** crouch, **1–9 / wheel** switch weapons, **Esc** pause (releases the mouse).
