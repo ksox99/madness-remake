@@ -2,10 +2,12 @@
 // Blood's own sounds (sprays, squirts, splats and the wet layer of hits) can be switched off here.
 const BLOOD_SOUNDS = false;   // wet sounds (squelches, squirts, splats): off
 // every sound play() knows, for the sound test room on the title screen
+const RIC_COUNT = 14;   // assets/sfx/ric01.ogg .. ric14.ogg
 export const SOUND_LIST = {
   'GUNS': ['pistol', 'silenced', 'magnum', 'heavy', 'rifle', 'smg', 'minigun', 'shotgun', 'rail', 'rocket', 'gl', 'flame', 'ignite', 'zap', 'bolt'],
   'HANDLING': ['magout', 'magin', 'rack', 'shell', 'dry', 'switch', 'spin', 'aim', 'unaim', 'gear'],
-  'MELEE & HITS': ['swing', 'slash', 'stab', 'thud', 'impact', 'smack', 'bone', 'flesh', 'splat', 'gib', 'grind', 'squirt', 'ric'],
+  'MELEE & HITS': ['swing', 'slash', 'stab', 'thud', 'impact', 'smack', 'bone', 'flesh', 'splat', 'gib', 'grind', 'squirt'],
+  'RICOCHETS (ric picks one at random; the numbers are each recording)': ['ric', ...Array.from({ length: 14 }, (_, i) => 'ric:' + i)],
   'WORLD': ['footrun', 'jet', 'slam', 'explode', 'shatter', 'beep', 'heart'],
 };
 export class Audio {
@@ -14,6 +16,7 @@ export class Audio {
     if (this.ctx) return;
     try {
       this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      this.loadSamples();   // (the recorded ones start loading straight away)
       const c = this.ctx;
       // everything ends up here: straight out, or (bodycam) through a cheap body mic (see setBodycam)
       this.out = c.createGain();
@@ -170,6 +173,29 @@ export class Audio {
       used.add(kind); this.gearBit(kind, t + i * (0.03 + Math.random() * 0.07), k);
     }
   }
+  // recorded sounds (assets/sfx): fetched and decoded once, in the background
+  loadSamples() {
+    if (this.samples || !this.ctx) return;
+    this.samples = { ric: new Array(RIC_COUNT).fill(null) };
+    for (let i = 0; i < RIC_COUNT; i++) {
+      fetch(`assets/sfx/ric${String(i + 1).padStart(2, '0')}.ogg`).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status))
+        .then(b => this.ctx.decodeAudioData(b)).then(buf => { this.samples.ric[i] = buf; }).catch(() => {});
+    }
+  }
+  // a ricochet: one of the recorded ones (a different one each time, or by number for the sound test),
+  // a little re-pitched so even repeats differ; until they've loaded, just the crack of the hit
+  ricochet(t, k, which) {
+    this.loadSamples();
+    const R = (this.samples?.ric || []).map((b, i) => [b, i]).filter(x => x[0]);
+    if (!R.length) { this.crack(t, 0.3 * k, 3200); return; }
+    let pick;
+    if (which != null) pick = R.find(x => x[1] === which) || R[0];
+    else { do pick = R[Math.floor(Math.random() * R.length)]; while (pick[1] === this.lastRic && R.length > 1); }
+    this.lastRic = pick[1];
+    const src = this.ctx.createBufferSource(), g = this.ctx.createGain();
+    src.buffer = pick[0]; src.playbackRate.value = (which != null ? 1 : 0.93 + Math.random() * 0.14) * (this.rate || 1);
+    g.gain.value = 0.6 * k; src.connect(g); g.connect(this.master); src.start(t);
+  }
   // a dull little metal clink: noise rung through a few inharmonic bands, pitch held still and short
   // (a pure tone sliding down reads as a bird chirp through the bodycam mic)
   clink(t0, gain, f = 2000 + Math.random() * 900, soft = 0) {
@@ -296,7 +322,7 @@ export class Audio {
       case 'grind': this.crunch(t, 0.16, 2600, 0.9 * k, 14); this.tone(t, 0.18, 900, 700, 0.15 * k, 'sawtooth'); break;
       // arterial spurt
       case 'squirt': this.spray(t, 0.16 + Math.random() * 0.1, 0.22 * k); break;
-      case 'ric': this.tone(t, 0.12, 2400 + Math.random() * 1500, 900, 0.07 * k, 'triangle'); this.burst(t, 0.05, 4000, 1, 0.2 * k, 'highpass'); break;
+      case 'ric': this.ricochet(t, k, extra); break;
       // raising (or lowering) the gun: a cloth swish, and the gear on you shifting: the magazine
       // rattling in its well, a carabiner or two chinking (all very quiet)
       // gear on the move (a step, a sharp turn): a short swish, and now and then a chink or the mag

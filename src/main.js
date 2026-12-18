@@ -1977,13 +1977,14 @@ class Game {
       const t = A.ctx.currentTime;
       if (name.startsWith('gear:')) A.gearBit(name.slice(5), t, 1);
       else if (name.startsWith('step:')) A.footstep(t, 1, name === 'step:soft' ? 'forest' : 'city');
+      else if (name.startsWith('ric:')) A.play('ric', 1, null, +name.slice(4));
       else A.play(name, 1);
     };
     for (const [g, names] of Object.entries(groups)) {
       const row = document.createElement('div'); row.className = 'grp';
       row.innerHTML = `<b>${g}</b>`;
       for (const n of names) {
-        const b = document.createElement('button'); b.className = 'alt'; b.textContent = n.replace(/^(gear|step):/, '');
+        const b = document.createElement('button'); b.className = 'alt'; b.textContent = n.startsWith('ric:') ? 'ric ' + (+n.slice(4) + 1) : n.replace(/^(gear|step):/, '');
         b.title = n; b.addEventListener('click', () => fire(n)); row.appendChild(b);
       }
       grid.appendChild(row);
