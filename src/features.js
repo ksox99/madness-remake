@@ -181,7 +181,7 @@ export function crusher(ctx, x, w) {
           if (c.alive) c.kill?.('blast');
           const head = c.boneByName.head;
           if (!head.a.detached && head.a.p.x > b.min.x && head.a.p.x < b.max.x) c.applyHit({ bone: head, s: 0, point: head.a.p.clone(), char: c }, _d, CRUSH, 1);
-          for (const sx of [-1, 1]) game.blood.spray(_v.set(sx < 0 ? b.min.x : b.max.x, 0.12, c.root.z), _d.set(sx, 0.35, 0).normalize(), 90, 5.5, 0.5, 0.03);
+          for (const sx of [-1, 1]) c.bloodOut.spray(_v.set(sx < 0 ? b.min.x : b.max.x, 0.12, c.root.z), _d.set(sx, 0.35, 0).normalize(), 90, 5.5, 0.5, 0.03);
           game.audio.play('gib', 1, c.pelvis);
         }
       }
@@ -232,7 +232,7 @@ export function floorSaw(ctx, x0, x1) {
         _d.set(s.dir * 0.6 + Math.sign(dx) * 0.4, 0.9, 0).normalize();
         c.applyHit({ bone: best.bone, s: best.pt === best.bone.a ? 0 : 1, point: pt.clone(), char: c }, _d, SAW, 1);
         best.pt.addVel(_d.x * 4, 3.5, 0);
-        game.blood.spray(pt, _d, 40, 4.5, 0.6, 0.022);
+        c.bloodOut.spray(pt, _d, 40, 4.5, 0.6, 0.022);
         game.audio.play('slash', 1, pt); game.audio.play('grind', 0.8, pt);
       }
     },
@@ -306,7 +306,7 @@ export function spikePit(ctx, x0, x1) {
           _d.set(0, 1, 0);   // the spike comes up through it
           // (the player, with a far bigger health pool, gets run through but usually lives)
           c.applyHit({ bone, s: bone.a === bone.b ? 0 : 1, point: pt.p.clone(), char: c }, _d, SPIKE, (falling ? Math.min(3, -vy / 5) : 0.4) * (c.isPlayer ? 0.35 : 1));
-          game.blood.spray(_v.set(pt.p.x, tip, pt.p.z), _d, falling ? 45 : 12, 3.2, 0.5, 0.022);
+          c.bloodOut.spray(_v.set(pt.p.x, tip, pt.p.z), _d, falling ? 45 : 12, 3.2, 0.5, 0.022);
           if (falling) {
             pins.push({ pt, x: pt.p.x, y: base + Math.max(pt.r, 0.55 * (0.35 + Math.random() * 0.4)), t: c.isPlayer ? 1.2 : 30 });
             game.audio.play('stab', 1, pt.p); game.audio.play('bone', 0.6, pt.p);

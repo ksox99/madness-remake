@@ -201,9 +201,11 @@ export class BloodSystem {
     this.points = new THREE.Points(g, new THREE.ShaderMaterial({
       uniforms: { scale: { value: 800 } },
       vertexShader: `
+        // (sized by the projection too, so a wide field of view draws them smaller, like everything else;
+        // 0.622 keeps the side view's 42 degree camera exactly as it was)
         attribute float psize; uniform float scale; varying float vS;
         void main(){ vec4 mv = modelViewMatrix*vec4(position,1.0); vS = psize;
-          gl_PointSize = psize>0.0 ? clamp(psize*scale*1.8/ max(-mv.z, 1.0), 2.0, 96.0) : 0.0; gl_Position = projectionMatrix*mv; if (mv.z > -1.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
+          gl_PointSize = psize>0.0 ? clamp(psize*scale*projectionMatrix[1][1]*0.622/ max(-mv.z, 1.0), 1.5, 96.0) : 0.0; gl_Position = projectionMatrix*mv; if (mv.z > -1.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
       fragmentShader: `
         varying float vS;
         void main(){ vec2 c = gl_PointCoord-0.5; float d = dot(c,c); if(d>0.25) discard;

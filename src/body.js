@@ -42,6 +42,7 @@ const clamp = THREE.MathUtils.clamp;
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _m = new THREE.Matrix4(), _zAx = new THREE.Vector3(0, 0, 1);
 
 let uid = 0;
+const NO_BLOOD = { spray() {}, jet() {}, emit() {}, feed() { return null; }, deposit() {}, smear() {}, footprint() {}, wetAt() { return 0; }, takeWet() {} };
 const _ra = new THREE.Vector3(), _rb = new THREE.Vector3();
 
 export class Character {
@@ -1520,6 +1521,8 @@ export class Character {
       w.rate += rate; return w;
     }
     const w = { bone, s, phi, rate, arterial, acc: 0, age: 0, chunk: !!opts.chunk, pt: opts.pt, from: opts.from, stump: !!opts.stump, bandaged: false };
+    // now and then a wound (more often an artery) keeps pumping out a jet for a while
+    if (!this.isPlayer && !w.chunk && Math.random() < (arterial ? 0.6 : 0.3)) { w.sprayT0 = w.sprayT = rand(2, 8); w.sph = Math.random() * 3; w.sacc = 0; }
     let m;
     if (w.stump) { m = new THREE.Mesh(this.woundGeo, this.stumpMat); const r = 0.05 * this.sc; m.scale.set(r, r, r); }
     else {
@@ -1536,11 +1539,15 @@ export class Character {
     return w;
   }
 
+  // where this body's own blood goes: nowhere for the player in first person (sprays from your own
+  // wounds would only fill the camera), the blood system otherwise
+  get bloodOut() { return this.isPlayer && this.game.fp && this.alive ? NO_BLOOD : this.game.blood; }
+
   totalBleedRate() { let r = 0; for (const w of this.wounds) if (!w.chunk && !w.bandaged) r += w.rate; return r; }
   worstWound() { let b = null; for (const w of this.wounds) if (!w.chunk && !w.bandaged && (!b || w.rate > b.rate)) b = w; return b; }
 
   bleed(dt) {
-    const blood = this.game.blood;
+    const blood = this.bloodOut;
     const pressure = this.alive ? clamp(this.blood / this.bloodMax, 0, 1) * (0.6 + this.hr / 180) : 0;
     const pos = this._wp || (this._wp = new THREE.Vector3()), n = this._wn || (this._wn = new THREE.Vector3());
     const pv = this._pv || (this._pv = new THREE.Vector3());
@@ -1549,6 +1556,22 @@ export class Character {
       w.age += dt;
       this.woundPos(w, pos, n);
       if (w.bandaged) continue;
+      // some wounds keep spraying for a few seconds whatever else is going on (dead or alive):
+      // a pulsing jet that weakens as it runs out
+      if (w.sprayT > 0) {
+        w.sprayT -= dt;
+        const f = Math.max(0, w.sprayT / w.sprayT0);
+        w.sph += dt * (this.alive ? 7.5 : 5.5);
+        const beat = Math.max(0, Math.sin(w.sph)) ** 2;
+        const sp = (0.9 + 4.4 * beat) * (0.3 + 0.7 * f);
+        (w.pt || w.bone.a).vel(pv);
+        w.sacc += dt * 150 * (0.25 + 0.75 * beat);
+        while (w.sacc >= 1) {
+          w.sacc -= 1;
+          w.sjet = blood.feed(w.sjet, pos.x, pos.y, pos.z, n.x * sp + pv.x * 0.8, n.y * sp + pv.y * 0.8 + 0.15, n.z * sp + pv.z * 0.8, 0.024 * (0.55 + 0.45 * f));
+        }
+        if (Math.random() < dt * 6 * beat) blood.emit(pos.x, pos.y, pos.z, n.x * sp + rand(-0.5, 0.5), n.y * sp + rand(-0.1, 0.4), n.z * sp + rand(-0.5, 0.5), rand(0.014, 0.024));
+      }
       // clotting
       const tau = (w.chunk ? 5 : w.stump ? 70 : w.arterial ? 80 : 26) * (this.isPlayer ? 0.35 : 1);   // the player's wounds spray a while, then close (no bleed-out)
       w.rate *= Math.exp(-dt / tau);
@@ -1760,7 +1783,7 @@ export class Character {
   // dir: unit bullet direction. Returns {killed, severed}
   applyHit(hit, dir, wpn, dmgScale = 1) {
     const { bone, point } = hit;
-    const blood = this.game.blood;
+    const blood = this.bloodOut;
     const region = bone.region;
     const dmg = wpn.dmg * dmgScale;
     const mult = { head: this.isPlayer ? 1.3 : 2.2, neck: 1.6, torso: 1, larm: 0.8, rarm: 0.8, lleg: 0.85, rleg: 0.85 }[region];
@@ -1900,7 +1923,7 @@ export class Character {
     // stumps: the body one pumps, the piece dribbles
     const bodyStump = this.addWound(null, 0, 0, bone.name === 'neck' || bone.name === 'head' ? 0.55 : 0.3, true, { pt: joint, from: p[parentIdx], stump: true });
     this.addWound(null, 0, 0, 0.06, false, { pt: np, from: firstChild, stump: true, chunk: true });
-    const blood = this.game.blood;
+    const blood = this.bloodOut;
     // the stump gushes in pulses, riding the body as it falls; the piece throws out a gout
     blood.jet(joint.p, _v.subVectors(joint.p, p[parentIdx].p).normalize(), 5.5, 1.6, 0.04, 0.18, { pt: joint, from: p[parentIdx] }, 1);
     blood.spray(joint.p, _v, 28, 5.5, 0.6, 0.028);
@@ -2273,8 +2296,8 @@ function sweepHit(p0, p1, chars, skip) {
 }
 
 function pullOutGush(game, victim, bone, A, out) {
-  game.blood.jet(A, out, 3.6, 0.35, 0.032, 0.2);
-  game.blood.spray(A, out, 18, 3.6, 0.45, 0.026);
+  victim.bloodOut.jet(A, out, 3.6, 0.35, 0.032, 0.2);
+  victim.bloodOut.spray(A, out, 18, 3.6, 0.45, 0.026);
   for (const w of victim.wounds) if (w.bone === bone) w.rate *= 1.4;
   game.audio.play('slash', 0.7, A);
 }

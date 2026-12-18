@@ -29,7 +29,7 @@ class PointPool {
     this.mat = new THREE.ShaderMaterial({
       uniforms: { map: { value: tex }, scale: { value: 800 } },
       vertexShader: `attribute vec4 rgba; attribute float psize; uniform float scale; varying vec4 vC;
-        void main(){ vec4 mv = modelViewMatrix*vec4(position,1.0); vC = rgba; gl_PointSize = clamp(psize*scale/ max(-mv.z, 1.0), 0.0, 160.0); gl_Position = projectionMatrix*mv; if (mv.z > -1.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
+        void main(){ vec4 mv = modelViewMatrix*vec4(position,1.0); vC = rgba; gl_PointSize = clamp(psize*scale*projectionMatrix[1][1]*0.384/ max(-mv.z, 1.0), 0.0, 160.0); gl_Position = projectionMatrix*mv; if (mv.z > -1.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
       fragmentShader: `uniform sampler2D map; varying vec4 vC;
         void main(){ vec4 t = texture2D(map, gl_PointCoord); gl_FragColor = vec4(vC.rgb, vC.a*t.a); }`,
       transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
@@ -198,8 +198,8 @@ export class Effects {
       game.onHit?.(owner, h.char, h, res);
       // the slug tears through: a second hit on the next bone along gives it a chance to cut clean
       if (!res.severed && Math.random() < 0.5) { const h2 = h.char.raycast(_v.copy(h.point).addScaledVector(dir, 0.08), dir, 0.6, !env.arena); if (h2) h2.char.applyHit(h2, dir, wpn, 0.5); }
-      game.blood.jet(h.point, dir, 9, 0.25, 0.036, 0.12);
-      game.blood.spray(h.point, dir, 22, 9, 0.3, 0.026);
+      h.char.bloodOut.jet(h.point, dir, 9, 0.25, 0.036, 0.12);
+      h.char.bloodOut.spray(h.point, dir, 22, 9, 0.3, 0.026);
     }
     const end = origin.clone().addScaledVector(dir, L);
     { const eh = env.raycast(origin, dir, L + 0.05); if (eh && eh.normal) game.blood.bulletHole(eh, _v.copy(origin).addScaledVector(dir, eh.t)); else if (!env.arena) game.blood.bulletHole({ kind: dir.y < -1e-4 && Math.abs(end.y) < 0.02 ? 'floor' : 'wall', wall: dir.x > 0 ? 3 : 2 }, end); }
