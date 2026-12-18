@@ -829,9 +829,9 @@ class Game {
       // the view model takes it hard: slammed back into the shoulder, muzzle flipping up, a twist
       // to one side; a stiff spring snaps it back
       const kk = Math.min(1.8, k / 2.2) * (1 - 0.35 * this.ads), V = this.vmKick || (this.vmKick = { b: 0, u: 0, p: 0, s: 0, vb: 0, vu: 0, vp: 0, vs: 0 });
-      // long guns from the hip are fought down: driven straight back into the shoulder, held level,
-      // shaking side to side; on the sights (and with a pistol) the muzzle rides up instead
-      const lg = w.twoHanded ? 1 - this.ads : 0;
+      // long guns are fought down, from the hip or on the sights: driven straight back into the
+      // shoulder, held level, shaking side to side; a pistol's muzzle rides up instead
+      const lg = w.twoHanded ? 1 : 0;
       V.vb += 2.6 * kk * (1 + 0.9 * lg); V.vu += kk * (0.7 - 1.1 * lg);
       V.vp += 11 * kk * (0.8 + 0.4 * Math.random()) * (1 - 0.8 * lg) + (Math.random() - 0.5) * 4 * kk * lg;
       V.vs += (Math.random() - 0.5) * 5 * kk * (1 + 0.6 * lg);
