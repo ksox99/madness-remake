@@ -10,7 +10,8 @@ import { CAMO } from './factions.js';
 
 export const P = { HEAD: 0, NECK: 1, LSH: 2, LEL: 3, LHA: 4, RSH: 5, REL: 6, RHA: 7, PELV: 8, LHIP: 9, LKN: 10, LFT: 11, RHIP: 12, RKN: 13, RFT: 14 };
 // rest pose, character facing +z, its left is +x
-const GROAN_CHANCE = 0.2;   // how often someone down for good groans
+const GROAN_CHANCE = 0.2;
+const FALL_PARTS = [P.PELV, P.NECK, P.LSH, P.RSH, P.HEAD, P.LKN, P.RKN];   // (the heavy parts: their landing is heard)   // how often someone down for good groans
 const REST = [
   [0, 1.70, 0.02], [0, 1.47, 0],
   [0.19, 1.43, 0], [0.23, 1.15, -0.03], [0.25, 0.89, 0.02],
@@ -502,6 +503,28 @@ export class Character {
     return out.multiplyScalar(1 / m);
   }
   get standing() { return this.state === 'active' || this.state === 'getup'; }
+  // the floor taking a body: each heavy part (hips, chest, shoulders, head, knees) that was coming down
+  // fast and has just stopped on the ground; the hardest of them this step, as one sandbag slam
+  fallSounds(dt) {
+    const p = this.particles;
+    if (this.standing && !this.stumble) { for (const i of FALL_PARTS) p[i]._vy = 0; return; }
+    let best = 0, at = null;
+    const env = this.game.env;
+    for (const i of FALL_PARTS) {
+      const q = p[i]; if (!q || q.detached) continue;
+      const vy = (q.p.y - q.o.y) / H, was = q._vy || 0;   // (its speed over the last physics step)
+      q._vy = vy;
+      if (was > -1.6 || vy < was * 0.35) continue;   // (it wasn't falling fast, or it's still falling)
+      if (q.p.y - env.groundAt(q.p.x, q.p.z, q.p.y + 0.2) > 0.18) continue;   // (stopped short of the floor)
+      const s = -was * (i === P.PELV || i === P.NECK ? 1 : 0.75);
+      if (s > best) { best = s; at = q.p; }
+    }
+    this.fallCd = Math.max(0, (this.fallCd || 0) - dt);
+    if (at && this.fallCd <= 0) {
+      this.fallCd = 0.12;
+      this.game.audio.play('bodyfall', Math.min(1, 0.45 + (best - 1.6) / 4), at);   // (even a slump is a full-grown man landing)
+    }
+  }
   bloodFactor() { return clamp((this.blood - 0.4 * this.bloodMax) / (0.35 * this.bloodMax), 0.12, 1); }
 
   // ------------------------------------------------------------------ update (before physics)
@@ -511,6 +534,7 @@ export class Character {
     this.updatePhysiology(dt);
     const drop = this.dropT > 0;
     for (const pt of this.particles) { pt.k = 0; pt.noOneWay = drop; if (pt.w === 0 && pt.mass > 0) pt.w = 1 / pt.mass; }   // un-pin feet (balance.js pins planted ones)
+    this.fallSounds(dt);
     // dead on their feet (the headshot stagger) only as long as the stagger lasts
     if (!this.alive && this.standing && !this.stumble?.dying) this.fall(this.fallDir, 'dead');
     switch (this.state) {

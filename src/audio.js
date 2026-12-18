@@ -70,14 +70,14 @@ const SFX_SEGS = {
 // whole chain and bringing it to its kind's level: guns about -9 dB, hits -13, a ricochet beside you
 // -20, handling -22, casings and gear quieter still, running steps -24
 const TRIM = { pistol: -0.8, silenced: 7.5, magnum: -2.2, smg: 0.7, minigun: 2.1, shotgun: -2.5, gl: 2.5, flame: 6.7, ignite: -0.5, zap: 2.8, bolt: 17.4, magout: 10.2, magin: 8.3, rack: 11.4, dry: 14.7, switch: 8.5, spin: 19.3, aim: 3.4, unaim: 9.7, gear: 6.3, chip: -5.0, swing: 0.8, slash: 3.0, stab: -0.9, thud: -8.4, smack: -6.7, bone: -7.0, flesh: -0.7, gib: -4.9, grind: -6.3, ric: -11.3, footrun: 7.6, jet: 2.2, slam: -7.2, explode: -0.5, shatter: -0.7, beep: 10.0, heart: -2.8, shell: 11.8, shellfirst: 17.8, shellnext: 21.5, ping: 7.4, splat: 15.1, squirt: 26.6, gush: 21.0, drip: 9.9, footwalk: 4.6, splash: 13.8, spurt: 13.3, pool: 9.3, groan: 7.4 };
-const SOFT = new Set(['groan', 'splash', 'drip', 'spurt', 'pool', 'footrun', 'footwalk', 'gear', 'aim', 'unaim', 'magout', 'magin', 'rack', 'shell', 'dry', 'switch', 'spin', 'bolt', 'heart', 'beep', 'shellfirst', 'shellnext', 'ping']);
+const SOFT = new Set(['bodyfall', 'groan', 'splash', 'drip', 'spurt', 'pool', 'footrun', 'footwalk', 'gear', 'aim', 'unaim', 'magout', 'magin', 'rack', 'shell', 'dry', 'switch', 'spin', 'bolt', 'heart', 'beep', 'shellfirst', 'shellnext', 'ping']);
 const GUN_SET = new Set(['pistol', 'silenced', 'magnum', 'heavy', 'rifle', 'smg', 'minigun', 'shotgun', 'rail', 'rocket', 'gl', 'flame', 'zap']);   // (gunfire: never re-pitched)
 // the mixer's channels (the options menu's volume sliders): which one each sound belongs to
 const CAT_OF = {};
 for (const [cat, names] of Object.entries({
   gun: [...GUN_SET],
   boom: ['explode', 'slam'],
-  gore: ['swing', 'slash', 'stab', 'thud', 'impact', 'splat', 'flesh', 'smack', 'bone', 'gib', 'grind'],
+  gore: ['bodyfall', 'swing', 'slash', 'stab', 'thud', 'impact', 'splat', 'flesh', 'smack', 'bone', 'gib', 'grind'],
   blood: ['splash', 'drip', 'spurt', 'pool'],
   handling: ['magout', 'magin', 'rack', 'bolt', 'ping', 'shell', 'shellfirst', 'shellnext', 'dry', 'switch', 'spin', 'aim', 'unaim'],
   foley: ['gear', 'heart'],
@@ -99,7 +99,7 @@ const GROAN_COUNT = 21;   // assets/sfx/groan1.ogg .. groan21.ogg   // assets/sf
 export const SOUND_LIST = {
   'GUNS': ['pistol', 'silenced', 'magnum', 'heavy', 'rifle', 'smg', 'minigun', 'shotgun', 'rail', 'rocket', 'gl', 'flame', 'ignite', 'zap'],
   'HANDLING': ['magout', 'magin', 'rack', 'bolt', 'ping', 'shell', 'shellfirst', 'shellnext', 'dry', 'switch', 'spin', 'aim', 'unaim', 'gear'],
-  'MELEE & HITS': ['chip', 'swing', 'slash', 'stab', 'thud', 'impact', 'smack', 'bone', 'flesh', 'gib', 'grind'],
+  'MELEE & HITS': ['chip', 'swing', 'slash', 'stab', 'thud', 'bodyfall', 'impact', 'smack', 'bone', 'flesh', 'gib', 'grind'],
   'VOICES': ['groan'],
   'BLOOD': ['splash', 'drip', 'spurt', 'pool'].flatMap(k => [k + ':hard', k + ':cloth']).concat(['loop:spurt:hard', 'loop:spurt:cloth', 'loop:pour:hard', 'loop:pour:cloth']),
   'RICOCHETS (ric picks one at random; the numbers are each recording)': ['ric', ...Array.from({ length: 14 }, (_, i) => 'ric:' + i)],
@@ -578,7 +578,7 @@ export class Audio {
   }
   playAt(name, v, pos, extra, d) {
     const c = this.ctx, now = c.currentTime;
-    const reach = GUN_SET.has(name) ? 14 : name === 'explode' || name === 'slam' ? 22 : BLOOD_SET.has(name) ? BLOOD_REACH : 4;
+    const reach = GUN_SET.has(name) ? 14 : name === 'explode' || name === 'slam' ? 22 : name === 'bodyfall' ? 9 : BLOOD_SET.has(name) ? BLOOD_REACH : 4;
     const hold = name === 'groan' ? 22 : 5;   // (a groan runs up to twenty seconds: nothing may cut it short)
     const S = this.spatial(pos, now, reach, hold); if (!S) return;
     // its own little drive (the crunch the master bus would give it) and its own share of the room
@@ -610,6 +610,21 @@ export class Audio {
       case 'slash': this.crack(t, 0.5 * k, 5000); this.burst(t, 0.16, 2400, 1.2, 0.6 * k, 'bandpass', this.master, 900); this.squelch(t + 0.02, 0.22, 500, 0.9 * k); break;
       case 'stab': this.thump(t, 0.1, 130, 60, 0.8 * k); this.squelch(t, 0.18, 350, 1.2 * k); this.crunch(t, 0.05, 1600, 0.35 * k, 4); break;
       case 'thud': this.thump(t, 0.18, 95, 38, 1.1 * k); this.burst(t, 0.1, 600, 1, 0.5 * k); break;
+      // a 90 kg body hitting the floor like a sack of sand: a deep, dead slam with no ring to it (and a
+      // sub punch under it you feel more than hear), the heavy shush of the sack and the slap of its
+      // cloth, a rattle of whatever's on it, and from a hard one a second, settling thud as it rolls
+      case 'bodyfall': {
+        const p = 0.88 + Math.random() * 0.24;
+        this.thump(t, 0.32 + 0.12 * k, 62 * p, 24, 2.6 * k);
+        this.tone(t, 0.22, 42 * p, 26, 1.6 * k);
+        this.burst(t, 0.14 + 0.1 * k, 300 * p, 0.7, 1.6 * k, 'lowpass', this.master, 110);
+        this.burst(t + 0.003, 0.05, 900 * p, 1.1, 0.45 * k, 'bandpass');
+        this.burst(t + 0.002, 0.025, 2600, 1.4, 0.12 * k, 'bandpass');   // (the cloth's slap)
+        this.cloth(t, 0.5 * k, 0.22);
+        if (k > 0.45) this.metal(t + 0.02 + Math.random() * 0.04, 0.06 * k);   // (their kit)
+        if (k > 0.5) { const d = 0.09 + Math.random() * 0.07; this.thump(t + d, 0.2, 54 * p, 24, 0.9 * k); this.burst(t + d, 0.12, 260, 0.7, 0.55 * k, 'lowpass', this.master, 100); }
+        break;
+      }
       case 'impact': this.crack(t, 0.5 * k, 2200); this.thump(t, 0.1, 130, 55, 0.9 * k); this.burst(t, 0.09, 700, 1.5, 0.6 * k, 'bandpass'); break;
       // blood (all recorded; extra = the ground it lands on, 'hard' or 'cloth'): a lot of it hitting a
       // wall or the floor, a drop landing, a wound spurting, a pool spreading (a stretch of its take)
