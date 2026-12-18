@@ -3,6 +3,7 @@ import * as THREE from 'three';
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const _sv = new THREE.Vector3();
+const _hn = new THREE.Vector3(), _hp = new THREE.Vector3(), _hs = new THREE.Vector3(), _hz = new THREE.Vector3(0, 0, 1), _hq = new THREE.Quaternion(), _hr = new THREE.Quaternion(), _hm = new THREE.Matrix4();
 
 function bloodColor(alpha, dark = 0) {
   const r = Math.floor(rand(105, 140) * (1 - dark * 0.55));
@@ -10,6 +11,50 @@ function bloodColor(alpha, dark = 0) {
   const b = Math.floor(rand(6, 16) * (1 - dark * 0.4));
   return `rgba(${r},${g},${b},${alpha})`;
 }
+
+// Bullet-hole textures, drawn once: a hole in concrete (a black core, a dark scorched ring, a
+// pale chipped crater with cracks), and one in a body (a black core, raw red, a torn dark rim)
+function holeTexture(flesh) {
+  const S = 128, c = document.createElement('canvas'); c.width = c.height = S;
+  const g = c.getContext('2d'), m = S / 2;
+  if (!flesh) {
+    // chips knocked out round it, pale dust
+    for (let i = 0; i < 26; i++) {
+      const a = Math.random() * Math.PI * 2, r0 = S * 0.12, r1 = S * (0.26 + Math.random() * 0.2);
+      g.strokeStyle = `rgba(${150 + Math.random() * 40 | 0},${145 + Math.random() * 40 | 0},${140 + Math.random() * 35 | 0},${0.25 + Math.random() * 0.3})`;
+      g.lineWidth = S * (0.015 + Math.random() * 0.03);
+      g.beginPath(); g.moveTo(m + Math.cos(a) * r0, m + Math.sin(a) * r0); g.lineTo(m + Math.cos(a) * r1, m + Math.sin(a) * r1); g.stroke();
+    }
+    let gr = g.createRadialGradient(m, m, 0, m, m, S * 0.3);
+    gr.addColorStop(0, 'rgba(70,68,64,0.95)'); gr.addColorStop(0.6, 'rgba(110,106,100,0.7)'); gr.addColorStop(1, 'rgba(120,115,108,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(m, m, S * 0.3, 0, Math.PI * 2); g.fill();
+    // hairline cracks
+    g.strokeStyle = 'rgba(25,24,22,0.55)'; g.lineWidth = 1.2;
+    for (let i = 0; i < 5; i++) {
+      let a = Math.random() * Math.PI * 2, r = S * 0.1, x = m + Math.cos(a) * r, y = m + Math.sin(a) * r;
+      g.beginPath(); g.moveTo(x, y);
+      for (let k = 0; k < 4; k++) { a += (Math.random() - 0.5) * 0.9; r += S * (0.05 + Math.random() * 0.06); x = m + Math.cos(a) * r; y = m + Math.sin(a) * r; g.lineTo(x, y); }
+      g.stroke();
+    }
+  } else {
+    // torn cloth and bruised skin round a raw wound
+    g.fillStyle = 'rgba(150,10,16,0.95)';
+    g.beginPath();
+    for (let i = 0; i <= 18; i++) { const a = i / 18 * Math.PI * 2, r = S * (0.34 + Math.random() * 0.14); i ? g.lineTo(m + Math.cos(a) * r, m + Math.sin(a) * r) : g.moveTo(m + Math.cos(a) * r, m + Math.sin(a) * r); }
+    g.closePath(); g.fill();
+    const gr = g.createRadialGradient(m, m, 0, m, m, S * 0.32);
+    gr.addColorStop(0, 'rgba(230,30,36,1)'); gr.addColorStop(0.6, 'rgba(190,16,24,1)'); gr.addColorStop(1, 'rgba(160,10,18,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(m, m, S * 0.32, 0, Math.PI * 2); g.fill();
+  }
+  // the hole itself
+  const core = flesh ? 0.08 : 0.1;
+  const gr = g.createRadialGradient(m, m, 0, m, m, S * core * 1.5);
+  gr.addColorStop(0, flesh ? 'rgba(30,0,3,1)' : 'rgba(4,2,2,1)'); gr.addColorStop(0.65, flesh ? 'rgba(70,0,6,1)' : 'rgba(10,10,10,1)'); gr.addColorStop(1, flesh ? 'rgba(170,10,18,0)' : 'rgba(30,30,30,0)');
+  g.fillStyle = gr; g.beginPath(); g.arc(m, m, S * core * 1.5, 0, Math.PI * 2); g.fill();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+export function fleshHoleTexture() { return holeTexture(true); }
 
 // A big paintable surface made of canvas tiles, so only touched tiles get re-uploaded.
 class PaintLayer {
@@ -192,6 +237,16 @@ export class BloodSystem {
     this.group.add(this.ribbons);
     this.clock = 0;
 
+    // ---- bullet holes: one pooled instanced decal for every surface (oldest reused first) ----
+    const HN = this.HN = 900;
+    this.holes = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({
+      map: holeTexture(false), transparent: true, depthWrite: false, roughness: 0.95,
+      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    }), HN);
+    this.holes.count = 0; this.holes.frustumCulled = false; this.holes.renderOrder = 2; this.holes.receiveShadow = true;
+    this.holeN = 0;
+    this.group.add(this.holes);
+
     this.pools = [];
     this.runs = [];      // wall drips running down
     this.totalSpilled = 0;
@@ -300,17 +355,23 @@ export class BloodSystem {
       this.runs.push({ w, u, v, vol: size * rand(3, 9), speed: rand(0.05, 0.2), width: r * rand(0.25, 0.5) });
   }
 
+  // a hole where a round struck the level: hit carries the surface normal (or, side-on, which
+  // floor or wall it was)
   bulletHole(hit, point) {
-    const dark = 'rgba(18,18,20,0.9)';
-    if (hit.kind === 'floor') {
-      this.floor.paint(point.x + this.hx, point.z + this.hz, 0.05, (ctx) => {
-        ctx.fillStyle = dark; ctx.beginPath(); ctx.arc(point.x + this.hx, point.z + this.hz, 0.018, 0, Math.PI * 2); ctx.fill();
-      });
-    } else if (hit.kind === 'wall' && this.walls[hit.wall]) {
-      const w = hit.wall;
-      const [u, v] = this.wallUV(w, point.x, point.y, point.z);
-      this.walls[w].paint(u, v, 0.05, (ctx) => { ctx.fillStyle = dark; ctx.beginPath(); ctx.arc(u, v, 0.02, 0, Math.PI * 2); ctx.fill(); });
-    }
+    const n = _hn;
+    if (hit.normal) n.copy(hit.normal);
+    else if (hit.kind === 'floor') n.set(0, 1, 0);
+    else if (hit.kind === 'wall') n.set(hit.wall === 2 ? 1 : hit.wall === 3 ? -1 : 0, 0, hit.wall === 0 ? 1 : hit.wall === 1 ? -1 : 0);
+    else n.set(0, 1, 0);
+    if (n.lengthSq() < 1e-6) n.set(0, 1, 0);
+    n.normalize();
+    _hq.setFromUnitVectors(_hz, n).multiply(_hr.setFromAxisAngle(_hz, Math.random() * Math.PI * 2));
+    const sz = rand(0.09, 0.13);
+    _hm.compose(_hp.copy(point).addScaledVector(n, 0.004), _hq, _hs.set(sz, sz, sz));
+    const i = this.holeN % this.HN; this.holeN++;
+    this.holes.setMatrixAt(i, _hm);
+    this.holes.count = Math.min(this.HN, this.holeN);
+    this.holes.instanceMatrix.needsUpdate = true;
   }
 
   // blast scorch: a soot burst on the floor under the explosion, and on the back wall behind it
@@ -574,7 +635,7 @@ export class BloodSystem {
   }
 
   reset() {
-    this.alive.fill(0); this.streams.length = 0; this.ribbons.geometry.setDrawRange(0, 0); this.pools.length = 0; this.runs.length = 0; this.wet.fill(0);
+    this.alive.fill(0); this.holeN = 0; this.holes.count = 0; this.streams.length = 0; this.ribbons.geometry.setDrawRange(0, 0); this.pools.length = 0; this.runs.length = 0; this.wet.fill(0);
     this.floor.clear(); for (const w of this.walls) if (w) w.clear(); for (const d of this.decks) d.clear();
     this.totalSpilled = 0;
   }

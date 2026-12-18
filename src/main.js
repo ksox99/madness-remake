@@ -1639,7 +1639,9 @@ class Game {
         if (_v2.z < 1) {
           show = true;
           x.style.left = `${(_v2.x + 1) / 2 * window.innerWidth}px`; x.style.top = `${(1 - _v2.y) / 2 * window.innerHeight}px`;
-          x.style.opacity = String(1 - 0.7 * this.ads);
+          // (gone on the sights: you aim down the gun)
+          x.style.opacity = String(Math.max(0, 1 - this.ads * 2.5));
+          if (this.ads > 0.4) show = false;
           const w = pl.weapon;
           let gap = 0;
           if (this.view.xdyn && !w.melee) {

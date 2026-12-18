@@ -5,6 +5,7 @@ import { Balance } from './balance.js';
 import * as THREE from 'three';
 import { Particle, Constraint, integrate, applyMuscles, rayCapsule, segSeg, H } from './physics.js';
 import { WEAPONS, makeWeaponMesh } from './weapons.js';
+import { fleshHoleTexture } from './blood.js';
 
 export const P = { HEAD: 0, NECK: 1, LSH: 2, LEL: 3, LHA: 4, RSH: 5, REL: 6, RHA: 7, PELV: 8, LHIP: 9, LKN: 10, LFT: 11, RHIP: 12, RKN: 13, RFT: 14 };
 // rest pose, character facing +z, its left is +x
@@ -38,7 +39,7 @@ const CHAR_COL = new THREE.Color(0x15110e);
 const UP = new THREE.Vector3(0, 1, 0);
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = THREE.MathUtils.clamp;
-const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _m = new THREE.Matrix4();
+const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _m = new THREE.Matrix4(), _zAx = new THREE.Vector3(0, 0, 1);
 
 let uid = 0;
 const _ra = new THREE.Vector3(), _rb = new THREE.Vector3();
@@ -259,9 +260,11 @@ export class Character {
     }
     this.buildGun();
     // wounds container
-    this.woundMat = new THREE.MeshStandardMaterial({ color: 0x2a0003, roughness: 0.3 });
     this.stumpMat = new THREE.MeshStandardMaterial({ color: 0x8a0b0f, roughness: 0.35 });
     this.woundGeo = new THREE.SphereGeometry(1, 8, 6);
+    // a bullet hole on the body: a flat torn hole laid on the skin
+    if (!Character.holeMat) Character.holeMat = new THREE.MeshStandardMaterial({ map: fleshHoleTexture(), transparent: true, depthWrite: false, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    if (!Character.holeGeo) Character.holeGeo = new THREE.PlaneGeometry(1, 1);
   }
 
   buildGun() {
@@ -1517,9 +1520,16 @@ export class Character {
       w.rate += rate; return w;
     }
     const w = { bone, s, phi, rate, arterial, acc: 0, age: 0, chunk: !!opts.chunk, pt: opts.pt, from: opts.from, stump: !!opts.stump, bandaged: false };
-    const m = new THREE.Mesh(this.woundGeo, w.stump ? this.stumpMat : this.woundMat);
-    const r = w.stump ? 0.05 * this.sc : (arterial ? 0.028 : 0.02) * this.sc;
-    m.scale.set(r, r, r);
+    let m;
+    if (w.stump) { m = new THREE.Mesh(this.woundGeo, this.stumpMat); const r = 0.05 * this.sc; m.scale.set(r, r, r); }
+    else {
+      // a bullet hole: just the flat torn hole, laid on the skin
+      m = new THREE.Object3D();
+      const d = (arterial ? 0.075 : 0.06) * this.sc * (0.85 + Math.random() * 0.3);
+      const h = new THREE.Mesh(Character.holeGeo, Character.holeMat);
+      h.scale.set(d, d, d); h.rotation.z = Math.random() * Math.PI * 2; h.renderOrder = 2;
+      m.add(h); w.hole = h;
+    }
     this.game.scene.add(m);
     w.mesh = m;
     this.wounds.push(w);
@@ -1940,7 +1950,11 @@ export class Character {
     const p = this.particles;
     // wound marks ride on the body (placed here, at draw time, so they move with the smoothed pose)
     const fpBody = this.isPlayer && this.game.fp && this.alive && !this.game.thirdPerson;
-    if (this.wounds.length) { const wp = this._wsp || (this._wsp = new THREE.Vector3()), wn = this._wsn || (this._wsn = new THREE.Vector3()); for (const w of this.wounds) if (w.mesh) { this.woundPos(w, wp, wn); w.mesh.position.copy(wp); w.mesh.visible = !fpBody; } }
+    if (this.wounds.length) { const wp = this._wsp || (this._wsp = new THREE.Vector3()), wn = this._wsn || (this._wsn = new THREE.Vector3()); for (const w of this.wounds) if (w.mesh) {
+      this.woundPos(w, wp, wn); w.mesh.position.copy(wp); w.mesh.visible = !fpBody;
+      // the hole faces out of the body, sitting just proud of the skin
+      if (w.hole && wn.lengthSq() > 1e-6) { w.mesh.quaternion.setFromUnitVectors(_zAx, wn); w.mesh.position.addScaledVector(wn, 0.006 * this.sc); }
+    } }
     // first person: only your arms are drawn (and the gun in them); the rest of the body would
     // only crowd the camera. (Looking well down, even the upper arms go: they start beside the eye.)
     for (const e of this.meshes) {

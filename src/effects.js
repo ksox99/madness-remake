@@ -202,7 +202,7 @@ export class Effects {
       game.blood.spray(h.point, dir, 22, 9, 0.3, 0.026);
     }
     const end = origin.clone().addScaledVector(dir, L);
-    if (!env.arena) game.blood.bulletHole({ kind: dir.y < -1e-4 && Math.abs(end.y) < 0.02 ? 'floor' : 'wall', wall: dir.x > 0 ? 3 : 2 }, end);
+    { const eh = env.raycast(origin, dir, L + 0.05); if (eh && eh.normal) game.blood.bulletHole(eh, _v.copy(origin).addScaledVector(dir, eh.t)); else if (!env.arena) game.blood.bulletHole({ kind: dir.y < -1e-4 && Math.abs(end.y) < 0.02 ? 'floor' : 'wall', wall: dir.x > 0 ? 3 : 2 }, end); }
     game.gunfire.spark(end, _v.copy(dir).negate(), 14, 1.5);
     // beam visual: bright core + wide glow, fading
     for (const [r, col, op] of [[0.012, 0xe8fbff, 1], [0.05, 0x38d8ff, 0.5], [0.12, 0x1a7cff, 0.18]]) {
