@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { Particle, Constraint, integrate, applyMuscles, rayCapsule, segSeg, H } from './physics.js';
 import { WEAPONS, makeWeaponMesh } from './weapons.js';
 import { fleshHoleTexture } from './blood.js';
+import { CAMO } from './factions.js';
 
 export const P = { HEAD: 0, NECK: 1, LSH: 2, LEL: 3, LHA: 4, RSH: 5, REL: 6, RHA: 7, PELV: 8, LHIP: 9, LKN: 10, LFT: 11, RHIP: 12, RKN: 13, RFT: 14 };
 // rest pose, character facing +z, its left is +x
@@ -148,7 +149,7 @@ export class Character {
     this.embed = null;
     this.tipVel = new THREE.Vector3();
 
-    this.outfit = pickOutfit(kind);
+    this.outfit = pickOutfit(kind, game.env?.theme, game.factions && (kind === 'player' ? game.factions.player : game.factions.enemy));
     this.buildMeshes();
   }
 
@@ -157,6 +158,8 @@ export class Character {
     const st = this.style, scene = this.game.scene, sc = this.sc;
     this.meshes = [];
     const mat = (c, extra = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.78, metalness: 0.02, ...extra });
+    // clothes: a colour, or 'camo' for the outfit's camouflage pattern; the mannequin's own colour if none
+    const cloth = (c, dflt) => c === 'camo' ? mat(0xffffff, { map: camoTex(this.outfit.camo), roughness: 0.92 }) : mat(c ?? dflt);
     const add = (m, bone, update) => { m.castShadow = !!bone;   // (only the main pieces: every caster is drawn again into the shadow map)
       m.receiveShadow = true; scene.add(m); this.meshes.push({ m, bone, update, base: m.material.color ? m.material.color.clone() : null }); return m; };
     for (const bone of this.bones) {
@@ -175,18 +178,20 @@ export class Character {
       } else if (bone.kind === 'torso') {
         const len = bone.a.p.distanceTo(bone.b.p);
         geo = new THREE.CapsuleGeometry(0.15 * sc, Math.max(0.05, len - 0.2 * sc), 6, 14);
-        m = new THREE.Mesh(geo, mat(st.body));
+        m = new THREE.Mesh(geo, cloth(this.outfit.shirt, st.body));
         m.userData.len = len;
       } else {
         const len = bone.a.p.distanceTo(bone.b.p);
         geo = new THREE.CapsuleGeometry(bone.r * 0.92, len, 5, 10);
-        m = new THREE.Mesh(geo, mat(st.limb));
+        const o = this.outfit, rg = bone.region;
+        m = new THREE.Mesh(geo, rg === 'larm' || rg === 'rarm' ? cloth(o.sleeve ?? o.shirt, st.limb) : rg === 'lleg' || rg === 'rleg' ? cloth(o.pants, st.limb)
+          : cloth(o.hazmat ? o.shirt : undefined, st.limb));
       }
       add(m, bone);
       bone.mesh = m;
     }
     // hips block
-    const hips = new THREE.Mesh(new THREE.SphereGeometry(0.15 * sc, 14, 10), mat(st.limb));
+    const hips = new THREE.Mesh(new THREE.SphereGeometry(0.15 * sc, 14, 10), cloth(this.outfit.pants, st.limb));
     hips.scale.set(1.2, 0.75, 0.85);
     add(hips, null, (m, f) => { m.position.copy(this.particles[P.PELV].p).addScaledVector(f.up, -0.03 * sc); setBasis(m, f.left, f.up, f.fwd); });
     hips.userData.parts = [this.particles[P.PELV], this.particles[P.LHIP], this.particles[P.RHIP]];
@@ -252,8 +257,8 @@ export class Character {
       add(band, null, (m) => orientSegment(m, bone.a.p, bone.b.p, 0.35));
       band.userData.parts = [bone.a, bone.b];
     }
-    if (st.strap) {
-      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.07 * sc, 0.6 * sc, 0.29 * sc), mat(st.strap));
+    if (st.strap || this.outfit.strap) {   // (a webbing strap across the chest, for a faction's kit)
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.07 * sc, 0.6 * sc, 0.29 * sc), mat(st.strap || 0x3a3424));
       add(strap, null, (m, f) => {
         setBasis(m, f.left, f.up, f.fwd); m.rotateZ(0.6);
         m.position.copy(this.particles[P.PELV].p).lerp(this.particles[P.NECK].p, 0.55);
@@ -324,6 +329,52 @@ export class Character {
       const ribbon = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.93, r * 0.93, r * 0.16, 16, 1, true), mat(0x1a1a1a));
       ribbon.position.y = r * 0.58; g.add(ribbon);
       loose(g, 'hat');
+    }
+    if (o.helmet) {   // a steel pot: a dome sitting low, with a lip
+      const g = new THREE.Group(), hm = o.helmet === 'camo' ? mat(0xffffff, { map: camoTex(o.camo), roughness: 0.9 }) : mat(o.helmet, { roughness: 0.75, metalness: 0.15 });
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(r * 1.2, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), hm);
+      dome.position.y = r * 0.12; dome.scale.set(1, 0.92, 1.08); g.add(dome);
+      const lip = new THREE.Mesh(new THREE.TorusGeometry(r * 1.2, 0.012 * this.sc, 5, 24), hm);
+      lip.rotation.x = Math.PI / 2; lip.position.y = r * 0.13; lip.scale.set(1, 1.08, 1); g.add(lip);
+      if (o.mount) { const nm = mat(0x1a1c1e, { roughness: 0.5, metalness: 0.4 }); const mt = new THREE.Mesh(new THREE.BoxGeometry(r * 0.32, r * 0.24, r * 0.18), nm); mt.position.set(0, r * 0.62, r * 1.12); g.add(mt); }   // a mount on the front
+      if (o.helmetStrap !== false) { const st = new THREE.Mesh(new THREE.TorusGeometry(r * 0.98, 0.006 * this.sc, 4, 20, Math.PI), mat(0x2a2620)); st.position.y = r * 0.05; st.rotation.y = Math.PI / 2; st.rotation.z = Math.PI; g.add(st); }
+      loose(g, 'hat');
+    }
+    if (o.pith) {   // a pith helmet: a tall rounded dome with a brim all round
+      const g = new THREE.Group(), pm = mat(o.pith, { roughness: 0.85 });
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(r * 1.12, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), pm);
+      dome.position.y = r * 0.25; dome.scale.set(1, 1.15, 1.1); g.add(dome);
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.2, r * 1.5, r * 0.18, 20, 1, true), mat(o.pith, { roughness: 0.85, side: THREE.DoubleSide }));
+      brim.position.y = r * 0.18; brim.scale.set(1, 1, 1.12); g.add(brim);
+      loose(g, 'hat');
+    }
+    if (o.conical) {   // a woven conical hat
+      const g = new THREE.Group();
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(r * 2.3, r * 1.25, 22, 1, true), mat(o.conical, { roughness: 1, side: THREE.DoubleSide }));
+      cone.position.y = r * 1.0; g.add(cone);
+      loose(g, 'hat');
+    }
+    if (o.boonie) {   // a floppy bush hat: soft crown, wide drooping brim
+      const g = new THREE.Group(), bm = o.boonie === 'camo' ? mat(0xffffff, { map: camoTex(o.camo), roughness: 1, side: THREE.DoubleSide }) : mat(o.boonie, { roughness: 1, side: THREE.DoubleSide });
+      const crown = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.82, r * 1.0, r * 0.62, 16), bm);
+      crown.position.y = r * 0.68; g.add(crown);
+      const brim = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.02, r * 1.62, r * 0.28, 20, 1, true), bm);
+      brim.position.y = r * 0.3; g.add(brim);
+      loose(g, 'hat');
+    }
+    if (o.shemagh) {   // a scarf wound over the head and across the face, eyes left clear
+      const sm = mat(o.shemagh, { roughness: 1, side: THREE.DoubleSide });
+      const top = new THREE.Mesh(new THREE.SphereGeometry(r * 1.08, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.42), sm);
+      top.position.y = r * 0.04; head.add(top);
+      const back = new THREE.Mesh(new THREE.SphereGeometry(r * 1.07, 18, 10, Math.PI * 0.85, Math.PI * 1.3, Math.PI * 0.3, Math.PI * 0.5), sm);
+      head.add(back);
+      const face = new THREE.Mesh(new THREE.SphereGeometry(r * 1.05, 18, 8, 0, Math.PI, Math.PI * 0.55, Math.PI * 0.32), sm);
+      head.add(face);
+    }
+    if (o.hood) {   // up over the head, open at the face
+      const hd = mat(o.hood, { roughness: 1, side: THREE.DoubleSide });
+      const h = new THREE.Mesh(new THREE.SphereGeometry(r * 1.13, 18, 12, Math.PI * 0.8, Math.PI * 1.4, 0, Math.PI * 0.68), hd);
+      h.position.set(0, r * 0.04, -r * 0.04); head.add(h);
     }
     if (o.shades || o.goggles) {
       const g = new THREE.Group();
@@ -2430,11 +2481,11 @@ function pullOutGush(game, victim, bone, A, out) {
 
 // random clothing per character kind (colours are all ours: rust, olive, bone, teal…)
 const pickFrom = (a) => a[Math.floor(Math.random() * a.length)];
-function pickOutfit(kind) {
+function pickOutfit(kind, theme, faction) {
   const o = {};
   const cloth = [0x9b2d20, 0x56643a, 0x2f5d62, 0xc9b27c, 0x6e3b5c, 0x8a8f94];
   const felt = [0x3a3028, 0x5a5048, 0x22252a, 0x6b4f35];
-  if (kind === 'player') { o.headband = 0xd4a017; o.gloves = 0x3b2a1e; return o; }
+  if (kind === 'player') { o.headband = 0xd4a017; o.gloves = 0x3b2a1e; if (faction) faction.dress(o, kind, true); return o; }   // (only a faction's uniform, which you see on your arms)
   if (kind === 'drone') {
     const r = Math.random();
     if (r < 0.22) o.headband = pickFrom(cloth);
@@ -2456,6 +2507,74 @@ function pickOutfit(kind) {
     if (Math.random() < 0.4) o.bandana = pickFrom([0x9b2d20, 0x3a3a3a]);
     if (Math.random() < 0.45) o.shades = true;
     o.gloves = 0x4a3526;
+  }
+  if (faction) { faction.dress(o, kind, false); return o; }
+  return themeOutfit(o, kind, theme);
+}
+// the clothes for the map: woodland camo in the forest, tiger stripe in the jungle, khaki and
+// shemaghs in the desert, hoodies and jeans in New York, hazmat suits in the backrooms
+const camoCache = new Map();
+function camoTex(pal) {
+  pal = pal || CAMO.woodland;
+  const k = pal.join();
+  if (camoCache.has(k)) return camoCache.get(k);
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const x = c.getContext('2d');
+  x.fillStyle = pal[0]; x.fillRect(0, 0, 128, 128);
+  const tiger = pal === CAMO.tiger;
+  if (pal === CAMO.digital) {   // pixels: clusters of little squares
+    for (let L = 1; L < pal.length; L++) for (let i = 0; i < 60; i++) {
+      x.fillStyle = pal[L]; let cx = Math.floor(Math.random() * 32) * 4, cy = Math.floor(Math.random() * 32) * 4;
+      for (let k = 0; k < 6; k++) { x.fillRect(cx % 128, cy % 128, 4, 4); cx += (Math.floor(Math.random() * 3) - 1) * 4 + 128; cy += (Math.floor(Math.random() * 3) - 1) * 4 + 128; }
+    }
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(2, 2); t.magFilter = THREE.NearestFilter;
+    camoCache.set(k, t); return t;
+  }
+  for (let L = 1; L < pal.length; L++) for (let i = 0; i < (tiger ? 9 : 16); i++) {
+    x.fillStyle = pal[L];
+    const cx = Math.random() * 128, cy = Math.random() * 128, rx = tiger ? 18 + Math.random() * 30 : 8 + Math.random() * 14, ry = tiger ? 2 + Math.random() * 4 : 5 + Math.random() * 10;
+    for (const ox of [-128, 0, 128]) for (const oy of [-128, 0, 128]) {
+      x.beginPath();
+      for (let a = 0; a < 6.28; a += 0.5) { const w = 0.7 + Math.random() * 0.5; x.lineTo(cx + ox + Math.cos(a) * rx * w, cy + oy + Math.sin(a) * ry * w); }
+      x.fill();
+    }
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(2, 2);
+  camoCache.set(k, t);
+  return t;
+}
+function themeOutfit(o, kind, theme) {
+  if (!theme || theme === 'facility' || kind === 'player') return o;
+  const hats = () => { delete o.headband; delete o.beanie; delete o.cap; delete o.fedora; };
+  const r = Math.random(), drone = kind === 'drone', enf = kind === 'enforcer', brute = kind === 'brute';
+  if (theme === 'forest') {
+    o.camo = CAMO.woodland; o.shirt = 'camo'; o.pants = pickFrom(['camo', 0x3e4428, 0x4a4a32]);
+    if (drone) { hats(); delete o.fedora; if (r < 0.4) o.helmet = pickFrom([0x3f4628, 'camo']); else if (r < 0.65) o.boonie = pickFrom(['camo', 0x4a5230]); else if (r < 0.82) o.cap = 0x3e4428; else o.beanie = 0x2e3324; }
+    if (enf) { o.helmet = 'camo'; o.vest = 0x3f4630; if (Math.random() < 0.5) delete o.respirator; delete o.cap; }
+    if (brute) { o.shirt = pickFrom([0x7a2b22, 0x2e4a5a, 0x5a3a22]); o.pants = 0x3b4a5e; hats(); o.cap = 0xd0601a; }   // a hunter in flannel
+  } else if (theme === 'jungle') {
+    o.camo = CAMO.tiger; o.shirt = pickFrom(['camo', 'camo', 0x4d5530]); o.pants = pickFrom([0x4d5530, 'camo', 0x3a3f2a]);
+    if (drone) { hats(); if (r < 0.5) o.boonie = pickFrom(['camo', 0x55603a]); else if (r < 0.78) o.helmet = 0x4e5632; else o.headband = pickFrom([0x2a2a20, 0x9b2d20]); if (Math.random() < 0.25) o.bandana = 0x2a2a20; }
+    if (enf) { o.helmet = 0x4e5632; o.vest = 0x4a5030; if (Math.random() < 0.7) delete o.respirator; delete o.cap; }
+    if (brute) { o.shirt = 0x4f5634; o.sleeve = null; o.pants = 0x3a3f2a; hats(); o.headband = 0x9b2d20; }
+  } else if (theme === 'desert') {
+    o.camo = CAMO.desert; o.shirt = pickFrom(['camo', 0xb39d76, 0x8a7a5c, 0x6a6048]); o.pants = pickFrom([0xa89270, 0x8a7a5c, 'camo']);
+    if (drone) { hats(); delete o.bandana; if (r < 0.45) o.shemagh = pickFrom([0xd6cfbf, 0x8a8a80, 0xb8a07a, 0x3a3a38]); else if (r < 0.7) o.helmet = 0xa08a62; else if (r < 0.85) o.boonie = 0xb39d76; else o.cap = 0x8a7a5c; if (Math.random() < 0.2) o.shades = true; }
+    if (enf) { o.helmet = 0x9a8462; o.vest = 0x9a8462; o.goggles = 0x2a2d30; if (Math.random() < 0.6) { delete o.respirator; o.shemagh = 0xb8a07a; } delete o.cap; }
+    if (brute) { o.shirt = 0x5a4a38; o.pants = 0x4a3e30; hats(); delete o.bandana; o.shemagh = pickFrom([0x2a2a2a, 0xd6cfbf]); }
+  } else if (theme === 'street') {
+    if (drone) {
+      o.shirt = pickFrom([0x2a2c30, 0x5a5e62, 0x1e2a44, 0x6a1e1e, 0x3a4a2a, 0x8a8a86, 0xa8732a]); o.pants = pickFrom([0x34445e, 0x2b2f38, 0x4a5568, 0x1c1c1e]);
+      if (r < 0.35) { hats(); o.hood = o.shirt; }
+    }
+    if (enf) { o.shirt = 0x1e2430; o.pants = 0x1e2430; o.vest = 0x15181c; o.helmet = 0x15181c; delete o.cap; if (Math.random() < 0.6) delete o.respirator; }   // tactical
+    if (brute) { o.shirt = 0x1a1614; o.pants = pickFrom([0x34445e, 0x2b2f38]); }   // a leather jacket
+  } else if (theme === 'backrooms') {
+    const col = pickFrom([0xd9b521, 0xd9b521, 0xc96a1a, 0xd8d6cc]);
+    o.shirt = o.sleeve = o.pants = col; o.hazmat = true; hats(); delete o.shades; delete o.bandana;
+    o.hood = col; o.gloves = 0x1a1a1a;
+    if (Math.random() < 0.8 || enf) { o.respirator = 0x2a2d30; o.goggles = 0x2a2d30; }
+    if (enf) o.vest = 0x2a2d30;
   }
   return o;
 }

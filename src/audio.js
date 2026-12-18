@@ -64,12 +64,12 @@ export class Audio {
     return c;
   }
   // A new room: synthesize an impulse response sized to it. Bigger, taller halls ring longer and wetter.
-  setRoom({ hx, height }) {
-    this.roomSize = { hx, height };
+  setRoom({ hx, height, outdoor }) {
+    this.roomSize = { hx, height, outdoor };
     if (!this.ctx) return;
     const c = this.ctx, sr = c.sampleRate;
     const size = Math.min(1, Math.max(0, (hx - 20) / 26 * 0.7 + (height - 4) / 4 * 0.3));
-    const T = 0.55 + size * 0.9;                      // RT60-ish decay, seconds (kept short: a dry mix)
+    const T = outdoor ? 0.45 : 0.55 + size * 0.9;                      // RT60-ish decay, seconds (kept short: a dry mix)
     const len = Math.floor(sr * (T + 0.15)), pre = Math.floor(sr * (0.012 + size * 0.02));
     const ir = c.createBuffer(2, len, sr);
     for (let ch = 0; ch < 2; ch++) {
@@ -89,7 +89,7 @@ export class Audio {
       }
     }
     this.verb.buffer = ir;
-    this.roomWet = (0.75 + size * 0.5) * 0.5;
+    this.roomWet = (0.75 + size * 0.5) * (outdoor ? 0.16 : 0.5);   // outside: only a faint slap back off the trees and walls
     this.setEnclosure(1, true);
   }
   // How open the space around the listener is (0 = cramped under a catwalk, 1 = open hall):

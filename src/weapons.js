@@ -370,8 +370,21 @@ export function weaponTag(w) {
 }
 
 // enemy loadouts by kind, growing with the wave number
-export function enemyLoadout(kind, wave) {
+// what's to hand on each map: half the time an enemy carries something from the local armoury
+const THEME_ARMS = {
+  forest: { drone: ['luger', 'p38', 'c96', 'mp40', 'sten', 'knife', 'axe'], enforcer: ['kar98k', 'mosin', 'smle', 'garand', 'stg44', 'g43', 'svt40', 'mp40', 'thompson', 'ppsh', 'm1903'] },
+  jungle: { drone: ['m1911', 'm3grease', 'thompson', 'knife', 'axe', 'sks', 'm1carbine'], enforcer: ['m16', 'ak47', 'type56', 'sks', 'm1carbine', 'ithaca', 'm14', 'arisaka', 'bar'] },
+  desert: { drone: ['pistol', 'aks74u', 'akm', 'sks', 'knife', 'obrez'], enforcer: ['akm', 'ak47', 'ak74', 'm70', 'type56', 'ak103', 'rpk', 'svd', 'm4', 'm16'] },
+  street: { drone: ['glock', 'pistol', 'revolver', 'deagle', 'uzi', 'bat', 'baton', 'silenced', 'fiveseven'], enforcer: ['m4', 'mk18', 'hk416', 'ar15', 'smg', 'ump', 'shotgun', 'cqb', 'scarl'] },
+  backrooms: { drone: ['pistol', 'glock', 'knife', 'bat', 'urinal', 'm1911'], enforcer: ['shotgun', 'smg', 'ump', 'mini14', 'm4', 'saiga'] },
+};
+export function enemyLoadout(kind, wave, theme, faction) {
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  // a side carries its own guns (rockets only from wave 4)
+  const fa = faction?.arms[kind]?.filter(k => WEAPONS[k] && (k !== 'rpg' || wave >= 4));
+  if (fa?.length && Math.random() < 0.85) return pick(fa);
+  const local = !fa?.length && THEME_ARMS[theme]?.[kind];
+  if (local && Math.random() < 0.5) { const k = pick(local); if (WEAPONS[k]) return k; }
   if (kind === 'drone') return pick(['pistol', 'glock', 'm1911', 'fiveseven', 'silenced', 'knife', 'knife', 'bat', 'baton', 'uzi', 'luger', 'p38', 'c96', 'sten', 'm3grease', ...(wave >= 3 ? ['deagle', 'revolver', 'webley', 'automag', 'axe', 'urinal', 'taser', 'sks', 'aks74u', 'obrez', 'm1carbine', 'mp40', 'thompson', 'ppsh'] : [])]);
   if (kind === 'enforcer') return pick(['smg', 'ump', 'm16', 'ak47', 'akm', 'ak74', 'type56', 'm70', 'aks74u', 'ar15', 'm4', 'mini14', 'sks', 'cqb', 'shotgun',
     'thompson', 'mp40', 'ppsh', 'm1carbine', 'ithaca', 'trench97', 'mosin', 'kar98k', 'smle',

@@ -12,10 +12,27 @@ Each build folder is self-contained: copy the whole folder and run the executabl
 The GitHub Actions workflow `build-desktop` builds both when run by hand or on a `v*` tag.
 
 ## How it plays
-First person, seen through a cheap police bodycam. Waves of enemies come at you in a generated arena you can cross in any direction, with cover, pillars and raised platforms. Each arena takes a different shape: an open hall, a cross, a ring round a solid core, rooms joined by wide doorways, an L, or a long gallery, in varying sizes and ceiling heights. You are a full ragdoll body; the camera sits on your chest.
+First person, seen through a cheap police bodycam. Waves of enemies come at you in a generated arena you can cross in any direction, with cover, pillars and raised platforms. Each arena takes a different shape: an open hall, a cross, a ring round a solid core, rooms joined by wide doorways, an L, or a long gallery, in varying sizes and ceiling heights.
+
+**Maps:** every run is a different place. The **MAP** button (title screen and pause menu) picks one, or leaves it random; a random run never repeats the last map.
+- **Facility:** the original concrete hall: steel platforms, crates, hanging lamps.
+- **Forest:** a clearing walled in by firs. Rocks to climb, fallen logs to crouch behind, wooden hunting platforms, bushes and tall grass you can hide in (bullets go straight through them). Enemies wear woodland camo, helmets and boonie hats, and carry WW2 surplus (Kar98k, Mosin, MP40, Garand); the big ones are hunters in flannel.
+- **Jungle:** dark and humid, with leaf litter, broad canopy, hanging vines, buttress-rooted trees and broken temple columns and mossy ruin stones. Enemies wear tiger stripe and boonies and carry Vietnam-era kit (M16, AK, SKS, M1 Carbine, Thompson, Ithaca).
+- **Desert:** a mud-brick compound under a hard sun: sand, hesco barriers, sandbag walls, oil drums, palms and flat-roofed houses past the walls. Enemies wear khaki and desert camo with shemaghs and helmets, and carry Kalashnikovs.
+- **New York:** a street between brick and brownstone fronts, with shopfronts, fire escapes and lit windows, and towers and a water tower over the roofs. The road has lanes, a crosswalk, manholes and pavements. Cover is parked cars and cabs (climb onto the roof), jersey barriers, dumpsters, newsstands and phone booths, with streetlamps, hydrants, rubbish bags and traffic cones. Enemies wear hoodies (some with the hood up) and jeans and carry handguns and SMGs; the heavies are tactical teams in black.
+- **Backrooms:** low ceilings, damp mustard carpet, yellow wallpaper and buzzing fluorescent panels, with stretches of wall standing on their own in a maze. Enemies wear hazmat suits with respirators.
+
+**Teams:** forest, jungle and desert are fought between two sides. Pick yours with the **TEAM** button next to MAP; the enemies are the other side. Your side sets your uniform (you'll see it on your sleeves and gloves) and your starting guns. The sides are made up:
+- **Forest:** **WESTMARK** (mixed-tan camo, plate carriers, mounted helmets; starts with Glock, M4 and Mk18) against **VOSTRA** (digital green, balaclavas; starts with pistol, AK-12 and SVD).
+- **Jungle:** **RIVER FORCE** (olive drab, steel pots with covers, boonies; M1911, M16, Ithaca) against the **PEOPLE'S FRONT** (black pyjamas or khaki, pith helmets and conical hats; pistol, Type 56, SKS).
+- **Desert:** the **COALITION** (desert camo, helmets and goggles; M1911, M4, M14) against **INSURGENTS** (whatever they had on, shemaghs, chest rigs; pistol, AKM, SVD).
+
+On a random map the button reads SIDE A or SIDE B. Each side carries its own guns, and heavies on the AK sides bring rockets from wave 4.
+
+Outside, the reverb is mostly gone (just a slap back off the walls and trees), and shots into the sky go on forever. You are a full ragdoll body; the camera sits on your chest.
 
 **Controls**
-- **WASD** move, **Space** jump, **Ctrl / C** crouch, **1–9 / scroll** switch weapons, **E** pick up the weapon you're standing at (the one you're facing first), **Shift** slow motion, **Esc / P** pause.
+- **WASD** move, **Space** jump, **Ctrl / C** crouch, **1–9 / scroll** switch weapons, **R** reload, **E** pick up the weapon you're standing at (the one you're facing first), or its ammo if you already have it, **Shift** slow motion, **Esc / P** pause.
 - **Mouse:** free aim, as in Insurgency. The gun moves first, inside a small round deadzone, and the view drifts after it, turning fully once the gun reaches the edge.
 - **Left click:** fire. With a melee weapon, swing it: a cut across, or a stab with short blades. The stun gun jabs straight out and crackles across its prongs whenever it's charged.
 - **Right click:** raise the sights. The view swings onto the gun, zooms in, and the deadzone closes.
@@ -25,9 +42,14 @@ First person, seen through a cheap police bodycam. Waves of enemies come at you 
 - **Bodycam:** the only way the game is seen. It renders at about 720p and goes through a fake JPEG pass, so you get 8x8 compression blocks and smeared colour. There's a fisheye lens (the camera sees 20° wider to make up for it), colour fringing, wobbling lines, scanlines, grain, a washed-out grade, a REC timestamp, and a sway with every step. The camera trails your aim a little, so the gun leads and the view catches up. The sound goes through a tinny body mic: thin, clipped and squashed flat.
 - **Censor bodies** (pause menu): corpses and severed pieces are pixellated out with a big-tile mosaic, the way released footage is. Bodies hidden behind walls are left alone.
 - **Viewmodel:** guns are carried low and in toward the middle of the chest. Your arms and gun are drawn in their own pass, so they never poke through walls.
+- **Screen shake:** shots, hits and blasts shake the camera hard. J turns it off.
 - **Recoil:** every shot punches the camera sharply up and sideways. Long guns, from the hip or on the sights, are driven back into the shoulder and fought level; pistols flip up.
 - **Crosshair:** a dot between two brackets, showing where the rounds actually go. When it's dynamic, the brackets open while you shoot, wider the longer you hold the trigger, and close again when you stop. It's hidden on the sights. K toggles it and J toggles screen shake; colour, size, solid or hollow fill, and dynamic on/off are in the pause menu.
 - **Field of view:** the camera FOV and the viewmodel FOV each have a slider in the pause menu.
+
+**Reloading:** every gun has a magazine and spare rounds, shown bottom right as *in the gun / spare*. R reloads, and an empty gun reloads by itself once you let go of the trigger. A magazine reload takes the mag out, puts the new one in, and racks the action if the gun ran dry (which takes longer). Tube-fed shotguns, the SKS, the M79 and the bolt actions load **one round at a time**; pull the trigger to stop partway and fire what's loaded. You can't aim down the sights while reloading. Walk over a gun you already carry and E takes its ammo. Between waves you scrape together at least two spare loads for each gun you carry. Enemies reload too.
+
+**Bolt actions** work the bolt by themselves after each shot. With **MANUAL BOLT** on (pause menu), you click again to cycle the bolt before the next shot.
 
 **Waves:** enemies come in through doors in the outer walls and find their way round the walls inside. Weapon pickups float and spin around the arena, along with a medkit or two, and enemies sometimes drop one when they die. Walk over a medkit to heal 45% of your health and close every wound; it's only picked up when you're hurt. Clear a wave and the next one pours in.
 
@@ -49,13 +71,17 @@ Pick a folder of your own music from the panel on the title screen or in the pau
 The music is part of the room. When nothing's happening it plays quietly through a thin, boxy "ceiling speaker". When fighting starts it swells to full range, dry and up front, then settles back a few seconds after the last shot. Each room's reverb is built from its size, kept short and low in the mix. Sound effects share the same reverb, and run through saturation and a hard compressor so gunshots and hits land with weight: a snap, a deep thump and a gritty body, with bone crunch for what they hit. Blood itself makes no sound. Slow motion drags the music's speed and pitch down.
 
 ## Arsenal
-28 weapons, each with its own icon:
-- **Pistols:** pistol, silenced pistol, Desert Eagle, Automag
-- **SMGs:** Uzi, SMG, UMP
-- **Rifles:** CQB, M16 (3-round burst), AK-47, Steyr AUG, L85
-- **Shotguns:** shotgun, Saiga-12
-- **Heavy:** M60, minigun (spins up), flamegun
-- **Explosives:** RPG, grenade launcher (lobs about twice as far as it used to), suicide bomb
+75 weapons:
+- **Pistols:** pistol, Glock, M1911, Five-seveN, silenced pistol, Desert Eagle, revolver, Automag, Luger, P38, Webley, C96 Broomhandle
+- **SMGs:** Uzi, SMG, UMP, CQB, Thompson, MP40, PPSh-41 (drum), M3 Grease Gun, Sten
+- **Rifles:** M16 (3-round burst), Steyr AUG, L85, StG 44
+- **Semi-auto rifles:** SKS, M14, Mini-14, SVD Dragunov, M1 Garand, M1 Carbine, SVT-40, G43
+- **Bolt actions:** Mosin-Nagant, Kar98k, Lee-Enfield SMLE, Springfield M1903, Arisaka, Obrez
+- **ARs:** AR-15, M4, HK416, Mk18, SCAR-L
+- **Kalashnikovs:** AK-47, AKM, AK-74, AKS-74U, AK-12, AK-103, Type 56, Zastava M70, RPK
+- **Shotguns:** shotgun, Saiga-12, Ithaca 37, Trench 97
+- **Heavy:** M60, minigun (spins up), flamegun, BAR, Lewis gun, MG42
+- **Explosives:** RPG, grenade launcher, M79, suicide bomb
 - **Melee:** baseball bat, knife, baton, axe, urinal
 - **Special:** stun gun, railgun, jetpack
 
@@ -64,6 +90,6 @@ Enemies are bullet sponges to the body: about 13 pistol rounds to the torso, wit
 ## Systems
 - **Active ragdolls** (`src/body.js`): each character is a Verlet skeleton driven toward procedural poses by PD muscles. Only the balance muscles (trunk and feet) act on the world. Limb muscles are internal: they push back on the body as hard as they pull, so a falling body moves under gravity and momentum alone and isn't dragged into the floor. Enemies stand and walk on physics (`src/balance.js`, in the spirit of SIMBICON and capture-point control). Planted legs prop the hips up with limited strength. Feet stick by static friction. Each step is placed where the capture point says the body can be caught. Walking is controlled falling. The trunk is held upright, and turning is a real twist of the body. Nothing animates the legs, so a shove makes them backpedal, stagger or go over depending on how hard it was. Walk into one and keep pushing and it backs off, then falls. A shot leg is weaker: it sags under load and is hurried off of, so they limp, and the hit hunches them over the wound. Jumps, mantles, ropes and drops hand over to the kinematic controller. Characters keep their balance, stagger and step to recover, throw their arms out to break a fall, clutch their wounds, writhe, crawl away, shoot from the ground, and get back up. They go limp as they lose blood.
 - **Physiology** (enemies): each wound has its own bleed rate and clots over time. Arterial wounds pulse with a heart rate that climbs as blood volume drops, then fails. Enemies lose consciousness, then bleed out.
-- **Clothing**: characters get randomized outfits: headbands, bandanas, respirators, beanies, caps, fedoras, shades, goggles, gloves and vests. Hats and eyewear can be knocked off by force on the upper body. The higher and harder the hit, the likelier they fly, and they come off as loose props. Respirators come off only from a direct hit to the head. Headbands and bandanas never come off.
+- **Clothing**: characters get randomized outfits to suit the map: camo shirts and trousers (woodland, tiger stripe, desert), helmets, boonie hats, shemaghs, hoodies, jeans, hazmat suits, headbands, bandanas, respirators, beanies, caps, fedoras, shades, goggles, gloves and vests. Hats and eyewear can be knocked off by force on the upper body. The higher and harder the hit, the likelier they fly, and they come off as loose props. Respirators come off only from a direct hit to the head. Headbands and bandanas never come off.
 - **Dismemberment**: severed limbs and heads become separate pieces that keep their stumps bleeding.
 - **Blood** (`src/blood.js`): wounds, severed stumps and exit holes shoot streams: chains of simulated drops drawn as ribbons, which arc, waver and pulse with the heartbeat. Some wounds (most arteries) keep pumping a jet for a few seconds, even from a corpse. Your own wounds don't spray in first person. Blood also runs down the skin from each wound: it creeps whichever way is downhill for that limb right now, crosses joints onto the next limb, changes course when the body falls or turns over, and drips off the lowest point (a hanging hand, an elbow, the jaw). Loose droplets are the spatter around them. Both paint onto tiled canvas layers on the floor and walls. Rounds leave holes: chipped craters in walls, floors, cover and platforms (900 at a time, oldest reused first), and torn red wounds on bodies that move with them. It forms pools, runs down walls as drips, gets soaked up by clothing, leaves bloody footprints, and smears when bodies are dragged.

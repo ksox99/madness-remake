@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { H, collideBodies } from './physics.js';
 import { Character, P, Prop } from './body.js';
 import { BloodSystem } from './blood.js';
-import { generateArena, disposeLevel } from './level.js';
+import { generateArena, disposeLevel, THEMES, THEME_NAMES } from './level.js';
+import { FACTIONS, factionsFor } from './factions.js';
 import { BUILD } from './version.js';
 import { Gunfire, WEAPONS, pickupKey, weaponTag, enemyLoadout, pickupLoadout, makeWeaponMesh } from './weapons.js';
 import { Effects } from './effects.js';
@@ -74,6 +75,11 @@ class Game {
     $('xsize').addEventListener('input', (e) => { this.view.xsize = +e.target.value / 100; saveView(); });
     $('censor').addEventListener('click', () => { this.view.censor = !this.view.censor; saveView(); });
     $('manualbolt').addEventListener('click', () => { this.view.manualBolt = !this.view.manualBolt; saveView(); });
+    // the map: random each run, or always the one picked (cycles RANDOM, FACILITY, FOREST...)
+    const cycleMap = () => { const opts = ['random', ...THEMES], i = opts.indexOf(this.view.map ?? 'random'); this.view.map = opts[(i + 1) % opts.length]; saveView(); };
+    $('maptheme').addEventListener('click', cycleMap); $('maptheme2').addEventListener('click', cycleMap);
+    const cycleTeam = () => { this.view.team = (this.view.team ?? 0) ? 0 : 1; saveView(); };
+    $('team').addEventListener('click', cycleTeam); $('team2').addEventListener('click', cycleTeam);
     $('fovcam').value = this.view.fov; $('fovvm').value = this.view.vmfov;
     $('fovcam').addEventListener('input', (e) => { this.view.fov = +e.target.value; saveView(); });
     $('fovvm').addEventListener('input', (e) => { this.view.vmfov = +e.target.value; saveView(); });
@@ -270,7 +276,14 @@ class Game {
     this.setFP(true);
     this.lockMouse();
     this.reset();
-    this.announce(`WAVE ${this.wave}`);
+    this.announce(this.startLine());
+  }
+  startLine() { return `${THEME_NAMES[this.env.theme] || ''}${this.factions ? ` · ${this.factions.player.name} vs ${this.factions.enemy.name}` : ''} · WAVE ${this.wave}`; }
+  // the next run's map: the one picked in the menu, or a random one that isn't the last one
+  pickTheme() {
+    if (THEMES.includes(this.view.map)) return this.view.map;
+    const opts = THEMES.filter(t => t !== this.env?.theme);
+    return opts[Math.floor(Math.random() * opts.length)];
   }
   // into or out of first person: camera lens, captured mouse
   setFP() {
@@ -300,7 +313,7 @@ class Game {
     if (k === 'f3') { this.perfOn = !this.perfOn; $('perf').style.display = this.perfOn ? 'block' : 'none'; return; }
     if (!this.running) { if (k === 'enter') this.begin(); return; }
     const pl = this.player;
-    if (k === 'r' && this.over) { this.reset(); this.announce(`WAVE ${this.wave}`); return; }
+    if (k === 'r' && this.over) { this.reset(); this.announce(this.startLine()); return; }
     if (k === 'k') { this.toggleView('reticle'); return; }
     if (k === 'j') { this.toggleView('shake'); return; }
     if (k === 'm') { if (this.music.pos < 0) this.music.play(0); else this.music.next(); return; }
@@ -334,15 +347,17 @@ class Game {
     this.props = [];
     this.clearMedkits();
     this.fx.reset();
-    if (this.running) this.setLevel(generateArena(this.scene, 1));
-    this.inventory = [...ARENA_ARSENAL];
+    if (this.running) this.setLevel(generateArena(this.scene, 1, this.pickTheme()));
+    // forest, jungle and desert have sides: you're on the team picked, they're on the other
+    this.factions = this.running ? factionsFor(this.env.theme, this.view.team ?? 0) : null;
+    this.inventory = [...(this.factions?.player.start.filter(k => WEAPONS[k]) || ARENA_ARSENAL)];
     this.ammo = {};   // the player's rounds, per weapon: { mag: in the gun, res: spare }
     this.blood.reset();
     this.over = false; this.overTime = 0;
     this.wave = 1; this.spawnQueue = []; this.spawnTimer = 0; this.waveClearT = 0;
     this.stats = { kills: 0, headshots: 0, severed: 0 };
     this.weaponIdx = 0;
-    this.player = new Character(this, 'player', this.env.start.x, this.env.start.z, Math.PI, WEAPONS.pistol);
+    this.player = new Character(this, 'player', this.env.start.x, this.env.start.z, Math.PI, WEAPONS[this.inventory[0]]);
     this.player.speed = 4.2;
     this.player.laneZ = this.env.start.z;
     this.look = { yaw: 0, pitch: 0, aimYaw: 0, aimPitch: 0 }; this.fpEyeY = null; this.thirdPerson = false; this.vmKick = null; this.fpSwing = null; this.fpHeat = 0; this.fpPunch = null; this.fpFiring = 0;
@@ -643,7 +658,7 @@ class Game {
       const d = (doors.length ? doors : this.env.spawns)[Math.floor(Math.random() * (doors.length || this.env.spawns.length))];
       p = { x: d.x + rand(-0.3, 0.3), y: 0, z: d.z + rand(-0.3, 0.3) };
     }
-    const wpn = wpnOverride || WEAPONS[enemyLoadout(kind, this.wave)];
+    const wpn = wpnOverride || WEAPONS[enemyLoadout(kind, this.wave, this.env.theme, this.factions?.enemy)];
     const c = new Character(this, kind, p.x, p.z, Math.atan2(pl.root.x - p.x, pl.root.z - p.z), wpn);
     if (p.y > 0) c.teleport(p.x, p.y, p.z);
     c.speed = 2.3;
@@ -910,6 +925,12 @@ class Game {
     $('xsizeval').textContent = `${Math.round(this.view.xsize * 100)}%`;
     $('censor').textContent = `CENSOR BODIES: ${this.view.censor ? 'ON' : 'OFF'}`;
     $('manualbolt').textContent = `MANUAL BOLT: ${this.view.manualBolt ? 'ON' : 'OFF'}`;
+    $('maptheme').textContent = $('maptheme2').textContent = `MAP: ${THEME_NAMES[this.view.map] || 'RANDOM'}`;
+    // the team: named for the map picked; on a random map it's side A or B of whichever comes up
+    const F = FACTIONS[this.view.map], tm = this.view.team ?? 0;
+    $('team').textContent = $('team2').textContent = F ? `TEAM: ${F[tm].name}` : `TEAM: SIDE ${tm ? 'B' : 'A'}`;
+    $('team').title = $('team2').title = F ? `${F[tm].name}: ${F[tm].blurb} (against ${F[1 - tm].name})` : 'forest, jungle and desert maps have two sides';
+    $('team').style.display = $('team2').style.display = !this.view.map || this.view.map === 'random' || F ? '' : 'none';
     $('fovcamval').textContent = `${this.view.fov}°`; $('fovvmval').textContent = `${this.view.vmfov}°`;
     $('rscaleval').textContent = `${Math.round((this.view.quality ?? 1) * 100)}%`;
     const d = $('dot'); d.style.width = d.style.height = `${this.view.dot}px`;
@@ -1561,7 +1582,10 @@ class Game {
             float st = max(0.004, lb * 0.09); l = floor(l / st + 0.5) * st;
             // (half the colour is the pixel's own: all of it from the block turns a thin red line grey
             // and smears its red into squares round it)
-            col = vec3(l) + mix(bm - vec3(lb), col - vec3(lp), 0.5) * 0.95;
+            vec3 ch = mix(bm - vec3(lb), col - vec3(lp), 0.5) * 0.95;
+            // (kept in proportion to the brightness: a block holding a light would otherwise push its
+            // darker pixels' colour below zero and they'd come out navy)
+            col = max(vec3(l) + clamp(ch, vec3(-0.8 * l), vec3(1.5 * l + 0.02)), vec3(0.0));
             col = toneMapping(col);
             col = linearToOutputTexel(vec4(col, 1.0)).rgb;
             // grade: drained, lifted blacks, a little green, a little contrast
