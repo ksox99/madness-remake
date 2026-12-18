@@ -80,11 +80,12 @@ for (const [cat, names] of Object.entries({
   gore: ['swing', 'slash', 'stab', 'thud', 'impact', 'splat', 'flesh', 'smack', 'bone', 'gib', 'grind'],
   blood: ['splash', 'drip', 'spurt', 'pool'],
   handling: ['magout', 'magin', 'rack', 'bolt', 'ping', 'shell', 'shellfirst', 'shellnext', 'dry', 'switch', 'spin', 'aim', 'unaim'],
-  foley: ['gear', 'footrun', 'footwalk', 'heart'],
+  foley: ['gear', 'heart'],
+  steps: ['footrun', 'footwalk'],
   voice: ['groan'],
   world: ['ric', 'chip', 'beep', 'ignite', 'jet', 'shatter'],
 })) for (const n of names) CAT_OF[n] = cat;
-export const MIX_CHANNELS = [['master', 'MASTER'], ['gun', 'GUNFIRE'], ['boom', 'EXPLOSIONS'], ['gore', 'HITS'], ['blood', 'BLOOD'], ['handling', 'WEAPON HANDLING'], ['foley', 'MOVEMENT & GEAR'], ['voice', 'VOICES'], ['casings', 'CASINGS'], ['world', 'WORLD (RICOCHETS, GLASS)'], ['wind', 'WIND']];
+export const MIX_CHANNELS = [['master', 'MASTER'], ['gun', 'GUNFIRE'], ['boom', 'EXPLOSIONS'], ['gore', 'HITS'], ['blood', 'BLOOD'], ['handling', 'WEAPON HANDLING'], ['foley', 'GEAR'], ['steps', 'FOOTSTEPS'], ['voice', 'VOICES'], ['casings', 'CASINGS'], ['world', 'WORLD (RICOCHETS, GLASS)'], ['wind', 'WIND']];
 // how loud a sound is from this far away (1 at a metre, about half at a metre plus 'reach', then
 // falling away steeply: roughly what a real sound does, which loses 6 dB each time the distance doubles)
 const falloff = (d, reach) => 1 / (1 + Math.pow(Math.max(0, d - 1) / reach, 1.7));
@@ -108,7 +109,7 @@ export class Audio {
   constructor() {
     this.ctx = null; this.listener = null;
     // the mixer: each channel's slider (0..1.5, 1 = as mixed), remembered
-    this.mix = Object.assign({ master: 1, gun: 1, boom: 1, gore: 1, blood: 0.7, handling: 1, foley: 1, voice: 1, casings: 1, world: 1, wind: 1 }, JSON.parse(localStorage.getItem('bleedout.mix') || '{}'));
+    this.mix = Object.assign({ master: 1, gun: 1, boom: 1, gore: 1, blood: 0.7, handling: 1, foley: 1, steps: 1, voice: 1, casings: 1, world: 1, wind: 1 }, JSON.parse(localStorage.getItem('bleedout.mix') || '{}'));
   }
   // a slider's gain: squared, so the travel feels even to the ear (half way is about -12 dB)
   mixGain(ch) { const v = this.mix[ch] ?? 1; return v * v; }
@@ -609,20 +610,23 @@ export class Audio {
       // gear on the move: a random mix from a pool of little kit noises, each one soft in and soft out
       // gear on the move: a stretch of cloth, and now and then a bit of the kit knocking (recorded
       // foley, cut up and mixed fresh each time; the synthesized kit until it's loaded)
-      case 'gear':
-        if (!this.cloth(t, 0.22 * k, 0.3)) break;
-        if (Math.random() < 0.45) this.metal(t + 0.03 + Math.random() * 0.08, 0.1 * k);
-        break;
-      // raising (or lowering) the gun: the sleeve and the sling, and the gun knocking against your kit
-      case 'aim': case 'unaim': {
-        const up = name === 'aim', g = up ? 1 : 0.65;
-        if (!this.cloth(t, 0.32 * k * g, up ? 0.4 : 0.3)) break;
-        this.metal(t + 0.04 + Math.random() * 0.05, 0.13 * k * g);
-        if (up && Math.random() < 0.5) this.metal(t + 0.12 + Math.random() * 0.08, 0.08 * k);
+      case 'gear': {
+        const q = 0.5 * k;   // (half: it was too much)
+        if (!this.cloth(t, 0.22 * q, 0.3)) break;
+        if (Math.random() < 0.45) this.metal(t + 0.03 + Math.random() * 0.08, 0.1 * q);
         break;
       }
-      case 'footrun': this.footstep(t, k * 0.8, extra, true); break;
-      case 'footwalk': this.footstep(t, k, extra, false); break;
+      // raising (or lowering) the gun: the sleeve and the sling, and the gun knocking against your kit
+      case 'aim': case 'unaim': {
+        const q = 0.5 * k;   // (half: it was too much)
+        const up = name === 'aim', g = up ? 1 : 0.65;
+        if (!this.cloth(t, 0.32 * q * g, up ? 0.4 : 0.3)) break;
+        this.metal(t + 0.04 + Math.random() * 0.05, 0.13 * q * g);
+        if (up && Math.random() < 0.5) this.metal(t + 0.12 + Math.random() * 0.08, 0.08 * q);
+        break;
+      }
+      case 'footrun': this.footstep(t, k * 1.6, extra, true); break;     // (sprinting: twice what it was)
+      case 'footwalk': this.footstep(t, k * 0.5, extra, false); break;   // (walking: half what it was)
       case 'heart': this.tone(t, 0.12, 55, 40, 0.9 * k); this.tone(t + 0.16, 0.1, 50, 38, 0.6 * k); break;
       // swapping guns: one goes away and the other comes out (a holster, and the sleeve)
       case 'switch':

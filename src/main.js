@@ -1209,7 +1209,7 @@ class Game {
       inp.value = Math.round((A.mix[ch] ?? 1) * 100); show();
       inp.addEventListener('input', () => { A.setMix(ch, +inp.value / 100); show(); });
       // (letting go of a slider plays a sound from its channel, to hear where it sits)
-      const probe = { gun: 'rifle', boom: 'explode', gore: 'flesh', blood: 'splash', handling: 'magin', foley: 'gear', world: 'ric', master: 'pistol' }[ch];
+      const probe = { gun: 'rifle', boom: 'explode', gore: 'flesh', blood: 'splash', handling: 'magin', foley: 'gear', steps: 'footwalk', world: 'ric', master: 'pistol' }[ch];
       inp.addEventListener('change', () => {
         A.init(); A.ctx?.resume?.();
         if (ch === 'wind') { A.setWind(1); clearTimeout(this._windProbe); this._windProbe = setTimeout(() => A.setWind(0), 1400); }   // (a gust of it)
