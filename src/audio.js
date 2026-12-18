@@ -34,8 +34,8 @@ const SFX_SEGS = {
 // the mix: each sound's level trim (dB), set by measuring its loudest tenth of a second through the
 // whole chain and bringing it to its kind's level: guns about -9 dB, hits -13, a ricochet beside you
 // -20, handling -22, casings and gear quieter still, running steps -24
-const TRIM = { pistol: -0.8, silenced: 7.5, magnum: -2.2, smg: 0.7, minigun: 2.1, shotgun: -2.5, gl: 2.5, flame: 6.7, ignite: -0.5, zap: 2.8, bolt: 17.4, magout: 10.2, magin: 8.3, rack: 11.4, dry: 14.7, switch: 8.5, spin: 19.3, aim: 3.4, unaim: 9.7, gear: 6.3, chip: -5.0, swing: 0.8, slash: 1.4, stab: -0.9, thud: -8.4, smack: -6.7, bone: -7.0, flesh: -0.7, gib: -4.9, grind: -6.3, ric: -11.3, footrun: 7.6, jet: 2.2, slam: -7.2, explode: -0.5, shatter: -0.7, beep: 10.0, heart: -2.8, shell: 11.8, shellfirst: 17.8, shellnext: 21.5, ping: 7.4, splat: -19.0, squirt: -10.9, gush: 8.0, drip: -6.1, footwalk: 4.6 };
-const SOFT = new Set(['footrun', 'footwalk', 'gear', 'aim', 'unaim', 'magout', 'magin', 'rack', 'shell', 'dry', 'switch', 'spin', 'bolt', 'heart', 'beep', 'shellfirst', 'shellnext', 'ping']);
+const TRIM = { pistol: -0.8, silenced: 7.5, magnum: -2.2, smg: 0.7, minigun: 2.1, shotgun: -2.5, gl: 2.5, flame: 6.7, ignite: -0.5, zap: 2.8, bolt: 17.4, magout: 10.2, magin: 8.3, rack: 11.4, dry: 14.7, switch: 8.5, spin: 19.3, aim: 3.4, unaim: 9.7, gear: 6.3, chip: -5.0, swing: 0.8, slash: 3.0, stab: -0.9, thud: -8.4, smack: -6.7, bone: -7.0, flesh: -0.7, gib: -4.9, grind: -6.3, ric: -11.3, footrun: 7.6, jet: 2.2, slam: -7.2, explode: -0.5, shatter: -0.7, beep: 10.0, heart: -2.8, shell: 11.8, shellfirst: 17.8, shellnext: 21.5, ping: 7.4, splat: 15.1, squirt: 26.6, gush: 21.0, drip: 10.9, footwalk: 4.6 };
+const SOFT = new Set(['splat', 'squirt', 'gush', 'drip', 'footrun', 'footwalk', 'gear', 'aim', 'unaim', 'magout', 'magin', 'rack', 'shell', 'dry', 'switch', 'spin', 'bolt', 'heart', 'beep', 'shellfirst', 'shellnext', 'ping']);
 const GUN_SET = new Set(['pistol', 'silenced', 'magnum', 'heavy', 'rifle', 'smg', 'minigun', 'shotgun', 'rail', 'rocket', 'gl', 'flame', 'zap']);   // (gunfire: never re-pitched)
 // the mixer's channels (the options menu's volume sliders): which one each sound belongs to
 const CAT_OF = {};
@@ -48,6 +48,7 @@ for (const [cat, names] of Object.entries({
   world: ['ric', 'chip', 'beep', 'ignite', 'jet', 'shatter'],
 })) for (const n of names) CAT_OF[n] = cat;
 export const MIX_CHANNELS = [['master', 'MASTER'], ['gun', 'GUNFIRE'], ['boom', 'EXPLOSIONS'], ['gore', 'HITS & BLOOD'], ['handling', 'WEAPON HANDLING'], ['foley', 'MOVEMENT & GEAR'], ['world', 'WORLD (RICOCHETS, CASINGS, WIND)']];
+const BLOOD_SET = new Set(['splat', 'squirt', 'gush', 'drip']);
 const STEP_GROUNDS = new Set(['concrete', 'grass', 'carpet', 'wood', 'snow', 'sand']);
 const STEP_GAIN = { concrete: 1.6, wood: 2.2, snow: 1.15 };   // (evening the grounds out: measured)
 const RIC_COUNT = 14;   // assets/sfx/ric01.ogg .. ric14.ogg
@@ -88,7 +89,7 @@ export class Audio {
       this.dry = c.createGain(); this.out.connect(this.dry); this.dry.connect(this.final);
       // sound effects: master -> drive (soft-clipping saturation, the crunch) -> a fast, hard
       // compressor (the punch: everything slams up loud and the transient pokes through) -> out
-      this.master = c.createGain(); this.master.gain.value = 1.0;
+      this.master = c.createGain(); this.master.gain.value = 1.0; this.mainMaster = this.master;
       this.drive = c.createWaveShaper(); this.drive.curve = this.satCurve(2.2); this.drive.oversample = '2x';
       this.comp = c.createDynamicsCompressor();
       this.comp.threshold.value = -16; this.comp.knee.value = 6; this.comp.ratio.value = 6; this.comp.attack.value = 0.003; this.comp.release.value = 0.12;
@@ -408,33 +409,13 @@ export class Audio {
       this.burst(t, 0.008 + Math.random() * 0.02, freq * (0.6 + Math.random() * 0.9), 2.5, gain * (0.5 + Math.random() * 0.6), 'bandpass', this.grit);
     }
   }
-  // wet: a squelch, broad-band noise through a low-Q filter that lurches about (a narrow, smoothly
-  // swept filter rings like a whistle, so this one is wide and jumps)
+  // wet: a piece of the recorded splashes (lower for a bigger, duller one), on the quiet bus: the gun
+  // bus's drive and squash turned the wet sounds into shots (out in the world, it goes where the rest
+  // of the sound goes)
   squelch(t0, dur, freq, gain) {
     if (!BLOOD_SOUNDS) return;
-    const c = this.ctx, src = c.createBufferSource();
-    src.buffer = this.noise; src.playbackRate.value = this.rate || 1;
-    const f = c.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 0.9;
-    f.frequency.setValueAtTime(freq * 1.6, t0);
-    for (let i = 1; i <= 7; i++) f.frequency.setValueAtTime(freq * (0.5 + Math.random() * 1.3), t0 + dur * i / 8);
-    const g = c.createGain(); g.gain.setValueAtTime(gain, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-    src.connect(f); f.connect(g); g.connect(this.grit);
-    src.start(t0, Math.random() * 0.5); src.stop(t0 + dur + 0.05);
-  }
-  // a spray: a soft-attacked hiss of fine droplets, with a little wet patter on the floor after it
-  spray(t0, dur, gain) {
-    if (!BLOOD_SOUNDS) return;
-    const c = this.ctx, src = c.createBufferSource();
-    src.buffer = this.noise; src.playbackRate.value = this.rate || 1;
-    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800; hp.Q.value = 0.5;
-    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.5;
-    lp.frequency.setValueAtTime(9000, t0); lp.frequency.exponentialRampToValueAtTime(3500, t0 + dur);
-    const g = c.createGain();
-    g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(gain, t0 + 0.025);
-    g.gain.setValueAtTime(gain, t0 + dur * 0.4); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
-    src.connect(hp); hp.connect(lp); lp.connect(g); g.connect(this.master);
-    src.start(t0, Math.random() * 0.5); src.stop(t0 + dur + 0.05);
-    for (let i = 0; i < 5; i++) this.burst(t0 + dur * 0.5 + Math.random() * 0.25, 0.012, 1800 + Math.random() * 1500, 0.8, gain * 0.35, 'bandpass');
+    const out = this.master === this.mainMaster ? this.soft : this.master;
+    this.seg('blood_splats', t0, gain * 0.32, { rate: Math.min(1.35, Math.max(0.75, freq / 450)) * (0.94 + Math.random() * 0.12), out });
   }
   // a gunshot: snap, a deep shove of air, a ragged distorted blast and the room's tail
   shot(t, k, { snap = 1, body = 1, lo = 120, bright = 2600, len = 0.18, tail = 0.45 }) {
@@ -486,7 +467,7 @@ export class Audio {
     // from where it happened, its distance applied after the punch and the squash, so a far-off
     // shot really is quiet (before them, the compressor pulled it straight back up)
     const E = this.ear;
-    if (pos && E && this.world && !SOFT.has(name) && name !== 'ric' && name !== 'chip') {
+    if (pos && E && this.world && (!SOFT.has(name) || BLOOD_SET.has(name)) && name !== 'ric' && name !== 'chip') {
       const d = Math.hypot(pos.x - E.x, pos.y - E.y, pos.z - E.z);
       if (d > 2.5) return this.playAt(name, v, pos, extra, d);
     }
@@ -502,7 +483,7 @@ export class Audio {
     const S = this.spatial(pos, now, reach); if (!S) return;
     // its own little drive (the crunch the master bus would give it) and its own share of the room
     // (more of it the further off it is: a far shot is mostly the echo)
-    const sh = c.createWaveShaper(); sh.curve = this.driveCurve || (this.driveCurve = this.satCurve(2.2));
+    let sh; if (SOFT.has(name)) sh = c.createGain(); else { sh = c.createWaveShaper(); sh.curve = this.driveCurve || (this.driveCurve = this.satCurve(2.2)); }   // (the wet ones: no drive)
     const gr = c.createWaveShaper(); gr.curve = this.gritCurve || (this.gritCurve = this.satCurve(9)); gr.connect(sh);
     const g = c.createGain(); g.gain.value = S.k * 0.65; sh.connect(g); g.connect(S.out);
     const rv = c.createGain(); rv.gain.value = 0.3 * Math.sqrt(S.k) * 0.5; sh.connect(rv); rv.connect(this.verb);
@@ -529,7 +510,8 @@ export class Audio {
       case 'stab': this.thump(t, 0.1, 130, 60, 0.8 * k); this.squelch(t, 0.18, 350, 1.2 * k); this.crunch(t, 0.05, 1600, 0.35 * k, 4); break;
       case 'thud': this.thump(t, 0.18, 95, 38, 1.1 * k); this.burst(t, 0.1, 600, 1, 0.5 * k); break;
       case 'impact': this.crack(t, 0.5 * k, 2200); this.thump(t, 0.1, 130, 55, 0.9 * k); this.burst(t, 0.09, 700, 1.5, 0.6 * k, 'bandpass'); break;
-      case 'splat': if (!BLOOD_SOUNDS) break; this.squelch(t, 0.28, 420, 1.2 * k); this.thump(t, 0.1, 90, 45, 0.5 * k); this.seg('blood_splats', t, 0.5 * k); break;
+      // blood (all recorded): a body or a gout of it hitting the floor
+      case 'splat': if (BLOOD_SOUNDS) this.seg('blood_splats', t, 0.5 * k, { rate: 0.85 + Math.random() * 0.2 }); break;
       // recorded blood: drops landing, a wound opening up
       case 'drip': if (BLOOD_SOUNDS) this.seg('blood_splats', t, 0.35 * k, { rate: 1.05 + Math.random() * 0.4 }); break;
       case 'gush': if (BLOOD_SOUNDS) this.seg('blood_gush', t, 0.5 * k, { rate: 0.9 + Math.random() * 0.2, fadeIn: 0.01 }); break;
@@ -546,7 +528,7 @@ export class Audio {
       // saw teeth in meat and bone
       case 'grind': this.crunch(t, 0.16, 2600, 0.9 * k, 14); this.tone(t, 0.18, 900, 700, 0.15 * k, 'sawtooth'); break;
       // arterial spurt
-      case 'squirt': this.spray(t, 0.16 + Math.random() * 0.1, 0.22 * k); if (BLOOD_SOUNDS) this.seg('blood_gush', t, 0.3 * k, { at: [1.1 + Math.random() * 3.8, 0.35, -13.3], fadeIn: 0.02 }); break;
+      case 'squirt': if (BLOOD_SOUNDS) this.seg('blood_gush', t, 0.3 * k, { at: [1.1 + Math.random() * 3.8, 0.3 + Math.random() * 0.15, -13.3], fadeIn: 0.02 }); break;
       case 'ric': this.ricochet(t, v, extra, pos); break;   // (placed in the world itself, not by vol())
       case 'chip': this.chip(t, v, pos); break;
       // raising (or lowering) the gun: a cloth swish, and the gear on you shifting: the magazine
