@@ -363,6 +363,7 @@ class Game {
 
   // ------------------------------------------------------------ game state
   reset() {
+    this.stamina = 1; this.blown = false;
     for (const c of this.characters) c.dispose();
     this.characters = []; this.brains = [];
     for (const l of this.loose || []) this.scene.remove(l.obj);
@@ -869,7 +870,7 @@ class Game {
     if (w.bolt) { if (c.isPlayer && this.view.manualBolt) { c.boltNeeded = true; c.cooldown = 0.3; } else c.boltT = 0.32; }
     const pos = _v.set(0, 0, 0), dir = _dir.set(0, 0, 1);
     c.muzzle(pos, dir);
-    if (c.isPlayer) this.audio.duck(0.3, 0.07, 0.22);
+    if (c.isPlayer) this.audio.duck(0.95, 0.1, 0.5);   // (your shot: everything else all but drops out under it, and swells back)
     this.ejectCasing(c, w, pos, dir);
     const arena = true;
     if (c.isPlayer && this.fpAimDir) {
@@ -1377,7 +1378,12 @@ class Game {
     if (!pl.alive) { pl.moveIntent.set(0, 0, 0); this.sprinting = false; this.sprintAmt = 0; return; }
     // sprint (shift, any direction): faster, but no sights, and the camera's thrown about
     const moving = (k.w || k.a || k.s || k.d) && !(k.control || k.c);
-    this.sprinting = !!(k.shift && moving && pl.state === 'active' && !(pl.tasedT > 0));
+    // stamina: ten seconds of sprinting from full, and five to get it all back. Run it dry and you're
+    // blown: no sprinting again until it's back to a third
+    if (this.stamina == null) this.stamina = 1;
+    if (this.stamina <= 0) this.blown = true; else if (this.stamina >= 0.33) this.blown = false;
+    this.sprinting = !!(k.shift && moving && pl.state === 'active' && !(pl.tasedT > 0) && !this.blown);
+    this.stamina = Math.max(0, Math.min(1, this.stamina + (this.sprinting ? -dt / 10 : dt / 5)));
     this.sprintAmt = (this.sprintAmt || 0) + ((this.sprinting ? 1 : 0) - (this.sprintAmt || 0)) * Math.min(1, dt * 7);
     const canAds = !!(!this.sprinting && this.focusHeld && pl.state === 'active' && pl.hasGun && !pl.weapon.melee && !pl.reload);   // (a real true or false: undefined here once read as a change every frame, and the gun's lowering sound streamed out as a roar)
     if (canAds !== !!this.adsWas) { this.adsWas = canAds; if (pl.hasGun && !pl.weapon?.melee && performance.now() - (this.aimSndT || 0) > 150) { this.aimSndT = performance.now(); this.audio.play(canAds ? 'aim' : 'unaim', 1); } }
@@ -2595,6 +2601,7 @@ class Game {
     if (!pl) return;
     const frac = pl.alive ? Math.max(0, pl.hp / pl.hpMax) : 0;
     $('hpbar').style.width = `${(frac * 100).toFixed(1)}%`;
+    { const sb = $('stbar'), st = this.stamina ?? 1; sb.style.width = `${(st * 100).toFixed(1)}%`; sb.style.background = this.blown ? '#7a4a2a' : '#c9c3b2'; }
     $('hpbar').style.background = frac > 0.5 ? '#b3121e' : frac > 0.25 ? '#d8571a' : '#f0d020';
     $('hpval').textContent = `${Math.max(0, Math.ceil(frac * 100))}%`;
     $('hr').textContent = pl.alive ? Math.round(pl.hr) : '--';

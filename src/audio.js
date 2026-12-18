@@ -93,7 +93,7 @@ const BLOOD_REACH = 2;   // blood is quiet: it's gone within a few metres (see f
 const BLOOD_SET = new Set(['splash', 'drip', 'spurt', 'pool']);
 const gr = (g) => g === 'cloth' ? 'cloth' : 'hard';   // (a blood sound's ground)
 const STEP_GROUNDS = new Set(['concrete', 'grass', 'carpet', 'wood', 'snow', 'sand']);
-const STEP_GAIN = { concrete: 1.6, wood: 2.2, snow: 1.15 };   // (evening the grounds out: measured)
+const STEP_GAIN = { concrete: 0.84, grass: 0.97, wood: 1.57, snow: 0.88, sand: 0.87 };   // (every ground's footfall peaks where carpet's does: measured)
 const RIC_COUNT = 14;
 const GROAN_COUNT = 21;   // assets/sfx/groan1.ogg .. groan21.ogg   // assets/sfx/ric01.ogg .. ric14.ogg
 export const SOUND_LIST = {
@@ -139,10 +139,20 @@ export class Audio {
       this.comp = c.createDynamicsCompressor();
       this.comp.threshold.value = -16; this.comp.knee.value = 6; this.comp.ratio.value = 6; this.comp.attack.value = 0.003; this.comp.release.value = 0.12;
       this.post = c.createGain(); this.post.gain.value = 1.15;
-      this.master.connect(this.drive); this.drive.connect(this.comp); this.comp.connect(this.post); this.post.connect(this.out);
+      // the bed: everything but your own gunfire goes through it, and it ducks under each shot (see duck)
+      this.bed = c.createGain(); this.bed.connect(this.out);
+      this.master.connect(this.drive); this.drive.connect(this.comp); this.comp.connect(this.post); this.post.connect(this.bed);
+      // your own gunfire: the same punch and crunch on a chain of its own that joins after the bed,
+      // so it stays full while everything else drops under it
+      this.gunMaster = c.createGain();
+      const gd = c.createWaveShaper(); gd.curve = this.drive.curve; gd.oversample = '2x';
+      const gc = c.createDynamicsCompressor(); gc.threshold.value = -16; gc.knee.value = 6; gc.ratio.value = 6; gc.attack.value = 0.003; gc.release.value = 0.12;
+      const gp = c.createGain(); gp.gain.value = 1.15;
+      this.gunMaster.connect(gd); gd.connect(gc); gc.connect(gp); gp.connect(this.out);
+      this.gunGrit = c.createWaveShaper(); this.gunGrit.curve = this.satCurve(9); this.gunGrit.connect(this.gunMaster);
       // the quiet things (footsteps, gear, handling) skip the drive and the squash: they don't want the
       // punch, and their levels then mean what they say
-      this.soft = c.createGain(); this.soft.gain.value = 1; this.soft.connect(this.out);
+      this.soft = c.createGain(); this.soft.gain.value = 1; this.soft.connect(this.bed);
       // a harder-driven distortion send for gore and bone
       this.grit = c.createWaveShaper(); this.grit.curve = this.satCurve(9); this.grit.connect(this.master);
       // room reverb bus, shared by sound effects and music: convolver -> darkening lowpass -> out
@@ -150,9 +160,9 @@ export class Audio {
       this.verbLP = c.createBiquadFilter(); this.verbLP.type = 'lowpass'; this.verbLP.frequency.value = 6500;
       this.verbOut = c.createGain(); this.verbOut.gain.value = 1;
       this.verb.connect(this.verbLP); this.verbLP.connect(this.verbOut); this.verbOut.connect(this.out);
-      this.sfxSend = c.createGain(); this.sfxSend.gain.value = 0.3; this.master.connect(this.sfxSend); this.sfxSend.connect(this.verb);
+      this.sfxSend = c.createGain(); this.sfxSend.gain.value = 0.3; this.master.connect(this.sfxSend); this.gunMaster.connect(this.sfxSend); this.sfxSend.connect(this.verb);
       // music: its own dry bus plus a send into the same room
-      this.musicBus = c.createGain(); this.musicBus.gain.value = 1; this.musicBus.connect(this.out);
+      this.musicBus = c.createGain(); this.musicBus.gain.value = 1; this.musicBus.connect(this.bed);
       this.musicSend = c.createGain(); this.musicSend.gain.value = 0.35; this.musicBus.connect(this.musicSend); this.musicSend.connect(this.verb);
       this.setRoom(this.roomSize || { hx: 28, height: 5 });
       const len = this.ctx.sampleRate;
@@ -446,12 +456,15 @@ export class Audio {
   // the room drops back a moment under something big right on you (a running stride, a shot): the
   // mix ducks, then comes back up
   duck(amount = 0.3, hold = 0.06, back = 0.18) {
-    if (!this.final || !this.ctx) return;
-    const g = this.final.gain, t = this.ctx.currentTime, lo = Math.max(0.2, 1 - amount);
+    if (!this.bed || !this.ctx) return;
+    const t = this.ctx.currentTime, lo = Math.max(0.02, 1 - amount);
     if (this._duckUntil > t && this._duckLo <= lo) return;   // (already ducked at least this far)
     this._duckUntil = t + hold + back; this._duckLo = lo;
-    g.cancelScheduledValues(t); g.setValueAtTime(g.value, t);
-    g.setTargetAtTime(lo, t + 0.008, 0.012); g.setTargetAtTime(1, t + hold, back / 3);
+    for (const n of [this.bed, this.world]) {
+      if (!n) continue;
+      const g = n.gain; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t);
+      g.setTargetAtTime(lo, t + 0.004, 0.01); g.setTargetAtTime(1, t + hold, back / 3);
+    }
   }
   // a ricochet: one of the recorded ones (a different one each time, or by number for the sound test),
   // a little re-pitched so even repeats differ; until they've loaded, just the crack of the hit
@@ -501,7 +514,7 @@ export class Audio {
     this.burst(t, len, bright, 0.6, 1.1 * body * k, 'lowpass', this.grit, bright * 0.25);
     this.burst(t + 0.005, len * 2.2, 900, 0.5, tail * k, 'lowpass', this.master, 200);
   }
-  // wind past the mic while sprinting: a smooth low rush that swells slowly, up with the speed (0..1)
+  // wind past the mic while sprinting: a busy, gusting rumble and hiss, up with the speed (0..1)
   setWind(lvl) {
     if (!this.ctx) return;
     this.windRaw = lvl;
@@ -509,21 +522,20 @@ export class Audio {
     if (!this.wind) {
       if (lvl < 0.01) return;
       const src = c.createBufferSource(); src.buffer = this.noise; src.loop = true;
-      // one smooth, low rush: a soft roll-off and only a slow swell, no flutter (it was too busy)
-      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 480; lp.Q.value = 0.5;
-      const lp2 = c.createBiquadFilter(); lp2.type = 'lowpass'; lp2.frequency.value = 900; lp2.Q.value = 0.5;
-      const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 70;
-      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 0.5;
-      const lo = c.createGain(), hi = c.createGain(), g = c.createGain(); g.gain.value = 0; hi.gain.value = 0.06; lo.gain.value = 1;
-      src.connect(hp); hp.connect(lp); lp.connect(lp2); lp2.connect(lo); src.connect(bp); bp.connect(hi); lo.connect(g); hi.connect(g);
-      const dk = c.createGain(); g.connect(dk); dk.connect(this.out);   // (dk: dips under each footfall, see footstep)
-      const l1 = c.createOscillator(), l1g = c.createGain(); l1.frequency.value = 0.11; l1g.gain.value = 90; l1.connect(l1g); l1g.connect(lp.frequency);
-      const l2 = c.createOscillator(), l2g = c.createGain(); l2.frequency.value = 0.07; l2g.gain.value = 0.12; l2.connect(l2g); l2g.connect(lo.gain);
+      // a busy, gusting rumble and hiss (the footfalls duck it hard: see footstep)
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; lp.Q.value = 0.7;
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1400; bp.Q.value = 0.8;
+      const lo = c.createGain(), hi = c.createGain(), g = c.createGain(); g.gain.value = 0; hi.gain.value = 0.25;
+      src.connect(lp); lp.connect(lo); src.connect(bp); bp.connect(hi); lo.connect(g); hi.connect(g);
+      const dk = c.createGain(); g.connect(dk); dk.connect(this.bed || this.out);   // (dk: dips under each running footfall, see footstep)
+      // gusts: quick wobbles on the level and the tone
+      const l1 = c.createOscillator(), l1g = c.createGain(); l1.frequency.value = 0.37; l1g.gain.value = 260; l1.connect(l1g); l1g.connect(lp.frequency);
+      const l2 = c.createOscillator(), l2g = c.createGain(); l2.frequency.value = 1.3; l2g.gain.value = 0.35; l2.connect(l2g); l2g.connect(lo.gain);
       src.start(); l1.start(); l2.start();
       this.wind = { g, dk };
     }
     const mg = this.mixGain('wind');
-    const target = Math.min(1, lvl) * 0.32 * mg;   // (a touch up: the roll-off takes the hiss out)
+    const target = Math.min(1, lvl) * 0.28 * mg;
     if (Math.abs(target - (this.wind.lv ?? -1)) > 0.01 || (target === 0 && this.wind.lv !== 0)) { this.wind.lv = target; this.wind.g.gain.setTargetAtTime(target, t, target > this.wind.g.gain.value ? 0.25 : 0.12); }
   }
   // a running footfall: a deep thud with a scuff of whatever's underfoot
@@ -545,6 +557,7 @@ export class Audio {
     if (!this.ctx) return;
     if (TRIM[name]) v *= Math.pow(10, TRIM[name] / 20);
     v *= this.mixGain(CAT_OF[name] || 'gore');
+    if (CAT_OF[name] === 'handling' && name !== 'aim' && name !== 'unaim') v *= 0.5;   // (weapon handling: half what it was)
     // a sound out in the world (somebody else's shot, a body hitting the floor over there): heard
     // from where it happened, its distance applied after the punch and the squash, so a far-off
     // shot really is quiet (before them, the compressor pulled it straight back up)
@@ -556,6 +569,10 @@ export class Audio {
     if (SOFT.has(name) && this.soft) {   // (played straight into the soft bus: see init)
       const m = this.master; this.master = this.soft;
       try { return this.play2(name, v, pos, extra); } finally { this.master = m; }
+    }
+    if (GUN_SET.has(name) && this.gunMaster) {   // (your own shot: on its own chain, past the bed: see init)
+      const m = this.master, gt = this.grit; this.master = this.gunMaster; this.grit = this.gunGrit;
+      try { return this.play2(name, v, pos, extra); } finally { this.master = m; this.grit = gt; }
     }
     return this.play2(name, v, pos, extra);
   }
@@ -648,8 +665,8 @@ export class Audio {
         if (up && Math.random() < 0.5) this.metal(t + 0.12 + Math.random() * 0.08, 0.08 * q);
         break;
       }
-      case 'footrun': this.footstep(t, k * 1.6, extra, true); break;     // (sprinting: twice what it was)
-      case 'footwalk': this.footstep(t, k * 0.25, extra, false); break;   // (walking: a quarter of what it was)
+      case 'footrun': this.footstep(t, k * 0.8, extra, true); break;
+      case 'footwalk': this.footstep(t, k, extra, false); break;
       case 'heart': this.tone(t, 0.12, 55, 40, 0.9 * k); this.tone(t + 0.16, 0.1, 50, 38, 0.6 * k); break;
       // swapping guns: one goes away and the other comes out (a holster, and the sleeve)
       case 'switch':
