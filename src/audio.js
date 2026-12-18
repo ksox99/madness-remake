@@ -20,7 +20,8 @@ export class Audio {
       const c = this.ctx;
       // everything ends up here: straight out, or (bodycam) through a cheap body mic (see setBodycam)
       this.out = c.createGain();
-      this.dry = c.createGain(); this.out.connect(this.dry); this.dry.connect(c.destination);
+      this.final = c.createGain(); this.final.connect(c.destination);   // (the very end: everything you hear passes here)
+      this.dry = c.createGain(); this.out.connect(this.dry); this.dry.connect(this.final);
       // sound effects: master -> drive (soft-clipping saturation, the crunch) -> a fast, hard
       // compressor (the punch: everything slams up loud and the transient pokes through) -> out
       this.master = c.createGain(); this.master.gain.value = 1.0;
@@ -54,7 +55,20 @@ export class Audio {
       const clip = c.createWaveShaper(); clip.curve = this.satCurve(7); clip.oversample = '2x';
       const sq = c.createDynamicsCompressor(); sq.threshold.value = -34; sq.knee.value = 2; sq.ratio.value = 16; sq.attack.value = 0.001; sq.release.value = 0.09;
       const mk = c.createGain(); mk.gain.value = 1.6;
-      this.camIn.connect(hp); hp.connect(mid); mid.connect(lp); lp.connect(clip); clip.connect(sq); sq.connect(mk); mk.connect(c.destination);
+      this.camIn.connect(hp); hp.connect(mid); mid.connect(lp); lp.connect(clip); clip.connect(sq); sq.connect(mk); mk.connect(this.final);
+      this.camOut = mk;
+      // sounds out in the world (see spatial()) come in on their own bus: through the mic they get its
+      // tone, but skip its clipper and compressor, which would squash a far-off one up as loud as a
+      // close one and wipe out the distance
+      this.world = c.createGain();
+      this.wDry = c.createGain(); this.wDry.gain.value = 1; this.world.connect(this.wDry); this.wDry.connect(this.final);
+      this.wCam = c.createGain(); this.wCam.gain.value = 0; this.world.connect(this.wCam);
+      const whp = c.createBiquadFilter(); whp.type = 'highpass'; whp.frequency.value = 280; whp.Q.value = 0.9;
+      const wmid = c.createBiquadFilter(); wmid.type = 'peaking'; wmid.frequency.value = 1700; wmid.gain.value = 6; wmid.Q.value = 0.8;
+      const wlp = c.createBiquadFilter(); wlp.type = 'lowpass'; wlp.frequency.value = 3600; wlp.Q.value = 1.1;
+      const wsat = c.createWaveShaper(); wsat.curve = this.satCurve(1.5);   // (only a little grit)
+      this.wCam.connect(whp); whp.connect(wmid); wmid.connect(wlp); wlp.connect(wsat); wsat.connect(this.final); this.wOut = wsat;
+      const wv = c.createGain(); wv.gain.value = 0.12; this.world.connect(wv); wv.connect(this.verb);   // (a little of the room)
 
     } catch { this.ctx = null; }
   }
@@ -66,6 +80,8 @@ export class Audio {
     const t = this.ctx.currentTime;
     this.dry.gain.setTargetAtTime(on ? 0 : 1, t, 0.04);
     this.camIn.gain.setTargetAtTime(on ? 1 : 0, t, 0.04);
+    this.wDry?.gain.setTargetAtTime(on ? 0 : 1, t, 0.04);
+    this.wCam?.gain.setTargetAtTime(on ? 1 : 0, t, 0.04);
   }
 
   satCurve(k) {
@@ -187,14 +203,14 @@ export class Audio {
     const hx = Math.hypot(dx, dz) || 1, side = (dx * Math.cos(E.yaw) - dz * Math.sin(E.yaw)) / hx;   // -1 left .. 1 right
     let node = lp;
     if (c.createStereoPanner) { const pn = c.createStereoPanner(); pn.pan.value = Math.max(-0.85, Math.min(0.85, side * 0.85)); lp.connect(pn); node = pn; }
-    node.connect(this.master);
+    node.connect(this.world || this.master);
     setTimeout(() => { try { lp.disconnect(); node.disconnect(); } catch {} }, 5000 + d / 343 * 1000);
     return { out: lp, t: t + d / 343, k };
   }
   // a round hitting a wall or the floor: a short crack and a puff of grit, from where it hit
   chip(t, k, pos) {
     const S = this.spatial(pos, t, 5); if (!S) return;
-    const g = k * S.k, R = Math.random, tt = S.t;
+    const g = 2.5 * k * S.k, R = Math.random, tt = S.t;
     this.burst(tt, 0.012, 2800 + R() * 1500, 0.6, 0.5 * g, 'highpass', S.out);
     this.burst(tt + 0.002, 0.05 + R() * 0.03, 900 + R() * 900, 1.1, 0.35 * g, 'bandpass', S.out);
     this.burst(tt + 0.01, 0.14, 2200 + R() * 1200, 0.8, 0.09 * g, 'bandpass', S.out, 900);   // (grit settling)
@@ -221,7 +237,7 @@ export class Audio {
     this.lastRic = pick[1];
     const src = this.ctx.createBufferSource(), g = this.ctx.createGain();
     src.buffer = pick[0]; src.playbackRate.value = (which != null ? 1 : 0.93 + Math.random() * 0.14) * (this.rate || 1);
-    g.gain.value = 0.45 * k; src.connect(g); g.connect(S.out); src.start(t);
+    g.gain.value = 0.18 * k; src.connect(g); g.connect(S.out); src.start(t);
   }
   // a dull little metal clink: noise rung through a few inharmonic bands, pitch held still and short
   // (a pure tone sliding down reads as a bird chirp through the bodycam mic)
