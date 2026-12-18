@@ -241,6 +241,9 @@ class Game {
     window.addEventListener('unhandledrejection', (e) => this.logEvent(`ERROR (promise) ${e.reason?.message || e.reason}`));
     $('viewfull').addEventListener('click', () => this.toggleFullscreen());
     $('ptitle').addEventListener('click', () => this.quitToTitle());
+    // exit: the desktop app closes; in a browser tab, close the tab if it's allowed, else go back to the title
+    const exitGame = () => { if (window.bleedoutWindow?.quit) window.bleedoutWindow.quit(); else { window.close(); if (this.running) this.quitToTitle(); } };
+    $('exit').addEventListener('click', exitGame); $('pexit').addEventListener('click', exitGame);
     // clicking out of the window pauses instead of running on unseen
     window.addEventListener('blur', () => { if (this.running && !this.over) this.setPaused(true); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.running && !this.over) this.setPaused(true); });
@@ -1129,8 +1132,8 @@ class Game {
   playerInputFP(dt) {
     const pl = this.player, k = this.keys, L = this.look;
     const ads = this.ads;
-    const opt = this.player?.weapon?.optic, AK = opt ? (opt.type === 'scope' ? { sens: 0.55, spread: 0.6, kick: 0.35, move: 0.4, bob: 0.7 } : { sens: 0.3, spread: 0.6, kick: 0.35, move: 0.35, bob: 0.7 }) : { sens: 0.12, spread: 0.3, kick: 0.2, move: 0.2, bob: 0.4 };
-    this.adsK = AK;
+    const opt = this.player?.weapon?.optic, AK = opt ? (opt.type === 'scope' ? { sens: 0.55, spread: 0.6, kick: 0.35, move: 0.4, bob: 0.7 } : { sens: 0.3, spread: 0.6, kick: 0.35, move: 0.35, bob: 0.7 }) : { sens: 0.3, spread: 0.55, kick: 0.42, move: 0.25, bob: 0.7 };
+    this.adsK = AK; if (this.adsCant == null) this.adsCant = -0.32;
     if (pl.alive && this.edgeAim) {
       // edge aim: the gun goes where the cursor is in the window; at the edges the view turns
       const px = this.mouse.x, py = this.mouse.y;
@@ -1165,7 +1168,7 @@ class Game {
       L.pitch = clampN(L.pitch, -1.3, 1.3);
     }
     this.lookDX = this.lookDY = 0;
-    if (!pl.alive) { pl.moveIntent.set(0, 0, 0); this.sprinting = false; this.sprintAmt = 0; this.audio.setWind?.(0); return; }
+    if (!pl.alive) { pl.moveIntent.set(0, 0, 0); this.sprinting = false; this.sprintAmt = 0; return; }
     // sprint (shift, any direction): faster, but no sights, and the camera's thrown about
     const moving = (k.w || k.a || k.s || k.d) && !(k.control || k.c);
     this.sprinting = !!(k.shift && moving && pl.state === 'active' && !(pl.tasedT > 0));
@@ -1236,7 +1239,7 @@ class Game {
     // eye, the glass on the line of sight (a scope close, a reflex sight out at arm's length)
     let hd = twoH ? 0.38 : 0.44, hr = twoH ? 0.06 : 0.075, hu = twoH ? -0.2 : -0.215;
     if (opt) { const relief = opt.type === 'scope' ? 0.075 : 0.17; hd = THREE.MathUtils.lerp(hd, relief - opt.z, ads); hr = THREE.MathUtils.lerp(hr, 0, ads); hu = THREE.MathUtils.lerp(hu, -opt.y, ads); }
-    else { hd = THREE.MathUtils.lerp(hd, hd - 0.02, ads); hr = THREE.MathUtils.lerp(hr, hr * 0.55, ads); hu = THREE.MathUtils.lerp(hu, hu + 0.03, ads); }
+    else { hd = THREE.MathUtils.lerp(hd, twoH ? 0.32 : 0.36, ads); hr = THREE.MathUtils.lerp(hr, twoH ? 0.0 : -0.004, ads); hu = THREE.MathUtils.lerp(hu, twoH ? -0.125 : -0.11, ads); }
     hand.copy(this.fpEye).addScaledVector(d, hd).addScaledVector(r, hr).addScaledVector(u, hu);
     // walking bob
     const bob = Math.min(1, pl.rootVel.length() / 4) * (pl.airborne ? 0 : 1) * (1 - AK.bob * ads);
@@ -1246,7 +1249,6 @@ class Game {
     // running footfalls: one each time the bob comes round
     if (Math.floor(this.fpBobT / Math.PI) !== Math.floor(oldBob / Math.PI) && !pl.airborne && this.sprintAmt > 0.5 && pl.rootVel.length() > 3)
       this.audio.play('footrun', 1, null, this.env.theme);
-    this.audio.setWind?.(Math.max(0, (pl.rootVel.length() - 3.5) / 3.4) * this.sprintAmt);
     const spr = this.sprintAmt;
     hand.addScaledVector(u, Math.abs(Math.sin(this.fpBobT)) * -(0.012 + 0.03 * spr) * bob).addScaledVector(r, Math.sin(this.fpBobT) * (0.01 + 0.025 * spr) * bob);
     hand.addScaledVector(u, -0.03 * spr);
@@ -1380,7 +1382,7 @@ class Game {
       S.e += (want - S.e) * Math.min(1, dt * 12);
       S.roll += (roll - S.roll) * Math.min(1, dt * 10);
       const e = S.e;
-      pl.fpRoll = S.roll * e + 0.6 * (this.mantleA?.e || 0);
+      pl.fpRoll = S.roll * e + 0.6 * (this.mantleA?.e || 0) + (w.optic || w.melee ? 0 : this.ads * (1 - e) * this.adsCant);
       if (e > 0.001) {
         // (in toward the middle and out a little, the muzzle swung up and off to the left, so the
         // side of the gun and its magazine well are in view, and both hands with it)
@@ -1396,7 +1398,7 @@ class Game {
       SW.y = L.yaw; SW.p = L.pitch;
       const ks = 1 - Math.exp(-dt * 10);
       SW.vy += (clampN(ry, -8, 8) - SW.vy) * ks; SW.vp += (clampN(rp, -8, 8) - SW.vp) * ks;
-      const calm = 1 - (opt ? 0.35 : 0.6) * ads, kr = 1 - Math.exp(-dt * 7);
+      const calm = 1 - (opt ? 0.35 : 0.8) * ads, kr = 1 - Math.exp(-dt * 7);
       SW.roll += (clampN(SW.vy * 0.07, -0.3, 0.3) * calm - SW.roll) * kr;
       SW.ox += (clampN(SW.vy * 0.012, -0.05, 0.05) * calm - SW.ox) * kr;
       SW.oy += (clampN(-SW.vp * 0.01, -0.04, 0.04) * calm - SW.oy) * kr;
@@ -1505,13 +1507,21 @@ class Game {
     const real = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
     $('music').style.display = !this.running || this.paused || $('gameover').style.display === 'flex' ? 'block' : 'none';
-    if (!this.running || this.paused) { this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
+    if (!this.running || this.paused) { this.windBuild = 0; this.audio.setWind?.(0); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
     // slow motion
     const pl = this.player;
     const wantSlow = this.over && this.overTime < 2.5;
     const target = wantSlow ? 0.28 : 1;
     this.timeScale += (target - this.timeScale) * Math.min(1, real * 8);
     this.audio.setRate(0.6 + 0.4 * this.timeScale);
+    // wind past the mic: only after a moment of flat-out running, gone quickly once you stop (set
+    // here, every frame, so nothing can leave it hanging)
+    {
+      const ok = this.running && !this.paused && !this.over && pl?.alive && this.sprinting && !pl.airborne && pl.rootVel.length() > 4.8;
+      this.windBuild = ok ? Math.min(1.6, (this.windBuild || 0) + real) : Math.max(0, (this.windBuild || 0) - real * 4);
+      const x = Math.min(1, Math.max(0, (this.windBuild - 0.55) / 0.8));
+      this.audio.setWind?.(x * x * (3 - 2 * x));
+    }
     this.music.setRate(0.6 + 0.4 * this.timeScale);
     // music swells on an envelope with the fighting: full in combat, settling back after it
     {
@@ -1820,7 +1830,7 @@ class Game {
     // (the bodycam's lens magnifies the middle: it sees wider to make up for it)
     const baseFov = Math.min(120, (this.view.fov || FP_FOV) + (this.bodycamOn() ? 20 : 0));
     const opt = pl.weapon?.optic;
-    const fov = baseFov * (1 - (opt ? (opt.type === 'scope' ? 0.38 : 0.14) : 0.1) * this.ads) + 5 * (this.sprintAmt || 0);
+    const fov = baseFov * (1 - (opt ? (opt.type === 'scope' ? 0.38 : 0.14) : 0.24) * this.ads) + 5 * (this.sprintAmt || 0);
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     const d = $('dot');
     if (pl.alive) {
@@ -2107,7 +2117,7 @@ class Game {
       const vc = this.vmCam || (this.vmCam = new THREE.PerspectiveCamera(60, 1, 0.01, 12)), cam = this.camera;
       vc.layers.set(1);
       vc.position.copy(cam.position); vc.quaternion.copy(cam.quaternion);
-      const f = this.player?.weapon?.optic ? THREE.MathUtils.lerp(this.view.vmfov || 68, cam.fov, this.ads) : (this.view.vmfov || 68) * (1 - 0.08 * this.ads);
+      const f = this.player?.weapon?.optic ? THREE.MathUtils.lerp(this.view.vmfov || 68, cam.fov, this.ads) : (this.view.vmfov || 68) * (1 - 0.14 * this.ads);
       if (vc.fov !== f || vc.aspect !== cam.aspect) { vc.fov = f; vc.aspect = cam.aspect; vc.updateProjectionMatrix(); }
       const au = r.shadowMap.autoUpdate, ac = r.autoClear;
       r.shadowMap.autoUpdate = false; r.autoClear = false;

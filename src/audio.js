@@ -185,7 +185,7 @@ export class Audio {
       this.wind = { g };
     }
     const target = Math.min(1, lvl) * 0.55;
-    if (Math.abs(target - (this.wind.lv ?? -1)) > 0.01) { this.wind.lv = target; this.wind.g.gain.setTargetAtTime(target, t, target > this.wind.g.gain.value ? 0.25 : 0.12); }
+    if (Math.abs(target - (this.wind.lv ?? -1)) > 0.01 || (target === 0 && this.wind.lv !== 0)) { this.wind.lv = target; this.wind.g.gain.setTargetAtTime(target, t, target > this.wind.g.gain.value ? 0.25 : 0.12); }
   }
   // a running footfall: a deep thud with a scuff of whatever's underfoot
   footstep(t, k, theme) {

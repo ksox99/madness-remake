@@ -90,6 +90,7 @@ function scanResult() {
 ipcMain.handle('music:scan', () => scanResult());
 // fullscreen is a borderless window over the whole screen; the choice is remembered for next launch
 const setFull = (w, on) => { w.setFullScreen(on); saveSettings({ ...loadSettings(), fullscreen: on }); };
+ipcMain.on('app:quit', () => app.quit());
 ipcMain.handle('win:fullscreen', (e) => { const w = BrowserWindow.fromWebContents(e.sender); if (w) setFull(w, !w.isFullScreen()); return w?.isFullScreen(); });
 ipcMain.handle('log:save', (e, name, text) => {
   const safe = String(name).replace(/[^\w.-]/g, '_').slice(0, 80) || 'bleedout-log.txt';
