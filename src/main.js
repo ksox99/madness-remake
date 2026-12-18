@@ -6,7 +6,7 @@ import { BloodSystem } from './blood.js';
 import { generateArena, disposeLevel, THEMES, THEME_NAMES } from './level.js';
 import { FACTIONS, factionsFor } from './factions.js';
 import { BUILD } from './version.js';
-import { Gunfire, WEAPONS, pickupKey, weaponTag, enemyLoadout, pickupLoadout, makeWeaponMesh } from './weapons.js';
+import { Gunfire, WEAPONS, pickupKey, weaponTag, enemyLoadout, pickupLoadout, makeWeaponMesh, SCOPE } from './weapons.js';
 import { Effects } from './effects.js';
 import { ArenaBrain } from './ai.js';
 const _fr = new THREE.Vector3(), _ff = new THREE.Vector3(), _fd = new THREE.Vector3(), _fp = new THREE.Vector3(), _fu = new THREE.Vector3();
@@ -18,6 +18,7 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const LAMP_POOL = 4;   // real lights kept for the hall's lamps (see poolLamps)
 const MEDKIT_HEAL = 0.45, MEDKIT_DROP = 0.15;   // a medkit gives back 45% of your health; 15% of kills drop one
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _dir = new THREE.Vector3();
+const _qFlip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 const _qf = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
 const _ar = new THREE.Vector3(), _au = new THREE.Vector3(), _ad = new THREE.Vector3();
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -64,8 +65,8 @@ class Game {
     // defaults (until changed in the menu): a white hollow crosshair at half size, an 8 px dot, and a
     // field of view to suit the screen: 65° on an ultrawide, 80° on anything narrower (16:9 and so on)
     const ultra = (screen.width || innerWidth) / (screen.height || innerHeight) > 2.1;
-    this.view = Object.assign({ laser: true, reticle: true, shake: true, shadows: true, quality: 1, dot: 8, xcolor: 1, xsize: 0.5, xdyn: true, xhollow: true, censor: false, manualBolt: false, fov: ultra ? 65 : 80, vmfov: 75 }, JSON.parse(localStorage.getItem('bleedout.view') || '{}'));
-    for (const key of ['reticle', 'shake', 'shadows']) $('view' + key).addEventListener('click', () => this.toggleView(key));
+    this.view = Object.assign({ laser: true, reticle: true, shake: true, shadows: true, quality: 1, dot: 8, xcolor: 1, xsize: 0.5, xdyn: true, xhollow: true, censor: false, manualBolt: false, mblur: true, fov: ultra ? 65 : 80, vmfov: 75 }, JSON.parse(localStorage.getItem('bleedout.view') || '{}'));
+    for (const key of ['reticle', 'shake', 'shadows', 'mblur']) $('view' + key).addEventListener('click', () => this.toggleView(key));
     $('dotsize').value = this.view.dot;
     $('buildid').textContent = `BUILD ${BUILD}`;
     $('rscale').value = Math.round((this.view.quality ?? 1) * 100);
@@ -98,7 +99,7 @@ class Game {
     this.mouse = new THREE.Vector2();
     this.mouseDown = false; this.firedThisPress = false;
     this.raycaster = new THREE.Raycaster();
-    this.timeScale = 1; this.slowmo = 5; this.slowHeld = false;
+    this.timeScale = 1;
     this.shake = 0; this.hurt = 0; this.medkits = [];
     this.camPunch = new THREE.Vector2(); this.camPunchV = new THREE.Vector2();   // recoil jolt (a stiff spring)
     this.acc = 0;
@@ -248,6 +249,7 @@ class Game {
   setPaused(on) {
     if (!this.running) on = false;
     this.paused = on;
+    if (on) this.audio.setWind?.(0);
     $('paused').style.display = on ? 'flex' : 'none';
     if (on) document.exitPointerLock?.(); else if (this.running) this.lockMouse();
     if (on) { // display numbers, to diagnose sizing trouble on odd monitors
@@ -331,7 +333,8 @@ class Game {
     if (k === 'r') { this.startReload(pl); return; }
     if (k.length === 1 && k >= '1' && k <= '9') this.switchWeapon(+k - 1);
     if (k === ' ') pl.jump();
-    if (k === 'e') this.tryPickup();
+    if (k === 'g') this.tryPickup();
+    if (k === 'f') this.startBash(pl);
   }
 
 
@@ -371,9 +374,8 @@ class Game {
     this.player.speed = 4.2;
     this.player.twoHand = true;   // every gun in both hands by default (middle click lets go)
     this.player.laneZ = this.env.start.z;
-    this.look = { yaw: 0, pitch: 0, aimYaw: 0, aimPitch: 0 }; this.fpEyeY = null; this.thirdPerson = false; this.vmKick = null; this.fpSwing = null; this.fpHeat = 0; this.fpPunch = null; this.fpFiring = 0;
+    this.look = { yaw: 0, pitch: 0, aimYaw: 0, aimPitch: 0 }; this.fpEyeY = null; this.thirdPerson = false; this.vmKick = null; this.fpSwing = null; this.fpBash = null; this.leanP = 0; this.leanShown = 0; this.fpHeat = 0; this.fpPunch = null; this.fpFiring = 0;
     this.characters.push(this.player);
-    this.slowmo = 5;
     $('gameover').style.display = 'none';
     if (this.running) { this.queueWave(1); this.placePickups(); }
     this.updateWeaponHud();
@@ -708,6 +710,9 @@ class Game {
       // model is kicking about
       const want = _v2.subVectors(c.aimPoint, pos);
       if (want.lengthSq() > 0.25) dir.copy(want.normalize()); else dir.copy(this.fpAimDir);
+      // looking through an optic, it goes where the sight's pointing: the dot or the reticle, wherever
+      // the gun's drifted to (not the middle of the screen)
+      if (c.weapon?.optic && this.ads > 0.5 && c.fpAim) dir.copy(c.fpAim);
     }
     dir.normalize();
     let k = 1.8;
@@ -744,10 +749,10 @@ class Game {
       const kick = 0.011 * k * (0.6 + 0.4 * Math.random());
       if (this.edgeAim) this.fpKick = Math.min(0.35, (this.fpKick || 0) + kick); else this.look.aimPitch += kick;
       this.look.aimYaw += (Math.random() - 0.5) * 0.008 * k;
-      this.camPunchV.y += 0.8 * k; this.camPunchV.x += (Math.random() - 0.5) * 0.5 * k;
+      this.camPunchV.y += 1.3 * k; this.camPunchV.x += (Math.random() - 0.5) * 0.8 * k;
       // the view model takes it hard: slammed back into the shoulder, muzzle flipping up, a twist
       // to one side; a stiff spring snaps it back
-      const kk = Math.min(1.8, k / 2.2) * (1 - 0.35 * this.ads), V = this.vmKick || (this.vmKick = { b: 0, u: 0, p: 0, s: 0, vb: 0, vu: 0, vp: 0, vs: 0 });
+      const kk = Math.min(1.8, k / 2.2) * (1 - (this.adsK?.kick ?? 0.2) * this.ads), V = this.vmKick || (this.vmKick = { b: 0, u: 0, p: 0, s: 0, vb: 0, vu: 0, vp: 0, vs: 0 });
       // long guns are fought down, from the hip or on the sights: driven straight back into the
       // shoulder, held level, shaking side to side; a pistol's muzzle rides up instead
       const lg = w.twoHanded ? 1 : 0;
@@ -755,14 +760,14 @@ class Game {
       V.vp += 11 * kk * (0.8 + 0.4 * Math.random()) * (1 - 0.8 * lg) + (Math.random() - 0.5) * 4 * kk * lg;
       V.vs += (Math.random() - 0.5) * 5 * kk * (1 + 0.6 * lg);
       // the camera punch (a sharp snap, not a spring): mostly up, a random flick sideways
-      const pu = this.fpPunch || (this.fpPunch = { p: 0, y: 0 }), pk = k * (1 - 0.5 * this.ads);
-      pu.p = Math.min(0.12, pu.p + 0.009 * pk * (0.5 + 0.5 * Math.random()));
-      pu.y = clampN(pu.y + (Math.random() - 0.5) * 0.008 * pk, -0.06, 0.06);
+      const pu = this.fpPunch || (this.fpPunch = { p: 0, y: 0 }), pk = k * (1 - (this.adsK?.kick ?? 0.2) * 1.4 * this.ads);
+      pu.p = Math.min(0.17, pu.p + 0.014 * pk * (0.5 + 0.5 * Math.random()));
+      pu.y = clampN(pu.y + (Math.random() - 0.5) * 0.013 * pk, -0.09, 0.09);
       this.fpFiring = 1;
       // and sustained fire blooms the spread (the dynamic crosshair opens with it)
       this.fpHeat = Math.min(0.09, (this.fpHeat || 0) + 0.25 * (w.spread || 0) + 0.006 * kk);
       c.particles[P.RHA].addVel(-dir.x * k * 0.35, 0.5 * k, kz * k * 0.35);
-      this.shake = Math.min(0.5, this.shake + w.shake * 0.6 * steady);
+      this.shake = Math.min(0.85, this.shake + w.shake * 1.05 * steady);
       return;
     }
     c.particles[P.RHA].addVel(-dir.x * k, -dir.y * k + 1.5 * k, kz * k);
@@ -833,6 +838,61 @@ class Game {
     pr._spinC = (pr._spinC || new THREE.Vector3()).set(f.x, y, f.z);
   }
 
+  // weapons lying about glow a faint red. One you already carry shows as a box of its rounds instead,
+  // and walking over it takes them
+  updatePickups(dt) {
+    const pl = this.player;
+    if (!this.glowTex) {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 64;
+      const g = cv.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gr.addColorStop(0, 'rgba(255,60,40,0.9)'); gr.addColorStop(0.35, 'rgba(255,30,20,0.35)'); gr.addColorStop(1, 'rgba(255,0,0,0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 64, 64);
+      this.glowTex = new THREE.CanvasTexture(cv);
+    }
+    this.glowT = (this.glowT || 0) + dt;
+    for (let i = this.props.length - 1; i >= 0; i--) {
+      const pr = this.props[i];
+      if (pr.stuck || pr.weapon?.invisible) continue;
+      const key = pickupKey(pr.weapon), w = WEAPONS[key];
+      const ammo = !!(w?.magSize && this.inventory.includes(key) && pl?.alive);
+      if (!pr.glow) {
+        const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: true }));
+        sp.position.set(0, 0, pr.len / 2); pr.mesh.add(sp); pr.glow = sp;
+      }
+      // swap what it looks like when it turns into (or out of) an ammo pickup
+      if (ammo !== !!pr.isAmmo) {
+        pr.isAmmo = ammo;
+        for (const c of pr.mesh.children) if (c !== pr.glow && c !== pr.ammoBox) c.visible = !ammo;
+        if (ammo && !pr.ammoBox) {
+          const box = new THREE.Group(), olive = new THREE.MeshStandardMaterial({ color: 0x4a5230, roughness: 0.8 });
+          const b = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.09, 0.17), olive); b.castShadow = true; box.add(b);
+          const band = new THREE.Mesh(new THREE.BoxGeometry(0.102, 0.02, 0.172), new THREE.MeshStandardMaterial({ color: 0xc9a227, roughness: 0.6 })); band.position.y = 0.02; box.add(band);
+          const lid = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.012, 0.06), new THREE.MeshStandardMaterial({ color: 0x2a2d22 })); lid.position.y = 0.051; box.add(lid);
+          box.position.set(0, 0, pr.len / 2); pr.mesh.add(box); pr.ammoBox = box;
+        }
+        if (pr.ammoBox) pr.ammoBox.visible = ammo;
+      }
+      const s = (ammo ? 0.32 : Math.max(0.35, pr.len * 0.9)) * (1 + 0.08 * Math.sin(this.glowT * 3 + i));
+      pr.glow.scale.set(s, s, 1);
+      pr.glow.material.opacity = 0.32 + 0.1 * Math.sin(this.glowT * 3 + i);
+      // walk over it and the rounds are yours
+      if (ammo && pl.state === 'active') {
+        const mx = (pr.a.p.x + pr.b.p.x) / 2, mz = (pr.a.p.z + pr.b.p.z) / 2, my = Math.min(pr.a.p.y, pr.b.p.y);
+        if (Math.hypot(mx - pl.root.x, mz - pl.root.z) < 0.9 && my - pl.rootY < 1.4 && my - pl.rootY > -0.6) this.takeAmmo(pr);
+      }
+    }
+  }
+  takeAmmo(pr) {
+    const key = pickupKey(pr.weapon), w = WEAPONS[key];
+    const rounds = pr.rounds ?? (pr.float ? w.magSize * 3 : w.magSize);
+    pr.release?.();
+    this.props.splice(this.props.indexOf(pr), 1);
+    this.scene.remove(pr.mesh);
+    if (rounds > 0) { this.ammoOf(key).res += rounds; this.msg(`+${rounds} ${w.name} ROUNDS`); }
+    this.audio.play('magin', 0.6, this.player.root);
+    this.updateWeaponHud();
+  }
+
   addProp(p) {
     this.props.push(p);
     if (this.props.length > 40) { const i = this.props.findIndex(o => !o.float); const old = this.props.splice(i < 0 ? 0 : i, 1)[0]; this.scene.remove(old.mesh); }
@@ -846,6 +906,7 @@ class Game {
       const L = this.look, fx = -Math.sin(L.yaw), fz = -Math.cos(L.yaw);
       let best = null, bd = 1.9;
       for (const pr of this.props) {
+        if (pr.isAmmo) continue;   // (walk over those)
         const mx = (pr.a.p.x + pr.b.p.x) / 2, mz = (pr.a.p.z + pr.b.p.z) / 2, my = Math.min(pr.a.p.y, pr.b.p.y);
         const dx = mx - pl.root.x, dz = mz - pl.root.z, h = Math.hypot(dx, dz);
         if (my - pl.rootY > 2 || my - pl.rootY < -1) continue;
@@ -921,12 +982,13 @@ class Game {
     this.view[key] = !this.view[key];
     localStorage.setItem('bleedout.view', JSON.stringify(this.view));
     this.renderView();
-    if (this.running) this.msg(`${{ reticle: 'CROSSHAIR', shake: 'SCREEN SHAKE' }[key]} ${this.view[key] ? 'ON' : 'OFF'}`);
+    if (this.running) this.msg(`${{ reticle: 'CROSSHAIR', shake: 'SCREEN SHAKE', mblur: 'MOTION BLUR' }[key]} ${this.view[key] ? 'ON' : 'OFF'}`);
   }
   renderView() {
     $('viewreticle').textContent = `CURSOR DOT: ${this.view.reticle ? 'ON' : 'OFF'}`;
     $('viewshake').textContent = `SHAKE: ${this.view.shake ? 'ON' : 'OFF'}`;
     $('viewshadows').textContent = `SHADOWS: ${this.view.shadows ? 'ON' : 'OFF'}`;
+    $('viewmblur').textContent = `MOTION BLUR: ${this.view.mblur ? 'ON' : 'OFF'}`;
     // shadows off: no shadow map pass at all (the biggest single cost after the lights)
     if (this.renderer.shadowMap.enabled !== !!this.view.shadows) {
       this.renderer.shadowMap.enabled = !!this.view.shadows;
@@ -963,6 +1025,96 @@ class Game {
     $('rscaleval').textContent = `${Math.round((this.view.quality ?? 1) * 100)}%`;
     const d = $('dot'); d.style.width = d.style.height = `${this.view.dot}px`;
   }
+  // F: hit them with the gun (a melee weapon just swings)
+  startBash(pl) {
+    const w = pl.weapon;
+    if (!w || pl.state !== 'active' || this.fpBash || this.fpSwing) return;
+    if (w.melee) { this.fMelee = true; return; }   // (a melee weapon: F swings it, like a click)
+    if (pl.reload) pl.reload = null;   // (it's dropped: the round-by-round kind just stops)
+    pl.boltA = null;
+    this.fpBash = { t: 0, T: w.twoHanded ? 0.55 : 0.45, done: false };
+    pl.cooldown = Math.max(pl.cooldown, this.fpBash.T);
+    this.audio.play('swing', 0.9);
+  }
+  bashHit(pl, w, d, r, u) {
+    let best = null, bd = null;
+    for (const [oy, op] of [[0, 0], [0.15, 0], [-0.15, 0], [0, 0.15], [0, -0.15], [0.1, -0.25]]) {
+      const rd = d.clone().addScaledVector(r, oy).addScaledVector(u, op).normalize();
+      for (const c of this.characters) { if (c === pl || !c.alive) continue; const h = c.raycast(this.fpEye, rd, 1.9); if (h && (!best || h.t < best.t)) { best = h; bd = rd; } }
+    }
+    const wall = this.env.raycast(this.fpEye, d, 1.5);
+    if (best && !(wall && wall.t < best.t)) {
+      best.point = this.fpEye.clone().addScaledVector(bd, best.t);
+      const two = !!w.twoHanded;
+      const bash = this.bashWpn || (this.bashWpn = {});
+      const B = bash[two ? 2 : 1] || (bash[two ? 2 : 1] = { name: 'butt stroke', dmg: two ? 38 : 26, impulse: two ? 17 : 12, blunt: true, sever: 0, pen: 0, melee: true });
+      const res = best.char.applyHit(best, bd, B, 1.2);
+      // the blow goes in as momentum (a heavier gun, a harder hit); whether they stagger or go down is
+      // left to their balance
+      const v = best.char;
+      if (v.alive && !v.isPlayer) { v.jarT = two ? 0.5 : 0.35; v.jarA = two ? 0.9 : 0.6; }
+      this.onHit?.(pl, best.char, best, res);
+      this.audio.play('smack', 1.2, best.point);
+      if (best.bone.region === 'head') this.audio.play('bone', 1, best.point);
+      this.shake = Math.max(this.shake, 0.3);
+      if (this.vmKick) { this.vmKick.vb -= 1.2; this.vmKick.vp -= 2; }
+    } else if (wall) {
+      this.audio.play('impact', 0.8, this.fpEye.clone().addScaledVector(d, wall.t));
+      this.shake = Math.max(this.shake, 0.15);
+      if (this.vmKick) this.vmKick.vb -= 0.8;
+    }
+  }
+  // the scope's picture: the scene from the scope, magnified, for its eyepiece (see weapons.js)
+  renderScope() {
+    const pl = this.player, lens = pl?.gunMesh?.userData.lens, o = pl?.weapon?.optic;
+    if (!lens || o?.type !== 'scope') return;
+    const on = this.ads > 0.03 && pl.alive && this.running;
+    lens.material.uniforms.live.value = on ? 1 : 0;
+    if (!on) return;
+    const g = pl.gunMesh; g.updateMatrixWorld(true);
+    const c = _v.set(0, o.y, o.z).applyMatrix4(g.matrixWorld);
+    const tanRho = Math.max(0.12, o.r / Math.max(0.03, c.distanceTo(this.camera.position)));
+    SCOPE.tanRho.value = tanRho;
+    const sc = this.scopeCam || (this.scopeCam = new THREE.PerspectiveCamera(10, 1, 0.05, 400));
+    sc.fov = 2 * Math.atan(tanRho / o.mag) * 180 / Math.PI; sc.updateProjectionMatrix();
+    sc.position.copy(c);
+    g.getWorldQuaternion(sc.quaternion); sc.quaternion.multiply(_qFlip);   // (the camera looks down its -z: turn it to the gun's +z)
+    const r = this.renderer, rt = this.scopeRT || (this.scopeRT = new THREE.WebGLRenderTarget(512, 512, { type: THREE.HalfFloatType, depthBuffer: true }));
+    SCOPE.tex.value = rt.texture;
+    const au = r.shadowMap.autoUpdate; r.shadowMap.autoUpdate = false;
+    r.setRenderTarget(rt); r.render(this.scene, sc); r.setRenderTarget(null);
+    r.shadowMap.autoUpdate = au;
+  }
+  // a weapon's picture for the HUD: its model drawn side-on as a flat silhouette (made once per weapon)
+  weaponIcon(w) {
+    const C = this.icons || (this.icons = {}), key = w.key || w.name;
+    if (key in C) return C[key];
+    C[key] = null;
+    try {
+      const mesh = makeWeaponMesh(w);
+      if (!mesh.children.length) return null;
+      const box = new THREE.Box3().setFromObject(mesh), size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
+      const W = 256, H = 96, asp = W / H;
+      const hw = Math.max(size.z / 2, size.y / 2 * asp) * 1.06, hh = hw / asp;
+      const cam = new THREE.OrthographicCamera(-hw, hw, hh, -hh, 0.01, 10);
+      cam.position.set(ctr.x - 3, ctr.y, ctr.z); cam.lookAt(ctr);   // from the left side: the muzzle points right
+      const sc = new THREE.Scene(); sc.add(mesh);
+      sc.overrideMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      const r = this.renderer, rt = this.iconRT || (this.iconRT = new THREE.WebGLRenderTarget(W, H, { samples: 4 }));
+      const prev = r.getRenderTarget(), cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha();
+      r.setRenderTarget(rt); r.setClearColor(0x000000, 0); r.clear(); r.render(sc, cam);
+      const px = new Uint8Array(W * H * 4); r.readRenderTargetPixels(rt, 0, 0, W, H, px);
+      r.setRenderTarget(prev); r.setClearColor(cc, ca);
+      mesh.traverse(o => o.geometry?.dispose()); sc.overrideMaterial.dispose();
+      const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+      const cx = cv.getContext('2d'), img = cx.createImageData(W, H);
+      for (let y = 0; y < H; y++) img.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4);   // (GL rows run bottom up)
+      for (let i = 0; i < img.data.length; i += 4) { const a = img.data[i + 3]; img.data[i] = 230; img.data[i + 1] = 225; img.data[i + 2] = 213; img.data[i + 3] = a; }
+      cx.putImageData(img, 0, 0);
+      C[key] = cv.toDataURL();
+    } catch (e) { this.logEvent?.('icon failed: ' + e.message); }
+    return C[key];
+  }
   onCombat() { this.lastCombat = performance.now() / 1000; }
   msg(text) {
     this.messages.push({ text, t: 2.2 });
@@ -977,6 +1129,8 @@ class Game {
   playerInputFP(dt) {
     const pl = this.player, k = this.keys, L = this.look;
     const ads = this.ads;
+    const opt = this.player?.weapon?.optic, AK = opt ? (opt.type === 'scope' ? { sens: 0.55, spread: 0.6, kick: 0.35, move: 0.4, bob: 0.7 } : { sens: 0.3, spread: 0.6, kick: 0.35, move: 0.35, bob: 0.7 }) : { sens: 0.12, spread: 0.3, kick: 0.2, move: 0.2, bob: 0.4 };
+    this.adsK = AK;
     if (pl.alive && this.edgeAim) {
       // edge aim: the gun goes where the cursor is in the window; at the edges the view turns
       const px = this.mouse.x, py = this.mouse.y;
@@ -994,7 +1148,7 @@ class Game {
       L.aimYaw = L.yaw - clampN(px / EDGE_Z, -1, 1) * sx;
       L.aimPitch = clampN(L.pitch + clampN(py / EDGE_Z, -1, 1) * sy + this.fpKick, -1.3, 1.3);
     } else if (pl.alive) {
-      const sens = FP_SENS * (1 - 0.4 * ads);
+      const sens = FP_SENS * (1 - AK.sens * ads);
       L.aimYaw -= this.lookDX * sens; L.aimPitch -= this.lookDY * sens;
       L.aimPitch = clampN(L.aimPitch, -1.3, 1.3);
       const dzX = FP_DZ_X * (1 - ads), dzY = FP_DZ_Y * (1 - ads);
@@ -1011,10 +1165,14 @@ class Game {
       L.pitch = clampN(L.pitch, -1.3, 1.3);
     }
     this.lookDX = this.lookDY = 0;
-    if (!pl.alive) { pl.moveIntent.set(0, 0, 0); return; }
-    const canAds = this.focusHeld && pl.state === 'active' && pl.hasGun && !pl.weapon.melee && !pl.reload;
+    if (!pl.alive) { pl.moveIntent.set(0, 0, 0); this.sprinting = false; this.sprintAmt = 0; this.audio.setWind?.(0); return; }
+    // sprint (shift, any direction): faster, but no sights, and the camera's thrown about
+    const moving = (k.w || k.a || k.s || k.d) && !(k.control || k.c);
+    this.sprinting = !!(k.shift && moving && pl.state === 'active' && !(pl.tasedT > 0));
+    this.sprintAmt = (this.sprintAmt || 0) + ((this.sprinting ? 1 : 0) - (this.sprintAmt || 0)) * Math.min(1, dt * 7);
+    const canAds = !this.sprinting && this.focusHeld && pl.state === 'active' && pl.hasGun && !pl.weapon.melee && !pl.reload;
     this.ads += ((canAds ? 1 : 0) - this.ads) * Math.min(1, dt * 11);
-    pl.focus = this.ads;
+    pl.focus = this.ads * (opt ? 1 : 0.5);
     // walk where you look
     const fw = (k.w ? 1 : 0) - (k.s ? 1 : 0), st = (k.d ? 1 : 0) - (k.a ? 1 : 0);
     const sy = Math.sin(L.yaw), cy = Math.cos(L.yaw);
@@ -1024,7 +1182,7 @@ class Game {
     pl.crouchWant = crouch; pl.fastFall = false; pl.jetUp = pl.jetDown = false; pl.rappelWant = false; pl.climbWant = false;
     // tased: the current's still running through you: slowed right down, the gun jerking in your hands
     const tz = pl.tasedT > 0 ? Math.min(1, pl.tasedT / 1.2) : 0;   // (eases off over its last second)
-    pl.speed = (crouch ? 1.9 : 4.2) * (1 - 0.45 * this.ads) * (1 - 0.55 * tz);
+    pl.speed = (crouch ? 1.9 : this.sprinting ? 6.9 : 4.2) * (1 - AK.move * this.ads) * (1 - 0.55 * tz);
     pl.wantHeading = L.yaw + Math.PI;    // the body faces the view
     pl.aiming = true;
     // the eye: over the feet, at standing (or crouched) height, a little forward of the neck
@@ -1035,6 +1193,22 @@ class Game {
     // legs and feet rather than the inside of your own shoulders
     const fwdOff = 0.1 + 0.15 * Math.max(0, -L.pitch);
     this.fpEye.set(pl.root.x - sy * fwdOff, this.fpEyeY - 0.08 * Math.max(0, -L.pitch), pl.root.z - cy * fwdOff);
+    // lean (Q left, E right): eased in and out, never snapped; a wall that side stops it short
+    {
+      const want = this.sprinting || pl.state !== 'active' ? 0 : (k.e ? 1 : 0) - (k.q ? 1 : 0);
+      const P0 = this.leanP || 0, stepL = dt / 0.32;
+      this.leanP = P0 + Math.max(-stepL, Math.min(stepL, want - P0));
+      const a = Math.abs(this.leanP), sh = Math.sign(this.leanP) * a * a * (3 - 2 * a);
+      let reach = 0.38;
+      if (Math.abs(sh) > 0.001) {
+        const side = _v.set(cy * Math.sign(sh), 0, -sy * Math.sign(sh));
+        const wh = this.env.raycast(this.fpEye, side, reach + 0.2);
+        if (wh) reach = Math.max(0, wh.t - 0.2);
+      }
+      const amt = Math.sign(sh) * Math.min(Math.abs(sh) * 0.38, reach);
+      this.leanShown = amt / 0.38;
+      this.fpEye.x += cy * amt; this.fpEye.z -= sy * amt; this.fpEye.y -= 0.07 * Math.abs(amt / 0.38);
+    }
     // where the gun points, and what's under it
     // the shakes: an offset the aim keeps snapping toward, a new one every few hundredths of a
     // second, with a hard spasm now and then (an offset, so you can't simply steer against it)
@@ -1057,15 +1231,25 @@ class Game {
     // the view model: the gun hand at the hip of the view, or up on the sights
     const hand = pl.fpHand || (pl.fpHand = new THREE.Vector3());
     const twoH = pl.weapon?.twoHanded;
-    hand.copy(this.fpEye)
-      // held the way people really carry them: low, and in toward the middle of the chest
-      .addScaledVector(d, THREE.MathUtils.lerp(twoH ? 0.38 : 0.44, twoH ? 0.34 : 0.5, ads))
-      .addScaledVector(r, THREE.MathUtils.lerp(twoH ? 0.06 : 0.075, 0, ads))
-      .addScaledVector(u, THREE.MathUtils.lerp(twoH ? -0.2 : -0.215, -0.1, ads));
+    // held the way people really carry them: low, and in toward the middle of the chest. Aiming
+    // with open sights only tucks it in a little tighter; a gun with an optic comes right up to the
+    // eye, the glass on the line of sight (a scope close, a reflex sight out at arm's length)
+    let hd = twoH ? 0.38 : 0.44, hr = twoH ? 0.06 : 0.075, hu = twoH ? -0.2 : -0.215;
+    if (opt) { const relief = opt.type === 'scope' ? 0.075 : 0.17; hd = THREE.MathUtils.lerp(hd, relief - opt.z, ads); hr = THREE.MathUtils.lerp(hr, 0, ads); hu = THREE.MathUtils.lerp(hu, -opt.y, ads); }
+    else { hd = THREE.MathUtils.lerp(hd, hd - 0.02, ads); hr = THREE.MathUtils.lerp(hr, hr * 0.55, ads); hu = THREE.MathUtils.lerp(hu, hu + 0.03, ads); }
+    hand.copy(this.fpEye).addScaledVector(d, hd).addScaledVector(r, hr).addScaledVector(u, hu);
     // walking bob
-    const bob = Math.min(1, pl.rootVel.length() / 4) * (pl.airborne ? 0 : 1) * (1 - 0.7 * ads);
-    this.fpBobT = (this.fpBobT || 0) + dt * pl.rootVel.length() * 2.1;
-    hand.addScaledVector(u, Math.abs(Math.sin(this.fpBobT)) * -0.012 * bob).addScaledVector(r, Math.sin(this.fpBobT) * 0.01 * bob);
+    const bob = Math.min(1, pl.rootVel.length() / 4) * (pl.airborne ? 0 : 1) * (1 - AK.bob * ads);
+    // (strides lengthen as you run: the step rate tops out at about three a second)
+    const oldBob = this.fpBobT || 0;
+    this.fpBobT = oldBob + dt * Math.min(pl.rootVel.length(), 4.6) * 2.1;
+    // running footfalls: one each time the bob comes round
+    if (Math.floor(this.fpBobT / Math.PI) !== Math.floor(oldBob / Math.PI) && !pl.airborne && this.sprintAmt > 0.5 && pl.rootVel.length() > 3)
+      this.audio.play('footrun', 1, null, this.env.theme);
+    this.audio.setWind?.(Math.max(0, (pl.rootVel.length() - 3.5) / 3.4) * this.sprintAmt);
+    const spr = this.sprintAmt;
+    hand.addScaledVector(u, Math.abs(Math.sin(this.fpBobT)) * -(0.012 + 0.03 * spr) * bob).addScaledVector(r, Math.sin(this.fpBobT) * (0.01 + 0.025 * spr) * bob);
+    hand.addScaledVector(u, -0.03 * spr);
     if (tz > 0) hand.addScaledVector(r, Z.y * 0.35 + rand(-0.006, 0.006) * tz).addScaledVector(u, Z.p * 0.35 + rand(-0.006, 0.006) * tz);
     (this.fpAimDir || (this.fpAimDir = new THREE.Vector3())).copy(d);
     // recoil: a stiff spring on the view model (back, up, muzzle flip, twist), stepped finely
@@ -1079,6 +1263,22 @@ class Game {
     if (!Number.isFinite(V.b + V.p + V.u + V.s + V.vb + V.vp + V.vu + V.vs)) Object.assign(V, { b: 0, u: 0, p: 0, s: 0, vb: 0, vu: 0, vp: 0, vs: 0 });
     hand.addScaledVector(d, -V.b).addScaledVector(u, V.u);
     const va = _v2.copy(d).multiplyScalar(Math.cos(V.p)).addScaledVector(u, Math.sin(V.p)).addScaledVector(r, V.s).normalize();
+    // jumping and landing: the gun's weight lags the body: pressed down on the way up, floating on the
+    // way down, and a dip and a bounce or two when you land
+    {
+      const J = this.vmJump || (this.vmJump = { y: 0, v: 0, air: false, vy: 0 });
+      const vy = pl.airborne ? (pl.vy || 0) : 0;
+      if (pl.airborne && !J.air) J.v -= 0.55;                                  // take-off
+      if (!pl.airborne && J.air) J.v -= Math.min(1.6, 0.25 + Math.max(0, -J.vy) * 0.17);   // touch-down
+      J.air = pl.airborne; J.vy = vy;
+      for (let n = Math.min(8, Math.ceil(dt / 0.004)), i = 0, h = dt / Math.max(1, n); i < n; i++) {
+        J.v += (-140 * J.y - 8 * J.v - (pl.airborne ? vy * 1.1 : 0)) * h; J.y += J.v * h;
+      }
+      J.y = clampN(J.y, -0.09, 0.06);
+      if (!Number.isFinite(J.y + J.v)) J.y = J.v = 0;
+      hand.addScaledVector(u, J.y);
+      va.addScaledVector(u, J.y * 0.9).normalize();
+    }
     // melee in first person: a click swings it (wind up to the right, cut across and down to the left)
     const w = pl.weapon;
     if (this.fpSwing) {
@@ -1120,6 +1320,41 @@ class Game {
         if (!stab) va.copy(d).addScaledVector(u, 1.6 * (uy + 0.05)).addScaledVector(r, 1.4 * rx).normalize();
       }
     }
+    // mantling: the gun swings down and out to the right, out of the way, while the off hand goes
+    // out and plants on the edge (see fpPose); it comes back up as you get your feet over
+    {
+      const M = pl.mantle, k = M ? Math.min(1, M.t / M.T) : 0;
+      const want = M ? Math.min(1, k / 0.15, (1 - k) / 0.3) : 0;
+      const MA = this.mantleA || (this.mantleA = { e: 0 });
+      MA.e += (want - MA.e) * Math.min(1, dt * 14);
+      if (MA.e > 0.001) {
+        const e = MA.e;
+        hand.addScaledVector(u, -0.06 * e).addScaledVector(r, 0.1 * e).addScaledVector(d, -0.06 * e);
+        va.addScaledVector(u, -0.35 * e).addScaledVector(r, 0.55 * e).normalize();
+      }
+    }
+    // the gun-butt strike (F): wind back, then drive the stock (a handgun: the butt, chopping down) in
+    if (this.fpBash) {
+      const B = this.fpBash; B.t += dt;
+      const f = B.t / B.T, ease = (x) => x * x * (3 - 2 * x), two = !!w.twoHanded;
+      if (!B.done && f > 0.42) { B.done = true; this.bashHit(pl, w, d, r, u); }
+      if (f >= 1) this.fpBash = null;
+      else {
+        // a: 0 rest, 1 wound back, 2 struck; then back to rest
+        const a = f < 0.3 ? ease(f / 0.3) : f < 0.45 ? 1 + ease((f - 0.3) / 0.15) : 2 * (1 - ease((f - 0.45) / 0.55));
+        const back = Math.min(a, 1), hit = Math.max(0, a - 1);
+        if (two) {
+          // rifle: pulled back and to the right, muzzle swung left so the stock faces the front, then
+          // the stock driven forward and across
+          hand.addScaledVector(d, -0.1 * back + 0.32 * hit).addScaledVector(r, 0.1 * back - 0.16 * hit).addScaledVector(u, 0.06 * back + 0.02 * hit);
+          va.addScaledVector(r, -1.7 * back).addScaledVector(u, 0.5 * back - 0.3 * hit).normalize();
+        } else {
+          // handgun: up and back, then chopped down and forward, butt first
+          hand.addScaledVector(u, 0.14 * back - 0.2 * hit).addScaledVector(d, -0.06 * back + 0.26 * hit).addScaledVector(r, 0.04 * back - 0.06 * hit);
+          va.addScaledVector(u, 1.4 * back - 1.9 * hit).normalize();
+        }
+      }
+    }
     // reloading, and working a bolt: the gun comes down and in and cants over to show its side, and
     // the off hand does the work (see fpPose, which moves it). S.lh says what the hand's doing.
     {
@@ -1145,7 +1380,7 @@ class Game {
       S.e += (want - S.e) * Math.min(1, dt * 12);
       S.roll += (roll - S.roll) * Math.min(1, dt * 10);
       const e = S.e;
-      pl.fpRoll = S.roll * e;
+      pl.fpRoll = S.roll * e + 0.6 * (this.mantleA?.e || 0);
       if (e > 0.001) {
         // (in toward the middle and out a little, the muzzle swung up and off to the left, so the
         // side of the gun and its magazine well are in view, and both hands with it)
@@ -1154,6 +1389,29 @@ class Game {
         va.addScaledVector(r, -0.45 * e).addScaledVector(u, 0.35 * e).normalize();
       }
     }
+    // looking around: the gun lags the turn a touch and rolls into it, then settles (less on the sights)
+    {
+      const SW = this.sway || (this.sway = { y: L.yaw, p: L.pitch, vy: 0, vp: 0, roll: 0, ox: 0, oy: 0 });
+      const ry = wrapA(L.yaw - SW.y) / Math.max(dt, 1e-3), rp = (L.pitch - SW.p) / Math.max(dt, 1e-3);
+      SW.y = L.yaw; SW.p = L.pitch;
+      const ks = 1 - Math.exp(-dt * 10);
+      SW.vy += (clampN(ry, -8, 8) - SW.vy) * ks; SW.vp += (clampN(rp, -8, 8) - SW.vp) * ks;
+      const calm = 1 - (opt ? 0.35 : 0.6) * ads, kr = 1 - Math.exp(-dt * 7);
+      SW.roll += (clampN(SW.vy * 0.07, -0.3, 0.3) * calm - SW.roll) * kr;
+      SW.ox += (clampN(SW.vy * 0.012, -0.05, 0.05) * calm - SW.ox) * kr;
+      SW.oy += (clampN(-SW.vp * 0.01, -0.04, 0.04) * calm - SW.oy) * kr;
+      if (!Number.isFinite(SW.roll + SW.ox + SW.oy + SW.vy + SW.vp)) Object.assign(SW, { vy: 0, vp: 0, roll: 0, ox: 0, oy: 0 });
+      pl.fpRoll = (pl.fpRoll || 0) + SW.roll;
+      hand.addScaledVector(r, SW.ox).addScaledVector(u, SW.oy);
+      va.addScaledVector(r, SW.ox * 0.6).addScaledVector(u, SW.oy * 0.6);
+      // held up to the eye, nothing's perfectly still: a slow drift with the breathing, more on the move
+      if (opt && ads > 0.01) {
+        const bt = (this.breathT = (this.breathT || 0) + dt), mv = 1 + 2.5 * Math.min(1, pl.rootVel.length() / 4);
+        va.addScaledVector(r, (Math.sin(bt * 0.83) * 0.0035 + Math.sin(bt * 2.1 + 1) * 0.0012) * ads * mv)
+          .addScaledVector(u, (Math.sin(bt * 1.27 + 0.5) * 0.004 + Math.sin(bt * 0.41) * 0.002) * ads * mv);
+      }
+      va.normalize();
+    }
     (pl.fpAim || (pl.fpAim = new THREE.Vector3())).copy(va);
     (pl.fpTip || (pl.fpTip = new THREE.Vector3())).copy(hand).addScaledVector(va, 0.6);
     // spread bloom: sustained fire (fading), moving, in the air; aiming down the sights tightens it
@@ -1161,9 +1419,11 @@ class Game {
     this.fpFiring = (this.fpFiring || 0) * Math.exp(-dt * 5);
     // the punch snaps back fast (faster the further out it is)
     if (this.fpPunch) for (const a of ['p', 'y']) { const v = this.fpPunch[a]; this.fpPunch[a] = v - Math.sign(v) * Math.min(Math.abs(v), dt * (0.25 + Math.abs(v) * 9)); }
-    pl.extraSpread = (this.fpHeat + Math.min(1, pl.rootVel.length() / 4.2) * 0.022 + (pl.airborne ? 0.035 : 0)) * (1 - 0.6 * ads);
-    if (this.mouseDown && pl.state === 'active' && w.melee && !this.firedThisPress && !this.fpSwing && pl.cooldown <= 0 && (document.pointerLockElement || this.edgeAim)) {
-      this.firedThisPress = true;
+    pl.extraSpread = (this.fpHeat + Math.min(1, pl.rootVel.length() / 4.2) * 0.022 + (pl.airborne ? 0.035 : 0)) * (1 - AK.spread * ads);
+    if (this.fMelee && !w.melee) this.fMelee = false;
+    if ((this.mouseDown && !this.firedThisPress || this.fMelee) && pl.state === 'active' && w.melee && !this.fpSwing && pl.cooldown <= 0 && (document.pointerLockElement || this.edgeAim)) {
+      if (this.mouseDown) this.firedThisPress = true;
+      this.fMelee = false;
       // (the stun gun jabs straight out, prongs first)
       this.fpSwing = { t: 0, T: w.stun ? 0.34 : w.blunt || (w.len || 0.4) > 0.45 ? 0.46 : 0.34, stab: w.stun || (!w.blunt && (w.len || 0.4) <= 0.35), zap: !!w.stun };
       pl.cooldown = Math.max(pl.cooldown, (w.cd || 0.35) * 0.6);
@@ -1189,7 +1449,7 @@ class Game {
     // fire
     if (this.mouseDown && pl.hasGun && w.spinup && pl.state === 'active') pl.spinHeld = 0.12;
     if (pl.spin > 0.05 && Math.random() < pl.spin * 0.5) this.audio.play('spin', 0.3 * pl.spin);
-    if (this.mouseDown && (document.pointerLockElement || this.edgeAim) && pl.canFire() && !pl.boltNeeded && pl.state === 'active' && !w.melee && (w.auto || !this.firedThisPress)) {
+    if (this.mouseDown && (document.pointerLockElement || this.edgeAim) && pl.canFire() && !pl.boltNeeded && !this.fpBash && pl.state === 'active' && !w.melee && (w.auto || !this.firedThisPress)) {
       this.fireWeapon(pl);
       this.firedThisPress = true;
     }
@@ -1248,11 +1508,9 @@ class Game {
     if (!this.running || this.paused) { this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
     // slow motion
     const pl = this.player;
-    const wantSlow = (this.keys.shift && this.slowmo > 0.1 && pl.alive) || (this.over && this.overTime < 2.5);
+    const wantSlow = this.over && this.overTime < 2.5;
     const target = wantSlow ? 0.28 : 1;
     this.timeScale += (target - this.timeScale) * Math.min(1, real * 8);
-    if (this.keys.shift && pl.alive && this.slowmo > 0) this.slowmo = Math.max(0, this.slowmo - real);
-    else this.slowmo = Math.min(5, this.slowmo + real * 0.35);
     this.audio.setRate(0.6 + 0.4 * this.timeScale);
     this.music.setRate(0.6 + 0.4 * this.timeScale);
     // music swells on an envelope with the fighting: full in combat, settling back after it
@@ -1293,6 +1551,7 @@ class Game {
     this.updateLoose(dt);
     this.updateMedkits(dt);
     for (const pr of this.props) pr.update(dt);
+    this.updatePickups(dt);
 
     // waves
     if (this.spawnQueue.length) {
@@ -1382,6 +1641,9 @@ class Game {
     else if (both && w.twoHanded) LH.copy(pl.fpHand).addScaledVector(a, 0.28 * sc).addScaledVector(up, -0.025 * sc);
     else if (both) LH.copy(pl.fpHand).addScaledVector(a, 0.03 * sc).addScaledVector(up, -0.035 * sc).addScaledVector(right, -0.03 * sc);
     else LH.copy(p[P.LSH].p).addScaledVector(fwd, 0.12 * sc).addScaledVector(right, 0.03 * sc).add(_fd.set(0, -(pl._armLen[2] + pl._armLen[3]) * 0.85, 0));
+    // mantling: the off hand plants on the edge, left of where you're going over
+    const M = pl.mantle, me = this.mantleA?.e || 0;
+    if (M && me > 0.02 && freeL) LH.lerp(_fd.set(M.ex + M.dx * 0.5 + M.dz * 0.14, M.top + 0.04, M.ez + M.dz * 0.5 - M.dx * 0.14), me);
     this.reloadHand(pl, LH, a, up, right, fwd, sc, freeL);
     ik(P.LSH, P.LEL, P.LHA, pl._armLen[2], pl._armLen[3], -1);
   }
@@ -1557,7 +1819,8 @@ class Game {
     if (!Number.isFinite(this.camPunch.x + this.camPunch.y + this.camPunchV.x + this.camPunchV.y)) { this.camPunch.set(0, 0, 0); this.camPunchV.set(0, 0, 0); }
     // (the bodycam's lens magnifies the middle: it sees wider to make up for it)
     const baseFov = Math.min(120, (this.view.fov || FP_FOV) + (this.bodycamOn() ? 20 : 0));
-    const fov = THREE.MathUtils.lerp(baseFov, baseFov * FP_FOV_ADS / FP_FOV, this.ads);
+    const opt = pl.weapon?.optic;
+    const fov = baseFov * (1 - (opt ? (opt.type === 'scope' ? 0.38 : 0.14) : 0.1) * this.ads) + 5 * (this.sprintAmt || 0);
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     const d = $('dot');
     if (pl.alive) {
@@ -1584,9 +1847,16 @@ class Game {
       {
         // a camera on the chest sways and rolls with every step
         const bt = this.fpBobT || 0, mv = Math.min(1, pl.rootVel.length() / 4) * (pl.airborne ? 0.3 : 1);
-        cam.rotation.z = Math.sin(bt) * 0.014 * mv;
-        cam.rotation.x += Math.abs(Math.cos(bt)) * 0.01 * mv;
-        cam.rotation.y += Math.sin(bt * 0.5) * 0.004 * mv;
+        // sprinting: it's thrown about (hard bounce on every footfall, rolling, juddering)
+        const sp = (this.sprintAmt || 0) * mv * (this.view.shake ? 1 : 0.45);
+        const jt = st * 0.55, jx = Math.sin(jt * 1.7) * 0.5 + Math.sin(jt * 3.9 + 1.1) * 0.3 + Math.sin(jt * 7.3 + 2.2) * 0.2, jy = Math.sin(jt * 1.3 + 0.6) * 0.5 + Math.sin(jt * 4.4 + 2.5) * 0.3 + Math.sin(jt * 8.1) * 0.2;
+        cam.rotation.z = Math.sin(bt) * (0.014 + 0.07 * sp) * mv + jx * 0.02 * sp;
+        cam.rotation.x += Math.abs(Math.cos(bt)) * (0.01 + 0.06 * sp) * mv - Math.pow(Math.abs(Math.sin(bt)), 8) * 0.035 * sp + jy * 0.025 * sp;
+        cam.rotation.y += Math.sin(bt * 0.5) * (0.004 + 0.045 * sp) * mv + jx * 0.02 * sp;
+        cam.position.y += -Math.abs(Math.sin(bt)) * 0.05 * sp + 0.025 * sp;
+        cam.rotation.z -= (this.leanShown || 0) * 0.2;
+        // mantling: the view dips toward the edge and tilts with the effort
+        { const me = this.mantleA?.e || 0; if (me > 0.001) { cam.rotation.x -= 0.6 * me; cam.rotation.z += 0.06 * me; } }
       }
       this.shake = Math.max(0, this.shake - real * 2.5);
       // crosshair: where the rounds go (the gun's aim, not the camera's), its brackets opening with
@@ -1611,7 +1881,7 @@ class Game {
           if (this.view.xdyn && !w.melee) {
             // it shows the spread while you're shooting (the weapon's own, and the bloom of sustained
             // fire); at rest, or just moving, it stays closed
-            const ang = ((w.spread || 0) * (1 - 0.55 * (pl.focus || 0)) * (this.fpFiring || 0) + (this.fpHeat || 0)) * (1 - 0.6 * this.ads);
+            const ang = ((w.spread || 0) * (1 - 0.55 * (pl.focus || 0)) * (this.fpFiring || 0) + (this.fpHeat || 0)) * (1 - (this.adsK?.spread ?? 0.3) * this.ads);
             gap = Math.tan(ang) / Math.tan(cam.fov * Math.PI / 360) * window.innerHeight / 2;
           }
           // eased, so the brackets breathe with the spread instead of twitching frame to frame
@@ -1652,11 +1922,11 @@ class Game {
     let P = this.postFx;
     if (!P) {
       const mat = new THREE.ShaderMaterial({
-        uniforms: { tDiffuse: { value: null }, res: { value: new THREE.Vector2(1, 1) }, src: { value: new THREE.Vector2(1, 1) }, time: { value: 0 }, boxes: { value: Array.from({ length: CENSOR_MAX }, () => new THREE.Vector4()) }, nBox: { value: 0 } },
+        uniforms: { tDiffuse: { value: null }, res: { value: new THREE.Vector2(1, 1) }, src: { value: new THREE.Vector2(1, 1) }, time: { value: 0 }, mb: { value: new THREE.Vector3() }, boxes: { value: Array.from({ length: CENSOR_MAX }, () => new THREE.Vector4()) }, nBox: { value: 0 } },
         depthTest: false, depthWrite: false,
         vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
         fragmentShader: `
-          uniform sampler2D tDiffuse; uniform vec2 res; uniform vec2 src; uniform float time; uniform vec4 boxes[${CENSOR_MAX}]; uniform int nBox; varying vec2 vUv;
+          uniform sampler2D tDiffuse; uniform vec2 res; uniform vec2 src; uniform float time; uniform vec4 boxes[${CENSOR_MAX}]; uniform int nBox; uniform vec3 mb; varying vec2 vUv;
           float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
           float luma(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
           vec2 lens(vec2 uv){
@@ -1667,7 +1937,17 @@ class Game {
             p *= (1.0 + 0.3 * r2 + 0.1 * r2 * r2) / 1.4;
             p.x /= asp; return p * 0.5 + 0.5;
           }
-          vec3 tap(vec2 uv){ return texture2D(tDiffuse, uv).rgb; }
+          // motion blur: the camera's turn over the exposure, smeared along (mb.xy: the shift in
+          // picture units, mb.z: the roll); a jittered start keeps the steps from banding
+          vec3 tap(vec2 uv){
+            if (abs(mb.x) + abs(mb.y) + abs(mb.z) < 0.0006) return texture2D(tDiffuse, uv).rgb;
+            vec2 c = uv - 0.5;
+            vec2 v = mb.xy + mb.z * vec2(-c.y * res.y / res.x, c.x * res.x / res.y);
+            float j = hash(gl_FragCoord.xy + fract(time)) - 0.5;
+            vec3 a = vec3(0.0);
+            for (int i = 0; i < 7; i++) a += texture2D(tDiffuse, clamp(uv + v * ((float(i) + 0.5 + j) / 7.0 - 0.5), 0.001, 0.999)).rgb;
+            return a / 7.0;
+          }
           void main(){
             vec2 uv = vUv;
             // tape: each pair of lines wobbles sideways a hair
@@ -1820,13 +2100,14 @@ class Game {
     }
     r.setViewport(0, 0, bw / pr, bh / pr);
     this.gateLights();
+    this.renderScope();
     if (post) r.setRenderTarget(post.rt);
     r.render(this.scene, this.camera);
     if (this._vmOn) {
       const vc = this.vmCam || (this.vmCam = new THREE.PerspectiveCamera(60, 1, 0.01, 12)), cam = this.camera;
       vc.layers.set(1);
       vc.position.copy(cam.position); vc.quaternion.copy(cam.quaternion);
-      const f = THREE.MathUtils.lerp(this.view.vmfov || 68, cam.fov, this.ads);
+      const f = this.player?.weapon?.optic ? THREE.MathUtils.lerp(this.view.vmfov || 68, cam.fov, this.ads) : (this.view.vmfov || 68) * (1 - 0.08 * this.ads);
       if (vc.fov !== f || vc.aspect !== cam.aspect) { vc.fov = f; vc.aspect = cam.aspect; vc.updateProjectionMatrix(); }
       const au = r.shadowMap.autoUpdate, ac = r.autoClear;
       r.shadowMap.autoUpdate = false; r.autoClear = false;
@@ -1842,6 +2123,18 @@ class Game {
       const u = post.mat.uniforms;
       u.res.value.set(bw, bh); u.time.value = performance.now() / 1000 % 1000; u.src.value.set(post.rt.width, post.rt.height);
       u.nBox.value = this.view.censor ? this.censorBoxes(u.boxes.value) : 0;
+      // motion blur from how fast the camera's turning (an exposure of about a fiftieth of a second)
+      {
+        const cam = this.camera, M = this.mbState || (this.mbState = { x: cam.rotation.x, y: cam.rotation.y, z: cam.rotation.z, t: performance.now() });
+        const now = performance.now(), fdt = Math.max(0.004, (now - M.t) / 1000);
+        const dx = cam.rotation.x - M.x, dy = Math.atan2(Math.sin(cam.rotation.y - M.y), Math.cos(cam.rotation.y - M.y)), dz = cam.rotation.z - M.z;
+        M.x = cam.rotation.x; M.y = cam.rotation.y; M.z = cam.rotation.z; M.t = now;
+        const on = this.view.mblur && this.running && !this.paused && fdt < 0.1 && Math.abs(dx) + Math.abs(dy) < 0.5;
+        const ex = 0.02 / fdt, vs = 0.5 / Math.tan(cam.fov * Math.PI / 360);
+        let mx = on ? -dy * ex * vs / cam.aspect : 0, my = on ? dx * ex * vs : 0;
+        const len = Math.hypot(mx, my); if (len > 0.06) { mx *= 0.06 / len; my *= 0.06 / len; }
+        u.mb.value.set(mx, my, on ? clampN(dz * ex, -0.06, 0.06) : 0);
+      }
       r.render(post.scene, post.cam);
     }
     if (q) q.end();
@@ -1970,13 +2263,16 @@ class Game {
     $('hpval').textContent = `${Math.max(0, Math.ceil(frac * 100))}%`;
     $('hr').textContent = pl.alive ? Math.round(pl.hr) : '--';
     $('lowhp').textContent = pl.alive && frac < 0.25 ? 'FIND A MEDKIT' : '';
-    $('slowbar').style.width = `${this.slowmo / 5 * 100}%`;
     $('wave').textContent = `WAVE ${this.wave}`;
     $('kills').textContent = `${this.stats.kills} KILLS`;
     $('threats').textContent = `${this.threats()} HOSTILE`;
     const np = pl.alive && pl.state === 'active' ? this.nearestPickup() : null;
     $('prompt').style.display = np ? 'block' : 'none';
-    if (np) $('prompt').textContent = np.weapon.magSize && this.inventory.includes(np.weapon.key) ? `E · TAKE AMMO · ${np.weapon.name}` : `E · PICK UP ${np.weapon.name}`;
+    if (np) {
+      const txt = np.weapon.magSize && this.inventory.includes(np.weapon.key) ? `G · TAKE AMMO · ${np.weapon.name}` : `G · PICK UP ${np.weapon.name}`;
+      const ic = this.weaponIcon(np.weapon), el = $('prompt'), h = `${ic ? `<img src="${ic}" alt="">` : ''}<div>${txt}</div>`;
+      if (el._h !== h) { el._h = h; el.innerHTML = h; }
+    }
     // ammo
     {
       const w = pl.weapon, el = $('ammo');

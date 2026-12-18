@@ -31,7 +31,7 @@ const arModel = (o = {}) => {
   ];
   if (o.handle) parts.push(['b', 0.014, 0.012, 0.11, 0, 0.0885, 0.04, c], ['b', 0.008, 0.03, 0.012, 0, 0.08, e + 0.06, 'K']);
   else parts.push(['b', 0.022, 0.012, 0.22 + hg, 0, 0.088, (0.22 + hg) / 2 - 0.06, 'K']);   // top rail
-  if (o.dot) parts.push(['b', 0.03, 0.034, 0.06, 0, 0.112, 0.02, 'K'], ['s', 0.004, 0, 0.118, 0.052, 'R', true]);
+  if (o.dot) parts.push(['b', 0.03, 0.008, 0.06, 0, 0.098, 0.02, 'K'], ['b', 0.004, 0.03, 0.05, 0.014, 0.115, 0.02, 'K'], ['b', 0.004, 0.03, 0.05, -0.014, 0.115, 0.02, 'K'], ['b', 0.032, 0.005, 0.05, 0, 0.1325, 0.02, 'K']);
   if (o.stock === 'fixed') parts.push(['b', 0.036, 0.075, 0.3, 0, 0.035, -0.25, o.stockCol || c]);
   else parts.push(['c', 0.012, 0.16, 0, 0.055, -0.1, 'K'], ['b', 0.034, 0.065, 0.15, 0, 0.04, -0.24, o.stockCol || c]);   // buffer tube + collapsible stock
   return parts;
@@ -50,6 +50,7 @@ const akModel = (o = {}) => {
   ];
   if (o.brake) parts.push(['c', 0.014, 0.05, 0, 0.044, e, 'K']);
   if (o.rail) parts.push(['b', 0.02, 0.012, 0.36, 0, 0.088, 0.12, 'K']);
+  if (o.dot) parts.push(['b', 0.03, 0.008, 0.06, 0, 0.098, 0.02, 'K'], ['b', 0.004, 0.03, 0.05, 0.014, 0.115, 0.02, 'K'], ['b', 0.004, 0.03, 0.05, -0.014, 0.115, 0.02, 'K'], ['b', 0.032, 0.005, 0.05, 0, 0.1325, 0.02, 'K']);
   if (o.bipod) parts.push(['b', 0.008, 0.15, 0.008, 0.02, -0.03, e - 0.08, 'K', -0.6], ['b', 0.008, 0.15, 0.008, -0.02, -0.03, e - 0.08, 'K', -0.6]);
   if (o.stock === 'fold') parts.push(['b', 0.012, 0.012, 0.26, 0, 0.055, -0.19, 'K'], ['b', 0.012, 0.012, 0.26, 0, 0.0, -0.19, 'K'], ['b', 0.014, 0.075, 0.016, 0, 0.027, -0.32, 'K']);
   else if (o.stock === 'tube') parts.push(['c', 0.013, 0.2, 0, 0.05, -0.1, 'K'], ['b', 0.034, 0.065, 0.14, 0, 0.04, -0.24, 'K']);
@@ -69,7 +70,7 @@ const longRifle = (o = {}) => {
     ['b', 0.008, 0.026, 0.01, 0, 0.08, fe - 0.04 + bl - 0.02, 'K'],              // front sight
   ];
   if (o.mag) parts.push(['b', 0.026, o.mag, 0.05, 0, 0.01 - o.mag / 2, 0.1, o.magCol || 'K', 0.15]);
-  if (o.scope) parts.push(['c', 0.019, 0.2, 0, 0.125, 0.06, 'K'], ['c', 0.024, 0.04, 0, 0.125, 0.17, 'K'], ['b', 0.012, 0.04, 0.03, 0, 0.095, 0.03, 'K'], ['b', 0.012, 0.04, 0.03, 0, 0.095, 0.11, 'K']);
+  if (o.scope) parts.push(['c', 0.021, 0.2, 0, 0.125, 0.06, 'K'], ['c', 0.024, 0.04, 0, 0.125, 0.17, 'K'], ['b', 0.012, 0.04, 0.03, 0, 0.095, 0.03, 'K'], ['b', 0.012, 0.04, 0.03, 0, 0.095, 0.11, 'K']);
   if (o.bayonet) parts.push(['b', 0.008, 0.016, 0.2, 0, 0.03, fe + 0.02, 'S']);
   if (o.brake) parts.push(['c', 0.013, 0.05, 0, 0.058, fe - 0.04 + bl, 'K']);
   return parts;
@@ -205,13 +206,13 @@ export const WEAPONS = {
   ar15: { name: 'AR-15', cat: 'ars', dmg: 34, cd: 0.13, spread: 0.01, impulse: 5.5, pen: 1, sever: 0.2, range: 85, sound: 'rifle', shake: 0.11, twoHanded: true, len: 0.68, bash: 22,
     model: arModel({ hg: 0.22, barrel: 0.24, dot: true }) },
   m4: { name: 'M4A1', cat: 'ars', dmg: 30, cd: 0.075, auto: true, spread: 0.02, impulse: 5, pen: 1, sever: 0.2, range: 80, sound: 'rifle', shake: 0.11, twoHanded: true, len: 0.56, burst: 5, bash: 22,
-    model: arModel({ hg: 0.18, barrel: 0.18 }) },
+    model: arModel({ hg: 0.18, barrel: 0.18, dot: true }) },
   hk416: { name: 'HK416', cat: 'ars', dmg: 31, cd: 0.08, auto: true, spread: 0.016, impulse: 5.2, pen: 1, sever: 0.2, range: 85, sound: 'rifle', shake: 0.1, twoHanded: true, len: 0.58, burst: 5, bash: 22,
     model: arModel({ hg: 0.24, barrel: 0.14, hgW: 0.054, dot: true }) },
   mk18: { name: 'MK18', cat: 'ars', dmg: 28, cd: 0.07, auto: true, spread: 0.026, impulse: 4.6, pen: 1, sever: 0.18, range: 65, sound: 'rifle', shake: 0.1, twoHanded: true, len: 0.44, burst: 6, bash: 20,
     model: arModel({ hg: 0.17, barrel: 0.07, hgW: 0.054, dot: true }) },
   scarl: { name: 'SCAR-L', cat: 'ars', dmg: 32, cd: 0.085, auto: true, spread: 0.017, impulse: 5.3, pen: 1, sever: 0.2, range: 85, sound: 'rifle', shake: 0.11, twoHanded: true, len: 0.58, burst: 5, bash: 22,
-    model: arModel({ col: 'A', hg: 0.22, barrel: 0.16, hgW: 0.056, magCol: 'K' }) },
+    model: arModel({ col: 'A', hg: 0.22, barrel: 0.16, hgW: 0.056, magCol: 'K', dot: true }) },
 
   // ---------------------------------------------------------------- the Kalashnikov family
   akm: { name: 'AKM', cat: 'aks', dmg: 36, cd: 0.105, auto: true, spread: 0.026, impulse: 6.2, pen: 1, sever: 0.25, range: 75, sound: 'rifle', shake: 0.15, twoHanded: true, len: 0.64, burst: 4, bash: 24,
@@ -221,7 +222,7 @@ export const WEAPONS = {
   aks74u: { name: 'AKS-74U', cat: 'aks', dmg: 27, cd: 0.08, auto: true, spread: 0.034, impulse: 4.4, sever: 0.18, range: 50, sound: 'rifle', shake: 0.12, twoHanded: true, len: 0.42, burst: 5, bash: 20,
     model: akModel({ wood: 'H', short: true, barrel: 0.07, brake: true, mag: 'N', stock: 'fold' }) },
   ak12: { name: 'AK-12', cat: 'aks', dmg: 31, cd: 0.09, auto: true, spread: 0.018, impulse: 5.2, pen: 1, sever: 0.2, range: 85, sound: 'rifle', shake: 0.11, twoHanded: true, len: 0.67, burst: 5, bash: 24,
-    model: akModel({ rec: 'K', wood: 'K', gas: 'K', grip: 'K', mag: 'K', brake: true, rail: true, barrel: 0.32, stock: 'tube' }) },
+    model: akModel({ rec: 'K', wood: 'K', gas: 'K', grip: 'K', mag: 'K', brake: true, rail: true, dot: true, barrel: 0.32, stock: 'tube' }) },
   ak103: { name: 'AK-103', cat: 'aks', dmg: 37, cd: 0.1, auto: true, spread: 0.024, impulse: 6.3, pen: 1, sever: 0.25, range: 80, sound: 'rifle', shake: 0.15, twoHanded: true, len: 0.67, burst: 4, bash: 24,
     model: akModel({ rec: 'K', wood: 'K', gas: 'K', grip: 'K', mag: 'K', brake: true, barrel: 0.32, stock: 'fold' }) },
   type56: { name: 'TYPE 56', cat: 'aks', dmg: 35, cd: 0.115, auto: true, spread: 0.03, impulse: 6, pen: 1, sever: 0.25, range: 72, sound: 'rifle', shake: 0.15, twoHanded: true, len: 0.62, burst: 4, bash: 24,
@@ -458,10 +459,109 @@ function buildParts(g, parts) {
     g.add(m);
   }
 }
+// ---------------------------------------------------------------- optics
+// Guns with a sight on them come right up to the eye when you aim, and you look through it.
+// A reflex sight's dot is drawn at infinity: it sits where the sight points whatever angle you look
+// through the glass from. A scope's eyepiece shows the scene magnified (rendered from the scope each
+// frame: see Game.renderScope), with its reticle, and goes dark at the edge and if your eye's off-axis.
+// y, z: the middle of the glass (z: the eyepiece, for a scope), in the gun's own units; r: its radius
+export const OPTICS = {
+  svd: { type: 'scope', mag: 4, y: 0.125, z: -0.041, r: 0.02, reticle: 1 },
+  aug: { type: 'scope', mag: 1.5, y: 0.13, z: -0.001, r: 0.018, reticle: 2 },
+  l85: { type: 'scope', mag: 4, y: 0.12, z: -0.011, r: 0.02, reticle: 3 },
+  m4: { type: 'dot', y: 0.117, z: 0.045, w: 0.024, h: 0.026 },
+  hk416: { type: 'dot', y: 0.117, z: 0.045, w: 0.024, h: 0.026 },
+  mk18: { type: 'dot', y: 0.117, z: 0.045, w: 0.024, h: 0.026 },
+  scarl: { type: 'dot', y: 0.117, z: 0.045, w: 0.024, h: 0.026 },
+  ak12: { type: 'dot', y: 0.117, z: 0.045, w: 0.024, h: 0.026 },
+};
+for (const k in OPTICS) if (WEAPONS[k]) WEAPONS[k].optic = OPTICS[k];
+// shared by every scope: the magnified picture, and how wide the eyepiece looks from the eye
+export const SCOPE = { tex: { value: null }, tanRho: { value: 0.3 } };
+const OPTIC_VS = `
+  varying vec3 vW; varying vec3 vAx; varying vec3 vRt; varying vec3 vUp; varying vec3 vC;
+  uniform vec3 center;
+  void main(){
+    vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz;
+    vRt = normalize((modelMatrix * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
+    vUp = normalize((modelMatrix * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
+    vAx = normalize((modelMatrix * vec4(0.0, 0.0, 1.0, 0.0)).xyz);
+    vC = (modelMatrix * vec4(center, 1.0)).xyz;
+    gl_Position = projectionMatrix * viewMatrix * w;
+  }`;
+function dotMat(o) {
+  return new THREE.ShaderMaterial({
+    uniforms: { center: { value: new THREE.Vector3(0, o.y, o.z) } },
+    vertexShader: OPTIC_VS,
+    fragmentShader: `
+      varying vec3 vW; varying vec3 vAx; varying vec3 vRt; varying vec3 vUp; varying vec3 vC;
+      void main(){
+        vec3 v = normalize(vW - cameraPosition);
+        float c = max(dot(v, vAx), 1e-3);
+        vec2 a = vec2(dot(v, vRt), dot(v, vUp)) / c;        // the angle off the sight's line (as tangents)
+        float r = length(a);
+        float core = smoothstep(0.0075, 0.005, r), glow = exp(-r * r / (0.016 * 0.016)) * 0.5;
+        // the glass: a faint blue-green coat, brighter toward the rim
+        vec3 col = vec3(1.0, 0.12, 0.08) * (core * 1.7 + glow);
+        float a0 = 0.025 + 0.06 * smoothstep(0.007, 0.014, length(vW - vC));
+        gl_FragColor = vec4(mix(vec3(0.2, 0.55, 0.5), col, clamp(core + glow, 0.0, 1.0)), clamp(a0 + core + glow, 0.0, 1.0));
+      }`,
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+  });
+}
+function scopeMat(o) {
+  return new THREE.ShaderMaterial({
+    uniforms: { center: { value: new THREE.Vector3(0, o.y, o.z) }, tex: SCOPE.tex, tanRho: SCOPE.tanRho, live: { value: 0 }, reticle: { value: o.reticle || 1 } },
+    vertexShader: OPTIC_VS,
+    fragmentShader: `
+      uniform sampler2D tex; uniform float tanRho; uniform float live; uniform float reticle;
+      varying vec3 vW; varying vec3 vAx; varying vec3 vRt; varying vec3 vUp; varying vec3 vC;
+      float line(float d, float w){ return smoothstep(w, w * 0.4, abs(d)); }
+      void main(){
+        vec3 v = normalize(vW - cameraPosition);
+        float c = max(dot(v, vAx), 1e-3);
+        vec2 a = vec2(dot(v, vRt), dot(v, vUp)) / c / tanRho;   // -1..1 across the eyepiece
+        // the eye box: off the scope's axis, the picture shrinks to one side and goes black
+        vec3 off = cameraPosition - vC; off -= vAx * dot(off, vAx);
+        vec2 eo = vec2(dot(off, vRt), dot(off, vUp)) / 0.011;
+        float r = length(a + eo * 0.45);
+        float ring = smoothstep(0.98, 0.8 - 0.25 * min(1.0, length(eo)), r);
+        vec3 img = texture2D(tex, a * 0.5 + 0.5).rgb;
+        // chromatic fringe and a little darkening toward the rim
+        img *= 1.0 - 0.35 * r * r;
+        // the reticle
+        float ret = 0.0, red = 0.0;
+        if (reticle < 1.5) {        // PSO: a chevron and a fine stadia under it
+          vec2 p = a; float ch = line(abs(p.x) - (-p.y) * 0.7, 0.012) * step(-0.12, p.y) * step(p.y, 0.0);
+          ret = max(ch, line(p.x, 0.006) * step(0.03, -p.y) * step(-p.y, 0.5));
+          ret = max(ret, line(p.y, 0.006) * step(0.12, abs(p.x)) * step(abs(p.x), 0.55));
+          red = ch;
+        } else if (reticle < 2.5) { // AUG: a ring with a dot
+          float rr = length(a); ret = line(rr - 0.18, 0.012); red = smoothstep(0.03, 0.018, rr);
+        } else {                    // SUSAT: a post from below, its tip lit
+          ret = line(a.x * (1.0 + 4.0 * max(0.0, -a.y)), 0.02 + 0.03 * max(0.0, -a.y)) * step(a.y, 0.0);
+          red = smoothstep(0.04, 0.02, length(a - vec2(0.0, -0.01)));
+        }
+        vec3 col = mix(img, vec3(0.0), ret * 0.95);
+        col = mix(col, vec3(1.4, 0.1, 0.05), red);
+        // not this player's gun: just dark glass with a sheen
+        vec3 glass = vec3(0.03, 0.05, 0.06) + 0.12 * pow(1.0 - c, 2.0);
+        gl_FragColor = vec4(mix(glass, col * ring, live), 1.0);
+      }`,
+  });
+}
+
 export function makeWeaponMesh(w) {
   const g = new THREE.Group();
   if (w.invisible || !w.model) return g;
   buildParts(g, w.model);
+  if (w.optic) {
+    const o = w.optic, geo = o.type === 'scope' ? new THREE.CircleGeometry(o.r, 32) : new THREE.PlaneGeometry(o.w, o.h);
+    geo.rotateY(Math.PI); geo.translate(0, o.y, o.z);   // (facing back, toward the eye; the mesh keeps the gun's frame)
+    const lens = new THREE.Mesh(geo, o.type === 'scope' ? scopeMat(o) : dotMat(o));
+    lens.renderOrder = 5; lens.castShadow = false;
+    g.add(lens); g.userData.lens = lens;
+  }
   g.userData.spin = g.getObjectByName('spin') || null;
   g.userData.warhead = g.getObjectByName('warhead') || null;
   return g;

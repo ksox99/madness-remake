@@ -31,8 +31,6 @@
   #weapons div{font-size:14px;letter-spacing:2px;color:#777;padding:2px 0}
   #weapons div.sel{color:#e6e1d5}
   #weapons b{color:#d4a017;margin-right:6px}
-  #slow{height:6px;background:#1c1c1e;margin-top:8px}
-  #slowbar{height:100%;background:#7ac7ff;width:100%}
   #state{top:46%;left:50%;transform:translateX(-50%);font-size:14px;letter-spacing:4px;color:#ffcf4a}
   #msgs{top:64%;left:50%;transform:translateX(-50%);text-align:center;font-size:16px;letter-spacing:5px;color:#ff6655;font-weight:bold}
   #announce{top:22%;left:50%;transform:translateX(-50%);font-size:48px;letter-spacing:14px;font-weight:bold;opacity:0;color:#e6e1d5}
@@ -78,6 +76,7 @@
   #nowplaying.show{animation:np 4.5s ease-out}
   @keyframes np{0%{opacity:0}10%{opacity:.9}75%{opacity:.9}100%{opacity:0}}
   #prompt{left:50%;top:62%;transform:translateX(-50%);font-size:12px;letter-spacing:3px;color:#d4a017;display:none;text-shadow:0 1px 4px #000}
+  #prompt{text-align:center} #prompt img{display:block;margin:0 auto 4px;width:128px;height:48px;object-fit:contain;opacity:.9;filter:drop-shadow(0 1px 3px #000)}
   #fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none}
 </style>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
@@ -94,7 +93,7 @@
   <div id="row"><div><div class="lbl">HEART RATE</div><div id="hr">72</div></div><canvas id="ecg" width="170" height="40"></canvas></div>
   <div id="lowhp"></div>
 </div>
-<div class="hud" id="br"><div id="ammo"></div><div id="weapons"></div><div class="lbl" style="margin-top:8px">SLOW-MO</div><div id="slow"><div id="slowbar"></div></div></div>
+<div class="hud" id="br"><div id="ammo"></div><div id="weapons"></div></div>
 <div class="hud" id="state"></div>
 <div class="hud" id="msgs"></div>
 <div class="hud" id="announce"></div>
@@ -110,7 +109,7 @@
   <input id="musicfiles" type="file" webkitdirectory multiple style="display:none">
   <div class="lbl" style="margin-top:12px">DISPLAY</div>
   <div class="row"><button id="viewreticle">RETICLE</button><button id="viewshake">SHAKE</button><button id="viewshadows">SHADOWS</button></div>
-  <div class="row"><button id="viewfull">FULLSCREEN</button></div>
+  <div class="row"><button id="viewfull">FULLSCREEN</button><button id="viewmblur">MOTION BLUR</button></div>
   <div class="row"><span class="lbl" style="margin:0">RENDER SCALE</span><input id="rscale" type="range" min="40" max="100" step="5"><span id="rscaleval" class="lbl" style="margin:0"></span></div>
   <div class="row"><span class="lbl" style="margin:0">DOT SIZE</span><input id="dotsize" type="range" min="2" max="24" step="1"><span id="dotsizeval" class="lbl" style="margin:0"></span></div>
   <div class="lbl" style="margin-top:12px">CROSSHAIR · FIRST PERSON</div>
@@ -138,9 +137,11 @@
     <b>MIDDLE CLICK</b><span>let go with your off hand, or take hold again (guns are held in both hands)</span>
     <b>1–9 / SCROLL</b><span>switch weapons</span>
     <b>R</b><span>reload (an empty gun reloads by itself; a gun you put away is topped up)</span>
-    <b>E</b><span>pick up a weapon, or its ammo</span>
+    <b>G</b><span>pick up a weapon, or its ammo</span>
     <b>MEDKITS</b><span>walk over one to heal</span>
-    <b>HOLD SHIFT</b><span>slow motion</span>
+    <b>HOLD SHIFT</b><span>sprint (no sights, and the camera's thrown about)</span>
+    <b>Q / E</b><span>lean left / right</span>
+    <b>F</b><span>hit them with your gun (the stock, or a handgun's butt)</span>
     <b>K / J</b><span>crosshair · screen shake (on/off; crosshair, FOV and the body censor in the pause menu)</span>
     <b>M</b><span>next music track (pick a music folder here or in the pause menu)</span>
     <b>P / ESC</b><span>pause</span>

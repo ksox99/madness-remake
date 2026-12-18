@@ -167,7 +167,36 @@ export class Audio {
     this.burst(t, len, bright, 0.6, 1.1 * body * k, 'lowpass', this.grit, bright * 0.25);
     this.burst(t + 0.005, len * 2.2, 900, 0.5, tail * k, 'lowpass', this.master, 200);
   }
-  play(name, v = 1, pos) {
+  // wind past the mic while sprinting: low, gusting rumble and hiss, up with the speed (0..1)
+  setWind(lvl) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime;
+    if (!this.wind) {
+      if (lvl < 0.01) return;
+      const src = c.createBufferSource(); src.buffer = this.noise; src.loop = true;
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; lp.Q.value = 0.7;
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1400; bp.Q.value = 0.8;
+      const lo = c.createGain(), hi = c.createGain(), g = c.createGain(); g.gain.value = 0; hi.gain.value = 0.25;
+      src.connect(lp); lp.connect(lo); src.connect(bp); bp.connect(hi); lo.connect(g); hi.connect(g); g.connect(this.out);
+      // gusts: slow wobbles on the level and the tone
+      const l1 = c.createOscillator(), l1g = c.createGain(); l1.frequency.value = 0.37; l1g.gain.value = 260; l1.connect(l1g); l1g.connect(lp.frequency);
+      const l2 = c.createOscillator(), l2g = c.createGain(); l2.frequency.value = 1.3; l2g.gain.value = 0.35; l2.connect(l2g); l2g.connect(lo.gain);
+      src.start(); l1.start(); l2.start();
+      this.wind = { g };
+    }
+    const target = Math.min(1, lvl) * 0.55;
+    if (Math.abs(target - (this.wind.lv ?? -1)) > 0.01) { this.wind.lv = target; this.wind.g.gain.setTargetAtTime(target, t, target > this.wind.g.gain.value ? 0.25 : 0.12); }
+  }
+  // a running footfall: a deep thud with a scuff of whatever's underfoot
+  footstep(t, k, theme) {
+    const soft = theme === 'forest' || theme === 'jungle' || theme === 'desert';
+    const p = 0.9 + Math.random() * 0.2;
+    this.tone(t, 0.14, 85 * p, 40, 1.5 * k);                          // the low end
+    this.tone(t, 0.09, 210 * p, 95, 0.9 * k, 'triangle');            // (what a body mic keeps of it)
+    this.burst(t, 0.07, soft ? 500 : 900, 1, (soft ? 0.5 : 0.7) * k, 'lowpass', this.master, 180);
+    this.crunch(t + 0.004, 0.05, soft ? 1400 : 2600, (soft ? 0.25 : 0.18) * k, soft ? 6 : 4);
+  }
+  play(name, v = 1, pos, extra) {
     if (!this.ctx) return;
     const t = this.ctx.currentTime, k = v * this.vol(pos);
     if (k < 0.02) return;
@@ -197,6 +226,7 @@ export class Audio {
       // arterial spurt
       case 'squirt': this.spray(t, 0.16 + Math.random() * 0.1, 0.22 * k); break;
       case 'ric': this.tone(t, 0.12, 2400 + Math.random() * 1500, 900, 0.07 * k, 'triangle'); this.burst(t, 0.05, 4000, 1, 0.2 * k, 'highpass'); break;
+      case 'footrun': this.footstep(t, k * 0.8, extra); break;
       case 'heart': this.tone(t, 0.12, 55, 40, 0.9 * k); this.tone(t + 0.16, 0.1, 50, 38, 0.6 * k); break;
       case 'switch': this.tone(t, 0.05, 900, 600, 0.15 * k, 'square'); break;
       case 'silenced': this.crack(t, 0.25 * k, 2500); this.burst(t, 0.07, 1400, 1.5, 0.4 * k, 'bandpass'); this.thump(t, 0.05, 220, 100, 0.25 * k); break;

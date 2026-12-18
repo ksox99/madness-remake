@@ -765,10 +765,9 @@ export class Character {
       if (!this.airborne) {
         this.physActive = true;
         // pushing into a waist-high block: vault it
-        const dir = Math.sign(this.moveIntent.x);
-        if (dir && this.landT <= 0) {
-          const ledge = this.game.env.ledgeAt(this.root.x, this.root.z, dir, this.rootY + 0.35, this.rootY + 1.25, 0.75);
-          if (ledge) { this.physActive = false; this.wasPhys = false; this.startMantle(ledge, dir); }
+        if (this.landT <= 0) {
+          const ledge = this.findLedge(this.rootY + 0.35, this.rootY + 1.25, 0.75);
+          if (ledge) { this.physActive = false; this.wasPhys = false; this.startMantle(ledge); }
         }
         return;
       }
@@ -810,10 +809,9 @@ export class Character {
       // riding an escalator
       if (!this.airborne) { const cv = env.conveyorAt(this.root.x, this.root.z, this.rootY); if (cv) this.root.x += cv * dt; }
       // pushing into a waist-high block: vault it
-      const dir = Math.sign(this.moveIntent.x);
-      if (!this.airborne && dir && this.state === 'active' && this.landT <= 0) {
-        const ledge = env.ledgeAt(this.root.x, this.root.z, dir, this.rootY + 0.35, this.rootY + 1.25, 0.75);
-        if (ledge) this.startMantle(ledge, dir);
+      if (!this.airborne && this.state === 'active' && this.landT <= 0) {
+        const ledge = this.findLedge(this.rootY + 0.35, this.rootY + 1.25, 0.75);
+        if (ledge) this.startMantle(ledge);
       }
     }
     if (this.jetOn && (!this.jetpack || this.legOut[0] || this.legOut[1] || !this.alive)) this.jetOn = false;
@@ -852,10 +850,9 @@ export class Character {
       }
       this.peakY = Math.max(this.peakY ?? this.rootY, this.rootY);
       // catch a ledge on the way: mantle up onto it
-      const dir = Math.sign(this.moveIntent.x) || this.wallSide;
-      if (dir && this.vy < 3) {
-        const ledge = env.ledgeAt(this.root.x, this.root.z, dir, this.rootY + 0.45, this.rootY + 1.65, 0.5);
-        if (ledge) { this.startMantle(ledge, dir); return; }
+      if (this.vy < 3) {
+        const ledge = this.findLedge(this.rootY + 0.45, this.rootY + 1.65, 0.5, this.wallSide);
+        if (ledge) { this.startMantle(ledge); return; }
       }
       // grab F just after leaving a ledge: throw the rope over it and swing in under the edge
       if (this.leftAt && (this.leftAt.t -= dt) <= 0) this.leftAt = null;
@@ -928,23 +925,45 @@ export class Character {
       for (const pt of this.particles) if (!pt.detached) pt.addVel(this.rootVel.x * 0.2, 3.4, this.rootVel.z * 0.2);
       return true;
     }
-    if (this.wallSide) {
-      this.vy = 5.2; this.rootVel.x = -this.wallSide * 4.8; this.airLock = 0.28; this.airJumps = 1; this.peakY = this.rootY;
-      this.wantHeading = -this.wallSide * Math.PI / 2;
-      push(4.2); this.game.audio.play('thud', 0.3, this.root);
-      return true;
-    }
-    if (this.airJumps > 0) {
-      this.airJumps--; this.vy = 5.0; this.peakY = this.rootY;
-      push(4.2); this.game.audio.play('swing', 0.4, this.root);
-      return true;
-    }
-    return false;
+    return false;   // (one jump, from the ground: no second jump in the air, none off walls)
   }
 
   // ---------------- mantling: hands on the edge, haul up and over ----------------
-  startMantle(ledge, dir) {
-    this.mantle = { t: 0, T: 0.55 + Math.max(0, ledge.top - this.rootY - 0.8) * 0.25, x0: this.root.x, y0: this.rootY, edge: ledge.x, top: ledge.top, dir };
+  // a ledge ahead, the way you're moving: {ex, ez: the edge point, top, dx, dz: the way over it}. Side
+  // on, only along x; in the round, any direction, onto any box top in reach with room to stand on it
+  findLedge(yLo, yHi, reach, side = 0) {
+    const env = this.game.env;
+    if (!env.arena) {
+      const dir = Math.sign(this.moveIntent.x) || side;
+      if (!dir) return null;
+      const l = env.ledgeAt(this.root.x, this.root.z, dir, yLo, yHi, reach);
+      return l && { ex: l.x, ez: this.root.z, top: l.top, dx: dir, dz: 0 };
+    }
+    const mx = this.moveIntent.x, mz = this.moveIntent.z, ml = Math.hypot(mx, mz);
+    if (ml < 0.3) return null;
+    const dx = mx / ml, dz = mz / ml, x = this.root.x, z = this.root.z;
+    let best = null;
+    for (const b of env.boxes) {
+      if (b.max.y < yLo || b.max.y > yHi) continue;
+      // where the line ahead enters the box's footprint (slabs), and which face it crosses
+      let t0 = -Infinity, t1 = Infinity, nx = 0, nz = 0;
+      for (const [o, d, lo, hi, ax] of [[x, dx, b.min.x, b.max.x, 0], [z, dz, b.min.z, b.max.z, 1]]) {
+        if (Math.abs(d) < 1e-6) { if (o < lo || o > hi) { t0 = Infinity; break; } continue; }
+        let a = (lo - o) / d, c = (hi - o) / d; if (a > c) [a, c] = [c, a];
+        if (a > t0) { t0 = a; nx = ax === 0 ? -Math.sign(d) : 0; nz = ax === 1 ? -Math.sign(d) : 0; }
+        t1 = Math.min(t1, c);
+      }
+      if (!(t0 <= t1) || t0 < -0.15 || t0 > reach || t1 - t0 < 0.25) continue;
+      if (-(nx * dx + nz * dz) < 0.45) continue;   // (too glancing a line: you'd slide along it)
+      // room to stand up there?
+      const sx = x + dx * Math.min(t1 - 0.05, t0 + 0.4), sz = z + dz * Math.min(t1 - 0.05, t0 + 0.4);
+      if (env.boxes.some(o => o !== b && !o.oneWay && sx > o.min.x - 0.2 && sx < o.max.x + 0.2 && sz > o.min.z - 0.2 && sz < o.max.z + 0.2 && o.min.y < b.max.y + 1.6 && o.max.y > b.max.y + 0.05)) continue;
+      if (!best || t0 < best.t) best = { t: t0, ex: x + dx * t0, ez: z + dz * t0, top: b.max.y, dx, dz, over: Math.min(t1 - 0.05, t0 + 0.4) - t0 };
+    }
+    return best;
+  }
+  startMantle(ledge) {
+    this.mantle = { t: 0, T: 0.55 + Math.max(0, ledge.top - this.rootY - 0.8) * 0.25, x0: this.root.x, z0: this.root.z, y0: this.rootY, ex: ledge.ex, ez: ledge.ez, top: ledge.top, dx: ledge.dx, dz: ledge.dz, over: ledge.over ?? 0.4 };
     this.airborne = false; this.vy = 0; this.rootVel.set(0, 0, 0); this.wallSliding = false;
     this.endRappel();   // a planted rope stays in hand while F is held
     this.game.audio.play('thud', 0.2, this.root);
@@ -956,19 +975,20 @@ export class Character {
     const rise = clamp(u / 0.65, 0, 1), over = clamp((u - 0.45) / 0.55, 0, 1);
     const ease = (x) => x * x * (3 - 2 * x);
     this.rootY = m.y0 + (m.top - m.y0) * ease(rise);
-    this.root.x = m.x0 + (m.edge + m.dir * 0.4 - m.x0) * ease(over);
+    this.root.x = m.x0 + (m.ex + m.dx * m.over - m.x0) * ease(over);
+    if (this.game.env.arena) this.root.z = m.z0 + (m.ez + m.dz * m.over - m.z0) * ease(over);
     this.computeStandingTargets(dt, 0.55 * (1 - over * 0.8), 1.2);
     // hands planted on the edge while hauling up
     if (u < 0.8) {
       for (const [hi, ei, sg] of [[P.LHA, P.LEL, 1], [P.RHA, P.REL, -1]]) {
         if (p[hi].detached) continue;
-        p[hi].t.set(m.edge + m.dir * 0.08, m.top + 0.06, this.root.z + sg * 0.14);
+        p[hi].t.set(m.ex + m.dx * 0.08 - m.dz * sg * 0.14, m.top + 0.06, m.ez + m.dz * 0.08 + (m.dz ? m.dx * sg * 0.14 : this.root.z - m.ez + sg * 0.14));
         p[ei].t.copy(p[hi].t).lerp(p[sg > 0 ? P.LSH : P.RSH].p, 0.5).addScaledVector(UP, -0.1 * sc);
         p[hi].k = 0.45; p[ei].k = 0.15;
       }
     }
     // help the body up: a lift on the torso during the haul
-    if (rise < 1) for (const i of [P.PELV, P.NECK, P.LHIP, P.RHIP]) p[i].addVel(m.dir * 0.4 * dt * 10, 4 * dt * 10 * (1 - rise), 0);
+    if (rise < 1) for (const i of [P.PELV, P.NECK, P.LHIP, P.RHIP]) p[i].addVel(m.dx * 0.4 * dt * 10, 4 * dt * 10 * (1 - rise), m.dz * 0.4 * dt * 10);
     if (u >= 1) { this.mantle = null; this.rootY = m.top; this.airJumps = 1; this.landT = 0.08; }
   }
 
@@ -1036,7 +1056,7 @@ export class Character {
     if (pay < 0 || taut) r.L = Math.max(0.25, r.L + pay * dt);
     if (this.climbWant && r.L <= 0.3) { // up at the lip: climb over it
       const top = r.py, ex = r.px, d = r.dir;
-      this.endRappel(); this.startMantle({ x: ex, top }, -d); return;
+      this.endRappel(); this.startMantle({ ex, ez: this.root.z, top, dx: -d, dz: 0 }); return;
     }
     // the hand is a pendulum bob on the rope; A/D pump it
     const n = 4, h = dt / n;
@@ -1176,6 +1196,9 @@ export class Character {
     for (let i = 0; i < 15; i++) p[i].k = K_ACTIVE[i] * kScale;
     if (st) for (let i = 8; i < 15; i++) p[i].k *= 1 - 0.4 * sa;        // legs and hips go loose
     if (st) p[P.NECK].k *= 1 - 0.45 * sa;
+    // jarred by a heavy blow: the posture goes slack for a moment, so the shove plays out on the body;
+    // the balance checks (see postPhysics) then decide if they stagger it off or go over
+    if (this.jarT > 0) { this.jarT -= dt; const j = this.jarA * Math.min(1, this.jarT / 0.15); for (let i = 0; i < 15; i++) p[i].k *= 1 - 0.85 * j; }
     if (this.armTargetsK) for (const [i, k] of this.armTargetsK) p[i].k = k * kScale;
     // feet grip the floor while alive and standing
     p[P.LFT].friction = p[P.RFT].friction = 0.9;
