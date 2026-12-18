@@ -1437,7 +1437,7 @@ class Game {
             uv.x += (hash(vec2(line, floor(time * 30.0))) - 0.5) * 0.0011;
             vec2 d = lens(uv);
             if (d.x < 0.0 || d.x > 1.0 || d.y < 0.0 || d.y > 1.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
-            // censored: the bodies are pixellated out, in big square tiles (before the tape and the
+            // censored: the bodies are pixellated out, in square tiles (fine enough to make out a shape) (before the tape and the
             // compression get at it, the way an editor would have done it)
             bool cens = false;
             for (int i = 0; i < ${CENSOR_MAX}; i++) {
@@ -1445,7 +1445,7 @@ class Game {
               vec4 b = boxes[i];
               if (d.x > b.x && d.x < b.z && d.y > b.y && d.y < b.w) { cens = true; break; }
             }
-            if (cens) { float B = src.y / 34.0; d = (floor(d * src / B) + 0.5) * B / src; }
+            if (cens) { float B = src.y / 80.0; d = (floor(d * src / B) + 0.5) * B / src; }
             // cheap glass: red and blue pulled apart toward the edges
             vec2 c = d - 0.5; vec2 ca = cens ? vec2(0.0) : c * (0.0025 + 0.012 * dot(c, c));
             vec3 col = vec3(tap(d + ca).r, tap(d).g, tap(d - ca).b);
