@@ -779,10 +779,16 @@ export class Gunfire {
         // every hit chips the surface; only some rounds glance off and go whining away: the
         // shallower the angle, the likelier (straight on, hardly ever; the ground's soft-ish), and
         // never more than one at a time
-        game.audio.play('chip', wpn.pellets > 1 ? 0.45 : 0.8, _end);
-        const graze = 1 - Math.abs(d.dot(envHit.normal)), now = performance.now();
-        const chance = (0.03 + 0.55 * graze * graze * graze) * (envHit.normal.y > 0.7 ? 0.5 : 1) * (wpn.pellets > 1 ? 0.35 : 1);
-        if (Math.random() < chance && !(now - (game._ricT || 0) < 450)) { game._ricT = now; game.audio.play('ric', 1, _end.clone()); }
+        // (a shotgun blast is one shot: its pellets share three chips at most, and one chance at a ricochet)
+        const now = performance.now(), blast = wpn.pellets > 1;
+        if (blast && now - (shooter._blastT || 0) > 40) { shooter._blastT = now; shooter._blastChips = 0; shooter._blastRic = false; }
+        if (!blast || shooter._blastChips++ < 3) game.audio.play('chip', blast ? 0.5 : 0.8, _end);
+        const graze = 1 - Math.abs(d.dot(envHit.normal));
+        const chance = (0.03 + 0.55 * graze * graze * graze) * (envHit.normal.y > 0.7 ? 0.5 : 1) * (blast ? 1.2 : 1);
+        if (!(blast && shooter._blastRic)) {
+          if (blast) shooter._blastRic = true;   // (the first pellet to hit a wall rolls for the whole blast)
+          if (Math.random() < chance && !(now - (game._ricT || 0) < 450)) { game._ricT = now; game.audio.play('ric', 1, _end.clone()); }
+        }
       }
       return null;
     }
