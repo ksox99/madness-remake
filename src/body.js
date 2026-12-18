@@ -1645,7 +1645,7 @@ export class Character {
     w.mesh = m;
     this.wounds.push(w);
     // an artery opening (or a limb coming off): the gush of it
-    if ((arterial || w.stump) && !w.chunk) this.game.audio.gush?.(this.pelvis, w.stump ? 1 : 0.7);
+    if ((arterial || w.stump) && !w.chunk && !this.isPlayer) this.game.audio.gush?.(this.pelvis, w.stump ? 1 : 0.7);
     return w;
   }
 
@@ -1721,7 +1721,7 @@ export class Character {
       if (this.alive && (w.spurtT = (w.spurtT ?? 0) - dt) <= 0) { w.spurtT = rand(0.03, 0.07); w.acc = Math.max(w.acc, per * 1.01); }
       // an artery squirts audibly with each beat
       // (now and then a beat is heard, not every one)
-      if (w.arterial && this.pulse > 0.6 && !w.squirted) { w.squirted = true; if (Math.random() < 0.18) this.game.audio.play('squirt', 0.5 + 0.5 * this.pulse, pos); } else if (this.pulse < 0.3) w.squirted = false;
+      if (w.arterial && this.pulse > 0.6 && !w.squirted) { w.squirted = true; if (!this.isPlayer && Math.random() < 0.18) this.game.audio.play('squirt', 0.5 + 0.5 * this.pulse, pos); } else if (this.pulse < 0.3) w.squirted = false;
       let guard = 0;
       // a pumping artery shoots a stream (with the odd loose droplet), the rest drips and dribbles
       const jetting = w.arterial && this.alive && speed > 1.6 && !nearFloor;
@@ -1883,7 +1883,7 @@ export class Character {
     if (sinks && !res.severed) {
       // it holds a moment, then their weight slides them off it
       this.embed = { victim: v, bone: hit.bone, s: hit.t, L: Math.max(0.12, ha.p.distanceTo(point)), pull: 0, t: 0, hold: rand(0.8, 1.2) };
-      this.game.audio.play('stab', 0.8, point);
+      this.game.audio.hit('stab', 0.8, point, v);
     } else if (!sharp) ha.addVel(-dir.x * speed * 0.25, -dir.y * speed * 0.25, -dir.z * speed * 0.25); // a blunt blow jars the arm
     else ha.addVel(-dir.x * speed * 0.04, -dir.y * speed * 0.04, -dir.z * speed * 0.04);          // a blade just drags a little
     // breakables: a hard enough blow shatters it down to its next stage
@@ -2077,7 +2077,7 @@ export class Character {
       // dismemberment
       if (wpn.sever > 0 && dmg >= 9) {
         const lim = bone.kind === 'head' || bone.name === 'neck' ? (wpn.melee ? -30 : -45) : -12;
-        if (this.health[region] <= lim && Math.random() < wpn.sever) { res.severed = this.severBone(bone, dir); if (res.severed) this.game.audio.play('gib', 1, point); }
+        if (this.health[region] <= lim && Math.random() < wpn.sever) { res.severed = this.severBone(bone, dir); if (res.severed) this.game.audio.hit('gib', 1, point, this); }
       }
     }
     if (this.alive && this.standing && !steady) {
@@ -2437,7 +2437,7 @@ export class Prop {
     this.game.onHit?.(this.thrower || c, c, { bone: hit.bone, point }, res);
     if (this.sharp && tipFirst && spd > 5 && !res.severed && !hit.bone.a.detached) {
       this.stickInto(c, hit.bone, hit.t);
-      this.game.audio.play('stab', 1, point);
+      this.game.audio.hit('stab', 1, point, c);
     } else {
       this.game.audio.play('smack', Math.min(1, scale), point);
       if (this.weapon.shatter && spd > SHATTER_SPEED) this.shatter(point, dir);
@@ -2508,7 +2508,7 @@ function pullOutGush(game, victim, bone, A, out) {
   victim.bloodOut.jet(A, out, 3.6, 0.35, 0.032, 0.2);
   victim.bloodOut.spray(A, out, 18, 3.6, 0.45, 0.026);
   for (const w of victim.wounds) if (w.bone === bone) w.rate *= 1.4;
-  game.audio.play('slash', 0.7, A);
+  game.audio.hit('slash', 0.7, A, victim);
 }
 
 // random clothing per character kind (colours are all ours: rust, olive, bone, teal…)

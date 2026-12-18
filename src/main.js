@@ -682,7 +682,7 @@ class Game {
     if (E) {
       const near = [];
       for (const c of this.characters) {
-        if (c.removed || !c.totalBleedRate) continue;
+        if (c.removed || c.isPlayer || !c.totalBleedRate) continue;
         const r = c.totalBleedRate(); if (r < 0.01) continue;
         const p = c.pelvis || c.root, d = Math.hypot(p.x - E.x, p.z - E.z);
         if (d < 25) near.push([d, c, p, r]);
@@ -1084,7 +1084,7 @@ class Game {
   }
   onSever(c, name) {
     if (!c.isPlayer) { this.stats.severed++; this.msg(name === 'neck' || name === 'head' ? 'DECAPITATED' : 'DISMEMBERED'); }
-    this.audio.play('splat', 1, c.pelvis);
+    if (!c.isPlayer) this.audio.play('splat', 1, c.pelvis);   // (the player's body makes no blood sounds)
   }
   onDeath(c, cause) {
     if (c.isPlayer) {

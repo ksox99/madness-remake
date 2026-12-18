@@ -326,6 +326,11 @@ export class Audio {
     b.lp.frequency.setTargetAtTime(Math.max(1200, 16000 / (1 + d * 0.12)), t, 0.2);
     if (b.pn) { const hx = Math.hypot(dx, dz) || 1; b.pn.pan.setTargetAtTime(Math.max(-0.85, Math.min(0.85, (dx * Math.cos(E.yaw) - dz * Math.sin(E.yaw)) / hx * 0.85)), t, 0.1); }
   }
+  // a blow landing on someone: the player's own body makes no wet sounds (only the knock of it)
+  hit(name, v, pos, victim) {
+    this.noWet = !!victim?.isPlayer;
+    try { return this.play(name, v, pos); } finally { this.noWet = false; }
+  }
   // a wound opening up (never two on top of each other)
   gush(pos, v = 1) {
     if (!this.ctx || this.ctx.currentTime - (this.gushT || 0) < 0.35) return;
@@ -413,7 +418,7 @@ export class Audio {
   // bus's drive and squash turned the wet sounds into shots (out in the world, it goes where the rest
   // of the sound goes)
   squelch(t0, dur, freq, gain) {
-    if (!BLOOD_SOUNDS) return;
+    if (!BLOOD_SOUNDS || this.noWet) return;
     const out = this.master === this.mainMaster ? this.soft : this.master;
     this.seg('blood_splats', t0, gain * 0.32, { rate: Math.min(1.35, Math.max(0.75, freq / 450)) * (0.94 + Math.random() * 0.12), out });
   }
