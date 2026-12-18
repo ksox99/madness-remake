@@ -42,12 +42,35 @@ const SFX_SEGS = {
   step_wood: [[0.86,0.17,-7.1],[1.58,0.16,-14.8],[3.06,0.25,-13.7],[3.35,0.14,-18.1],[4.29,0.19,-17.0],[4.62,0.15,-14.0],[7.76,0.12,-15.7],[8.74,0.12,-10.1],[9.45,0.15,-17.9],[11.65,0.11,-4.5],[15.23,0.15,-13.1],[16.71,0.15,-17.8],[17.93,0.15,-7.3],[19.2,0.14,-14.6],[20.46,0.14,-11.3],[21.77,0.15,-12.2],[23.42,0.13,-5.0],[24.07,0.14,-7.4],[24.74,0.14,-9.4],[25.4,0.13,-5.4],[26.05,0.11,-6.4],[26.72,0.12,-4.6],[27.07,0.18,-10.5],[28.08,0.12,-4.9],[28.73,0.13,-9.6],[35.56,0.23,-17.7],[37.94,0.14,-1.0]],
   step_snow: [[1.5,0.23,-6.6],[1.72,0.22,-7.8],[2.99,0.23,-7.8],[4.16,0.35,-6.4],[5.55,0.25,-6.4],[11.34,0.23,-4.2],[12.95,0.17,-7.2],[14.18,0.25,-6.6],[16.54,0.28,-5.7],[17.75,0.23,-5.0],[19.06,0.23,-8.6],[19.56,0.2,-6.7],[19.81,0.13,-4.7],[21.08,0.11,-1.0],[21.92,0.23,-7.7],[22.3,0.11,-7.7],[24.26,0.13,-2.7],[25.44,0.13,-4.6],[29.86,0.12,-1.0],[30.81,0.17,-6.5],[32.02,0.21,-8.4],[32.53,0.11,-4.5],[34.0,0.14,-4.4],[34.99,0.13,-3.8],[36.5,0.36,-8.5],[38.16,0.21,-6.3],[39.12,0.1,-3.8],[40.1,0.16,-6.1]],
   step_sand: [[0.83,0.23,-5.2],[1.05,0.23,-10.3],[1.27,0.36,-5.5],[1.62,0.19,-16.2],[2.47,0.32,-5.7],[2.78,0.24,-5.4],[3.01,0.47,-10.0],[3.54,0.47,-5.9],[4.59,0.47,-8.6],[5.13,0.27,-1.0],[5.39,0.25,-12.2],[5.63,0.38,-4.6],[6.0,0.47,-7.0],[6.51,0.47,-10.7],[7.0,0.47,-10.5],[7.51,0.23,-14.4],[7.73,0.47,-12.1],[8.44,0.34,-12.3],[8.77,0.47,-13.2],[10.14,0.47,-14.8],[10.64,0.47,-13.4],[11.97,0.47,-14.0]],          // an M1 Garand throwing out its empty clip (whole)
+  // groans (each file whole): someone down for good. (Levelled like the blood: loudest tenth of a
+  // second plus 12 dB, but never under the peak less 10)
+  groan1: [[0, 9.86, -10.0]],
+  groan2: [[0, 9.93, -9.6]],
+  groan3: [[0, 15.62, -12.7]],
+  groan4: [[0, 7.47, -9.4]],
+  groan5: [[0, 11.71, -14.2]],
+  groan6: [[0, 11.58, -10.7]],
+  groan7: [[0, 5.93, -13.7]],
+  groan8: [[0, 8.0, -6.7]],
+  groan9: [[0, 18.14, -12.8]],
+  groan10: [[0, 10.75, -18.3]],
+  groan11: [[0, 11.86, -9.5]],
+  groan12: [[0, 9.91, -17.4]],
+  groan13: [[0, 14.71, -11.8]],
+  groan14: [[0, 7.83, -11.6]],
+  groan15: [[0, 19.33, -11.7]],
+  groan16: [[0, 10.19, -5.7]],
+  groan17: [[0, 9.98, -7.9]],
+  groan18: [[0, 5.37, -8.6]],
+  groan19: [[0, 6.49, -11.8]],
+  groan20: [[0, 14.45, -16.0]],
+  groan21: [[0, 16.8, -11.3]],
 };
 // the mix: each sound's level trim (dB), set by measuring its loudest tenth of a second through the
 // whole chain and bringing it to its kind's level: guns about -9 dB, hits -13, a ricochet beside you
 // -20, handling -22, casings and gear quieter still, running steps -24
-const TRIM = { pistol: -0.8, silenced: 7.5, magnum: -2.2, smg: 0.7, minigun: 2.1, shotgun: -2.5, gl: 2.5, flame: 6.7, ignite: -0.5, zap: 2.8, bolt: 17.4, magout: 10.2, magin: 8.3, rack: 11.4, dry: 14.7, switch: 8.5, spin: 19.3, aim: 3.4, unaim: 9.7, gear: 6.3, chip: -5.0, swing: 0.8, slash: 3.0, stab: -0.9, thud: -8.4, smack: -6.7, bone: -7.0, flesh: -0.7, gib: -4.9, grind: -6.3, ric: -11.3, footrun: 7.6, jet: 2.2, slam: -7.2, explode: -0.5, shatter: -0.7, beep: 10.0, heart: -2.8, shell: 11.8, shellfirst: 17.8, shellnext: 21.5, ping: 7.4, splat: 15.1, squirt: 26.6, gush: 21.0, drip: 9.9, footwalk: 4.6, splash: 13.8, spurt: 13.3, pool: 9.3 };
-const SOFT = new Set(['splash', 'drip', 'spurt', 'pool', 'footrun', 'footwalk', 'gear', 'aim', 'unaim', 'magout', 'magin', 'rack', 'shell', 'dry', 'switch', 'spin', 'bolt', 'heart', 'beep', 'shellfirst', 'shellnext', 'ping']);
+const TRIM = { pistol: -0.8, silenced: 7.5, magnum: -2.2, smg: 0.7, minigun: 2.1, shotgun: -2.5, gl: 2.5, flame: 6.7, ignite: -0.5, zap: 2.8, bolt: 17.4, magout: 10.2, magin: 8.3, rack: 11.4, dry: 14.7, switch: 8.5, spin: 19.3, aim: 3.4, unaim: 9.7, gear: 6.3, chip: -5.0, swing: 0.8, slash: 3.0, stab: -0.9, thud: -8.4, smack: -6.7, bone: -7.0, flesh: -0.7, gib: -4.9, grind: -6.3, ric: -11.3, footrun: 7.6, jet: 2.2, slam: -7.2, explode: -0.5, shatter: -0.7, beep: 10.0, heart: -2.8, shell: 11.8, shellfirst: 17.8, shellnext: 21.5, ping: 7.4, splat: 15.1, squirt: 26.6, gush: 21.0, drip: 9.9, footwalk: 4.6, splash: 13.8, spurt: 13.3, pool: 9.3, groan: 7.4 };
+const SOFT = new Set(['groan', 'splash', 'drip', 'spurt', 'pool', 'footrun', 'footwalk', 'gear', 'aim', 'unaim', 'magout', 'magin', 'rack', 'shell', 'dry', 'switch', 'spin', 'bolt', 'heart', 'beep', 'shellfirst', 'shellnext', 'ping']);
 const GUN_SET = new Set(['pistol', 'silenced', 'magnum', 'heavy', 'rifle', 'smg', 'minigun', 'shotgun', 'rail', 'rocket', 'gl', 'flame', 'zap']);   // (gunfire: never re-pitched)
 // the mixer's channels (the options menu's volume sliders): which one each sound belongs to
 const CAT_OF = {};
@@ -57,9 +80,10 @@ for (const [cat, names] of Object.entries({
   gore: ['swing', 'slash', 'stab', 'thud', 'impact', 'splat', 'flesh', 'smack', 'bone', 'gib', 'grind', 'splash', 'drip', 'spurt', 'pool'],
   handling: ['magout', 'magin', 'rack', 'bolt', 'ping', 'shell', 'shellfirst', 'shellnext', 'dry', 'switch', 'spin', 'aim', 'unaim'],
   foley: ['gear', 'footrun', 'footwalk', 'heart'],
+  voice: ['groan'],
   world: ['ric', 'chip', 'beep', 'ignite', 'jet', 'shatter'],
 })) for (const n of names) CAT_OF[n] = cat;
-export const MIX_CHANNELS = [['master', 'MASTER'], ['gun', 'GUNFIRE'], ['boom', 'EXPLOSIONS'], ['gore', 'HITS & BLOOD'], ['handling', 'WEAPON HANDLING'], ['foley', 'MOVEMENT & GEAR'], ['world', 'WORLD (RICOCHETS, CASINGS, WIND)']];
+export const MIX_CHANNELS = [['master', 'MASTER'], ['gun', 'GUNFIRE'], ['boom', 'EXPLOSIONS'], ['gore', 'HITS & BLOOD'], ['handling', 'WEAPON HANDLING'], ['foley', 'MOVEMENT & GEAR'], ['voice', 'VOICES'], ['world', 'WORLD (RICOCHETS, CASINGS, WIND)']];
 // how loud a sound is from this far away (1 at a metre, about half at a metre plus 'reach', then
 // falling away steeply: roughly what a real sound does, which loses 6 dB each time the distance doubles)
 const falloff = (d, reach) => 1 / (1 + Math.pow(Math.max(0, d - 1) / reach, 1.7));
@@ -67,11 +91,13 @@ const BLOOD_SET = new Set(['splash', 'drip', 'spurt', 'pool']);
 const gr = (g) => g === 'cloth' ? 'cloth' : 'hard';   // (a blood sound's ground)
 const STEP_GROUNDS = new Set(['concrete', 'grass', 'carpet', 'wood', 'snow', 'sand']);
 const STEP_GAIN = { concrete: 1.6, wood: 2.2, snow: 1.15 };   // (evening the grounds out: measured)
-const RIC_COUNT = 14;   // assets/sfx/ric01.ogg .. ric14.ogg
+const RIC_COUNT = 14;
+const GROAN_COUNT = 21;   // assets/sfx/groan1.ogg .. groan21.ogg   // assets/sfx/ric01.ogg .. ric14.ogg
 export const SOUND_LIST = {
   'GUNS': ['pistol', 'silenced', 'magnum', 'heavy', 'rifle', 'smg', 'minigun', 'shotgun', 'rail', 'rocket', 'gl', 'flame', 'ignite', 'zap'],
   'HANDLING': ['magout', 'magin', 'rack', 'bolt', 'ping', 'shell', 'shellfirst', 'shellnext', 'dry', 'switch', 'spin', 'aim', 'unaim', 'gear'],
   'MELEE & HITS': ['chip', 'swing', 'slash', 'stab', 'thud', 'impact', 'smack', 'bone', 'flesh', 'gib', 'grind'],
+  'VOICES': ['groan'],
   'BLOOD': ['splash', 'drip', 'spurt', 'pool'].flatMap(k => [k + ':hard', k + ':cloth']).concat(['loop:spurt:hard', 'loop:spurt:cloth', 'loop:pour:hard', 'loop:pour:cloth']),
   'RICOCHETS (ric picks one at random; the numbers are each recording)': ['ric', ...Array.from({ length: 14 }, (_, i) => 'ric:' + i)],
   'WORLD': ['footrun', 'jet', 'slam', 'explode', 'shatter', 'beep', 'heart'],
@@ -80,7 +106,7 @@ export class Audio {
   constructor() {
     this.ctx = null; this.listener = null;
     // the mixer: each channel's slider (0..1.5, 1 = as mixed), remembered
-    this.mix = Object.assign({ master: 1, gun: 1, boom: 1, gore: 1, handling: 1, foley: 1, world: 1 }, JSON.parse(localStorage.getItem('bleedout.mix') || '{}'));
+    this.mix = Object.assign({ master: 1, gun: 1, boom: 1, gore: 1, handling: 1, foley: 1, voice: 1, world: 1 }, JSON.parse(localStorage.getItem('bleedout.mix') || '{}'));
   }
   // a slider's gain: squared, so the travel feels even to the ear (half way is about -12 dB)
   mixGain(ch) { const v = this.mix[ch] ?? 1; return v * v; }
@@ -246,7 +272,7 @@ export class Audio {
   // it fades fast with distance, loses its top end the further off it is, arrives late (sound covers
   // about 343 m a second) and sits on the side it came from. Returns where to plug the sound in,
   // when it starts and how loud it is (or null when it's too faint to bother)
-  spatial(pos, t, reach = 6) {
+  spatial(pos, t, reach = 6, hold = 5) {
     const c = this.ctx, E = this.ear;
     if (!pos || !E) return { out: this.master, t, k: 1 };
     const dx = pos.x - E.x, dy = pos.y - E.y, dz = pos.z - E.z, d = Math.hypot(dx, dy, dz);
@@ -257,7 +283,7 @@ export class Audio {
     let node = lp;
     if (c.createStereoPanner) { const pn = c.createStereoPanner(); pn.pan.value = Math.max(-0.85, Math.min(0.85, side * 0.85)); lp.connect(pn); node = pn; }
     node.connect(this.world || this.master);
-    setTimeout(() => { try { lp.disconnect(); node.disconnect(); } catch {} }, 5000 + d / 343 * 1000);
+    setTimeout(() => { try { lp.disconnect(); node.disconnect(); } catch {} }, hold * 1000 + d / 343 * 1000);   // (hold: as long as the sound can last)
     return { out: lp, t: t + d / 343, k };
   }
   // a round hitting a wall or the floor: a short crack and a puff of grit, from where it hit
@@ -304,7 +330,7 @@ export class Audio {
     src.buffer = buf; src.playbackRate.value = rate;
     const lvl = gain * Math.min(10, Math.pow(10, (-12 - pk) / 20)), fi = opts.fadeIn ?? 0.004, real = dur / rate;
     g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(lvl, t + fi);
-    g.gain.setValueAtTime(lvl, t + Math.max(fi, real * 0.6)); g.gain.linearRampToValueAtTime(0.0001, t + real + 0.02);
+    g.gain.setValueAtTime(lvl, t + Math.max(fi, real - (opts.fadeOut ?? real * 0.4)));   // (fadeOut: how long the tail eases away) g.gain.linearRampToValueAtTime(0.0001, t + real + 0.02);
     src.connect(g); g.connect(opts.out || this.master);
     src.start(t, Math.max(0, st), dur + 0.03); src.stop(t + real + 0.06);
     return true;
@@ -508,14 +534,15 @@ export class Audio {
   playAt(name, v, pos, extra, d) {
     const c = this.ctx, now = c.currentTime;
     const reach = GUN_SET.has(name) ? 14 : name === 'explode' || name === 'slam' ? 22 : 4;
-    const S = this.spatial(pos, now, reach); if (!S) return;
+    const hold = name === 'groan' ? 22 : 5;   // (a groan runs up to twenty seconds: nothing may cut it short)
+    const S = this.spatial(pos, now, reach, hold); if (!S) return;
     // its own little drive (the crunch the master bus would give it) and its own share of the room
     // (more of it the further off it is: a far shot is mostly the echo)
     let sh; if (SOFT.has(name)) sh = c.createGain(); else { sh = c.createWaveShaper(); sh.curve = this.driveCurve || (this.driveCurve = this.satCurve(2.2)); }   // (the wet ones: no drive)
     const gr = c.createWaveShaper(); gr.curve = this.gritCurve || (this.gritCurve = this.satCurve(9)); gr.connect(sh);
     const g = c.createGain(); g.gain.value = S.k * (SOFT.has(name) ? 1 : 0.65); sh.connect(g); g.connect(S.out);
     const rv = c.createGain(); rv.gain.value = 0.15 * (GUN_SET.has(name) || name === 'explode' ? Math.sqrt(S.k) : S.k);   // (a far shot is mostly echo; a far splat just fades) sh.connect(rv); rv.connect(this.verb);
-    setTimeout(() => { for (const n of [sh, gr, g, rv]) try { n.disconnect(); } catch {} }, 4000 + (S.t - now) * 1000);
+    setTimeout(() => { for (const n of [sh, gr, g, rv]) try { n.disconnect(); } catch {} }, (hold - 1) * 1000 + (S.t - now) * 1000);
     const m = this.master, gt = this.grit;
     this.master = sh; this.grit = gr; this.tDelay = S.t - now; this.noVol = true;
     try { return this.play2(name, v, null, extra); } finally { this.master = m; this.grit = gt; this.tDelay = 0; this.noVol = false; }
@@ -549,6 +576,12 @@ export class Audio {
         break;
       }
       // recorded blood: drops landing, a wound opening up
+      // someone down for good, groaning: one of the takes, whole (it plays out even if they die)
+      case 'groan': {
+        let n; do n = 1 + Math.floor(Math.random() * GROAN_COUNT); while (n === this._lastGroan);
+        this._lastGroan = n; this.seg('groan' + n, t, 0.5 * k, { rate: 1, fadeIn: 0.02, fadeOut: 0.3 });
+        break;
+      }
       case 'drip': if (BLOOD_SOUNDS) this.seg('blood_drip_' + gr(extra), t, 0.35 * k, { rate: 0.94 + Math.random() * 0.12 }); break;
       // a round going into a body: a wet slap with a meaty thump under it
       case 'flesh': this.crack(t, 0.35 * k, 1800); this.thump(t, 0.09, 110, 50, 0.8 * k); this.squelch(t, 0.13, 600, 0.9 * k); break;

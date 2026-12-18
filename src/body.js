@@ -10,6 +10,7 @@ import { CAMO } from './factions.js';
 
 export const P = { HEAD: 0, NECK: 1, LSH: 2, LEL: 3, LHA: 4, RSH: 5, REL: 6, RHA: 7, PELV: 8, LHIP: 9, LKN: 10, LFT: 11, RHIP: 12, RKN: 13, RFT: 14 };
 // rest pose, character facing +z, its left is +x
+const GROAN_CHANCE = 0.2;   // how often someone down for good groans
 const REST = [
   [0, 1.70, 0.02], [0, 1.47, 0],
   [0.19, 1.43, 0], [0.23, 1.15, -0.03], [0.25, 0.89, 0.02],
@@ -1464,6 +1465,12 @@ export class Character {
     }
     // get back up?
     const legsOk = !this.legOut[0] && !this.legOut[1] && !this.severed.has('lThigh') && !this.severed.has('rThigh') && !this.severed.has('lShin') && !this.severed.has('rShin');
+    // down for good (a leg gone or dead, or too much blood lost: neither ever comes back), and awake:
+    // once, a one-in-five chance they groan (it plays out whatever happens to them after)
+    if (!this.isPlayer && !this.groanRolled && this.alive && this.conscious && !(legsOk && this.blood > 0.7 * this.bloodMax)) {
+      this.groanRolled = true;
+      if (Math.random() < GROAN_CHANCE) this.game.audio.play('groan', 1, this.pelvis);
+    }
     if (legsOk && this.blood > 0.7 * this.bloodMax && this.shock < 30 && this.shockT <= 0 && (this.downTime > this.getupDelay || (this.getupMash >= 0.999 && this.downTime > 0.35)) && !this.grabbedBy && this.alive) {
       this.state = 'getup'; this.stateTime = 0;
       this.root.set(p[P.PELV].p.x, 0, p[P.PELV].p.z);
