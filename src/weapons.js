@@ -7,7 +7,7 @@ const C = {
   R: 0xa3221c, Y: 0xd9b21f, P: 0xeeede6, B: 0x2a2018, C: 0x38d8ff, F: 0xff7a1a, L: 0x9aa0a6,
   A: 0x9c8562, N: 0x4a2326, H: 0x7a3c1e, E: 0x5c4a2a, Q: 0x2c3326,   // tan, plum polymer, red wood, dark walnut, OD green
 };
-// model parts: ['d', r, thickness, x,y,z, col, axis] discs (drums, pans), ['b', w,h,len, x,y,z, col, rotX, glow] boxes, ['c', r,len, x,y,z, col, r2, tag] cylinders along +z
+// model parts: ['d', r, thickness, x,y,z, col, axis ('x' across the gun, 'y' upright, 'z' along it)] discs (drums, pans), ['b', w,h,len, x,y,z, col, rotX, glow] boxes, ['c', r,len, x,y,z, col, r2, tag] cylinders along +z
 // (r2 = radius at the far end, for tapers; tag true = glowing, or a name), ['s', r, x,y,z, col, glow] spheres,
 // ['spin', parts, x,y,z] a rotating sub-group. Units: metres; hand at the origin, +z is the muzzle/tip
 // direction and +y is the top of the weapon.
@@ -36,6 +36,18 @@ const arModel = (o = {}) => {
   else parts.push(['c', 0.012, 0.16, 0, 0.055, -0.1, 'K'], ['b', 0.034, 0.065, 0.15, 0, 0.04, -0.24, o.stockCol || c]);   // buffer tube + collapsible stock
   return parts;
 };
+// the Kalashnikov's curved mag: nearly upright where it goes into the gun, sweeping forward (toward the
+// muzzle) as it goes down; three straight pieces make the curve
+const akMag = (H, col) => {
+  const parts = [];
+  let y = 0.022, z = 0.15;   // (the top of it, at the mag well)
+  for (const [f, a] of [[0.36, 0.12], [0.34, 0.38], [0.36, 0.66]]) {
+    const L = H * f, dy = -Math.cos(a), dz = Math.sin(a);
+    parts.push(['b', 0.03, L + 0.006, 0.045, 0, y + dy * L / 2, z + dz * L / 2, col, -a]);
+    y += dy * L; z += dz * L;
+  }
+  return parts;
+};
 // ---- the Kalashnikov family: stamped receiver, wood or polymer furniture, gas tube over the barrel, curved mag
 const akModel = (o = {}) => {
   const r = o.rec || 'G', w = o.wood || 'W', bl = o.barrel ?? 0.3, hz = o.short ? 0.6 : 1, e = 0.32 + bl;
@@ -44,7 +56,7 @@ const akModel = (o = {}) => {
     ['b', 0.048, 0.05, 0.16 * hz, 0, 0.042, 0.21 + 0.08 * hz, w],                // lower handguard
     ['c', 0.012, 0.2 * hz, 0, 0.072, 0.21 + 0.1 * hz, o.gas || w],               // gas tube & upper handguard
     ['c', 0.009, bl, 0, 0.044, 0.32 + bl / 2, 'K'],                              // barrel
-    ['b', 0.03, o.magH || 0.17, 0.045, 0, -0.06 - ((o.magH || 0.17) - 0.17) / 2, 0.14, o.mag || 'R', 0.55],
+    ...akMag(o.magH || 0.17, o.mag || 'R'),
     ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.01, o.grip || 'D', -0.2],
     ['b', 0.008, 0.025, 0.01, 0, 0.068, e - 0.03, 'K'],                          // front sight post
   ];
@@ -137,7 +149,7 @@ export const WEAPONS = {
       ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'K', -0.2], ['b', 0.036, 0.075, 0.3, 0, 0.035, -0.25, 'K']] },
   ak47: { name: 'AK-47', cat: 'rifles', dmg: 35, cd: 0.11, auto: true, spread: 0.028, impulse: 6, pen: 1, sever: 0.25, range: 75, sound: 'rifle', shake: 0.14, twoHanded: true, len: 0.62, burst: 4, bash: 24,
     model: [['b', 0.042, 0.06, 0.3, 0, 0.05, 0.06, 'G'], ['b', 0.048, 0.05, 0.16, 0, 0.042, 0.29, 'W'], ['c', 0.012, 0.2, 0, 0.072, 0.31, 'G'],
-      ['c', 0.009, 0.3, 0, 0.044, 0.47, 'K'], ['b', 0.03, 0.17, 0.045, 0, -0.06, 0.14, 'R', 0.55], ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.01, 'D', -0.2],
+      ['c', 0.009, 0.3, 0, 0.044, 0.47, 'K'], ...akMag(0.17, 'R'), ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.01, 'D', -0.2],
       ['b', 0.036, 0.07, 0.3, 0, 0.025, -0.24, 'W']] },
   aug: { name: 'STEYR AUG', cat: 'rifles', dmg: 30, cd: 0.09, auto: true, spread: 0.02, impulse: 5, pen: 1, sever: 0.2, range: 80, sound: 'rifle', shake: 0.1, twoHanded: true, len: 0.48, burst: 4, bash: 22,
     model: [['b', 0.055, 0.085, 0.5, 0, 0.04, 0.0, 'O'], ['c', 0.011, 0.2, 0, 0.05, 0.36, 'K'], ['c', 0.018, 0.16, 0, 0.13, 0.08, 'K'],
@@ -148,7 +160,7 @@ export const WEAPONS = {
 
   thompson: { name: 'THOMPSON', cat: 'smgs', dmg: 22, cd: 0.075, auto: true, spread: 0.045, impulse: 3.6, range: 45, sound: 'smg', shake: 0.07, twoHanded: true, len: 0.44, burst: 6, bash: 20, weight: 1.2,
     model: [['b', 0.044, 0.06, 0.26, 0, 0.05, 0.05, 'G'], ['c', 0.017, 0.2, 0, 0.05, 0.28, 'K'], ['c', 0.014, 0.05, 0, 0.05, 0.41, 'K'], ['b', 0.028, 0.08, 0.035, 0, 0.0, 0.22, 'W', 0.15],
-      ['d', 0.065, 0.045, 0, -0.045, 0.11, 'K'], ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'W', -0.2], ['b', 0.036, 0.075, 0.28, 0, 0.03, -0.22, 'W']] },
+      ['d', 0.065, 0.045, 0, -0.05, 0.11, 'K', 'z'], ['c', 0.012, 0.012, 0, -0.05, 0.08, 'G'], ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'W', -0.2], ['b', 0.036, 0.075, 0.28, 0, 0.03, -0.22, 'W']] },
   mp40: { name: 'MP40', cat: 'smgs', dmg: 18, cd: 0.1, auto: true, spread: 0.04, impulse: 3, range: 45, sound: 'smg', shake: 0.06, twoHanded: true, len: 0.34, burst: 6, bash: 17,
     model: [['c', 0.022, 0.3, 0, 0.05, 0.06, 'K'], ['c', 0.01, 0.12, 0, 0.05, 0.27, 'K'], ['b', 0.022, 0.2, 0.032, 0, -0.07, 0.13, 'K'], ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'N', -0.2],
       ['b', 0.01, 0.01, 0.24, 0, 0.05, -0.18, 'K'], ['b', 0.01, 0.01, 0.24, 0, 0.0, -0.18, 'K'], ['b', 0.012, 0.06, 0.016, 0, 0.025, -0.3, 'K'], ['b', 0.01, 0.02, 0.03, 0, 0.03, 0.31, 'K']] },
@@ -437,10 +449,10 @@ function buildParts(g, parts) {
       m.rotation.x = Math.PI / 2; m.position.set(x, y, z);
       if (typeof tag === 'string') m.name = tag;
     } else if (pt[0] === 'd') {
-      // a disc: a drum or pan magazine, its axis across the gun ('x') or upright ('y')
+      // a disc: a drum or pan magazine, its axis across the gun ('x'), upright ('y') or along it ('z')
       const [, r, l, x, y, z, col, axis] = pt;
       m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, 18), partMat(col));
-      if (axis !== 'y') m.rotation.z = Math.PI / 2;
+      if (axis === 'z') m.rotation.x = Math.PI / 2; else if (axis !== 'y') m.rotation.z = Math.PI / 2;
       m.position.set(x, y, z);
     } else if (pt[0] === 's') {
       const [, r, x, y, z, col, glow] = pt;
