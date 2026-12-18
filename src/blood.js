@@ -333,8 +333,10 @@ export class BloodSystem {
   }
 
   splatFloor(x, z, size, vx, vz) {
-    const L = this.landed || (this.landed = { n: 0, x: 0, z: 0, size: 0 });   // (for the sound of it: see main)
+    // (for the sound of it, see main: every drop that lands, and the hard, heavy ones that splash)
+    const L = this.landed || (this.landed = { n: 0, x: 0, z: 0, size: 0, big: 0, bx: 0, bz: 0 });
     L.n++; L.x = x; L.z = z; L.size = Math.max(L.size, size);
+    if (size > 0.03 || Math.hypot(vx, vz) > 4.5) { L.big++; L.bx = x; L.bz = z; }
     const u = x + this.hx, v = z + this.hz;
     const sp = Math.hypot(vx, vz);
     const r = size * 1.05;
@@ -368,6 +370,8 @@ export class BloodSystem {
   }
 
   splatWall(w, x, y, z, size, vel) {
+    const W = this.wallHit || (this.wallHit = { n: 0, x: 0, y: 0, z: 0 });   // (a splash on a wall: see main)
+    W.n++; W.x = x; W.y = y; W.z = z;
     if (!this.walls[w]) return;
     const [u, v] = this.wallUV(w, x, y, z);
     const r = size * 1.15;
@@ -485,13 +489,13 @@ export class BloodSystem {
     // the pool's centre creeps toward where new blood arrives
     const w = litres / (best.vol + litres);
     best.x += (x - best.x) * w; best.z += (z - best.z) * w;
-    best.vol += litres;
+    best.vol += litres; best.grow = (best.grow || 0) + litres;   // (growth since it was last heard: see main)
   }
 
   // a droplet landing in or next to a pool adds to it (doesn't start new ones: spray stays spatter)
   feedPool(x, z, litres) {
     if (this.env.holes.length && this.env.floorY(x) < 0) return;
-    for (const p of this.pools) if (Math.abs(p.x - x) < p.drawn + 0.3 && Math.abs(p.z - z) < p.drawn + 0.3) { p.vol += litres; return; }
+    for (const p of this.pools) if (Math.abs(p.x - x) < p.drawn + 0.3 && Math.abs(p.z - z) < p.drawn + 0.3) { p.vol += litres; p.grow = (p.grow || 0) + litres; return; }
   }
 
   updatePools() {

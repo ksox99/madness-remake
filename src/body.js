@@ -1645,7 +1645,7 @@ export class Character {
     w.mesh = m;
     this.wounds.push(w);
     // an artery opening (or a limb coming off): the gush of it
-    if ((arterial || w.stump) && !w.chunk && !this.isPlayer) this.game.audio.gush?.(this.pelvis, w.stump ? 1 : 0.7);
+    if ((arterial || w.stump) && !w.chunk && !this.isPlayer) this.game.audio.gush?.(this.pelvis, w.stump ? 1 : 0.7, this.game.bloodGround?.(this.pelvis));
     return w;
   }
 
@@ -1662,6 +1662,7 @@ export class Character {
     const pos = this._wp || (this._wp = new THREE.Vector3()), n = this._wn || (this._wn = new THREE.Vector3());
     const pv = this._pv || (this._pv = new THREE.Vector3());
     this.frame();
+    let jetSnd = 0;   // how hard it's spraying a stream right now (0..1), for the sound of it (see main)
     for (const w of this.wounds) {
       w.age += dt;
       this.woundPos(w, pos, n);
@@ -1671,6 +1672,7 @@ export class Character {
       if (w.sprayT > 0) {
         w.sprayT -= dt;
         const f = Math.max(0, w.sprayT / w.sprayT0);
+        jetSnd = Math.max(jetSnd, 0.3 + 0.7 * f);
         w.sph += dt * (this.alive ? 7.5 : 5.5);
         const beat = Math.max(0, Math.sin(w.sph)) ** 2;
         const sp = (0.9 + 4.4 * beat) * (0.3 + 0.7 * f);
@@ -1721,11 +1723,12 @@ export class Character {
       if (this.alive && (w.spurtT = (w.spurtT ?? 0) - dt) <= 0) { w.spurtT = rand(0.03, 0.07); w.acc = Math.max(w.acc, per * 1.01); }
       // an artery squirts audibly with each beat
       // (now and then a beat is heard, not every one)
-      if (w.arterial && this.pulse > 0.6 && !w.squirted) { w.squirted = true; if (!this.isPlayer && Math.random() < 0.18) this.game.audio.play('squirt', 0.5 + 0.5 * this.pulse, pos); } else if (this.pulse < 0.3) w.squirted = false;
+      if (w.arterial && this.pulse > 0.6 && !w.squirted) { w.squirted = true; if (!this.isPlayer && Math.random() < 0.35) this.game.audio.play('spurt', 0.5 + 0.5 * this.pulse, pos, this.game.bloodGround?.(pos)); } else if (this.pulse < 0.3) w.squirted = false;
       let guard = 0;
       // a pumping artery shoots a stream (with the odd loose droplet), the rest drips and dribbles
       const jetting = w.arterial && this.alive && speed > 1.6 && !nearFloor;
       if (jetting) {
+        jetSnd = Math.max(jetSnd, Math.min(1, speed / 5));
         while (w.acc > per * 0.5 && guard++ < 40) {
           w.acc -= per * 0.5;
           w.jet = blood.feed(w.jet, pos.x, pos.y, pos.z, n.x * speed + pv.x * 0.8, n.y * speed + pv.y * 0.8 + 0.1, n.z * speed + pv.z * 0.8, 0.026);
@@ -1742,6 +1745,7 @@ export class Character {
           rand(0.018, w.arterial ? 0.034 : 0.026));
       }
     }
+    this.jetSnd = jetSnd;
     if (this.bloodRuns.length) this.updateBloodRuns(dt, blood);
   }
 

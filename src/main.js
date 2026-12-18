@@ -12,9 +12,11 @@ import { ArenaBrain } from './ai.js';
 const _fr = new THREE.Vector3(), _ff = new THREE.Vector3(), _fd = new THREE.Vector3(), _fp = new THREE.Vector3(), _fu = new THREE.Vector3();
 const _rv1 = new THREE.Vector3(), _rv2 = new THREE.Vector3(), _rm = new THREE.Matrix4();
 import { Audio, SOUND_LIST, MIX_CHANNELS } from './audio.js';
-const BLEED_LOUD = 0.6;
+const BLEED_LOUD = 0.6;   // a body bleeding this fast (see Character.totalBleedRate) is heard at full
+const BLEED_BAD = 0.25;   // ...and this fast, it's a bad wound, heard pouring out
+const POOL_LOUD = 2;   // a pool growing by this much in a moment (see BloodSystem.deposit) is heard at full
 // the ground of each map, for footsteps (snow: ready for a winter map)
-const SURFACE = { facility: 'concrete', street: 'concrete', forest: 'grass', jungle: 'grass', desert: 'sand', backrooms: 'carpet', snow: 'snow', winter: 'snow', arctic: 'snow' };   // a body bleeding this fast (see Character.totalBleedRate) is heard at full
+const SURFACE = { facility: 'concrete', street: 'concrete', forest: 'grass', jungle: 'grass', desert: 'sand', backrooms: 'carpet', snow: 'snow', winter: 'snow', arctic: 'snow' };
 
 const $ = (id) => document.getElementById(id);
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -667,28 +669,66 @@ class Game {
     };
     if (delay) setTimeout(() => { if (this.running) go(); }, delay * 1000); else go();
   }
-  // blood you can hear: drops hitting the floor (a patter, as heavy as the rain of them), and the
-  // nearest few bodies still bleeding, each a stream as loud as it bleeds
+  // what blood lands on here: 'cloth' (carpet, sand, grass, earth, snow) or 'hard' (concrete, tile,
+  // stone, and the wood of crates and platforms)
+  bloodGround(p) {
+    const env = this.env; if (!p || !env) return 'hard';
+    if (env.groundAt && env.groundAt(p.x, p.z, (p.y ?? 0) + 0.3) > env.floorY(p.x) + 0.05) return 'hard';   // (on a crate)
+    const g = SURFACE[env.theme] || 'concrete';
+    return g === 'concrete' || g === 'wood' ? 'hard' : 'cloth';
+  }
+  // blood you can hear (all recorded, each on the ground it lands on):
+  //  - drops landing: a patter of drips, as heavy as the rain of them
+  //  - heavy or fast ones, and any on a wall: a splash
+  //  - pools spreading: a stretch of wet movement from the one growing fastest nearby
+  //  - bodies bleeding hard, the nearest few: a sustained spurt while an artery jets a stream, or a
+  //    pour from a stump or a body just emptying out, as loud as it's going
   updateBloodSounds(dt) {
-    const A = this.audio; if (!A.ctx) return;
-    const L = this.blood?.landed;
-    this.dripT = (this.dripT || 0) - dt;
+    const A = this.audio, B = this.blood; if (!A.ctx || !B) return;
+    const L = B.landed, Wh = B.wallHit, E = A.ear;
+    const yAt = (x, z) => this.env.groundAt ? this.env.groundAt(x, z, 50) : 0;
+    this.dripT = (this.dripT || 0) - dt; this.splashT = (this.splashT || 0) - dt; this.poolT = (this.poolT || 0) - dt;
+    if (L?.big && this.splashT <= 0) {
+      const p = { x: L.bx, y: yAt(L.bx, L.bz), z: L.bz };
+      A.play('splash', Math.min(1, 0.4 + L.big * 0.08), p, this.bloodGround(p));
+      this.splashT = 0.35 + Math.random() * 0.3; L.big = 0;
+    }
+    if (Wh?.n && this.splashT <= 0) {
+      A.play('splash', Math.min(0.8, 0.3 + Wh.n * 0.06), { x: Wh.x, y: Wh.y, z: Wh.z }, 'hard');
+      this.splashT = 0.35 + Math.random() * 0.3; Wh.n = 0;
+    }
     if (L?.n && this.dripT <= 0) {
-      const y = this.env.groundAt ? this.env.groundAt(L.x, L.z, 50) : 0;
-      A.play('drip', Math.min(1, 0.25 + L.n * 0.04 + L.size * 8), { x: L.x, y, z: L.z });
+      const p = { x: L.x, y: yAt(L.x, L.z), z: L.z };
+      A.play('drip', Math.min(1, 0.25 + L.n * 0.04 + L.size * 8), p, this.bloodGround(p));
       this.dripT = 0.09 + Math.random() * 0.16; L.n = 0; L.size = 0;
     }
-    const E = A.ear;
+    if (this.poolT <= 0 && B.pools?.length) {
+      let best = null, bs = 0;
+      for (const P of B.pools) {
+        const g = P.grow || 0; P.grow = 0;
+        if (!g) continue;
+        const d = E ? Math.hypot(P.x - E.x, P.z - E.z) : 0, sc = g / (1 + d * 0.15);
+        if (sc > bs) { bs = sc; best = [P, g]; }
+      }
+      if (best) {
+        const [P, g] = best, p = { x: P.x, y: yAt(P.x, P.z), z: P.z };
+        A.play('pool', Math.min(1, 0.35 + g / POOL_LOUD), p, this.bloodGround(p));
+      }
+      this.poolT = 0.7 + Math.random() * 0.9;
+    }
     if (E) {
       const near = [];
       for (const c of this.characters) {
         if (c.removed || c.isPlayer || !c.totalBleedRate) continue;
-        const r = c.totalBleedRate(); if (r < 0.01) continue;
+        const r = c.totalBleedRate(), jet = c.jetSnd || 0;
+        const stump = c.wounds.some(w => w.stump && !w.chunk && w.rate > 0.002);
+        const kind = jet > 0.15 ? 'spurt' : stump || r > BLEED_BAD ? 'pour' : null;
+        if (!kind) continue;
         const p = c.pelvis || c.root, d = Math.hypot(p.x - E.x, p.z - E.z);
-        if (d < 25) near.push([d, c, p, r]);
+        if (d < 25) near.push([d, c, p, kind, kind === 'spurt' ? jet : Math.min(1, r / BLEED_LOUD)]);
       }
       near.sort((a, b) => a[0] - b[0]);
-      for (const [, c, p, r] of near.slice(0, 4)) A.bleed(c, p, Math.min(1, r / BLEED_LOUD));
+      for (const [, c, p, kind, amt] of near.slice(0, 4)) A.bleed(c, p, amt, kind, this.bloodGround(p));
     }
     A.bleedTick();
   }
@@ -1084,7 +1124,7 @@ class Game {
   }
   onSever(c, name) {
     if (!c.isPlayer) { this.stats.severed++; this.msg(name === 'neck' || name === 'head' ? 'DECAPITATED' : 'DISMEMBERED'); }
-    if (!c.isPlayer) this.audio.play('splat', 1, c.pelvis);   // (the player's body makes no blood sounds)
+    if (!c.isPlayer) this.audio.play('splash', 1, c.pelvis, this.bloodGround(c.pelvis));   // (the player's body makes no blood sounds)
   }
   onDeath(c, cause) {
     if (c.isPlayer) {
@@ -1169,7 +1209,7 @@ class Game {
       inp.value = Math.round((A.mix[ch] ?? 1) * 100); show();
       inp.addEventListener('input', () => { A.setMix(ch, +inp.value / 100); show(); });
       // (letting go of a slider plays a sound from its channel, to hear where it sits)
-      const probe = { gun: 'rifle', boom: 'explode', gore: 'splat', handling: 'magin', foley: 'gear', world: 'ric', master: 'pistol' }[ch];
+      const probe = { gun: 'rifle', boom: 'explode', gore: 'splash', handling: 'magin', foley: 'gear', world: 'ric', master: 'pistol' }[ch];
       inp.addEventListener('change', () => { A.init(); A.ctx?.resume?.(); if (probe) A.play(probe, 0.8); });
       rows.appendChild(r);
       if (ch === 'master') { const sp = document.createElement('div'); sp.style.height = '8px'; rows.appendChild(sp); }
@@ -2125,7 +2165,12 @@ class Game {
       }
       last = name; $('sfxlast').textContent = '▶ ' + name;
       const t = A.ctx.currentTime;
-      if (name.startsWith('walk:')) A.play('footwalk', 1, null, name.slice(5));
+      if (/^(splash|drip|spurt|pool):/.test(name)) { const [k, g] = name.split(':'); A.play(k, 1, null, g); }
+      else if (name.startsWith('loop:')) {   // a bleeding loop: three seconds of it
+        const [, kind, g] = name.split(':'), id = {}, t0 = performance.now();
+        const iv = setInterval(() => { if (performance.now() - t0 > 3000) { clearInterval(iv); return; } A.bleed(id, { x: 0, y: 0, z: 0 }, 1, kind, g); A.bleedTick(); }, 50);
+      }
+      else if (name.startsWith('walk:')) A.play('footwalk', 1, null, name.slice(5));
       else if (name.startsWith('run:')) A.play('footrun', 1, null, name.slice(4));
       else if (name === 'foley:cloth') A.cloth(t, 0.4, 0.4);
       else if (name === 'foley:metal') A.metal(t, 0.4);
@@ -2138,7 +2183,7 @@ class Game {
       const row = document.createElement('div'); row.className = 'grp';
       row.innerHTML = `<b>${g}</b>`;
       for (const n of names) {
-        const b = document.createElement('button'); b.className = 'alt'; b.textContent = n.startsWith('ric:') ? 'ric ' + (+n.slice(4) + 1) : n.replace(/^(gear|step|foley|casing):/, '').replace(/^(walk|run):(.*)/, '$2 $1');
+        const b = document.createElement('button'); b.className = 'alt'; b.textContent = n.startsWith('ric:') ? 'ric ' + (+n.slice(4) + 1) : n.replace(/^(gear|step|foley|casing):/, '').replace(/^loop:(\w+):(\w+)/, '$1 loop $2').replace(/^(splash|drip|spurt|pool):/, '$1 ').replace(/^(walk|run):(.*)/, '$2 $1');
         b.title = n; b.addEventListener('click', () => fire(n)); row.appendChild(b);
       }
       grid.appendChild(row);
