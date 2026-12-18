@@ -13,17 +13,22 @@ const SFX_SEGS = {
   casings_hard: [[0.636,0.18,-26.0],[0.911,0.22,-32.7],[1.116,0.145,-17.5],[1.311,0.18,-30.0],[1.506,0.19,-37.1],[1.681,0.23,-33.9],[3.451,0.21,-31.6],[3.701,0.175,-36.1],[3.861,0.205,-45.9],[4.051,0.41,-31.6],[4.761,0.275,-24.4],[5.141,0.23,-37.5],[5.356,0.175,-42.9],[5.526,0.215,-45.5],[5.731,0.26,-43.0],[5.976,0.55,-44.0],[6.601,0.22,-27.0],[6.911,0.22,-32.7],[7.116,0.25,-38.9],[7.351,0.34,-31.9],[7.676,0.22,-29.2],[7.911,0.21,-31.6],[8.111,0.34,-37.9],[8.436,0.49,-44.2],[8.911,0.715,-16.8],[10.741,0.24,-24.0],[10.966,0.17,-25.3],[11.121,0.225,-26.6],[11.351,0.19,-34.6],[11.526,0.405,-42.2],[12.351,0.22,-31.6],[12.556,0.26,-38.1],[12.801,0.18,-44.6],[14.251,0.415,-43.4],[14.991,0.21,-34.2],[15.221,0.19,-40.0],[15.396,0.17,-38.2],[15.551,0.295,-32.5],[16.986,0.19,-45.8],[17.221,0.225,-29.5],[17.511,0.24,-39.4],[17.736,0.23,-28.7],[17.951,0.17,-33.9],[18.106,0.255,-39.9],[18.346,0.255,-27.8],[18.601,0.185,-38.7],[18.771,0.285,-41.8],[19.041,0.23,-19.6],[19.286,0.28,-16.3],[19.556,0.175,-25.0],[19.716,0.28,-31.4],[19.981,0.42,-37.8],[20.396,0.37,-23.0],[20.786,0.2,-45.2],[20.971,0.185,-38.9],[21.141,0.58,-42.8],[22.731,0.2,-26.6],[22.916,0.17,-20.8],[23.071,0.22,-24.2],[23.276,0.185,-27.2],[23.446,0.71,-24.7],[25.681,0.185,-21.6],[25.916,0.185,-34.9],[26.101,0.31,-39.6],[27.506,0.24,-25.2],[27.731,0.175,-32.5],[27.891,0.21,-41.5],[28.086,0.225,-43.4],[28.676,0.165,-23.2],[28.836,0.17,-33.1],[29.151,0.17,-35.1],[29.306,0.48,-41.9],[30.436,0.21,-23.8],[30.666,0.185,-29.1],[30.876,0.19,-39.2],[31.051,0.31,-37.8],[32.216,0.21,-25.4],[32.521,0.195,-34.3],[34.496,0.165,-26.9],[34.671,0.3,-33.7],[34.986,0.245,-40.2],[36.001,0.17,-28.6],[36.156,0.22,-28.6],[36.361,0.17,-36.5],[36.516,0.17,-27.7],[36.671,0.17,-30.7],[36.891,0.24,-29.6],[37.131,0.225,-36.4],[37.341,0.175,-29.8],[37.501,0.22,-38.4],[37.706,0.295,-33.3],[37.986,0.21,-33.3],[38.181,0.17,-34.6],[38.336,0.3,-34.3],[38.621,0.175,-35.7],[38.781,0.285,-31.4],[39.051,0.205,-36.0],[39.241,0.175,-41.8],[39.401,0.18,-42.8],[39.566,0.17,-28.8],[39.721,0.255,-34.2],[39.961,0.205,-31.4],[40.151,0.27,-32.2],[40.416,0.185,-22.1],[40.586,0.17,-32.0],[40.741,0.21,-38.7],[40.936,0.355,-37.4],[42.506,0.195,-34.8],[42.686,0.28,-36.1],[42.951,0.185,-46.0],[43.121,0.205,-37.0],[43.311,0.18,-30.1],[43.476,0.23,-35.6],[43.691,0.205,-39.9],[43.881,0.185,-43.3],[44.051,0.175,-31.9],[44.211,0.205,-34.7],[44.401,0.2,-28.2],[44.586,0.305,-40.9],[44.876,0.295,-35.1],[45.156,0.27,-36.7],[45.411,0.43,-33.5],[45.826,0.235,-29.3],[46.051,0.33,-35.4],[46.366,0.17,-42.4],[46.521,0.195,-44.7]],
   // a shotgun hull: the whole recording as it is, from the second hit on, or just the first hit
   casings_shell: [[0,1.69,-6.7],[0.53,1.14,-6.7],[0.15,0.37,-6.8]],   // (the first is the whole file, start to end)
+  // a shotgun's tube being fed (each file whole): the first shell of a reload, and every one after it
+  shotgun_first: [[0, 0.53, 0.5]],
+  shotgun_next: [[0, 0.83, 0.6]],
+  bolt: [[0, 0.88, -1.5]],              // a bolt worked, up-back-forward-down (whole)
+  garand_ping: [[0, 1.18, 0]],          // an M1 Garand throwing out its empty clip (whole)
 };
 // the mix: each sound's level trim (dB), set by measuring its loudest tenth of a second through the
 // whole chain and bringing it to its kind's level: guns about -9 dB, hits -13, a ricochet beside you
 // -20, handling -22, casings and gear quieter still, running steps -24
-const TRIM = { pistol: -0.8, silenced: 7.5, magnum: -2.2, smg: 0.7, minigun: 2.1, shotgun: -2.5, gl: 2.5, flame: 6.7, ignite: -0.5, zap: 2.8, bolt: 13.1, magout: 10.2, magin: 5.2, rack: 8.0, dry: 19.3, switch: 8.5, spin: 19.3, aim: 4.5, unaim: 6.5, gear: 5.3, chip: -5.0, swing: 0.8, slash: 1.4, stab: -0.9, thud: -8.4, smack: -6.7, bone: -7.0, flesh: -0.7, gib: -4.9, grind: -6.3, ric: -11.3, footrun: -17.2, jet: 2.2, slam: -7.2, explode: -0.5, shatter: -0.7, beep: 10.0, heart: -2.8, shell: 8.3, shellfirst: 20.6, shellnext: 19.8 };
-const SOFT = new Set(['footrun', 'gear', 'aim', 'unaim', 'magout', 'magin', 'rack', 'shell', 'dry', 'switch', 'spin', 'bolt', 'heart', 'beep', 'shellfirst', 'shellnext']);
+const TRIM = { pistol: -0.8, silenced: 7.5, magnum: -2.2, smg: 0.7, minigun: 2.1, shotgun: -2.5, gl: 2.5, flame: 6.7, ignite: -0.5, zap: 2.8, bolt: 17.4, magout: 10.2, magin: 8.3, rack: 11.4, dry: 14.7, switch: 8.5, spin: 19.3, aim: 3.4, unaim: 9.7, gear: 6.3, chip: -5.0, swing: 0.8, slash: 1.4, stab: -0.9, thud: -8.4, smack: -6.7, bone: -7.0, flesh: -0.7, gib: -4.9, grind: -6.3, ric: -11.3, footrun: -18.3, jet: 2.2, slam: -7.2, explode: -0.5, shatter: -0.7, beep: 10.0, heart: -2.8, shell: 11.8, shellfirst: 17.8, shellnext: 21.5, ping: 7.4 };
+const SOFT = new Set(['footrun', 'gear', 'aim', 'unaim', 'magout', 'magin', 'rack', 'shell', 'dry', 'switch', 'spin', 'bolt', 'heart', 'beep', 'shellfirst', 'shellnext', 'ping']);
 const GUN_SET = new Set(['pistol', 'silenced', 'magnum', 'heavy', 'rifle', 'smg', 'minigun', 'shotgun', 'rail', 'rocket', 'gl', 'flame', 'zap']);   // (gunfire: never re-pitched)
 const RIC_COUNT = 14;   // assets/sfx/ric01.ogg .. ric14.ogg
 export const SOUND_LIST = {
-  'GUNS': ['pistol', 'silenced', 'magnum', 'heavy', 'rifle', 'smg', 'minigun', 'shotgun', 'rail', 'rocket', 'gl', 'flame', 'ignite', 'zap', 'bolt'],
-  'HANDLING': ['magout', 'magin', 'rack', 'shell', 'shellfirst', 'shellnext', 'dry', 'switch', 'spin', 'aim', 'unaim', 'gear'],
+  'GUNS': ['pistol', 'silenced', 'magnum', 'heavy', 'rifle', 'smg', 'minigun', 'shotgun', 'rail', 'rocket', 'gl', 'flame', 'ignite', 'zap'],
+  'HANDLING': ['magout', 'magin', 'rack', 'bolt', 'ping', 'shell', 'shellfirst', 'shellnext', 'dry', 'switch', 'spin', 'aim', 'unaim', 'gear'],
   'MELEE & HITS': ['chip', 'swing', 'slash', 'stab', 'thud', 'impact', 'smack', 'bone', 'flesh', 'splat', 'gib', 'grind', 'squirt'],
   'RICOCHETS (ric picks one at random; the numbers are each recording)': ['ric', ...Array.from({ length: 14 }, (_, i) => 'ric:' + i)],
   'WORLD': ['footrun', 'jet', 'slam', 'explode', 'shatter', 'beep', 'heart'],
@@ -38,7 +43,10 @@ export class Audio {
       const c = this.ctx;
       // everything ends up here: straight out, or (bodycam) through a cheap body mic (see setBodycam)
       this.out = c.createGain();
-      this.final = c.createGain(); this.final.connect(c.destination);   // (the very end: everything you hear passes here)
+      this.final = c.createGain();
+      // (and a safety limiter last of all, so a sharp click from a recording never clips)
+      const lim = c.createDynamicsCompressor(); lim.threshold.value = -2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.08;
+      this.final.connect(lim); lim.connect(c.destination);   // (the very end: everything you hear passes here)
       this.dry = c.createGain(); this.out.connect(this.dry); this.dry.connect(this.final);
       // sound effects: master -> drive (soft-clipping saturation, the crunch) -> a fast, hard
       // compressor (the punch: everything slams up loud and the transient pokes through) -> out
@@ -179,42 +187,6 @@ export class Audio {
     g.gain.setValueAtTime(gain, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
     o.connect(g); g.connect(out); o.start(t0); o.stop(t0 + dur + 0.05);
   }
-  // the kit on a body: little noises that get mixed at random, so no two sound quite alike
-  gearBit(kind, t, k) {
-    const R = Math.random, m = this.master;
-    switch (kind) {
-      case 'swish':    // cloth on cloth
-        this.burst(t, 0.16 + R() * 0.14, 1000 + R() * 900, 0.8 + R() * 0.4, 0.045 * k, 'bandpass', m, 600 + R() * 500, 0.05 + R() * 0.05); break;
-      case 'rustle':   // nylon, brighter and grainier
-        this.burst(t, 0.12 + R() * 0.1, 2600 + R() * 1400, 1.2, 0.016 * k, 'bandpass', m, 1800 + R() * 900, 0.04);
-        this.crunch(t + 0.02, 0.08, 3000 + R() * 1500, 0.01 * k, 5); break;
-      case 'swivel': { // a sling swivel or carabiner: two or three quick knocks
-        const f = 1700 + R() * 1200, n = 2 + (R() < 0.5 ? 1 : 0);
-        for (let i = 0; i < n; i++) this.clink(t + i * (0.03 + R() * 0.04), 0.011 * k * (1 - i * 0.25), f * (0.96 + R() * 0.08), 1);
-        break;
-      }
-      case 'clink':    // one ring
-        this.clink(t, 0.012 * k, 1600 + R() * 1600, 1); break;
-      case 'buckle':   // a plastic buckle or a strap tip tapping
-        this.burst(t, 0.03, 1800 + R() * 900, 4, 0.02 * k, 'bandpass', m, undefined, 0.006);
-        if (R() < 0.5) this.burst(t + 0.05 + R() * 0.04, 0.025, 1500 + R() * 700, 4, 0.012 * k, 'bandpass', m, undefined, 0.006); break;
-      case 'mag':      // a magazine shifting in its well, or in a pouch
-        this.burst(t, 0.06, 800 + R() * 300, 3, 0.016 * k, 'bandpass', m, 1100 + R() * 400, 0.015);
-        if (R() < 0.6) this.clink(t + 0.01, 0.006 * k, 2600 + R() * 700, 1); break;
-      case 'creak':    // a webbing strap taking the weight: low, slow, a slight rise
-        this.burst(t, 0.22 + R() * 0.12, 420 + R() * 200, 5, 0.03 * k, 'bandpass', m, 560 + R() * 260, 0.08); break;
-      case 'velcro':   // just a brush of hook-and-loop, a few short tears
-        for (let i = 0, n = 3 + Math.floor(R() * 3); i < n; i++) this.burst(t + i * (0.012 + R() * 0.01), 0.02, 3200 + R() * 1500, 1.5, 0.008 * k, 'bandpass', m, undefined, 0.004);
-        break;
-    }
-  }
-  gearMix(t, k, n) {
-    const pool = ['swish', 'swish', 'rustle', 'swivel', 'clink', 'buckle', 'mag', 'creak', 'velcro'];
-    for (let i = 0, used = new Set(); i < n; i++) {
-      let kind; do kind = pool[Math.floor(Math.random() * pool.length)]; while (used.has(kind) && used.size < 6);
-      used.add(kind); this.gearBit(kind, t + i * (0.03 + Math.random() * 0.07), k);
-    }
-  }
   // a sound out in the world, heard from where the camera is (ear: {x, y, z, yaw}, set every frame):
   // it fades fast with distance, loses its top end the further off it is, arrives late (sound covers
   // about 343 m a second) and sits on the side it came from. Returns where to plug the sound in,
@@ -283,7 +255,7 @@ export class Audio {
   }
   // a stretch of the cloth take (any part of it: it's one long rustle), and a knock of metal from one of
   // the gun-handling takes. Both return false until the recordings have loaded
-  cloth(t, gain, len = 0.3) { return this.seg('cloth', t, gain, { slice: len, fadeIn: 0.03 + Math.random() * 0.04 }); }
+  cloth(t, gain, len = 0.3) { return this.seg('cloth', t, gain * 0.5, { slice: len, fadeIn: 0.03 + Math.random() * 0.04 }); }
   metal(t, gain, from) {
     const pool = ['handling_pistol', 'handling_holster', 'handling_holster', 'handling_stock'];
     return this.seg(from || pool[Math.floor(Math.random() * pool.length)], t, gain);
@@ -295,7 +267,15 @@ export class Audio {
     const lvl = hull ? 1 : { hard: 0.4, soft: 0.35, wood: 0.56, wall: 0.32 }[kind] ?? 0.4;   // (levels from the mix: see TRIM)
     const v = lvl * Math.min(1, speed / 3.5) * S.k * (0.55 + Math.random() * 0.45), r = 0.95 + Math.random() * 0.2;
     // a shotgun hull: its own recording (which already bounces and rolls), at a pitch of its own
-    if (hull) { this.seg('casings_shell', S.t, (kind === 'soft' ? 0.4 : kind === 'wall' ? 0.3 : 0.6) * v, { out: S.out, rate: 0.88 + Math.random() * 0.24 }); return; }
+    // a shotgun hull: on carpet, sand or earth it just sounds like any case landing there; on wood, its
+    // own recording with the carpet one under it; on hard floors and walls, its own recording
+    if (hull) {
+      const hr = 0.88 + Math.random() * 0.24;
+      if (kind === 'soft') this.seg('casings_soft', S.t, 0.55 * v * 0.5, { out: S.out, rate: r });
+      else if (kind === 'wood') { this.seg('casings_shell', S.t, 0.45 * v, { out: S.out, rate: hr }); this.seg('casings_soft', S.t + 0.003, 0.4 * v * 0.5, { out: S.out, rate: r * 0.9 }); }
+      else this.seg('casings_shell', S.t, (kind === 'wall' ? 0.3 : 0.6) * v, { out: S.out, rate: hr });
+      return;
+    }
     if (kind === 'soft') this.seg('casings_soft', S.t, 0.55 * v, { out: S.out, rate: r });
     else if (kind === 'wood') { this.seg('casings_soft', S.t, 0.4 * v, { out: S.out, rate: r * 0.9 }); this.seg('casings_hard', S.t + 0.003, 0.3 * v, { out: S.out, rate: r * 0.85 }); }
     else this.seg('casings_hard', S.t, (kind === 'wall' ? 0.35 : 0.6) * v, { out: S.out, rate: r });
@@ -457,13 +437,13 @@ export class Audio {
       // gear on the move: a stretch of cloth, and now and then a bit of the kit knocking (recorded
       // foley, cut up and mixed fresh each time; the synthesized kit until it's loaded)
       case 'gear':
-        if (!this.cloth(t, 0.22 * k, 0.3)) { this.gearMix(t, k, 1 + (Math.random() < 0.4 ? 1 : 0)); break; }
+        if (!this.cloth(t, 0.22 * k, 0.3)) break;
         if (Math.random() < 0.45) this.metal(t + 0.03 + Math.random() * 0.08, 0.1 * k);
         break;
       // raising (or lowering) the gun: the sleeve and the sling, and the gun knocking against your kit
       case 'aim': case 'unaim': {
         const up = name === 'aim', g = up ? 1 : 0.65;
-        if (!this.cloth(t, 0.32 * k * g, up ? 0.4 : 0.3)) { this.gearBit('swish', t, k * g * 1.4); this.gearMix(t + 0.03, k * g, 2); break; }
+        if (!this.cloth(t, 0.32 * k * g, up ? 0.4 : 0.3)) break;
         this.metal(t + 0.04 + Math.random() * 0.05, 0.13 * k * g);
         if (up && Math.random() < 0.5) this.metal(t + 0.12 + Math.random() * 0.08, 0.08 * k);
         break;
@@ -472,7 +452,7 @@ export class Audio {
       case 'heart': this.tone(t, 0.12, 55, 40, 0.9 * k); this.tone(t + 0.16, 0.1, 50, 38, 0.6 * k); break;
       // swapping guns: one goes away and the other comes out (a holster, and the sleeve)
       case 'switch':
-        if (!this.seg('handling_holster', t, 0.3 * k)) { this.tone(t, 0.05, 900, 600, 0.15 * k, 'square'); break; }
+        if (!this.seg('handling_holster', t, 0.3 * k)) break;
         this.cloth(t + 0.02, 0.18 * k, 0.3); break;
       case 'silenced': this.crack(t, 0.25 * k, 2500); this.burst(t, 0.07, 1400, 1.5, 0.4 * k, 'bandpass'); this.thump(t, 0.05, 220, 100, 0.25 * k); break;
       case 'magnum': this.shot(t, k, { snap: 1.4, body: 1.5, lo: 100, bright: 2200, len: 0.28, tail: 0.8 }); break;
@@ -487,20 +467,20 @@ export class Audio {
       case 'jet': this.burst(t, 0.3, 350, 0.5, 0.5 * k); break;
       case 'zap': for (let i = 0; i < 4; i++) this.tone(t + i * 0.03, 0.03, 1800 + Math.random() * 1500, 900, 0.08 * k, 'square'); this.burst(t, 0.12, 6000, 1, 0.25 * k, 'highpass'); break;
       // a bolt worked: up, back (a ratcheting clack), forward, down
-      case 'bolt': this.crack(t, 0.22 * k, 4200); this.burst(t + 0.09, 0.05, 2600, 3, 0.35 * k, 'bandpass'); this.crack(t + 0.2, 0.3 * k, 3600); this.burst(t + 0.23, 0.04, 1900, 3, 0.35 * k, 'bandpass'); this.crack(t + 0.3, 0.18 * k, 5000); break;
+      // a bolt worked: up, back, forward, down (all recorded handling)
+      case 'bolt': this.seg('bolt', t, 0.4 * k, { rate: 0.98 + Math.random() * 0.04, fadeIn: 0.002 }); break;
+      case 'ping': this.seg('garand_ping', t, 0.4 * k, { rate: 0.98 + Math.random() * 0.04, fadeIn: 0.002 }); break;
       // reloading
       // (each with a real piece of a gun being handled laid under it)
-      case 'magout': this.crack(t, 0.2 * k, 3000); this.burst(t + 0.02, 0.12, 1400, 2, 0.3 * k, 'bandpass', this.master, 700); this.metal(t, 0.25 * k); break;
-      case 'magin': this.crack(t, 0.38 * k, 2200); this.thump(t, 0.05, 240, 120, 0.3 * k); this.metal(t, 0.3 * k); break;
-      case 'rack': this.crack(t, 0.3 * k, 3800); this.burst(t + 0.06, 0.06, 2000, 3, 0.3 * k, 'bandpass'); this.crack(t + 0.14, 0.36 * k, 3000); this.metal(t + 0.01, 0.28 * k, 'handling_pistol'); break;
-      case 'shell': this.crack(t, 0.2 * k, 2600); this.thump(t, 0.04, 300, 160, 0.2 * k); break;
+      case 'magout': this.seg('handling_pistol', t, 0.3 * k); this.metal(t + 0.1 + Math.random() * 0.05, 0.14 * k); break;
+      case 'magin': this.seg('handling_stock', t, 0.36 * k); this.seg('handling_pistol', t + 0.01, 0.16 * k); break;
+      case 'rack': this.seg('handling_stock', t, 0.3 * k); this.seg('handling_pistol', t + 0.14, 0.34 * k); break;
+      case 'shell': this.seg('handling_pistol', t, 0.24 * k, { rate: 1.05 + Math.random() * 0.1 }); break;
       // a shotgun's tube being fed: the first shell, and every one after it (recorded)
       case 'shellfirst': case 'shellnext':
-        if (!this.seg('shotgun_load', t, 0.5 * k, { index: name === 'shellfirst' ? 0 : 1, rate: 0.97 + Math.random() * 0.06, fadeIn: 0.002 })) {
-          this.crack(t + (name === 'shellfirst' ? 0.38 : 0.2), 0.2 * k, 2600);
-        }
+        this.seg(name === 'shellfirst' ? 'shotgun_first' : 'shotgun_next', t, 0.5 * k, { rate: 0.98 + Math.random() * 0.04, fadeIn: 0.002 });
         break;
-      case 'dry': this.crack(t, 0.14 * k, 6000); break;
+      case 'dry': this.seg('handling_stock', t, 0.14 * k, { rate: 1.2 + Math.random() * 0.1 }); break;
       case 'beep': this.tone(t, 0.08, 1850, 1850, 0.22 * k, 'square'); break;
       case 'explode': this.crack(t, 1.6 * k, 1500); this.thump(t, 0.9, 75, 20, 2.0 * k); this.burst(t, 1.4, 1400, 0.4, 1.8 * k, 'lowpass', this.grit, 150); this.burst(t, 0.3, 2500, 0.5, 1.0 * k); this.crunch(t + 0.03, 0.5, 1800, 0.5 * k, 18); break;
       case 'shatter':

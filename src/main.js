@@ -566,7 +566,7 @@ class Game {
     if (A.mag >= w.magSize || A.res <= 0) return false;
     const empty = A.mag <= 0 || !!c.boltNeeded;   // (a spent case to clear: the action's worked at the end)
     c.boltNeeded = false;
-    c.reload = { t: 0, key: w.key, kind: w.reloadKind, T: w.reloadT + (empty && w.reloadKind === 'mag' ? 0.35 : 0), empty, next: 0.32, last: -1 };
+    c.reload = { t: 0, key: w.key, kind: w.reloadKind, T: w.reloadT + (empty && w.reloadKind === 'mag' ? 0.35 : 0), empty, next: w.cat === 'shotguns' && w.reloadKind !== 'mag' ? 0.4 : 0.32, last: -1 };
     c.burstQ = 0; c.spinHeld = 0;
     return true;
   }
@@ -581,9 +581,10 @@ class Game {
       if (R.empty && !R.rack && R.t > R.T * 0.86) { R.rack = true; this.audio.play(w.bolt ? 'bolt' : 'rack', k, at); if (c.isPlayer && this.vmKick) this.vmKick.vb += 1.2; }
       if (R.t >= R.T) { const n = Math.min(w.magSize - A.mag, A.res); A.mag += n; A.res -= n; c.reload = null; }
     } else {
-      // a shotgun: its recorded load sounds start a little ahead, so their click lands as the shell goes in
+      // a shotgun: its recorded load sounds start ahead, so the shell seats (0.38 s into the first one,
+      // 0.68 s into the others) just as the round counts
       const tube = w.cat === 'shotguns', n = R.n || 0;
-      if (tube && A.mag < w.magSize && A.res > 0 && R.sndN !== n && R.t >= R.next - (n ? 0.2 : 0.38)) { R.sndN = n; this.audio.play(n ? 'shellnext' : 'shellfirst', k, at); }
+      if (tube && A.mag < w.magSize && A.res > 0 && R.sndN !== n && R.t >= R.next - (n ? 0.68 : 0.38)) { R.sndN = n; this.audio.play(n ? 'shellnext' : 'shellfirst', k, at); }
       if (R.t < R.next) return;
       // one round at a time; then, if it went in empty, work the action
       if (A.mag < w.magSize && A.res > 0) { A.mag++; A.res--; R.n = n + 1; R.last = R.t; R.next += w.singleT; if (!tube) this.audio.play('shell', k, at); if (c.isPlayer && this.vmKick) this.vmKick.vu += 0.5; }
@@ -778,6 +779,8 @@ class Game {
         return;
       }
       A.mag--;
+      // the Garand's last round throws the empty clip out: that ping
+      if (w.key === 'garand' && A.mag === 0) this.audio.play('ping', c.isPlayer ? 1 : 0.7, c.root);
     }
     this.onCombat();
     c.cooldown = w.cd * (c.isPlayer ? 1 : (w.auto ? 1.25 : 1.6));
@@ -1259,8 +1262,8 @@ class Game {
     const moving = (k.w || k.a || k.s || k.d) && !(k.control || k.c);
     this.sprinting = !!(k.shift && moving && pl.state === 'active' && !(pl.tasedT > 0));
     this.sprintAmt = (this.sprintAmt || 0) + ((this.sprinting ? 1 : 0) - (this.sprintAmt || 0)) * Math.min(1, dt * 7);
-    const canAds = !this.sprinting && this.focusHeld && pl.state === 'active' && pl.hasGun && !pl.weapon.melee && !pl.reload;
-    if (canAds !== !!this.adsWas) { this.adsWas = canAds; if (pl.hasGun && !pl.weapon?.melee) this.audio.play(canAds ? 'aim' : 'unaim', 1); }
+    const canAds = !!(!this.sprinting && this.focusHeld && pl.state === 'active' && pl.hasGun && !pl.weapon.melee && !pl.reload);   // (a real true or false: undefined here once read as a change every frame, and the gun's lowering sound streamed out as a roar)
+    if (canAds !== !!this.adsWas) { this.adsWas = canAds; if (pl.hasGun && !pl.weapon?.melee && performance.now() - (this.aimSndT || 0) > 150) { this.aimSndT = performance.now(); this.audio.play(canAds ? 'aim' : 'unaim', 1); } }
     // raising and lowering the gun: four tenths of a second, eased in and out (no snap)
     { const step = dt / 0.4, P0 = this.adsP || 0; this.adsP = P0 + Math.max(-step, Math.min(step, (canAds ? 1 : 0) - P0)); const x = this.adsP; this.ads = x * x * (3 - 2 * x); }
     pl.focus = this.ads * (opt ? 1 : 0.5);
@@ -2034,7 +2037,6 @@ class Game {
     const room = $('sfxroom'), grid = $('sfxgrid'), A = this.audio;
     this.sfxMic = true;
     const groups = { ...SOUND_LIST,
-      'GEAR (each little noise on its own)': ['swish', 'rustle', 'swivel', 'clink', 'buckle', 'mag', 'creak', 'velcro'].map(k => 'gear:' + k),
       'FOLEY (recorded, a different piece each time)': ['foley:cloth', 'foley:metal', 'foley:pistol', 'foley:holster', 'foley:stock'],
       'CASINGS': ['casing:hard', 'casing:soft', 'casing:wood', 'casing:wall', 'casing:hull'],
       'FOOTSTEPS': ['step:hard', 'step:soft'],
@@ -2048,8 +2050,7 @@ class Game {
       }
       last = name; $('sfxlast').textContent = '▶ ' + name;
       const t = A.ctx.currentTime;
-      if (name.startsWith('gear:')) A.gearBit(name.slice(5), t, 1);
-      else if (name.startsWith('step:')) A.footstep(t, 1, name === 'step:soft' ? 'forest' : 'city');
+      if (name.startsWith('step:')) A.footstep(t, 1, name === 'step:soft' ? 'forest' : 'city');
       else if (name === 'foley:cloth') A.cloth(t, 0.4, 0.4);
       else if (name === 'foley:metal') A.metal(t, 0.4);
       else if (name.startsWith('foley:')) A.metal(t, 0.4, 'handling_' + name.slice(6));
