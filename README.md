@@ -40,7 +40,7 @@ Outside, the reverb is mostly gone (just a slap back off the walls and trees), a
   - **Red dots** (M4A1, HK416, MK18, SCAR-L, AK-12): the dot is drawn at infinity, so it sits where the gun really points. The gun isn't locked to your face: it sways, breathes and kicks, and the dot drifts in the glass with it. Rounds go where the dot is.
   - **Scopes** (SVD 4×, L85 SUSAT 4×, AUG 1.5×): the eyepiece shows the scene magnified, with its own reticle (the PSO chevron, the AUG ring, the SUSAT post), dark at the rim and blacking out if your eye's off its axis.
 - **Look sway:** the gun lags a turn a touch and rolls into it, then settles (less on the sights).
-- **Mantling:** push into a waist- or chest-high block (any direction), or catch an edge in a jump, and you haul yourself up: the gun swings out of the way, your off hand plants on the top and the view dips toward it.
+- **Mantling:** press Space at a waist- or chest-high block (walking into one doesn't climb it), or catch an edge in a jump, and you haul yourself up: the gun swings out of the way, your off hand plants on the top and the view dips toward it.
 - **Middle click:** let go with your off hand (or take hold again). Guns are held in both hands by default, melee weapons in one.
 
 **The view**

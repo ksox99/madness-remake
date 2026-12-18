@@ -765,7 +765,7 @@ export class Character {
       if (!this.airborne) {
         this.physActive = true;
         // pushing into a waist-high block: vault it
-        if (this.landT <= 0) {
+        if (this.landT <= 0 && !this.isPlayer) {   // (the player vaults only on Space: see jump())
           const ledge = this.findLedge(this.rootY + 0.35, this.rootY + 1.25, 0.75);
           if (ledge) { this.physActive = false; this.wasPhys = false; this.startMantle(ledge); }
         }
@@ -809,7 +809,7 @@ export class Character {
       // riding an escalator
       if (!this.airborne) { const cv = env.conveyorAt(this.root.x, this.root.z, this.rootY); if (cv) this.root.x += cv * dt; }
       // pushing into a waist-high block: vault it
-      if (!this.airborne && this.state === 'active' && this.landT <= 0) {
+      if (!this.airborne && this.state === 'active' && this.landT <= 0 && !this.isPlayer) {
         const ledge = this.findLedge(this.rootY + 0.35, this.rootY + 1.25, 0.75);
         if (ledge) this.startMantle(ledge);
       }
@@ -918,6 +918,12 @@ export class Character {
         const g = env.groundAt(this.root.x, this.root.z, this.rootY + 0.1);
         const solid = env.groundAt(this.root.x, this.root.z, this.rootY + 0.1, true);
         if (g > solid + 0.05) { this.dropT = 0.4; this.airborne = true; this.vy = -0.5; this.airJumps = 1; this.peakY = this.rootY; return true; }
+      }
+      // a block in reach the way you're going: haul up onto it instead of jumping (on the ground, that's
+      // the only way to mantle: walking into a ledge doesn't climb it by itself)
+      if (!this.crouchWant) {
+        const ledge = this.findLedge(this.rootY + 0.35, this.rootY + 1.25, 0.75);
+        if (ledge) { this.physActive = false; this.wasPhys = false; this.startMantle(ledge); return true; }
       }
       this.airborne = true; this.vy = 4.6; this.landT = 0; this.airJumps = 1; this.peakY = this.rootY;
       this.leftAt = { x: this.root.x, y: this.rootY, t: 1.6 };
