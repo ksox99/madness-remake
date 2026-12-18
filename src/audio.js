@@ -226,6 +226,27 @@ export class Audio {
       // arterial spurt
       case 'squirt': this.spray(t, 0.16 + Math.random() * 0.1, 0.22 * k); break;
       case 'ric': this.tone(t, 0.12, 2400 + Math.random() * 1500, 900, 0.07 * k, 'triangle'); this.burst(t, 0.05, 4000, 1, 0.2 * k, 'highpass'); break;
+      // raising (or lowering) the gun: a cloth swish, and the gear on you shifting: the magazine
+      // rattling in its well, a carabiner or two chinking (all very quiet)
+      // gear on the move (a step, a sharp turn): a short swish, and now and then a chink or the mag
+      case 'gear': {
+        this.burst(t, 0.1 + Math.random() * 0.05, 1300 + Math.random() * 500, 0.9, 0.09 * k, 'bandpass', this.master, 800);
+        if (Math.random() < 0.55) { const tt = t + 0.02 + Math.random() * 0.06; this.tone(tt, 0.04, 3800 + Math.random() * 2600, 3600, 0.009 * k, 'triangle'); this.burst(tt, 0.01, 5200, 2, 0.014 * k, 'highpass'); }
+        if (Math.random() < 0.35) this.burst(t + 0.01, 0.025, 900, 3, 0.035 * k, 'bandpass', this.master, 1300);
+        break;
+      }
+      case 'aim': case 'unaim': {
+        const up = name === 'aim', g = up ? 1 : 0.6;
+        this.burst(t, up ? 0.22 : 0.16, 1500, 0.9, 0.16 * k * g, 'bandpass', this.master, 700);       // cloth
+        this.burst(t + 0.03, 0.12, 3200, 1.2, 0.05 * k * g, 'bandpass', this.master, 2200);          // (its rustle)
+        for (let i = 0, n = up ? 3 : 2; i < n; i++) {
+          const tt = t + 0.04 + i * (0.035 + Math.random() * 0.05);
+          this.tone(tt, 0.05, 3800 + Math.random() * 2600, 3600, 0.012 * k * g, 'triangle');         // chink
+          this.burst(tt, 0.012, 5200, 2, 0.02 * k * g, 'highpass');                                 // tick
+        }
+        this.burst(t + 0.02, 0.03, 900, 3, 0.05 * k * g, 'bandpass', this.master, 1300);             // mag in the well
+        break;
+      }
       case 'footrun': this.footstep(t, k * 0.8, extra); break;
       case 'heart': this.tone(t, 0.12, 55, 40, 0.9 * k); this.tone(t + 0.16, 0.1, 50, 38, 0.6 * k); break;
       case 'switch': this.tone(t, 0.05, 900, 600, 0.15 * k, 'square'); break;

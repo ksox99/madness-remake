@@ -1174,6 +1174,7 @@ class Game {
     this.sprinting = !!(k.shift && moving && pl.state === 'active' && !(pl.tasedT > 0));
     this.sprintAmt = (this.sprintAmt || 0) + ((this.sprinting ? 1 : 0) - (this.sprintAmt || 0)) * Math.min(1, dt * 7);
     const canAds = !this.sprinting && this.focusHeld && pl.state === 'active' && pl.hasGun && !pl.weapon.melee && !pl.reload;
+    if (canAds !== !!this.adsWas) { this.adsWas = canAds; if (pl.hasGun && !pl.weapon?.melee) this.audio.play(canAds ? 'aim' : 'unaim', 1); }
     // raising and lowering the gun: four tenths of a second, eased in and out (no snap)
     { const step = dt / 0.4, P0 = this.adsP || 0; this.adsP = P0 + Math.max(-step, Math.min(step, (canAds ? 1 : 0) - P0)); const x = this.adsP; this.ads = x * x * (3 - 2 * x); }
     pl.focus = this.ads * (opt ? 1 : 0.5);
@@ -1250,6 +1251,15 @@ class Game {
     // running footfalls: one each time the bob comes round
     if (Math.floor(this.fpBobT / Math.PI) !== Math.floor(oldBob / Math.PI) && !pl.airborne && this.sprintAmt > 0.5 && pl.rootVel.length() > 3)
       this.audio.play('footrun', 1, null, this.env.theme);
+    // the kit you're carrying shifts now and then as you go (more often, and louder, the faster)
+    if (Math.floor(this.fpBobT / Math.PI) !== Math.floor(oldBob / Math.PI) && !pl.airborne && pl.rootVel.length() > 0.8 && Math.random() < (this.sprinting ? 0.4 : 0.22))
+      this.audio.play('gear', Math.min(1.3, 0.35 + pl.rootVel.length() * 0.14));
+    // and with a sharp turn
+    {
+      const G = this.gearTurn || (this.gearTurn = { y: L.yaw, acc: 0, cd: 0 });
+      G.acc = G.acc * Math.exp(-dt * 3) + Math.abs(wrapA(L.yaw - G.y)); G.y = L.yaw; G.cd -= dt;
+      if (G.acc > 0.9 && G.cd <= 0) { if (Math.random() < 0.5) this.audio.play('gear', 0.55); G.acc = 0; G.cd = 0.6; }
+    }
     const spr = this.sprintAmt;
     hand.addScaledVector(u, Math.abs(Math.sin(this.fpBobT)) * -(0.012 + 0.03 * spr) * bob).addScaledVector(r, Math.sin(this.fpBobT) * (0.01 + 0.025 * spr) * bob);
     hand.addScaledVector(u, -0.03 * spr);
@@ -1842,7 +1852,7 @@ class Game {
     // (the bodycam's lens magnifies the middle: it sees wider to make up for it)
     const baseFov = Math.min(120, (this.view.fov || FP_FOV) + (this.bodycamOn() ? 20 : 0));
     const opt = pl.weapon?.optic;
-    const fov = baseFov * (1 - (opt ? (opt.type === 'scope' ? 0.38 : 0.14) : 0.24) * this.ads) + 5 * (this.sprintAmt || 0);
+    const fov = baseFov * (1 - (opt ? (opt.type === 'scope' ? 0.08 : 0.04) : 0.2) * this.ads) + 5 * (this.sprintAmt || 0);
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     const d = $('dot');
     if (pl.alive) {
