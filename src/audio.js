@@ -280,14 +280,33 @@ export class Audio {
     if (!pos || !E) return { out: this.master, t, k: 1 };
     const dx = pos.x - E.x, dy = pos.y - E.y, dz = pos.z - E.z, d = Math.hypot(dx, dy, dz);
     const k = falloff(d, reach);
-    if (k < 0.01) return null;
+    if (k < 0.01 && hold <= 5) return null;
+    const long = hold > 5, vg = c.createGain(); vg.gain.value = long ? k : 1;   // (a long sound carries its distance here, and moves it as you and it move)
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.max(1200, 16000 / (1 + d * 0.12)); lp.Q.value = 0.5;
     const hx = Math.hypot(dx, dz) || 1, side = (dx * Math.cos(E.yaw) - dz * Math.sin(E.yaw)) / hx;   // -1 left .. 1 right
-    let node = lp;
-    if (c.createStereoPanner) { const pn = c.createStereoPanner(); pn.pan.value = Math.max(-0.85, Math.min(0.85, side * 0.85)); lp.connect(pn); node = pn; }
+    vg.connect(lp);
+    let node = lp, pn = null;
+    if (c.createStereoPanner) { pn = c.createStereoPanner(); pn.pan.value = Math.max(-0.85, Math.min(0.85, side * 0.85)); lp.connect(pn); node = pn; }
     node.connect(this.world || this.master);
-    setTimeout(() => { try { lp.disconnect(); node.disconnect(); } catch {} }, hold * 1000 + d / 343 * 1000);   // (hold: as long as the sound can last)
-    return { out: lp, t: t + d / 343, k };
+    const life = hold * 1000 + d / 343 * 1000;
+    setTimeout(() => { try { vg.disconnect(); lp.disconnect(); node.disconnect(); } catch {} }, life);   // (hold: as long as the sound can last)
+    // a long one (a groan) keeps up: where it is (it follows the body) against where you are and which
+    // way you're facing, every frame, for as long as it plays (see moveTick)
+    if (long) (this.movers || (this.movers = [])).push({ pos: { x: pos.x, y: pos.y, z: pos.z }, src: pos, vg, lp, pn, reach, until: c.currentTime + life / 1000 });
+    return { out: vg, t: t + d / 343, k: long ? 1 : k };
+  }
+  moveTick() {
+    const L = this.movers, E = this.ear; if (!L?.length || !E || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (let i = L.length - 1; i >= 0; i--) {
+      const m = L[i];
+      if (t > m.until) { L.splice(i, 1); continue; }
+      const s = m.src; if (s && Number.isFinite(s.x)) { m.pos.x = s.x; m.pos.y = s.y; m.pos.z = s.z; }
+      const dx = m.pos.x - E.x, dy = m.pos.y - E.y, dz = m.pos.z - E.z, d = Math.hypot(dx, dy, dz), hx = Math.hypot(dx, dz) || 1;
+      m.vg.gain.setTargetAtTime(falloff(d, m.reach), t, 0.08);
+      m.lp.frequency.setTargetAtTime(Math.max(1200, 16000 / (1 + d * 0.12)), t, 0.08);
+      if (m.pn) m.pn.pan.setTargetAtTime(Math.max(-0.85, Math.min(0.85, (dx * Math.cos(E.yaw) - dz * Math.sin(E.yaw)) / hx * 0.85)), t, 0.05);
+    }
   }
   // a round hitting a wall or the floor: a short crack and a puff of grit, from where it hit
   chip(t, k, pos) {
@@ -547,7 +566,8 @@ export class Audio {
     let sh; if (SOFT.has(name)) sh = c.createGain(); else { sh = c.createWaveShaper(); sh.curve = this.driveCurve || (this.driveCurve = this.satCurve(2.2)); }   // (the wet ones: no drive)
     const gr = c.createWaveShaper(); gr.curve = this.gritCurve || (this.gritCurve = this.satCurve(9)); gr.connect(sh);
     const g = c.createGain(); g.gain.value = S.k * (SOFT.has(name) ? 1 : 0.65); sh.connect(g); g.connect(S.out);
-    const rv = c.createGain(); rv.gain.value = 0.15 * (GUN_SET.has(name) || name === 'explode' ? Math.sqrt(S.k) : S.k);   // (a far shot is mostly echo; a far splat just fades) sh.connect(rv); rv.connect(this.verb);
+    const rv = c.createGain(); rv.gain.value = 0.15 * (GUN_SET.has(name) || name === 'explode' ? Math.sqrt(S.k) : S.k);   // (a far shot is mostly echo; a far splat just fades)
+    sh.connect(rv); rv.connect(this.verb);
     setTimeout(() => { for (const n of [sh, gr, g, rv]) try { n.disconnect(); } catch {} }, (hold - 1) * 1000 + (S.t - now) * 1000);
     const m = this.master, gt = this.grit;
     this.master = sh; this.grit = gr; this.tDelay = S.t - now; this.noVol = true;

@@ -1,5 +1,5 @@
 // Active ragdoll characters: a Verlet skeleton driven by muscles toward procedural poses,
-// with balance/stagger/fall/brace/clutch/crawl/get-up behaviours, wounds, physiology
+// with balance/stagger/fall/brace/clutch/writhe/get-up behaviours, wounds, physiology
 // (blood volume, heart rate, consciousness) and dismemberment.
 import { Balance } from './balance.js';
 import * as THREE from 'three';
@@ -123,8 +123,6 @@ export class Character {
     this.fallDir = new THREE.Vector3(0, 0, 1);
     this.clutch = null; this.clutchTime = 0;
     this.downPlan = 'writhe'; this.getupDelay = rand(2.5, 5);
-    this.crawlPush = new THREE.Vector3();
-    this.crawlDir = new THREE.Vector3();
     this.twitch = 0;
     this.footDown = [true, true]; this.footWet = [0, 0];
     this.grabbedBy = null;
@@ -513,7 +511,6 @@ export class Character {
     this.updatePhysiology(dt);
     const drop = this.dropT > 0;
     for (const pt of this.particles) { pt.k = 0; pt.noOneWay = drop; if (pt.w === 0 && pt.mass > 0) pt.w = 1 / pt.mass; }   // un-pin feet (balance.js pins planted ones)
-    this.crawlPush.set(0, 0, 0);
     // dead on their feet (the headshot stagger) only as long as the stagger lasts
     if (!this.alive && this.standing && !this.stumble?.dying) this.fall(this.fallDir, 'dead');
     switch (this.state) {
@@ -1398,10 +1395,8 @@ export class Character {
 
   pickDownPlan() {
     const r = Math.random();
-    const legsBad = this.legOut[0] || this.legOut[1];
     if (!this.conscious) this.downPlan = 'limp';
     else if (this.hasGun && !this.isPlayer && !this.weapon.melee && r < 0.35) this.downPlan = 'shoot';
-    else if ((legsBad || r < 0.55) && this.blood > 0.6 * this.bloodMax && !this.isPlayer) this.downPlan = 'crawl';
     else this.downPlan = 'writhe';
   }
 
@@ -1436,22 +1431,6 @@ export class Character {
       p[P.NECK].t.copy(p[P.NECK].p).addScaledVector(UP, 0.08); p[P.NECK].k = 0.03 * weak;
       this.aimPoint.copy(target.chest);
       this.aiming = true;
-    } else if (this.downPlan === 'crawl' && this.blood > 0.5 * this.bloodMax) {
-      // crawl away from the threat
-      if (target) this.crawlDir.subVectors(p[P.NECK].p, target.pelvis); else this.crawlDir.copy(f.up);
-      this.crawlDir.y = 0; this.crawlDir.normalize();
-      const cyc = (t * 1.3) % 2, side = cyc < 1 ? 0 : 1, u = cyc % 1;
-      for (let s2 = 0; s2 < 2; s2++) {
-        const hi = s2 === 0 ? P.LHA : P.RHA, ei = s2 === 0 ? P.LEL : P.REL, si = s2 === 0 ? P.LSH : P.RSH;
-        if (p[hi].detached) continue;
-        const reach = s2 === side ? (u < 0.5 ? u * 2 : 1 - (u - 0.5) * 2) : 0.2;
-        p[hi].t.copy(p[si].p).addScaledVector(this.crawlDir, (0.15 + reach * 0.4) * sc);
-        p[hi].t.y = this.game.env.groundAt(p[hi].t.x, p[hi].t.z, p[si].p.y) + 0.05;
-        p[ei].t.copy(p[si].p).lerp(p[hi].t, 0.5).addScaledVector(UP, 0.12);
-        p[hi].k = 0.2 * weak; p[ei].k = 0.06 * weak;
-        if (s2 === side && u > 0.5) this.crawlPush.copy(this.crawlDir).multiplyScalar(0.55 * weak);
-      }
-      p[P.HEAD].t.addScaledVector(this.crawlDir, 0.1);
     } else if (w && w.bone) {
       const side = w.bone.region === 'larm' ? 1 : 0;
       for (const s2 of [side, w.bone.region === 'torso' || w.bone.region === 'neck' ? 1 - side : -1]) {
@@ -1508,9 +1487,6 @@ export class Character {
     const loose = this.shockT > 0 ? 0.06 : standing ? (this.stumble ? 0.45 : 0.75) : 0.6;
     applyMuscles(p, tone, standing ? (this.parA || PAR_ACTIVE) : PAR_LIMP, standing, loose);
     integrate(p, 0.997);
-    if (this.crawlPush.lengthSq() > 0) {
-      for (const i of [P.NECK, P.LSH, P.RSH, P.PELV]) { p[i].p.addScaledVector(this.crawlPush, H); p[i].o.addScaledVector(this.crawlPush, H); }
-    }
     const cs = this.constraints;
     for (let it = 0; it < 6; it++) {
       for (let i = 0; i < cs.length; i++) cs[i].solve();

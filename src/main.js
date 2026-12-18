@@ -730,7 +730,7 @@ class Game {
       near.sort((a, b) => a[0] - b[0]);
       for (const [, c, p, kind, amt] of near.slice(0, 4)) A.bleed(c, p, amt, kind, this.bloodGround(p));
     }
-    A.bleedTick();
+    A.bleedTick(); A.moveTick?.();
   }
   // what a body's standing on, for its footsteps: the map's ground, or the wood of a crate or platform
   surfaceUnder(c) {
@@ -1729,7 +1729,7 @@ class Game {
     { const g = now - this.last, A = this.perfAcc; A.gap += g; if (g > A.worst) A.worst = g; if (g > 1000 / 45) A.spikes++; }
     const real = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
-    if (!this.running || this.paused) { this.windBuild = 0; if (!this.sfxOpen) this.audio.setWind?.(0); this.audio.bleedTick?.(); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
+    if (!this.running || this.paused) { this.windBuild = 0; if (!this.sfxOpen) this.audio.setWind?.(0); this.audio.bleedTick?.(); this.audio.moveTick?.(); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
     // slow motion
     const pl = this.player;
     const wantSlow = this.over && this.overTime < 2.5;
