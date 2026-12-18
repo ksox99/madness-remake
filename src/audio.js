@@ -93,7 +93,7 @@ const BLOOD_REACH = 2;   // blood is quiet: it's gone within a few metres (see f
 const BLOOD_SET = new Set(['splash', 'drip', 'spurt', 'pool']);
 const gr = (g) => g === 'cloth' ? 'cloth' : 'hard';   // (a blood sound's ground)
 const STEP_GROUNDS = new Set(['concrete', 'grass', 'carpet', 'wood', 'snow', 'sand']);
-const STEP_GAIN = { concrete: 0.84, grass: 0.97, wood: 1.57, snow: 0.88, sand: 0.87 };   // (every ground's footfall peaks where carpet's does: measured)
+const STEP_GAIN = { concrete: 0.51, grass: 0.51, wood: 1.57, snow: 0.42, sand: 0.3 };   // (every ground as loud as carpet to the ear: measured through an A-weighting, since the bright crunch of sand and grass sounds far louder than the same energy in a thud)
 const RIC_COUNT = 14;
 const GROAN_COUNT = 21;   // assets/sfx/groan1.ogg .. groan21.ogg   // assets/sfx/ric01.ogg .. ric14.ogg
 export const SOUND_LIST = {
