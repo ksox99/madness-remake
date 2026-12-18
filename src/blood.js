@@ -190,6 +190,7 @@ export class BloodSystem {
 
     // ---- droplets ----
     const N = this.N = 16000;
+    this.srcOf = new Array(N).fill(null);   // the body each drop came from (src is set by whoever's bleeding), so a corpse's blood goes quiet (see hushed)
     this.pos = new Float32Array(N * 3);
     this.vel = new Float32Array(N * 3);
     this.size = new Float32Array(N);       // visual + volume proxy (metres)
@@ -285,7 +286,7 @@ export class BloodSystem {
     const i = this.cursor; this.cursor = (this.cursor + 1) % this.N;
     this.pos[i * 3] = x; this.pos[i * 3 + 1] = y; this.pos[i * 3 + 2] = z;
     this.vel[i * 3] = vx; this.vel[i * 3 + 1] = vy; this.vel[i * 3 + 2] = vz;
-    this.size[i] = size; this.life[i] = 6; this.alive[i] = 1;
+    this.size[i] = size; this.life[i] = 6; this.alive[i] = 1; this.srcOf[i] = this.src || null;
   }
 
   // A jet: a continuous stream from p along dir for T seconds, losing pressure as it goes.
@@ -293,13 +294,13 @@ export class BloodSystem {
   // point and points away from `from` (a severed stump); pulse makes it surge with a heartbeat.
   jet(p, dir, speed, T, width = 0.026, spread = 0.05, anchor = null, pulse = 0) {
     if (this.streams.length > 60) this.streams.shift();
-    const s = { nodes: [], e: { p: p.clone(), dir: dir.clone().normalize(), speed, t: 0, T, acc: 0, w: width, spread, anchor, pulse, ph: Math.random() * 6, wx: rand(-1, 1), wz: rand(-1, 1) } };
+    const s = { src: this.src || null, nodes: [], e: { p: p.clone(), dir: dir.clone().normalize(), speed, t: 0, T, acc: 0, w: width, spread, anchor, pulse, ph: Math.random() * 6, wx: rand(-1, 1), wz: rand(-1, 1) } };
     this.streams.push(s);
     return s;
   }
   // add one node to a stream fed from outside (a pumping wound); returns the stream to keep feeding
   feed(s, x, y, z, vx, vy, vz, w) {
-    if (!s || s.dead) { if (this.streams.length > 60) this.streams.shift(); s = { nodes: [] }; this.streams.push(s); }
+    if (!s || s.dead) { if (this.streams.length > 60) this.streams.shift(); s = { src: this.src || null, nodes: [] }; this.streams.push(s); }
     this.node(s, x, y, z, vx, vy, vz, w);
     return s;
   }
@@ -332,11 +333,15 @@ export class BloodSystem {
     return [u, this.env.height - y];
   }
 
+  // the player's blood, and a body's once it's been dead 5 s, lands without a sound (its pools still sound)
+  hushed(src) { return !!src && (src.isPlayer || (!src.alive && (src.deadT || 0) > 5)); }
   splatFloor(x, z, size, vx, vz) {
     // (for the sound of it, see main: every drop that lands, and the hard, heavy ones that splash)
     const L = this.landed || (this.landed = { n: 0, x: 0, z: 0, size: 0, big: 0, bx: 0, bz: 0 });
+    if (!this.mute) {
     L.n++; L.x = x; L.z = z; L.size = Math.max(L.size, size);
     if (size > 0.03 || Math.hypot(vx, vz) > 4.5) { L.big++; L.bx = x; L.bz = z; }
+    }
     const u = x + this.hx, v = z + this.hz;
     const sp = Math.hypot(vx, vz);
     const r = size * 1.05;
@@ -371,7 +376,7 @@ export class BloodSystem {
 
   splatWall(w, x, y, z, size, vel) {
     const W = this.wallHit || (this.wallHit = { n: 0, x: 0, y: 0, z: 0 });   // (a splash on a wall: see main)
-    W.n++; W.x = x; W.y = y; W.z = z;
+    if (!this.mute) { W.n++; W.x = x; W.y = y; W.z = z; }
     if (!this.walls[w]) return;
     const [u, v] = this.wallUV(w, x, y, z);
     const r = size * 1.15;
@@ -548,7 +553,7 @@ export class BloodSystem {
     const env = this.env, hx = this.hx, hz = this.hz, g = -9.81 * dt, drag = 1 - 0.45 * dt, tmp = _sv;
     this.clock += dt;
     for (let i = this.streams.length - 1; i >= 0; i--) {
-      const s = this.streams[i], e = s.e;
+      const s = this.streams[i], e = s.e; this.mute = this.hushed(s.src);
       if (e && e.t < e.T) {
         // emit: ~200 nodes a second while the jet runs
         e.t += dt; e.acc += dt * 200;
@@ -643,7 +648,7 @@ export class BloodSystem {
     const tmp = new THREE.Vector3();
     for (let i = 0; i < N; i++) {
       if (!this.alive[i]) { sizes[i] = 0; continue; }
-      const k = i * 3;
+      const k = i * 3; this.mute = this.hushed(this.srcOf[i]);
       vel[k + 1] += g;
       const drag = 1 - 0.6 * dt;
       vel[k] *= drag; vel[k + 2] *= drag;

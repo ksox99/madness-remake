@@ -719,7 +719,7 @@ class Game {
     if (E) {
       const near = [];
       for (const c of this.characters) {
-        if (c.removed || c.isPlayer || !c.totalBleedRate) continue;
+        if (c.removed || c.isPlayer || !c.totalBleedRate || (!c.alive && (c.deadT || 0) > 5)) continue;   // (a corpse's loops stop 5 s after death)
         const r = c.totalBleedRate(), jet = c.jetSnd || 0;
         const stump = c.wounds.some(w => w.stump && !w.chunk && w.rate > 0.002);
         const kind = jet > 0.15 ? 'spurt' : stump || r > BLEED_BAD ? 'pour' : null;
@@ -1124,7 +1124,7 @@ class Game {
   }
   onSever(c, name) {
     if (!c.isPlayer) { this.stats.severed++; this.msg(name === 'neck' || name === 'head' ? 'DECAPITATED' : 'DISMEMBERED'); }
-    if (!c.isPlayer) this.audio.play('splash', 1, c.pelvis, this.bloodGround(c.pelvis));   // (the player's body makes no blood sounds)
+    if (!c.isPlayer && !this.blood?.hushed(c)) this.audio.play('splash', 1, c.pelvis, this.bloodGround(c.pelvis));   // (the player's body makes no blood sounds)
   }
   onDeath(c, cause) {
     if (c.isPlayer) {
@@ -1209,8 +1209,13 @@ class Game {
       inp.value = Math.round((A.mix[ch] ?? 1) * 100); show();
       inp.addEventListener('input', () => { A.setMix(ch, +inp.value / 100); show(); });
       // (letting go of a slider plays a sound from its channel, to hear where it sits)
-      const probe = { gun: 'rifle', boom: 'explode', gore: 'splash', handling: 'magin', foley: 'gear', world: 'ric', master: 'pistol' }[ch];
-      inp.addEventListener('change', () => { A.init(); A.ctx?.resume?.(); if (probe) A.play(probe, 0.8); });
+      const probe = { gun: 'rifle', boom: 'explode', gore: 'flesh', blood: 'splash', handling: 'magin', foley: 'gear', world: 'ric', master: 'pistol' }[ch];
+      inp.addEventListener('change', () => {
+        A.init(); A.ctx?.resume?.();
+        if (ch === 'wind') { A.setWind(1); clearTimeout(this._windProbe); this._windProbe = setTimeout(() => A.setWind(0), 1400); }   // (a gust of it)
+        else if (ch === 'casings') { A.casing(null, 'hard', 3); setTimeout(() => A.casing(null, 'hard', 2), 180); }   // (a case bouncing)
+        else if (probe) A.play(probe, 0.8);
+      });
       rows.appendChild(r);
       if (ch === 'master') { const sp = document.createElement('div'); sp.style.height = '8px'; rows.appendChild(sp); }
     }

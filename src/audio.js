@@ -77,16 +77,18 @@ const CAT_OF = {};
 for (const [cat, names] of Object.entries({
   gun: [...GUN_SET],
   boom: ['explode', 'slam'],
-  gore: ['swing', 'slash', 'stab', 'thud', 'impact', 'splat', 'flesh', 'smack', 'bone', 'gib', 'grind', 'splash', 'drip', 'spurt', 'pool'],
+  gore: ['swing', 'slash', 'stab', 'thud', 'impact', 'splat', 'flesh', 'smack', 'bone', 'gib', 'grind'],
+  blood: ['splash', 'drip', 'spurt', 'pool'],
   handling: ['magout', 'magin', 'rack', 'bolt', 'ping', 'shell', 'shellfirst', 'shellnext', 'dry', 'switch', 'spin', 'aim', 'unaim'],
   foley: ['gear', 'footrun', 'footwalk', 'heart'],
   voice: ['groan'],
   world: ['ric', 'chip', 'beep', 'ignite', 'jet', 'shatter'],
 })) for (const n of names) CAT_OF[n] = cat;
-export const MIX_CHANNELS = [['master', 'MASTER'], ['gun', 'GUNFIRE'], ['boom', 'EXPLOSIONS'], ['gore', 'HITS & BLOOD'], ['handling', 'WEAPON HANDLING'], ['foley', 'MOVEMENT & GEAR'], ['voice', 'VOICES'], ['world', 'WORLD (RICOCHETS, CASINGS, WIND)']];
+export const MIX_CHANNELS = [['master', 'MASTER'], ['gun', 'GUNFIRE'], ['boom', 'EXPLOSIONS'], ['gore', 'HITS'], ['blood', 'BLOOD'], ['handling', 'WEAPON HANDLING'], ['foley', 'MOVEMENT & GEAR'], ['voice', 'VOICES'], ['casings', 'CASINGS'], ['world', 'WORLD (RICOCHETS, GLASS)'], ['wind', 'WIND']];
 // how loud a sound is from this far away (1 at a metre, about half at a metre plus 'reach', then
 // falling away steeply: roughly what a real sound does, which loses 6 dB each time the distance doubles)
 const falloff = (d, reach) => 1 / (1 + Math.pow(Math.max(0, d - 1) / reach, 1.7));
+const BLOOD_REACH = 2;   // blood is quiet: it's gone within a few metres (see falloff)
 const BLOOD_SET = new Set(['splash', 'drip', 'spurt', 'pool']);
 const gr = (g) => g === 'cloth' ? 'cloth' : 'hard';   // (a blood sound's ground)
 const STEP_GROUNDS = new Set(['concrete', 'grass', 'carpet', 'wood', 'snow', 'sand']);
@@ -106,14 +108,14 @@ export class Audio {
   constructor() {
     this.ctx = null; this.listener = null;
     // the mixer: each channel's slider (0..1.5, 1 = as mixed), remembered
-    this.mix = Object.assign({ master: 1, gun: 1, boom: 1, gore: 1, handling: 1, foley: 1, voice: 1, world: 1 }, JSON.parse(localStorage.getItem('bleedout.mix') || '{}'));
+    this.mix = Object.assign({ master: 1, gun: 1, boom: 1, gore: 1, blood: 0.7, handling: 1, foley: 1, voice: 1, casings: 1, world: 1, wind: 1 }, JSON.parse(localStorage.getItem('bleedout.mix') || '{}'));
   }
   // a slider's gain: squared, so the travel feels even to the ear (half way is about -12 dB)
   mixGain(ch) { const v = this.mix[ch] ?? 1; return v * v; }
   setMix(ch, v) {
     this.mix[ch] = v; localStorage.setItem('bleedout.mix', JSON.stringify(this.mix));
     if (ch === 'master' && this.mvol) this.mvol.gain.setTargetAtTime(this.mixGain('master'), this.ctx.currentTime, 0.02);
-    if (ch === 'world' && this.wind) { this.wind.lv = -1; this.setWind(this.windRaw || 0); }
+    if (ch === 'wind' && this.wind) { this.wind.lv = -1; this.setWind(this.windRaw || 0); }
   }
   init() {
     if (this.ctx) return;
@@ -368,7 +370,7 @@ export class Audio {
     }
     b.seen = t;
     const d = E ? Math.hypot(pos.x - E.x, pos.y - E.y, pos.z - E.z) : 1, dx = E ? pos.x - E.x : 0, dz = E ? pos.z - E.z : 0;
-    const lv = Math.min(1, amt) * (kind === 'spurt' ? 0.8 : 1.6) * this.mixGain('gore') * falloff(d, 3);
+    const lv = Math.min(1, amt) * (kind === 'spurt' ? 0.8 : 1.6) * this.mixGain('blood') * falloff(d, BLOOD_REACH);
     if (Math.abs(lv - b.lv) > 0.002) { b.lv = lv; b.g.gain.setTargetAtTime(lv, t, 0.25); }
     b.lp.frequency.setTargetAtTime(Math.max(1200, 16000 / (1 + d * 0.12)), t, 0.2);
     if (b.pn && E) { const hx = Math.hypot(dx, dz) || 1; b.pn.pan.setTargetAtTime(Math.max(-0.85, Math.min(0.85, (dx * Math.cos(E.yaw) - dz * Math.sin(E.yaw)) / hx * 0.85)), t, 0.1); }
@@ -404,9 +406,9 @@ export class Audio {
   // a spent case landing: on the floor it's what the floor's made of (hard: concrete and tile; soft:
   // carpet, sand, earth; wood: a bit of both), off a wall it's always a hard little tick
   casing(pos, kind, speed = 2, hull = false) {
-    const S = this.spatial(pos, this.ctx.currentTime, 3); if (!S) return;
+    const S = this.spatial(pos, this.ctx.currentTime, 4); if (!S) return;
     const lvl = hull ? 1 : { hard: 0.4, soft: 0.35, wood: 0.56, wall: 0.32 }[kind] ?? 0.4;   // (levels from the mix: see TRIM)
-    const v = lvl * this.mixGain('world') * Math.min(1, speed / 3.5) * S.k * (0.55 + Math.random() * 0.45), r = 0.95 + Math.random() * 0.2;
+    const v = 2 * lvl * this.mixGain('casings') * Math.min(1, speed / 3.5) * S.k * (0.55 + Math.random() * 0.45), r = 0.95 + Math.random() * 0.2;   // (2x: they were getting lost)
     // a shotgun hull: its own recording (which already bounces and rolls), at a pitch of its own
     // a shotgun hull: on carpet, sand or earth it just sounds like any case landing there; on wood, its
     // own recording with the carpet one under it; on hard floors and walls, its own recording
@@ -468,6 +470,7 @@ export class Audio {
   // of the sound goes)
   squelch(t0, dur, freq, gain) {
     if (!BLOOD_SOUNDS || this.noWet) return;
+    gain *= this.mixGain('blood') / Math.max(0.01, this.mixGain('gore'));   // (the wet's on the blood slider, not the hits')
     const out = this.master === this.mainMaster ? this.soft : this.master;
     this.seg('blood_spurt_short_hard', t0, gain * 0.3, { rate: Math.min(1.3, Math.max(0.8, freq / 450)) * (0.94 + Math.random() * 0.12), out });
   }
@@ -478,7 +481,7 @@ export class Audio {
     this.burst(t, len, bright, 0.6, 1.1 * body * k, 'lowpass', this.grit, bright * 0.25);
     this.burst(t + 0.005, len * 2.2, 900, 0.5, tail * k, 'lowpass', this.master, 200);
   }
-  // wind past the mic while sprinting: low, gusting rumble and hiss, up with the speed (0..1)
+  // wind past the mic while sprinting: a smooth low rush that swells slowly, up with the speed (0..1)
   setWind(lvl) {
     if (!this.ctx) return;
     this.windRaw = lvl;
@@ -486,18 +489,20 @@ export class Audio {
     if (!this.wind) {
       if (lvl < 0.01) return;
       const src = c.createBufferSource(); src.buffer = this.noise; src.loop = true;
-      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; lp.Q.value = 0.7;
-      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1400; bp.Q.value = 0.8;
-      const lo = c.createGain(), hi = c.createGain(), g = c.createGain(); g.gain.value = 0; hi.gain.value = 0.25;
-      src.connect(lp); lp.connect(lo); src.connect(bp); bp.connect(hi); lo.connect(g); hi.connect(g); g.connect(this.out);
-      // gusts: slow wobbles on the level and the tone
-      const l1 = c.createOscillator(), l1g = c.createGain(); l1.frequency.value = 0.37; l1g.gain.value = 260; l1.connect(l1g); l1g.connect(lp.frequency);
-      const l2 = c.createOscillator(), l2g = c.createGain(); l2.frequency.value = 1.3; l2g.gain.value = 0.35; l2.connect(l2g); l2g.connect(lo.gain);
+      // one smooth, low rush: a soft roll-off and only a slow swell, no flutter (it was too busy)
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 480; lp.Q.value = 0.5;
+      const lp2 = c.createBiquadFilter(); lp2.type = 'lowpass'; lp2.frequency.value = 900; lp2.Q.value = 0.5;
+      const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 70;
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 0.5;
+      const lo = c.createGain(), hi = c.createGain(), g = c.createGain(); g.gain.value = 0; hi.gain.value = 0.06; lo.gain.value = 1;
+      src.connect(hp); hp.connect(lp); lp.connect(lp2); lp2.connect(lo); src.connect(bp); bp.connect(hi); lo.connect(g); hi.connect(g); g.connect(this.out);
+      const l1 = c.createOscillator(), l1g = c.createGain(); l1.frequency.value = 0.11; l1g.gain.value = 90; l1.connect(l1g); l1g.connect(lp.frequency);
+      const l2 = c.createOscillator(), l2g = c.createGain(); l2.frequency.value = 0.07; l2g.gain.value = 0.12; l2.connect(l2g); l2g.connect(lo.gain);
       src.start(); l1.start(); l2.start();
       this.wind = { g };
     }
-    const mg = this.mixGain('world');
-    const target = Math.min(1, lvl) * 0.28 * mg;
+    const mg = this.mixGain('wind');
+    const target = Math.min(1, lvl) * 0.32 * mg;   // (a touch up: the roll-off takes the hiss out)
     if (Math.abs(target - (this.wind.lv ?? -1)) > 0.01 || (target === 0 && this.wind.lv !== 0)) { this.wind.lv = target; this.wind.g.gain.setTargetAtTime(target, t, target > this.wind.g.gain.value ? 0.25 : 0.12); }
   }
   // a running footfall: a deep thud with a scuff of whatever's underfoot
@@ -533,7 +538,7 @@ export class Audio {
   }
   playAt(name, v, pos, extra, d) {
     const c = this.ctx, now = c.currentTime;
-    const reach = GUN_SET.has(name) ? 14 : name === 'explode' || name === 'slam' ? 22 : 4;
+    const reach = GUN_SET.has(name) ? 14 : name === 'explode' || name === 'slam' ? 22 : BLOOD_SET.has(name) ? BLOOD_REACH : 4;
     const hold = name === 'groan' ? 22 : 5;   // (a groan runs up to twenty seconds: nothing may cut it short)
     const S = this.spatial(pos, now, reach, hold); if (!S) return;
     // its own little drive (the crunch the master bus would give it) and its own share of the room

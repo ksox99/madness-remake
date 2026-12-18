@@ -523,6 +523,7 @@ export class Character {
       case 'down': this.updateDown(dt); break;
       case 'dead': this.updateDead(dt); break;
     }
+    if (!this.alive) this.deadT = (this.deadT || 0) + dt;   // (5 s after death its blood goes quiet: see blood.hushed, main.updateBloodSounds)
     this.bleed(dt);
     if (this.cooldown > 0) this.cooldown -= dt;
     if (this.stunT > 0) this.stunT -= dt;
@@ -1652,7 +1653,7 @@ export class Character {
     w.mesh = m;
     this.wounds.push(w);
     // an artery opening (or a limb coming off): the gush of it
-    if ((arterial || w.stump) && !w.chunk && !this.isPlayer) this.game.audio.gush?.(this.pelvis, w.stump ? 1 : 0.7, this.game.bloodGround?.(this.pelvis));
+    if ((arterial || w.stump) && !w.chunk && !this.isPlayer && !this.bloodOut?.hushed(this)) this.game.audio.gush?.(this.pelvis, w.stump ? 1 : 0.7, this.game.bloodGround?.(this.pelvis));
     return w;
   }
 
@@ -1664,7 +1665,7 @@ export class Character {
   worstWound() { let b = null; for (const w of this.wounds) if (!w.chunk && !w.bandaged && (!b || w.rate > b.rate)) b = w; return b; }
 
   bleed(dt) {
-    const blood = this.bloodOut;
+    const blood = this.bloodOut; if (blood) blood.src = this;
     const pressure = this.alive ? clamp(this.blood / this.bloodMax, 0, 1) * (0.6 + this.hr / 180) : 0;
     const pos = this._wp || (this._wp = new THREE.Vector3()), n = this._wn || (this._wn = new THREE.Vector3());
     const pv = this._pv || (this._pv = new THREE.Vector3());
@@ -1730,7 +1731,7 @@ export class Character {
       if (this.alive && (w.spurtT = (w.spurtT ?? 0) - dt) <= 0) { w.spurtT = rand(0.03, 0.07); w.acc = Math.max(w.acc, per * 1.01); }
       // an artery squirts audibly with each beat
       // (now and then a beat is heard, not every one)
-      if (w.arterial && this.pulse > 0.6 && !w.squirted) { w.squirted = true; if (!this.isPlayer && Math.random() < 0.35) this.game.audio.play('spurt', 0.5 + 0.5 * this.pulse, pos, this.game.bloodGround?.(pos)); } else if (this.pulse < 0.3) w.squirted = false;
+      if (w.arterial && this.pulse > 0.6 && !w.squirted) { w.squirted = true; if (!this.isPlayer && !blood?.hushed(this) && Math.random() < 0.35) this.game.audio.play('spurt', 0.5 + 0.5 * this.pulse, pos, this.game.bloodGround?.(pos)); } else if (this.pulse < 0.3) w.squirted = false;
       let guard = 0;
       // a pumping artery shoots a stream (with the odd loose droplet), the rest drips and dribbles
       const jetting = w.arterial && this.alive && speed > 1.6 && !nearFloor;
@@ -1769,6 +1770,7 @@ export class Character {
   // Blood runs creep downhill over the skin (whichever way is down for that limb right now), cross
   // joints onto the next limb, and drip off whatever's lowest: a hanging hand, an elbow, a jaw
   updateBloodRuns(dt, blood) {
+    if (this.bloodOut) this.bloodOut.src = this;
     const pos = this._rp || (this._rp = new THREE.Vector3()), n = this._rn || (this._rn = new THREE.Vector3());
     this.frame();
     for (let i = this.bloodRuns.length - 1; i >= 0; i--) {
@@ -2000,6 +2002,7 @@ export class Character {
 
   // dir: unit bullet direction. Returns {killed, severed}
   applyHit(hit, dir, wpn, dmgScale = 1) {
+    if (this.bloodOut) this.bloodOut.src = this;
     const { bone, point } = hit;
     const blood = this.bloodOut;
     const region = bone.region;
@@ -2100,6 +2103,7 @@ export class Character {
   }
 
   severBone(bone, dir) {
+    if (this.bloodOut) this.bloodOut.src = this;
     const p = this.particles;
     const map = {
       lForearm: [P.LEL, [P.LHA], P.LSH], lUpperArm: [P.LSH, [P.LEL, P.LHA], P.NECK],
