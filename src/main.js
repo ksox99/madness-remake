@@ -1241,7 +1241,10 @@ class Game {
     // eye, the glass on the line of sight (a scope close, a reflex sight out at arm's length)
     let hd = twoH ? 0.38 : 0.44, hr = twoH ? 0.06 : 0.075, hu = twoH ? -0.2 : -0.215;
     if (opt) { const relief = opt.type === 'scope' ? 0.075 : 0.17; hd = THREE.MathUtils.lerp(hd, relief - opt.z, ads); hr = THREE.MathUtils.lerp(hr, 0, ads); hu = THREE.MathUtils.lerp(hu, -opt.y, ads); }
-    else { hd = THREE.MathUtils.lerp(hd, twoH ? 0.32 : 0.36, ads); hr = THREE.MathUtils.lerp(hr, twoH ? 0.0 : -0.004, ads); hu = THREE.MathUtils.lerp(hu, twoH ? -0.125 : -0.11, ads); }
+    else { hd = THREE.MathUtils.lerp(hd, twoH ? 0.32 : 0.36, ads); hr = THREE.MathUtils.lerp(hr, twoH ? 0.0 : -0.004, ads); // the grip rides up so the gun lies nearly flat along the line of sight, only tipping up a few
+      // degrees to put its muzzle on the aim point (the bore sits 5 cm over the hand)
+      const L = pl.weapon?.mesh?.[2] || 0.4, drop = Math.min(0.045, Math.max(0.022, L * 0.07));
+      hu = THREE.MathUtils.lerp(hu, -(drop + 0.05), ads); }
     hand.copy(this.fpEye).addScaledVector(d, hd).addScaledVector(r, hr).addScaledVector(u, hu);
     // walking bob
     const bob = Math.min(1, pl.rootVel.length() / 4) * (pl.airborne ? 0 : 1) * (1 - AK.bob * ads);
