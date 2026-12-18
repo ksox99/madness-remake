@@ -6,7 +6,7 @@ const RIC_COUNT = 14;   // assets/sfx/ric01.ogg .. ric14.ogg
 export const SOUND_LIST = {
   'GUNS': ['pistol', 'silenced', 'magnum', 'heavy', 'rifle', 'smg', 'minigun', 'shotgun', 'rail', 'rocket', 'gl', 'flame', 'ignite', 'zap', 'bolt'],
   'HANDLING': ['magout', 'magin', 'rack', 'shell', 'dry', 'switch', 'spin', 'aim', 'unaim', 'gear'],
-  'MELEE & HITS': ['swing', 'slash', 'stab', 'thud', 'impact', 'smack', 'bone', 'flesh', 'splat', 'gib', 'grind', 'squirt'],
+  'MELEE & HITS': ['chip', 'swing', 'slash', 'stab', 'thud', 'impact', 'smack', 'bone', 'flesh', 'splat', 'gib', 'grind', 'squirt'],
   'RICOCHETS (ric picks one at random; the numbers are each recording)': ['ric', ...Array.from({ length: 14 }, (_, i) => 'ric:' + i)],
   'WORLD': ['footrun', 'jet', 'slam', 'explode', 'shatter', 'beep', 'heart'],
 };
@@ -173,6 +173,32 @@ export class Audio {
       used.add(kind); this.gearBit(kind, t + i * (0.03 + Math.random() * 0.07), k);
     }
   }
+  // a sound out in the world, heard from where the camera is (ear: {x, y, z, yaw}, set every frame):
+  // it fades fast with distance, loses its top end the further off it is, arrives late (sound covers
+  // about 343 m a second) and sits on the side it came from. Returns where to plug the sound in,
+  // when it starts and how loud it is (or null when it's too faint to bother)
+  spatial(pos, t, reach = 6) {
+    const c = this.ctx, E = this.ear;
+    if (!pos || !E) return { out: this.master, t, k: 1 };
+    const dx = pos.x - E.x, dy = pos.y - E.y, dz = pos.z - E.z, d = Math.hypot(dx, dy, dz);
+    const k = 1 / (1 + Math.pow(d / reach, 1.4));
+    if (k < 0.015) return null;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.max(1200, 16000 / (1 + d * 0.12)); lp.Q.value = 0.5;
+    const hx = Math.hypot(dx, dz) || 1, side = (dx * Math.cos(E.yaw) - dz * Math.sin(E.yaw)) / hx;   // -1 left .. 1 right
+    let node = lp;
+    if (c.createStereoPanner) { const pn = c.createStereoPanner(); pn.pan.value = Math.max(-0.85, Math.min(0.85, side * 0.85)); lp.connect(pn); node = pn; }
+    node.connect(this.master);
+    setTimeout(() => { try { lp.disconnect(); node.disconnect(); } catch {} }, 5000 + d / 343 * 1000);
+    return { out: lp, t: t + d / 343, k };
+  }
+  // a round hitting a wall or the floor: a short crack and a puff of grit, from where it hit
+  chip(t, k, pos) {
+    const S = this.spatial(pos, t, 5); if (!S) return;
+    const g = k * S.k, R = Math.random, tt = S.t;
+    this.burst(tt, 0.012, 2800 + R() * 1500, 0.6, 0.5 * g, 'highpass', S.out);
+    this.burst(tt + 0.002, 0.05 + R() * 0.03, 900 + R() * 900, 1.1, 0.35 * g, 'bandpass', S.out);
+    this.burst(tt + 0.01, 0.14, 2200 + R() * 1200, 0.8, 0.09 * g, 'bandpass', S.out, 900);   // (grit settling)
+  }
   // recorded sounds (assets/sfx): fetched and decoded once, in the background
   loadSamples() {
     if (this.samples || !this.ctx) return;
@@ -184,17 +210,18 @@ export class Audio {
   }
   // a ricochet: one of the recorded ones (a different one each time, or by number for the sound test),
   // a little re-pitched so even repeats differ; until they've loaded, just the crack of the hit
-  ricochet(t, k, which) {
+  ricochet(t, k, which, pos) {
     this.loadSamples();
+    const S = this.spatial(pos, t, 7); if (!S) return; t = S.t; k *= S.k;
     const R = (this.samples?.ric || []).map((b, i) => [b, i]).filter(x => x[0]);
-    if (!R.length) { this.crack(t, 0.3 * k, 3200); return; }
+    if (!R.length) return;
     let pick;
     if (which != null) pick = R.find(x => x[1] === which) || R[0];
     else { do pick = R[Math.floor(Math.random() * R.length)]; while (pick[1] === this.lastRic && R.length > 1); }
     this.lastRic = pick[1];
     const src = this.ctx.createBufferSource(), g = this.ctx.createGain();
     src.buffer = pick[0]; src.playbackRate.value = (which != null ? 1 : 0.93 + Math.random() * 0.14) * (this.rate || 1);
-    g.gain.value = 0.6 * k; src.connect(g); g.connect(this.master); src.start(t);
+    g.gain.value = 0.45 * k; src.connect(g); g.connect(S.out); src.start(t);
   }
   // a dull little metal clink: noise rung through a few inharmonic bands, pitch held still and short
   // (a pure tone sliding down reads as a bird chirp through the bodycam mic)
@@ -322,7 +349,8 @@ export class Audio {
       case 'grind': this.crunch(t, 0.16, 2600, 0.9 * k, 14); this.tone(t, 0.18, 900, 700, 0.15 * k, 'sawtooth'); break;
       // arterial spurt
       case 'squirt': this.spray(t, 0.16 + Math.random() * 0.1, 0.22 * k); break;
-      case 'ric': this.ricochet(t, k, extra); break;
+      case 'ric': this.ricochet(t, v, extra, pos); break;   // (placed in the world itself, not by vol())
+      case 'chip': this.chip(t, v, pos); break;
       // raising (or lowering) the gun: a cloth swish, and the gear on you shifting: the magazine
       // rattling in its well, a carabiner or two chinking (all very quiet)
       // gear on the move (a step, a sharp turn): a short swish, and now and then a chink or the mag

@@ -776,7 +776,13 @@ export class Gunfire {
       if (envHit) {
         game.blood.bulletHole(envHit, _end);
         this.spark(_end, envHit.normal);
-        game.audio.play('ric', 0.25, _end);
+        // every hit chips the surface; only some rounds glance off and go whining away: the
+        // shallower the angle, the likelier (straight on, hardly ever; the ground's soft-ish), and
+        // never more than one at a time
+        game.audio.play('chip', wpn.pellets > 1 ? 0.45 : 0.8, _end);
+        const graze = 1 - Math.abs(d.dot(envHit.normal)), now = performance.now();
+        const chance = (0.03 + 0.55 * graze * graze * graze) * (envHit.normal.y > 0.7 ? 0.5 : 1) * (wpn.pellets > 1 ? 0.35 : 1);
+        if (Math.random() < chance && !(now - (game._ricT || 0) < 450)) { game._ricT = now; game.audio.play('ric', 1, _end.clone()); }
       }
       return null;
     }
