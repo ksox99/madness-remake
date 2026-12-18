@@ -1486,8 +1486,17 @@ class Game {
     }
     V.b = clampN(V.b, -0.05, 0.2); V.p = clampN(V.p, -0.2, 0.6); V.u = clampN(V.u, -0.06, 0.08); V.s = clampN(V.s, -0.25, 0.25);
     if (!Number.isFinite(V.b + V.p + V.u + V.s + V.vb + V.vp + V.vu + V.vs)) Object.assign(V, { b: 0, u: 0, p: 0, s: 0, vb: 0, vu: 0, vp: 0, vs: 0 });
-    hand.addScaledVector(d, -V.b).addScaledVector(u, V.u);
-    const va = _v2.copy(d).multiplyScalar(Math.cos(V.p)).addScaledVector(u, Math.sin(V.p)).addScaledVector(r, V.s).normalize();
+    // on an optic the glass is right at your eye: the kick can't drive it back into your face. The flip
+    // is gentler, and what's left of the room between eye and glass (less what the flip tips the
+    // eyepiece back) is all the way back it can come
+    let kb = V.b, kp = V.p;
+    if (opt && ads > 0) {
+      kp = V.p * (1 - 0.5 * ads);
+      const relief = opt.type === 'scope' ? 0.075 : 0.17, room = Math.max(0.004, relief - 0.03 - Math.abs(opt.y) * Math.max(0, Math.sin(kp)));
+      kb = Math.min(V.b, THREE.MathUtils.lerp(0.2, room, ads));
+    }
+    hand.addScaledVector(d, -kb).addScaledVector(u, V.u);
+    const va = _v2.copy(d).multiplyScalar(Math.cos(kp)).addScaledVector(u, Math.sin(kp)).addScaledVector(r, V.s).normalize();
     // jumping and landing: the gun's weight lags the body: pressed down on the way up, floating on the
     // way down, and a dip and a bounce or two when you land
     {
