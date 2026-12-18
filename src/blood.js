@@ -108,6 +108,10 @@ class PaintLayer {
 // a blood plane covers a whole stretch of floor or wall but is mostly empty: alphaTest throws the
 // empty pixels away before any lighting is worked out (it was ~40% of the GPU's work), and a tile
 // isn't drawn at all until something has been painted on it
+// The droplet, stream and skin-run shaders are unlit and pick their colours as they'd look on screen.
+// The picture goes through the bodycam pass, which treats what it's given as linear light, so they're
+// turned into linear (and toned down to sit in a dim room) instead of glowing
+const BLOOD_GLSL = `vec3 BLOOD_LIN(vec3 c){ return pow(max(c, vec3(0.0)), vec3(2.2)) * 0.8; }\n`;
 const bloodMat = (tex) => new THREE.MeshStandardMaterial({
   map: tex, transparent: true, alphaTest: 0.03, roughness: 0.18, metalness: 0.05, depthWrite: false,
   polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
@@ -206,12 +210,12 @@ export class BloodSystem {
         attribute float psize; uniform float scale; varying float vS;
         void main(){ vec4 mv = modelViewMatrix*vec4(position,1.0); vS = psize;
           gl_PointSize = psize>0.0 ? clamp(psize*scale*projectionMatrix[1][1]*0.622/ max(-mv.z, 1.0), 1.5, 96.0) : 0.0; gl_Position = projectionMatrix*mv; if (mv.z > -1.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
-      fragmentShader: `
+      fragmentShader: BLOOD_GLSL + `
         varying float vS;
         void main(){ vec2 c = gl_PointCoord-0.5; float d = dot(c,c); if(d>0.25) discard;
           float hl = smoothstep(0.08,0.0,length(c-vec2(-0.12,-0.12)));
           vec3 col = mix(vec3(0.33,0.0,0.02), vec3(0.62,0.05,0.07), 1.0-d*3.0) + hl*0.35;
-          gl_FragColor = vec4(col,1.0); }`,
+          gl_FragColor = vec4(BLOOD_LIN(col),1.0); }`,
     }));
     this.points.frustumCulled = false;
     this.group.add(this.points);
@@ -230,10 +234,10 @@ export class BloodSystem {
     this.ribbons = new THREE.Mesh(sg, new THREE.ShaderMaterial({
       side: THREE.DoubleSide,
       vertexShader: `attribute float acr; varying float vA; void main(){ vA = acr; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-      fragmentShader: `varying float vA; void main(){ float d = abs(vA);
+      fragmentShader: BLOOD_GLSL + `varying float vA; void main(){ float d = abs(vA);
           vec3 col = mix(vec3(0.62,0.05,0.07), vec3(0.3,0.0,0.02), d*d);
           col += smoothstep(0.35,0.0,abs(vA+0.35))*0.22;
-          gl_FragColor = vec4(col,1.0); }`,
+          gl_FragColor = vec4(BLOOD_LIN(col),1.0); }`,
     }));
     this.ribbons.frustumCulled = false;
     this.group.add(this.ribbons);
@@ -252,10 +256,10 @@ export class BloodSystem {
     this.trails = new THREE.Mesh(tg, new THREE.ShaderMaterial({
       side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
       vertexShader: `attribute float acr; varying float vA; void main(){ vA = acr; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
-      fragmentShader: `varying float vA; void main(){ float d = abs(vA);
+      fragmentShader: BLOOD_GLSL + `varying float vA; void main(){ float d = abs(vA);
           vec3 col = mix(vec3(0.5,0.02,0.05), vec3(0.24,0.0,0.02), d*d);
           col += smoothstep(0.3,0.0,abs(vA+0.3))*0.18;
-          gl_FragColor = vec4(col,1.0); }`,
+          gl_FragColor = vec4(BLOOD_LIN(col),1.0); }`,
     }));
     this.trails.frustumCulled = false; this.trails.renderOrder = 2;
     this.group.add(this.trails);

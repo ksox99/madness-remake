@@ -461,6 +461,8 @@ export class Character {
     const drop = this.dropT > 0;
     for (const pt of this.particles) { pt.k = 0; pt.noOneWay = drop; if (pt.w === 0 && pt.mass > 0) pt.w = 1 / pt.mass; }   // un-pin feet (balance.js pins planted ones)
     this.crawlPush.set(0, 0, 0);
+    // dead on their feet (the headshot stagger) only as long as the stagger lasts
+    if (!this.alive && this.standing && !this.stumble?.dying) this.fall(this.fallDir, 'dead');
     switch (this.state) {
       case 'active': this.updateActive(dt); break;
       case 'getup': this.updateGetup(dt); break;
@@ -470,11 +472,16 @@ export class Character {
     }
     this.bleed(dt);
     if (this.cooldown > 0) this.cooldown -= dt;
-    if (this.stunT > 0) { this.stunT -= dt; if (this.stunT <= 0 && this.isPlayer && this.weapon?.stun) this.game.audio.play('switch', 0.5, this.root); }
+    if (this.stunT > 0) this.stunT -= dt;
     // minigun barrels spin up while the trigger is held, and coast down after
     if (this.spinHeld > 0) { this.spinHeld -= dt; this.spin = Math.min(1, this.spin + dt / (this.weapon?.spinup || 0.6)); }
     else this.spin = Math.max(0, this.spin - dt * 0.9);
     if (this.shockT > 0) this.updateShock(dt);
+    if (this.tasedT > 0) {   // the player, tased: stays up, but slowed and shaking (see playerInputFP)
+      this.tasedT -= dt;
+      if (this.alive) this.hr = Math.min(185, this.hr + dt * 30);
+      if (Math.random() < dt * 8) this.game.audio.play('zap', 0.3, this.pelvis);
+    }
     if (this.burn > 0 || this.burnT > 0) this.updateBurn(dt);
   }
 
@@ -512,6 +519,14 @@ export class Character {
     }
     if (this.alive) { this.shock = Math.max(this.shock, 40); this.hr = Math.min(185, this.hr + dt * 30); }
     if (Math.random() < dt * 8) this.game.audio.play('zap', 0.35, this.pelvis);
+  }
+
+  // tased for t seconds. Enemies seize up and topple (updateShock); the player is never put on the
+  // floor: they stay standing, slowed, with the gun jerking about in their hands
+  tase(t, dir) {
+    if (this.isPlayer) { if (this.alive) { this.tasedT = Math.max(this.tasedT || 0, t); this.game.msg?.('TASED'); } return; }
+    this.shockT = Math.max(this.shockT, t);
+    if (this.standing) this.fall(dir, 'shock');
   }
 
   hurt(amount, cause) {
@@ -594,6 +609,7 @@ export class Character {
   }
 
   loseConsciousness() {
+    if (this.isPlayer) return;   // (the player never passes out on their feet: they fight on until they die)
     this.conscious = false;
     this.clutch = null;
     if (this.standing) this.fall(this.fallDir, 'faint');
@@ -602,9 +618,15 @@ export class Character {
 
   kill(cause) {
     if (!this.alive) return;
+    // shot through the head on their feet: more often than not the legs don't get the news at
+    // once: a few blind, stumbling steps, then down
+    const stagger = !this.isPlayer && cause === 'head' && this.state === 'active' && !this.airborne && !this.mantle && !this.rappel && Math.random() < 0.6;
     this.alive = false; this.conscious = false; this.cause = cause; this.diedAt = performance.now();
-    if (this.state !== 'down' && this.state !== 'falling') this.fallDir.copy(this.fallDir);
-    this.state = 'dead'; this.stateTime = 0;
+    if (stagger) {
+      const T = rand(0.6, 1.5), d = this.fallDir;
+      this.moveIntent.set(0, 0, 0);
+      this.stumble = { t: T + 1, str: 1.4, vel: new THREE.Vector3(d.x * 1.3, 0, d.z * 1.3), nextT: rand(0.15, 0.3), hunch: 0.8, side: (Math.random() - 0.5) * 0.6, hits: 1, buck: 0, phase: Math.random() * 9, collapse: T, dying: true };
+    } else { this.state = 'dead'; this.stateTime = 0; }
     this.twitch = cause === 'head' || cause === 'decapitated' ? 0.4 : 1.6;
     this.dropWeapon();
     this.game.onDeath?.(this, cause);
@@ -633,15 +655,17 @@ export class Character {
   updateStumble(dt, vel) {
     const s = this.stumble;
     s.t -= dt; s.phase += dt;
-    if (s.t <= 0 || this.airborne || this.mantle) { this.stumble = null; return; }
+    if (s.t <= 0 || this.airborne || this.mantle) { this.stumble = null; if (s.dying) this.fall(this.fallDir, 'dead'); return; }
     const fade = Math.min(1, s.t / 0.8);                     // eases out as they regain their feet
     // lurch: every few tenths of a second the balance goes a new way, back and forth
     s.nextT -= dt;
     if (s.nextT <= 0) {
       s.nextT = rand(0.28, 0.6);
-      const back = -Math.sign(s.vel.x || 1) * (Math.random() < 0.55 ? 1 : -1);  // usually over-correct back the other way
-      s.vel.x = s.vel.x * 0.35 + back * rand(0.35, 1.1) * Math.min(1.3, s.str) * fade;
-      s.vel.z = s.vel.z * 0.3 + rand(-0.35, 0.35) * s.str * fade;
+      // usually over-correct back the other way, and off to one side
+      const sp = Math.hypot(s.vel.x, s.vel.z), ux = sp > 1e-3 ? s.vel.x / sp : 1, uz = sp > 1e-3 ? s.vel.z / sp : 0;
+      const back = Math.random() < 0.55 ? -1 : 1, side = rand(-0.6, 0.6), mag = rand(0.35, 1.1) * Math.min(1.3, s.str) * fade;
+      s.vel.x = s.vel.x * 0.35 + (back * ux - side * uz) * mag;
+      s.vel.z = s.vel.z * 0.35 + (back * uz + side * ux) * mag;
     }
     s.vel.multiplyScalar(Math.exp(-dt * 1.2));
     // knees buckle in dips
@@ -656,6 +680,7 @@ export class Character {
   fall(dir, why) {
     this.stumble = null;
     if (!this.standing) return;
+    if (this.isPlayer && this.alive) return;   // the player is never knocked down: they stay on their feet until they die
     this.vy = 0; this.jetOn = false; this.airborne = false; this.mantle = null; this.wallSliding = false; this.dropRope();
     this.fallDir.set(dir.x, 0, dir.z);
     if (this.fallDir.lengthSq() < 1e-4) this.fallDir.set(Math.sin(this.heading), 0, Math.cos(this.heading));
@@ -1760,8 +1785,7 @@ export class Character {
       // the zap: they seize up and go down; the stun gun is spent until it charges again
       this.stunT = w.recharge;
       v.applyHit({ bone: hit.bone, s: hit.t, point, char: v }, dir, w, 0.3);
-      v.shockT = Math.max(v.shockT, this.isPlayer ? 3.2 : 2.2);
-      if (v.standing) v.fall(dir, 'shock');
+      v.tase(this.isPlayer ? 3.2 : 2.2, dir);
       this.game.audio.play('zap', 1, point);
       this.game.gunfire.spark(point, _v.copy(dir).negate(), 16, 1.2);
       if (this.isPlayer) this.game.msg?.('TASED');

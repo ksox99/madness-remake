@@ -69,7 +69,7 @@ export class Audio {
     if (!this.ctx) return;
     const c = this.ctx, sr = c.sampleRate;
     const size = Math.min(1, Math.max(0, (hx - 20) / 26 * 0.7 + (height - 4) / 4 * 0.3));
-    const T = 0.8 + size * 1.5;                       // RT60-ish decay, seconds
+    const T = 0.55 + size * 0.9;                      // RT60-ish decay, seconds (kept short: a dry mix)
     const len = Math.floor(sr * (T + 0.15)), pre = Math.floor(sr * (0.012 + size * 0.02));
     const ir = c.createBuffer(2, len, sr);
     for (let ch = 0; ch < 2; ch++) {
@@ -89,7 +89,7 @@ export class Audio {
       }
     }
     this.verb.buffer = ir;
-    this.roomWet = 0.75 + size * 0.5;
+    this.roomWet = (0.75 + size * 0.5) * 0.5;
     this.setEnclosure(1, true);
   }
   // How open the space around the listener is (0 = cramped under a catwalk, 1 = open hall):

@@ -21,11 +21,6 @@
   .bar>div{height:100%;width:100%;background:#b3121e;transition:width .1s}
   #row{display:flex;justify-content:space-between;align-items:flex-end}
   #hr{font-size:26px;font-weight:bold;color:#7dff9a}
-  #getup{position:fixed;left:50%;top:62%;transform:translate(-50%,-100%);display:none;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
-  #getupkey{position:relative;width:54px;height:54px;border:2px solid #e8e4da;border-radius:8px;overflow:hidden;background:rgba(10,10,12,.6);box-shadow:0 0 12px rgba(0,0,0,.6)}
-  #getupfill{position:absolute;left:0;right:0;bottom:0;height:0;background:#d4a017;transition:height .06s linear}
-  #getupkey span{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:bold 26px monospace;color:#fff;text-shadow:0 0 3px #000,0 0 2px #000,0 1px 0 #000}
-  #getup .lbl{color:#e8e4da;font-size:11px;letter-spacing:3px}
   #lowhp{color:#ff5a4a;font-size:13px;letter-spacing:1px;height:16px;animation:blink .5s infinite}
   @keyframes blink{50%{opacity:.25}}
   #ecg{display:block;margin-top:2px}
@@ -66,26 +61,8 @@
   #nowplaying{top:18px;left:50%;transform:translateX(-50%);font-size:13px;letter-spacing:3px;color:#e6e1d5;opacity:0;white-space:nowrap}
   #nowplaying.show{animation:np 4.5s ease-out}
   @keyframes np{0%{opacity:0}10%{opacity:.9}75%{opacity:.9}100%{opacity:0}}
-  #wheel{display:none;position:fixed;left:50%;top:50%;width:460px;height:460px;transform:translate(-50%,-50%);pointer-events:none}
-  #wheel svg{position:absolute;inset:0;filter:drop-shadow(0 4px 18px rgba(0,0,0,.6))}
-  #wheel .rim{fill:rgba(8,9,11,.55);stroke:rgba(230,225,213,.12);stroke-width:2}
-  #wheel .hub{fill:rgba(8,9,11,.7)}
-  #wheel .slice{fill:rgba(28,30,34,.78);stroke:rgba(230,225,213,.08);transition:fill .08s}
-  #wheel .icon{fill:#b9b4a8;color:#b9b4a8}
-  #wheel .seg.held .slice{fill:rgba(60,52,30,.85)}
-  #wheel .seg.on .slice{fill:rgba(212,160,23,.92)}
-  #wheel .seg.on .icon{fill:#111;color:#111}
-  #wheelname{position:absolute;left:50%;top:50%;transform:translate(-50%,-62%);font-size:17px;letter-spacing:3px;color:#e6e1d5;text-align:center;white-space:nowrap}
-  #wheel .cat{font:9px monospace;letter-spacing:2px;fill:#8d887d;text-anchor:middle}
-  #wheel .cnt{font:9px monospace;letter-spacing:1px;fill:#6f6a60;text-anchor:middle}
-  #wheel .seg.on .cat,#wheel .seg.on .cnt{fill:#2a2208}
-  #wheel .seg.empty .slice{fill:rgba(20,21,24,.5)}
-  #wheel .seg.empty .cat{fill:#4a4740}
-  #wheelhint{position:absolute;left:50%;top:50%;transform:translate(-50%,240%);font-size:8px;letter-spacing:2px;color:#6f6a60;white-space:nowrap}
-  #wheelsub{position:absolute;left:50%;top:50%;transform:translate(-50%,80%);font-size:10px;letter-spacing:3px;color:#9a958a}
   #prompt{left:50%;top:62%;transform:translateX(-50%);font-size:12px;letter-spacing:3px;color:#d4a017;display:none;text-shadow:0 1px 4px #000}
   #fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none}
-  #sandboxhint{left:50%;bottom:18px;transform:translateX(-50%);font-size:12px;letter-spacing:2px;color:#9a958a;display:none}
 </style>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
 </head>
@@ -105,7 +82,6 @@
 <div class="hud" id="state"></div>
 <div class="hud" id="msgs"></div>
 <div class="hud" id="announce"></div>
-<div id="wheel"></div>
 <div class="hud" id="prompt"></div>
 <div class="hud" id="nowplaying"></div>
 <div id="music">
@@ -117,7 +93,7 @@
   <div class="row"><button id="musicprev">◀◀</button><button id="musicnext">▶▶</button><button id="musicmute">MUTE</button><input id="musicvol" type="range" min="0" max="100"></div>
   <input id="musicfiles" type="file" webkitdirectory multiple style="display:none">
   <div class="lbl" style="margin-top:12px">DISPLAY</div>
-  <div class="row"><button id="viewlaser">LASER</button><button id="viewreticle">RETICLE</button><button id="viewshake">SHAKE</button><button id="viewshadows">SHADOWS</button></div>
+  <div class="row"><button id="viewreticle">RETICLE</button><button id="viewshake">SHAKE</button><button id="viewshadows">SHADOWS</button></div>
   <div class="row"><button id="viewfull">FULLSCREEN</button></div>
   <div class="row"><span class="lbl" style="margin:0">RENDER SCALE</span><input id="rscale" type="range" min="40" max="100" step="5"><span id="rscaleval" class="lbl" style="margin:0"></span></div>
   <div class="row"><span class="lbl" style="margin:0">DOT SIZE</span><input id="dotsize" type="range" min="2" max="24" step="1"><span id="dotsizeval" class="lbl" style="margin:0"></span></div>
@@ -127,42 +103,32 @@
   <div class="lbl" style="margin-top:12px">FIELD OF VIEW · FIRST PERSON</div>
   <div class="row"><span class="lbl" style="margin:0">CAMERA</span><input id="fovcam" type="range" min="60" max="110" step="1"><span id="fovcamval" class="lbl" style="margin:0"></span></div>
   <div class="row"><span class="lbl" style="margin:0">VIEWMODEL</span><input id="fovvm" type="range" min="40" max="100" step="1"><span id="fovvmval" class="lbl" style="margin:0"></span></div>
-  <div class="row"><button id="bodycam">BODYCAM</button></div>
+  <div class="row"><button id="censor">CENSOR BODIES</button></div>
 </div>
 <div id="dot"></div>
 <div id="bodycamosd"></div>
 <svg id="xhair" xmlns="http://www.w3.org/2000/svg"></svg>
-<div id="getup"><div id="getupkey"><div id="getupfill"></div><span>W</span></div><div class="lbl">MASH TO GET UP</div></div>
 <div id="fade"></div>
-<div class="hud" id="sandboxhint">N spawn enemy · TAB / Q weapon wheel (every weapon, scroll to cycle) · R reset</div>
 
 <div class="overlay" id="title">
   <h1>BLEED<span>OUT</span></h1>
   <div class="sub">ACTIVE RAGDOLLS · ARTERIAL PHYSICS · NO MERCY</div>
   <div id="buildid" style="position:fixed;right:12px;bottom:8px;font-size:10px;letter-spacing:2px;opacity:.35"></div>
   <div class="keys">
-    <b>A / D · SPACE · S</b><span>move · jump (again in the air: double jump / wall jump) · crouch, fast-fall</span>
-    <b>S + SPACE</b><span>drop through a catwalk</span>
-    <b>JETPACK</b><span>SPACE lights it (and cuts it) · W climbs, S sinks, A/D fly · landing cuts it</span>
-    <b>HOLD F</b><span>walk off a ledge to rappel (W climbs, S slides) · tap F to kick</span>
-    <b>INTO A WALL</b><span>mid-air: slide down it to break the fall · jump near an edge to mantle</span>
-    <b>MOUSE</b><span>your hand follows the cursor, all the way around you (you face the way you move) · click to fire</span>
-    <b>SWING THE MOUSE</b><span>melee with anything, guns too · faster swings hit harder</span>
-    <b>HOLD RIGHT CLICK</b><span>focus: both hands on the weapon, camera &amp; handling tighten in</span>
+    <b>WASD · SPACE · CTRL</b><span>move · jump · crouch</span>
+    <b>MOUSE</b><span>the gun moves first; the view follows once it leaves the middle · click to fire</span>
+    <b>HOLD RIGHT CLICK</b><span>raise the sights</span>
+    <b>MELEE</b><span>click to swing (blades stab, blunt weapons cut across)</span>
     <b>MIDDLE CLICK</b><span>toggle a two-handed grip (just for looks)</span>
-    <b>G</b><span>let go of your weapon · mid-swing it's a throw</span>
-    <b>HOLD TAB / Q</b><span>weapon wheel: point at a category, scroll or click to cycle (time nearly stops)</span>
-    <b>1–9 / SCROLL</b><span>quick-switch weapons (wave mode)</span>
-    <b>E</b><span>pick up a weapon · grab &amp; drag a body</span>
-    <b>MEDKITS</b><span>walk over one to heal (wave mode)</span>
+    <b>1–9 / SCROLL</b><span>switch weapons</span>
+    <b>E</b><span>pick up a weapon</span>
+    <b>MEDKITS</b><span>walk over one to heal</span>
     <b>HOLD SHIFT</b><span>slow motion</span>
-    <b>L / K / J</b><span>laser sight · cursor dot · screen shake (on/off; dot size in the pause menu)</span>
+    <b>K / J</b><span>crosshair · screen shake (on/off; crosshair, FOV and the body censor in the pause menu)</span>
     <b>M</b><span>next music track (pick a music folder here or in the pause menu)</span>
     <b>P / ESC</b><span>pause</span>
   </div>
-  <div style="display:flex;gap:16px"><button id="start">START</button><button id="arena" class="alt">ARENA · FIRST PERSON</button><button id="sandbox" class="alt">EXPERIMENTAL</button></div>
-  <div class="sub" style="margin:14px 0 0;font-size:12px;letter-spacing:2px">arena: WASD move · mouse aims the gun, the view follows · right click raises the sights · ctrl crouch · space jump</div>
-  <div class="sub" style="margin:6px 0 0;font-size:12px;letter-spacing:2px">experimental: N spawns an enemy with a random weapon · the weapon wheel holds every weapon</div>
+  <div style="display:flex;gap:16px"><button id="start">START</button></div>
 </div>
 <div class="overlay" id="gameover"><h2 id="cause">YOU BLED OUT</h2><div class="sub" id="final" style="margin:16px 0 26px;letter-spacing:3px;color:#9a958a"></div><div>press <b style="color:#d4a017">R</b> to go again</div></div>
 <div class="overlay" id="paused"><h2 style="letter-spacing:16px">PAUSED</h2>

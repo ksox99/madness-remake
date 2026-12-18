@@ -109,10 +109,11 @@ export class Effects {
     this.light(pos, 6, 0.12);
     for (let i = 0; i < 8; i++) this.smokeAt(pos, _v.copy(dir).multiplyScalar(-rand(1, 3)).add(_v2.set(rand(-0.5, 0.5), rand(-0.3, 0.5), 0)), 1.2, 0.3, 0.35);
   }
+  // (launched at 10.6 m/s: twice the reach of the old 7.5, since a lob's range goes with speed squared)
   fireGrenade(owner, pos, dir) {
     const mesh = new THREE.Mesh(this.grenadeGeo, this.projMat);
     mesh.position.copy(pos); this.game.scene.add(mesh);
-    this.projectiles.push({ kind: 'grenade', owner, p: pos.clone(), v: dir.clone().multiplyScalar(7.5).add(_v.set(0, 1, 0)), t: 0, mesh });
+    this.projectiles.push({ kind: 'grenade', owner, p: pos.clone(), v: dir.clone().multiplyScalar(10.6).add(_v.set(0, 1.4, 0)), t: 0, mesh });
     for (let i = 0; i < 4; i++) this.smokeAt(pos, _v.copy(dir).multiplyScalar(rand(0.3, 1)), 0.8, 0.2, 0.4);
   }
   // the flamethrower squirts a rod of fuel that lights a hand's width past the nozzle: the
@@ -227,8 +228,7 @@ export class Effects {
     line.frustumCulled = false; game.scene.add(line);
     if (hit) {
       hit.char.applyHit(hit, dir, wpn, 1);
-      hit.char.shockT = Math.max(hit.char.shockT, owner.isPlayer ? 3.2 : 2.2);
-      if (hit.char.standing) hit.char.fall(dir, 'shock');
+      hit.char.tase(owner.isPlayer ? 3.2 : 2.2, dir);
       game.audio.play('zap', 1, hit.point);
       if (owner.isPlayer) game.msg?.('TASED');
       this.tethers.push({ owner, victim: hit.char, bone: hit.bone, s: hit.s ?? 0.5, line, t: owner.isPlayer ? 3.2 : 2.2, end: hit.point.clone() });
