@@ -75,7 +75,7 @@ export const FACTIONS = {
   ],
   desert: [
     {
-      id: 'coalition', name: 'COALITION', blurb: 'desert camo, helmets and goggles, M4s',
+      id: 'coalition', name: 'COALITION', blurb: 'desert camo, helmets and goggles, M4s', vs: 'insurgents',
       start: ['m1911', 'm4', 'm14'],
       arms: { drone: ['m4', 'm16', 'm1911', 'm4', 'mk18'], enforcer: ['m4', 'm14', 'hk416', 'm16', 'shotgun'], brute: ['m60', 'shotgun', 'saiga'] },
       dress(o, kind, player) {
@@ -87,7 +87,19 @@ export const FACTIONS = {
       },
     },
     {
-      id: 'insurgents', name: 'INSURGENTS', blurb: 'whatever they had on, shemaghs, Kalashnikovs',
+      // the first months: still in green woodland, before the desert kit arrived
+      id: 'coalition-early', name: 'COALITION (EARLY)', blurb: 'woodland camo in the sand, M16s, an M60', vs: 'insurgents',
+      start: ['pistol', 'm16', 'shotgun'],
+      arms: { drone: ['m16', 'm16', 'pistol', 'm4', 'm1911'], enforcer: ['m16', 'm14', 'shotgun', 'm4', 'm16'], brute: ['m60', 'm60', 'shotgun'] },
+      dress(o, kind, player) {
+        o.camo = CAMO.woodland; o.shirt = 'camo'; o.pants = 'camo'; o.gloves = 0x3a3424; o.vest = pick([0x4a5030, 0x8a7656]);
+        if (player) return;
+        bareHead(o); o.helmet = 'camo'; if (Math.random() < 0.5) o.goggles = 0x2a2d30; else if (Math.random() < 0.5) o.shades = true;
+        if (kind === 'drone' && Math.random() < 0.25) { delete o.helmet; delete o.goggles; o.boonie = 'camo'; }
+      },
+    },
+    {
+      id: 'insurgents', name: 'INSURGENTS', vs: ['coalition', 'coalition-early'], blurb: 'whatever they had on, shemaghs, Kalashnikovs',
       start: ['pistol', 'akm', 'svd'],
       arms: { drone: ['akm', 'ak47', 'aks74u', 'sks', 'pistol', 'obrez'], enforcer: ['akm', 'rpk', 'svd', 'ak47', 'm70'], brute: ['rpk', 'rpg', 'saiga'] },
       dress(o, kind, player) {
@@ -102,10 +114,13 @@ export const FACTIONS = {
   ],
 };
 
-// the sides for a run on this map, given the team picked (0 or 1); null where the map has none
+// the sides for a run on this map, given the team picked (0, 1, 2...); null where the map has none
+// (a side can name who it fights, `vs`; given several, one is picked for the run)
 export function factionsFor(theme, team) {
   const F = FACTIONS[theme];
   if (!F) return null;
-  const t = team === 1 ? 1 : 0;
-  return { player: F[t], enemy: F[1 - t] };
+  const me = F[(team | 0) % F.length];
+  let vs = me.vs ? [].concat(me.vs) : F.filter(f => f !== me).map(f => f.id);
+  vs = vs[Math.floor(Math.random() * vs.length)];
+  return { player: me, enemy: F.find(f => f.id === vs) };
 }

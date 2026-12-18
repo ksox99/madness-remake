@@ -25,9 +25,9 @@ First person, seen through a cheap police bodycam. Waves of enemies come at you 
 **Teams:** forest, jungle and desert are fought between two sides. Pick yours with the **TEAM** button next to MAP; the enemies are the other side. Your side sets your uniform (you'll see it on your sleeves and gloves) and your starting guns. The sides are made up:
 - **Forest:** **WESTMARK** (mixed-tan camo, plate carriers, mounted helmets; starts with Glock, M4 and Mk18) against **VOSTRA** (digital green, balaclavas; starts with pistol, AK-12 and SVD).
 - **Jungle:** **RIVER FORCE** (olive drab, steel pots with covers, boonies; M1911, M16, Ithaca) against the **PEOPLE'S FRONT** (black pyjamas or khaki, pith helmets and conical hats; pistol, Type 56, SKS).
-- **Desert:** the **COALITION** (desert camo, helmets and goggles; M1911, M4, M14) against **INSURGENTS** (whatever they had on, shemaghs, chest rigs; pistol, AKM, SVD).
+- **Desert:** three sides. The **COALITION** (desert camo, helmets and goggles; M1911, M4, M14) or the **COALITION (EARLY)**, still in woodland camo from the first months (pistol, M16, shotgun; their heavies carry M60s), always against the **INSURGENTS** (whatever they had on, shemaghs, chest rigs; pistol, AKM, SVD). Play the Insurgents and you face one of the two Coalitions, picked at random each run.
 
-On a random map the button reads SIDE A or SIDE B. Each side carries its own guns, and heavies on the AK sides bring rockets from wave 4.
+On a random map the button reads SIDE A or SIDE B (the first or second side of whichever map comes up). Each side carries its own guns, and heavies on the AK sides bring rockets from wave 4.
 
 Outside, the reverb is mostly gone (just a slap back off the walls and trees), and shots into the sky go on forever. You are a full ragdoll body; the camera sits on your chest.
 

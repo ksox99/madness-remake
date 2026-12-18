@@ -78,7 +78,7 @@ class Game {
     // the map: random each run, or always the one picked (cycles RANDOM, FACILITY, FOREST...)
     const cycleMap = () => { const opts = ['random', ...THEMES], i = opts.indexOf(this.view.map ?? 'random'); this.view.map = opts[(i + 1) % opts.length]; saveView(); };
     $('maptheme').addEventListener('click', cycleMap); $('maptheme2').addEventListener('click', cycleMap);
-    const cycleTeam = () => { this.view.team = (this.view.team ?? 0) ? 0 : 1; saveView(); };
+    const cycleTeam = () => { const n = FACTIONS[this.view.map]?.length || 2; this.view.team = ((this.view.team ?? 0) + 1) % n; saveView(); };
     $('team').addEventListener('click', cycleTeam); $('team2').addEventListener('click', cycleTeam);
     $('fovcam').value = this.view.fov; $('fovvm').value = this.view.vmfov;
     $('fovcam').addEventListener('input', (e) => { this.view.fov = +e.target.value; saveView(); });
@@ -927,9 +927,9 @@ class Game {
     $('manualbolt').textContent = `MANUAL BOLT: ${this.view.manualBolt ? 'ON' : 'OFF'}`;
     $('maptheme').textContent = $('maptheme2').textContent = `MAP: ${THEME_NAMES[this.view.map] || 'RANDOM'}`;
     // the team: named for the map picked; on a random map it's side A or B of whichever comes up
-    const F = FACTIONS[this.view.map], tm = this.view.team ?? 0;
+    const F = FACTIONS[this.view.map], tm = (this.view.team ?? 0) % (F?.length || 2);
     $('team').textContent = $('team2').textContent = F ? `TEAM: ${F[tm].name}` : `TEAM: SIDE ${tm ? 'B' : 'A'}`;
-    $('team').title = $('team2').title = F ? `${F[tm].name}: ${F[tm].blurb} (against ${F[1 - tm].name})` : 'forest, jungle and desert maps have two sides';
+    $('team').title = $('team2').title = F ? `${F[tm].name}: ${F[tm].blurb}` : 'forest, jungle and desert maps have sides to pick';
     $('team').style.display = $('team2').style.display = !this.view.map || this.view.map === 'random' || F ? '' : 'none';
     $('fovcamval').textContent = `${this.view.fov}°`; $('fovvmval').textContent = `${this.view.vmfov}°`;
     $('rscaleval').textContent = `${Math.round((this.view.quality ?? 1) * 100)}%`;
