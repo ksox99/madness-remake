@@ -121,6 +121,12 @@ export class Audio {
     g.gain.setValueAtTime(gain, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
     o.connect(g); g.connect(out); o.start(t0); o.stop(t0 + dur + 0.05);
   }
+  // a dull little metal clink: noise rung through a few inharmonic bands, pitch held still and short
+  // (a pure tone sliding down reads as a bird chirp through the bodycam mic)
+  clink(t0, gain, f = 2000 + Math.random() * 900) {
+    for (const [m, a] of [[1, 1], [1.53, 0.6], [2.31, 0.35]]) this.burst(t0, 0.025 + Math.random() * 0.02, f * m, 14, gain * a, 'bandpass');
+    this.burst(t0, 0.006, 3500, 0.7, gain * 0.5, 'bandpass');
+  }
   // the very front of a sound: a few milliseconds of broadband snap
   crack(t0, gain, freq = 3000) { this.burst(t0, 0.012, freq, 0.5, gain, 'highpass'); this.burst(t0, 0.02, freq * 0.5, 0.7, gain * 0.7, 'bandpass'); }
   // kick-drum body: a sine whose pitch falls fast, felt more than heard
@@ -231,7 +237,7 @@ export class Audio {
       // gear on the move (a step, a sharp turn): a short swish, and now and then a chink or the mag
       case 'gear': {
         this.burst(t, 0.1 + Math.random() * 0.05, 1300 + Math.random() * 500, 0.9, 0.09 * k, 'bandpass', this.master, 800);
-        if (Math.random() < 0.55) { const tt = t + 0.02 + Math.random() * 0.06; this.tone(tt, 0.04, 3800 + Math.random() * 2600, 3600, 0.009 * k, 'triangle'); this.burst(tt, 0.01, 5200, 2, 0.014 * k, 'highpass'); }
+        if (Math.random() < 0.55) { const tt = t + 0.02 + Math.random() * 0.06; this.clink(tt, 0.03 * k); }
         if (Math.random() < 0.35) this.burst(t + 0.01, 0.025, 900, 3, 0.035 * k, 'bandpass', this.master, 1300);
         break;
       }
@@ -241,8 +247,7 @@ export class Audio {
         this.burst(t + 0.03, 0.12, 3200, 1.2, 0.05 * k * g, 'bandpass', this.master, 2200);          // (its rustle)
         for (let i = 0, n = up ? 3 : 2; i < n; i++) {
           const tt = t + 0.04 + i * (0.035 + Math.random() * 0.05);
-          this.tone(tt, 0.05, 3800 + Math.random() * 2600, 3600, 0.012 * k * g, 'triangle');         // chink
-          this.burst(tt, 0.012, 5200, 2, 0.02 * k * g, 'highpass');                                 // tick
+          this.clink(tt, 0.04 * k * g);                                                            // chink
         }
         this.burst(t + 0.02, 0.03, 900, 3, 0.05 * k * g, 'bandpass', this.master, 1300);             // mag in the well
         break;
@@ -274,7 +279,7 @@ export class Audio {
       case 'explode': this.crack(t, 1.6 * k, 1500); this.thump(t, 0.9, 75, 20, 2.0 * k); this.burst(t, 1.4, 1400, 0.4, 1.8 * k, 'lowpass', this.grit, 150); this.burst(t, 0.3, 2500, 0.5, 1.0 * k); this.crunch(t + 0.03, 0.5, 1800, 0.5 * k, 18); break;
       case 'shatter':
         this.burst(t, 0.25, 4500, 1.5, 0.9 * k, 'highpass'); this.tone(t, 0.15, 160, 60, 0.5 * k);
-        for (let i = 0; i < 7; i++) this.tone(t + 0.02 + Math.random() * 0.25, 0.08, 3000 + Math.random() * 3500, 2500, 0.06 * k, 'triangle');
+        for (let i = 0; i < 7; i++) this.clink(t + 0.02 + Math.random() * 0.25, 0.2 * k, 1800 + Math.random() * 1600);   // pieces landing
         break;
     }
   }

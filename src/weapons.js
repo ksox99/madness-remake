@@ -526,7 +526,7 @@ function scopeMat(o) {
         vec2 eo = vec2(dot(off, vRt), dot(off, vUp)) / 0.011;
         float r = length(a + eo * 0.45);
         float ring = smoothstep(0.98, 0.8 - 0.25 * min(1.0, length(eo)), r);
-        vec3 img = texture2D(tex, a * 0.5 + 0.5).rgb;
+        vec3 img = texture2D(tex, vec2(-a.x, a.y) * 0.5 + 0.5).rgb;   // (the gun's +x is its left: the picture's right is -x)
         // chromatic fringe and a little darkening toward the rim
         img *= 1.0 - 0.35 * r * r;
         // the reticle
@@ -545,7 +545,12 @@ function scopeMat(o) {
         vec3 col = mix(img, vec3(0.0), ret * 0.95);
         col = mix(col, vec3(1.4, 0.1, 0.05), red);
         // not this player's gun: just dark glass with a sheen
-        vec3 glass = vec3(0.03, 0.05, 0.06) + 0.12 * pow(1.0 - c, 2.0);
+        // (seen from off its axis an eyepiece shows nothing through it, only the coated glass: near black,
+        // a blue-green tint, the sky caught in it and a hot little highlight)
+        vec3 rf = reflect(v, -vAx);
+        float fr = 0.03 + 0.2 * pow(1.0 - c, 4.0), sky = smoothstep(-0.2, 0.8, rf.y);
+        float hot = pow(max(0.0, dot(rf, normalize(vec3(0.35, 0.85, 0.25)))), 60.0);
+        vec3 glass = vec3(0.012, 0.018, 0.022) + fr * mix(vec3(0.05, 0.06, 0.05), vec3(0.22, 0.27, 0.3), sky) + hot * vec3(0.8, 0.85, 0.9);
         gl_FragColor = vec4(mix(glass, col * ring, live), 1.0);
       }`,
   });

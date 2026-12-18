@@ -1071,8 +1071,9 @@ class Game {
   renderScope() {
     const pl = this.player, lens = pl?.gunMesh?.userData.lens, o = pl?.weapon?.optic;
     if (!lens || o?.type !== 'scope') return;
+    // the picture only exists once your eye's behind it: it fades in from the black glass as the gun comes up
     const on = this.ads > 0.03 && pl.alive && this.running;
-    lens.material.uniforms.live.value = on ? 1 : 0;
+    lens.material.uniforms.live.value = on ? Math.min(1, (this.ads - 0.03) / 0.35) : 0;
     if (!on) return;
     const g = pl.gunMesh; g.updateMatrixWorld(true);
     const c = _v.set(0, o.y, o.z).applyMatrix4(g.matrixWorld);
@@ -1243,7 +1244,7 @@ class Game {
     if (opt) { const relief = opt.type === 'scope' ? 0.075 : 0.17; hd = THREE.MathUtils.lerp(hd, relief - opt.z, ads); hr = THREE.MathUtils.lerp(hr, 0, ads); hu = THREE.MathUtils.lerp(hu, -opt.y, ads); }
     else { hd = THREE.MathUtils.lerp(hd, twoH ? 0.32 : 0.36, ads); hr = THREE.MathUtils.lerp(hr, twoH ? 0.0 : -0.004, ads); // the grip rides up so the gun lies nearly flat along the line of sight, only tipping up a few
       // degrees to put its muzzle on the aim point (the bore sits 5 cm over the hand)
-      const L = pl.weapon?.mesh?.[2] || 0.4, drop = Math.min(0.045, Math.max(0.022, L * 0.07));
+      const L = pl.weapon?.mesh?.[2] || 0.4, drop = Math.min(0.06, Math.max(0.036, L * 0.08));
       hu = THREE.MathUtils.lerp(hu, -(drop + 0.05), ads); }
     hand.copy(this.fpEye).addScaledVector(d, hd).addScaledVector(r, hr).addScaledVector(u, hu);
     // walking bob
