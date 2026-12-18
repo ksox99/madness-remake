@@ -543,7 +543,7 @@ export class Audio {
   // (the synthesized thud only until they've loaded); a running one lands harder and a shade lower
   footstep(t, k, ground, run = true) {
     // sprinting: the wind dips under each footfall and swells back up between them
-    const W = run && this.wind?.dk; if (W) { const g = W.gain; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.setTargetAtTime(0.4, t, 0.015); g.setTargetAtTime(1, t + 0.08, 0.1); }
+    const W = run && this.wind?.dk; if (W) { const g = W.gain; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.setTargetAtTime(0.25, t, 0.015); g.setTargetAtTime(1, t + 0.08, 0.1); }
     const g = STEP_GROUNDS.has(ground) ? ground : ({ forest: 'grass', jungle: 'grass', desert: 'sand', backrooms: 'carpet' })[ground] || 'concrete';
     if (this.seg('step_' + g, t, (run ? 0.5 : 0.36) * k * (STEP_GAIN[g] || 1), { rate: (run ? 0.94 : 1) + Math.random() * 0.08, fadeIn: 0.003 })) return;
     const soft = g !== 'concrete' && g !== 'wood';
