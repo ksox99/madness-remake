@@ -1482,7 +1482,9 @@ class Game {
     const pl = this.player;
     this.smoothPose(true);
     if (this.fp && pl.alive && !this.thirdPerson && pl.fpHand && pl.state === 'active' && pl.hasGun) this.fpPose(pl);
+    this.blood.trailReset();
     for (const c of this.characters) c.sync();
+    this.blood.trailEnd();
     for (const pr of this.props) {
       if (pr.float) this.floatProp(pr, real);
       pr.sync();

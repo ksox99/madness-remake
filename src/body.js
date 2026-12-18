@@ -116,6 +116,7 @@ export class Character {
     this.state = 'active'; this.stateTime = 0;
     this.conscious = true; this.alive = true;
     this.legOut = [false, false]; this.armOut = [false, false];
+    this.bloodRuns = [];   // blood running down the skin from wounds (see updateBloodRuns)
     this.severed = new Set();
     this.fallDir = new THREE.Vector3(0, 0, 1);
     this.clutch = null; this.clutchTime = 0;
@@ -1521,6 +1522,7 @@ export class Character {
       w.rate += rate; return w;
     }
     const w = { bone, s, phi, rate, arterial, acc: 0, age: 0, chunk: !!opts.chunk, pt: opts.pt, from: opts.from, stump: !!opts.stump, bandaged: false };
+    if (!w.stump && !w.chunk && bone && bone.kind !== 'head') { w.runT = rand(0.05, 0.4); w.nRuns = 0; }
     // now and then a wound (more often an artery) keeps pumping out a jet for a while
     if (!this.isPlayer && !w.chunk && Math.random() < (arterial ? 0.6 : 0.3)) { w.sprayT0 = w.sprayT = rand(2, 8); w.sph = Math.random() * 3; w.sacc = 0; }
     let m;
@@ -1571,6 +1573,12 @@ export class Character {
           w.sjet = blood.feed(w.sjet, pos.x, pos.y, pos.z, n.x * sp + pv.x * 0.8, n.y * sp + pv.y * 0.8 + 0.15, n.z * sp + pv.z * 0.8, 0.024 * (0.55 + 0.45 * f));
         }
         if (Math.random() < dt * 6 * beat) blood.emit(pos.x, pos.y, pos.z, n.x * sp + rand(-0.5, 0.5), n.y * sp + rand(-0.1, 0.4), n.z * sp + rand(-0.5, 0.5), rand(0.014, 0.024));
+      }
+      // blood welling out runs down the skin: a fresh run every few seconds while it bleeds
+      if (w.runT !== undefined && blood !== NO_BLOOD && w.rate > 0.0008 && w.nRuns < 3 && (w.runT -= dt) <= 0) {
+        w.runT = rand(1.5, 4); w.nRuns++;
+        if (this.bloodRuns.length >= 30) this.bloodRuns.shift();
+        this.bloodRuns.push({ bone: w.bone, s: w.s, phi: w.phi + rand(-0.15, 0.15), pts: [[w.s, w.phi]], trav: 0, vol: rand(0.25, 0.6) * (w.arterial ? 1.5 : 1), v: rand(0.035, 0.07), w: rand(0.011, 0.017) * this.sc, drip: false, dripT: 0 });
       }
       // clotting
       const tau = (w.chunk ? 5 : w.stump ? 70 : w.arterial ? 80 : 26) * (this.isPlayer ? 0.35 : 1);   // the player's wounds spray a while, then close (no bleed-out)
@@ -1624,6 +1632,97 @@ export class Character {
           n.y * speed + pv.y * 0.8 + rand(-0.1, 0.25),
           n.z * speed + pv.z * 0.8 + rand(-jitter, jitter) * 0.4,
           rand(0.018, w.arterial ? 0.034 : 0.026));
+      }
+    }
+    if (this.bloodRuns.length) this.updateBloodRuns(dt, blood);
+  }
+
+  // a point on a bone's skin: s along it (0 at a, 1 at b), phi round it; out: position, normal
+  // (and the bone's axis frame in _ax/_bx/_by)
+  skinPoint(bone, s, phi, outPos, outN) {
+    const ax = this._ax || (this._ax = new THREE.Vector3()), bx = this._bx || (this._bx = new THREE.Vector3()), by = this._by || (this._by = new THREE.Vector3());
+    this.boneAxisFrame(bone, ax, bx, by);
+    outN.copy(bx).multiplyScalar(Math.cos(phi)).addScaledVector(by, Math.sin(phi));
+    const r = bone.kind === 'torso' ? 0.16 * this.sc : bone.r;
+    return outPos.copy(bone.a.p).lerp(bone.b.p, s).addScaledVector(outN, r);
+  }
+
+  // Blood runs creep downhill over the skin (whichever way is down for that limb right now), cross
+  // joints onto the next limb, and drip off whatever's lowest: a hanging hand, an elbow, a jaw
+  updateBloodRuns(dt, blood) {
+    const pos = this._rp || (this._rp = new THREE.Vector3()), n = this._rn || (this._rn = new THREE.Vector3());
+    this.frame();
+    for (let i = this.bloodRuns.length - 1; i >= 0; i--) {
+      const R = this.bloodRuns[i];
+      if (R.vol <= 0 || R.done) continue;
+      const bone = R.bone;
+      this.skinPoint(bone, R.s, R.phi, pos, n);
+      const ax = this._ax, bx = this._bx, by = this._by;
+      // gravity in the bone's terms: along it, and round it at this point
+      const ga = -ax.y, gx = -bx.y, gy = -by.y;
+      const c = Math.cos(R.phi), sn = Math.sin(R.phi);
+      const gt = -sn * gx + c * gy, gn = c * gx + sn * gy;
+      const L = Math.max(0.05, bone.a.p.distanceTo(bone.b.p)), r = bone.kind === 'torso' ? 0.16 * this.sc : bone.r;
+      const atBottom = gn > 0.8 && Math.abs(gt) < 0.35 && Math.abs(ga) < 0.35;
+      if (R.drip && !atBottom && !R.end) R.drip = false;
+      if (!R.drip) {
+        if (atBottom) R.drip = true;
+        else {
+          // (a little wobble, so it doesn't run dead straight)
+          const v = R.v * (this.alive ? 1 : 0.8);
+          const ds = v * ga / L * dt, dp = v * (gt + Math.sin(R.s * 40 + R.w * 900) * 0.15) / r * dt;
+          R.s += ds; R.phi += dp;
+          const step = Math.hypot(ds * L, dp * r);
+          R.trav += step; R.vol -= step;
+          if (R.trav > 0.012) { R.trav = 0; R.pts.push([Math.min(1, Math.max(0, R.s)), R.phi]); if (R.pts.length > 32) R.vol = 0; }
+          if (R.s < 0 || R.s > 1) {
+            // off the end of the bone: on to the next one through the joint if there is one
+            const joint = R.s > 1 ? bone.b : bone.a;
+            R.s = Math.min(1, Math.max(0, R.s)); R.pts.push([R.s, R.phi]);
+            const next = this.bones.find(b => b !== bone && b.kind !== 'head' && (b.a === joint || b.b === joint) && !(bone.name === 'neck' && b.name === 'torso'));
+            if (next && R.vol > 0.03) {
+              const s0 = next.a === joint ? 0.02 : 0.98;
+              this.skinPoint(next, s0, 0, pos, n);
+              // start on the downhill side of the new limb
+              const phi = Math.atan2(-this._by.y, -this._bx.y);
+              R.done = true;
+              if (this.bloodRuns.length < 40) this.bloodRuns.push({ bone: next, s: s0, phi, pts: [[s0, phi]], trav: 0, vol: R.vol, v: R.v, w: R.w * 0.92, drip: false, dripT: 0 });
+              continue;
+            }
+            R.drip = true; R.end = true;
+          }
+        }
+      }
+      if (R.drip) {
+        if ((R.dripT -= dt) <= 0) {
+          R.dripT = rand(0.3, 0.9);
+          this.skinPoint(bone, R.s, R.phi, pos, n);
+          blood.emit(pos.x + n.x * 0.01, pos.y + n.y * 0.01 - 0.005, pos.z + n.z * 0.01, rand(-0.05, 0.05), -0.3, rand(-0.05, 0.05), rand(0.016, 0.024));
+          R.vol -= 0.04;
+        }
+      }
+    }
+  }
+
+  // draw the runs (at draw time, on the smoothed pose) into the blood system's trail mesh
+  drawBloodRuns(blood) {
+    const pos = this._dp || (this._dp = new THREE.Vector3()), n = this._dn || (this._dn = new THREE.Vector3()), prev = this._dq || (this._dq = new THREE.Vector3()), side = this._ds || (this._ds = new THREE.Vector3());
+    const lift = 0.005 * this.sc;
+    for (const R of this.bloodRuns) {
+      const k = R.pts.length + (R.done ? 0 : 1);
+      if (k < 2) continue;
+      for (let j = 0; j < k; j++) {
+        const [s, phi] = j < R.pts.length ? R.pts[j] : [Math.min(1, Math.max(0, R.s)), R.phi];
+        this.skinPoint(R.bone, s, phi, pos, n);
+        pos.addScaledVector(n, lift);
+        // the run's direction here, and across it on the skin
+        if (j === 0) { const [s1, p1] = j + 1 < R.pts.length ? R.pts[j + 1] : [R.s, R.phi]; this.skinPoint(R.bone, s1, p1, prev, side); prev.addScaledVector(side, lift); side.subVectors(prev, pos); }
+        else side.subVectors(pos, prev);
+        side.cross(n); if (side.lengthSq() < 1e-12) side.set(0, 1, 0); side.normalize();
+        // thick at the wound, thinning out, with a bead at the tip
+        const f = j / (k - 1), w = R.w * (j === k - 1 && !R.done ? 1.15 : 1 - 0.45 * f) * 0.5;
+        blood.trailPoint(j === 0, pos, side, w);
+        prev.copy(pos);
       }
     }
   }
@@ -1978,6 +2077,7 @@ export class Character {
       // the hole faces out of the body, sitting just proud of the skin
       if (w.hole && wn.lengthSq() > 1e-6) { w.mesh.quaternion.setFromUnitVectors(_zAx, wn); w.mesh.position.addScaledVector(wn, 0.006 * this.sc); }
     } }
+    if (this.bloodRuns.length && !fpBody) this.drawBloodRuns(this.game.blood);
     // first person: only your arms are drawn (and the gun in them); the rest of the body would
     // only crowd the camera. (Looking well down, even the upper arms go: they start beside the eye.)
     for (const e of this.meshes) {

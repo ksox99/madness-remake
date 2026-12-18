@@ -239,6 +239,28 @@ export class BloodSystem {
     this.group.add(this.ribbons);
     this.clock = 0;
 
+    // ---- blood running on bodies: one ribbon mesh, rebuilt every frame by the characters ----
+    const TN = this.TN = 6000;
+    const tg = new THREE.BufferGeometry();
+    this.tPos = new Float32Array(TN * 2 * 3); this.tAcr = new Float32Array(TN * 2);
+    this.tPosAttr = new THREE.BufferAttribute(this.tPos, 3).setUsage(THREE.DynamicDrawUsage);
+    this.tAcrAttr = new THREE.BufferAttribute(this.tAcr, 1).setUsage(THREE.DynamicDrawUsage);
+    tg.setAttribute('position', this.tPosAttr); tg.setAttribute('acr', this.tAcrAttr);
+    this.tIdx = new THREE.BufferAttribute(new Uint32Array(TN * 6), 1).setUsage(THREE.DynamicDrawUsage);
+    tg.setIndex(this.tIdx); tg.setDrawRange(0, 0);
+    tg.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e4);
+    this.trails = new THREE.Mesh(tg, new THREE.ShaderMaterial({
+      side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+      vertexShader: `attribute float acr; varying float vA; void main(){ vA = acr; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }`,
+      fragmentShader: `varying float vA; void main(){ float d = abs(vA);
+          vec3 col = mix(vec3(0.5,0.02,0.05), vec3(0.24,0.0,0.02), d*d);
+          col += smoothstep(0.3,0.0,abs(vA+0.3))*0.18;
+          gl_FragColor = vec4(col,1.0); }`,
+    }));
+    this.trails.frustumCulled = false; this.trails.renderOrder = 2;
+    this.group.add(this.trails);
+    this.tv = 0; this.ti = 0;
+
     // ---- bullet holes: one pooled instanced decal for every surface (oldest reused first) ----
     const HN = this.HN = 900;
     this.holes = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({
@@ -355,6 +377,25 @@ export class BloodSystem {
     });
     if (size > 0.016 && Math.random() < 0.4 && y > 0.1)
       this.runs.push({ w, u, v, vol: size * rand(3, 9), speed: rand(0.05, 0.2), width: r * rand(0.25, 0.5) });
+  }
+
+  // trail drawing, once a frame: reset, then each body adds its points, then end
+  trailReset() { this.tv = 0; this.ti = 0; }
+  trailPoint(start, p, side, w) {
+    if (this.tv >= this.TN) return;
+    const v = this.tv, o = v * 6, P = this.tPos;
+    P[o] = p.x + side.x * w; P[o + 1] = p.y + side.y * w; P[o + 2] = p.z + side.z * w;
+    P[o + 3] = p.x - side.x * w; P[o + 4] = p.y - side.y * w; P[o + 5] = p.z - side.z * w;
+    this.tAcr[v * 2] = 1; this.tAcr[v * 2 + 1] = -1;
+    if (!start && v > 0) {
+      const I = this.tIdx.array, p0 = (v - 1) * 2, p1 = v * 2;
+      I[this.ti++] = p0; I[this.ti++] = p0 + 1; I[this.ti++] = p1; I[this.ti++] = p0 + 1; I[this.ti++] = p1 + 1; I[this.ti++] = p1;
+    }
+    this.tv++;
+  }
+  trailEnd() {
+    this.trails.geometry.setDrawRange(0, this.ti);
+    if (this.tv) { this.tPosAttr.needsUpdate = true; this.tAcrAttr.needsUpdate = true; this.tIdx.needsUpdate = true; }
   }
 
   // a hole where a round struck the level: hit carries the surface normal (or, side-on, which
@@ -637,7 +678,7 @@ export class BloodSystem {
   }
 
   reset() {
-    this.alive.fill(0); this.holeN = 0; this.holes.count = 0; this.streams.length = 0; this.ribbons.geometry.setDrawRange(0, 0); this.pools.length = 0; this.runs.length = 0; this.wet.fill(0);
+    this.alive.fill(0); this.tv = this.ti = 0; this.trails.geometry.setDrawRange(0, 0); this.holeN = 0; this.holes.count = 0; this.streams.length = 0; this.ribbons.geometry.setDrawRange(0, 0); this.pools.length = 0; this.runs.length = 0; this.wet.fill(0);
     this.floor.clear(); for (const w of this.walls) if (w) w.clear(); for (const d of this.decks) d.clear();
     this.totalSpilled = 0;
   }
