@@ -469,6 +469,7 @@ export const OPTICS = {
   svd: { type: 'scope', mag: 4, y: 0.125, z: -0.041, r: 0.02, reticle: 1 },
   aug: { type: 'scope', mag: 1.5, y: 0.13, z: -0.001, r: 0.018, reticle: 2 },
   l85: { type: 'scope', mag: 4, y: 0.12, z: -0.011, r: 0.02, reticle: 3 },
+  ar15: { type: 'dot', y: 0.117, z: 0.045, w: 0.024, h: 0.026 },
   m4: { type: 'dot', y: 0.117, z: 0.045, w: 0.024, h: 0.026 },
   hk416: { type: 'dot', y: 0.117, z: 0.045, w: 0.024, h: 0.026 },
   mk18: { type: 'dot', y: 0.117, z: 0.045, w: 0.024, h: 0.026 },
