@@ -511,10 +511,10 @@ function dotMat(o) {
 }
 function scopeMat(o) {
   return new THREE.ShaderMaterial({
-    uniforms: { center: { value: new THREE.Vector3(0, o.y, o.z) }, tex: SCOPE.tex, tanRho: SCOPE.tanRho, live: { value: 0 }, reticle: { value: o.reticle || 1 } },
+    uniforms: { center: { value: new THREE.Vector3(0, o.y, o.z) }, tex: SCOPE.tex, tanRho: SCOPE.tanRho, live: { value: 0 }, reticle: { value: o.reticle || 1 }, lensR: { value: o.r } },
     vertexShader: OPTIC_VS,
     fragmentShader: `
-      uniform sampler2D tex; uniform float tanRho; uniform float live; uniform float reticle;
+      uniform sampler2D tex; uniform float tanRho; uniform float live; uniform float reticle; uniform float lensR;
       varying vec3 vW; varying vec3 vAx; varying vec3 vRt; varying vec3 vUp; varying vec3 vC;
       float line(float d, float w){ return smoothstep(w, w * 0.4, abs(d)); }
       void main(){
@@ -547,10 +547,17 @@ function scopeMat(o) {
         // not this player's gun: just dark glass with a sheen
         // (seen from off its axis an eyepiece shows nothing through it, only the coated glass: near black,
         // a blue-green tint, the sky caught in it and a hot little highlight)
-        vec3 rf = reflect(v, -vAx);
-        float fr = 0.03 + 0.2 * pow(1.0 - c, 4.0), sky = smoothstep(-0.2, 0.8, rf.y);
-        float hot = pow(max(0.0, dot(rf, normalize(vec3(0.35, 0.85, 0.25)))), 60.0);
-        vec3 glass = vec3(0.012, 0.018, 0.022) + fr * mix(vec3(0.05, 0.06, 0.05), vec3(0.22, 0.27, 0.3), sky) + hot * vec3(0.8, 0.85, 0.9);
+        // a domed lens: the normal leans out toward the rim, so the sky slides across it as you turn
+        vec3 lp = vW - vC; vec2 q = vec2(dot(lp, vRt), dot(lp, vUp)) / lensR;
+        vec3 nn = normalize(-vAx + (vRt * q.x + vUp * q.y) * 0.9);
+        vec3 rf = reflect(v, nn);
+        float fr = 0.015 + 0.3 * pow(1.0 - max(0.0, dot(-v, nn)), 5.0);
+        float sky = smoothstep(-0.15, 0.6, rf.y);
+        // a window-bright highlight up and to one side, and a softer second one opposite
+        vec3 L1 = normalize(vec3(0.0, 0.75, 0.0) - vAx * 0.55 - vRt * 0.35);
+        float hot = pow(max(0.0, dot(rf, L1)), 90.0) * 2.2 + pow(max(0.0, dot(rf, L1)), 12.0) * 0.18;
+        float rim = smoothstep(0.8, 0.98, length(q)) * 0.12;
+        vec3 glass = vec3(0.0, 0.002, 0.004) + fr * mix(vec3(0.03, 0.035, 0.03), vec3(0.2, 0.24, 0.28), sky) + (hot + rim * sky) * vec3(0.95, 0.97, 1.0);
         gl_FragColor = vec4(mix(glass, col * ring, live), 1.0);
       }`,
   });
