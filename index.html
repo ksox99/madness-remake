@@ -63,6 +63,10 @@
   #paused{display:none}
   button.alt{background:#2b2f35}
   button.alt:hover{background:#3c424a}
+  #sfxgrid{display:flex;flex-direction:column;gap:12px;max-width:1100px}
+  #sfxgrid .grp{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  #sfxgrid .grp b{width:100%;letter-spacing:4px;color:#9a958a;font-size:12px;font-weight:normal}
+  #sfxgrid button{font-size:13px;letter-spacing:2px;padding:7px 12px}
   #music{display:none;position:fixed;right:18px;top:18px;width:300px;padding:12px 14px;background:rgba(14,15,18,.92);border:1px solid #2b2f35;font-size:12px;letter-spacing:1px;z-index:5;box-sizing:border-box;max-height:calc(100vh - 140px);overflow-y:auto}
   #music .lbl{color:#d4a017;letter-spacing:4px;margin-bottom:6px}
   #musicfolder{color:#e6e1d5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left}
@@ -149,7 +153,13 @@
   <div class="lbl2">MAP</div>
   <div id="maps"></div>
   <div id="teams"></div>
-  <div style="display:flex;gap:16px"><button id="start">START</button><button id="exit" class="alt">EXIT GAME</button></div>
+  <div style="display:flex;gap:16px"><button id="start">START</button><button id="sfxbtn" class="alt">SOUND TEST</button><button id="exit" class="alt">EXIT GAME</button></div>
+</div>
+<div class="overlay" id="sfxroom" style="display:none"><h2 style="letter-spacing:12px;margin:0 0 6px">SOUND TEST</h2>
+  <div class="lbl" style="opacity:.7;margin-bottom:12px">click a sound to play it · click again for another take (most are randomised) · press a key 1-0 to replay the last one</div>
+  <div style="display:flex;gap:12px;margin-bottom:14px;align-items:center"><button id="sfxmic" class="alt">BODYCAM MIC: ON</button><button id="sfxloop" class="alt">REPEAT: OFF</button><button id="sfxclose">BACK</button></div>
+  <div id="sfxlast" class="lbl" style="margin-bottom:10px;color:#d4a017;min-height:1.2em"></div>
+  <div id="sfxgrid"></div>
 </div>
 <div class="overlay" id="gameover"><h2 id="cause">YOU BLED OUT</h2><div class="sub" id="final" style="margin:16px 0 26px;letter-spacing:3px;color:#9a958a"></div><div>press <b style="color:#d4a017">R</b> to go again</div></div>
 <div class="overlay" id="paused"><h2 style="letter-spacing:16px">PAUSED</h2>

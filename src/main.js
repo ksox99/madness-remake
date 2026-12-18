@@ -11,7 +11,7 @@ import { Effects } from './effects.js';
 import { ArenaBrain } from './ai.js';
 const _fr = new THREE.Vector3(), _ff = new THREE.Vector3(), _fd = new THREE.Vector3(), _fp = new THREE.Vector3(), _fu = new THREE.Vector3();
 const _rv1 = new THREE.Vector3(), _rv2 = new THREE.Vector3(), _rm = new THREE.Matrix4();
-import { Audio } from './audio.js';
+import { Audio, SOUND_LIST } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -244,6 +244,7 @@ class Game {
     // exit: the desktop app closes; in a browser tab, close the tab if it's allowed, else go back to the title
     const exitGame = () => { if (window.bleedoutWindow?.quit) window.bleedoutWindow.quit(); else { window.close(); if (this.running) this.quitToTitle(); } };
     $('exit').addEventListener('click', exitGame); $('pexit').addEventListener('click', exitGame);
+    this.setupSoundRoom();
     // clicking out of the window pauses instead of running on unseen
     window.addEventListener('blur', () => { if (this.running && !this.over) this.setPaused(true); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.running && !this.over) this.setPaused(true); });
@@ -1074,6 +1075,7 @@ class Game {
     // the picture only exists once your eye's behind it: it fades in from the black glass as the gun comes up
     const on = this.ads > 0.03 && pl.alive && this.running;
     lens.material.uniforms.live.value = on ? Math.min(1, (this.ads - 0.03) / 0.35) : 0;
+    if (this.scopeView) this.scopeView.live = on ? 1 : 0;
     if (!on) return;
     const g = pl.gunMesh; g.updateMatrixWorld(true);
     const c = _v.set(0, o.y, o.z).applyMatrix4(g.matrixWorld);
@@ -1085,6 +1087,10 @@ class Game {
     g.getWorldQuaternion(sc.quaternion); sc.quaternion.multiply(_qFlip);   // (the camera looks down its -z: turn it to the gun's +z)
     const r = this.renderer, rt = this.scopeRT || (this.scopeRT = new THREE.WebGLRenderTarget(512, 512, { type: THREE.HalfFloatType, depthBuffer: true }));
     SCOPE.tex.value = rt.texture;
+    // (kept for the censor: where the scope looks from, and how its picture lands on the lens)
+    const me = g.matrixWorld.elements, S = this.scopeView || (this.scopeView = { rt: new THREE.Vector3(), up: new THREE.Vector3(), ax: new THREE.Vector3() });
+    S.rt.set(me[0], me[1], me[2]).normalize(); S.up.set(me[4], me[5], me[6]).normalize(); S.ax.set(me[8], me[9], me[10]).normalize();
+    S.tanRho = tanRho; S.live = lens.material.uniforms.live.value; S.frame = this.frameNo || 0;
     const au = r.shadowMap.autoUpdate; r.shadowMap.autoUpdate = false;
     r.setRenderTarget(rt); r.render(this.scene, sc); r.setRenderTarget(null);
     r.shadowMap.autoUpdate = au;
@@ -1242,10 +1248,9 @@ class Game {
     // eye, the glass on the line of sight (a scope close, a reflex sight out at arm's length)
     let hd = twoH ? 0.38 : 0.44, hr = twoH ? 0.06 : 0.075, hu = twoH ? -0.2 : -0.215;
     if (opt) { const relief = opt.type === 'scope' ? 0.075 : 0.17; hd = THREE.MathUtils.lerp(hd, relief - opt.z, ads); hr = THREE.MathUtils.lerp(hr, 0, ads); hu = THREE.MathUtils.lerp(hu, -opt.y, ads); }
-    else { hd = THREE.MathUtils.lerp(hd, twoH ? 0.32 : 0.36, ads); hr = THREE.MathUtils.lerp(hr, twoH ? 0.0 : -0.004, ads); // the grip rides up so the gun lies nearly flat along the line of sight, only tipping up a few
-      // degrees to put its muzzle on the aim point (the bore sits 5 cm over the hand)
-      const L = pl.weapon?.mesh?.[2] || 0.4, drop = Math.min(0.06, Math.max(0.036, L * 0.08));
-      hu = THREE.MathUtils.lerp(hu, -(drop + 0.05), ads); }
+    // open sights: the gun comes up the middle, straight along the aim, at the height that puts its
+    // sights on the middle of the view (the bore's 5 cm over the grip, the sights a few above that)
+    else { hd = THREE.MathUtils.lerp(hd, twoH ? 0.34 : 0.6, ads); hr = THREE.MathUtils.lerp(hr, 0, ads); hu = THREE.MathUtils.lerp(hu, twoH ? -0.095 : -0.045, ads); }
     hand.copy(this.fpEye).addScaledVector(d, hd).addScaledVector(r, hr).addScaledVector(u, hu);
     // walking bob
     const bob = Math.min(1, pl.rootVel.length() / 4) * (pl.airborne ? 0 : 1) * (1 - AK.bob * ads);
@@ -1280,17 +1285,6 @@ class Game {
     if (!Number.isFinite(V.b + V.p + V.u + V.s + V.vb + V.vp + V.vu + V.vs)) Object.assign(V, { b: 0, u: 0, p: 0, s: 0, vb: 0, vu: 0, vp: 0, vs: 0 });
     hand.addScaledVector(d, -V.b).addScaledVector(u, V.u);
     const va = _v2.copy(d).multiplyScalar(Math.cos(V.p)).addScaledVector(u, Math.sin(V.p)).addScaledVector(r, V.s).normalize();
-    // open sights: the barrel's tipped up so the muzzle sits right where it's aiming, in the middle of
-    // the view: the point on the line of sight a barrel's length from the grip (bore a touch above it)
-    if (!opt && !pl.weapon?.melee && ads > 0.001 && pl.weapon?.mesh) {
-      const L = pl.weapon.mesh[2], h = _ff.copy(hand).addScaledVector(u, 0.05).sub(this.fpEye);
-      const hd0 = h.dot(d), disc = hd0 * hd0 - h.lengthSq() + L * L;
-      if (disc > 0) {
-        const t = hd0 + Math.sqrt(disc);
-        const tc = _ff.copy(this.fpEye).addScaledVector(d, t).sub(hand).addScaledVector(u, -0.05).normalize();
-        va.addScaledVector(tc.sub(d), ads).normalize();   // (on top of whatever recoil's doing)
-      }
-    }
     // jumping and landing: the gun's weight lags the body: pressed down on the way up, floating on the
     // way down, and a dip and a bounce or two when you land
     {
@@ -1533,7 +1527,7 @@ class Game {
     const real = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
     $('music').style.display = !this.running || this.paused || $('gameover').style.display === 'flex' ? 'block' : 'none';
-    if (!this.running || this.paused) { this.windBuild = 0; this.audio.setWind?.(0); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
+    if (!this.running || this.paused) { this.windBuild = 0; if (!this.sfxOpen) this.audio.setWind?.(0); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
     // slow motion
     const pl = this.player;
     const wantSlow = this.over && this.overTime < 2.5;
@@ -1543,10 +1537,18 @@ class Game {
     // wind past the mic: only after a moment of flat-out running, gone quickly once you stop (set
     // here, every frame, so nothing can leave it hanging)
     {
-      const ok = this.running && !this.paused && !this.over && pl?.alive && this.sprinting && !pl.airborne && pl.rootVel.length() > 4.8;
-      this.windBuild = ok ? Math.min(1.6, (this.windBuild || 0) + real) : Math.max(0, (this.windBuild || 0) - real * 4);
-      const x = Math.min(1, Math.max(0, (this.windBuild - 0.55) / 0.8));
+      const ok = this.running && !this.paused && !this.over && pl?.alive && this.sprinting && !pl.airborne && pl.rootVel.length() > 4.3;
+      this.windBuild = ok ? Math.min(0.9, (this.windBuild || 0) + real) : Math.max(0, (this.windBuild || 0) - real * 4);
+      const x = Math.min(1, Math.max(0, (this.windBuild - 0.15) / 0.5));
       this.audio.setWind?.(x * x * (3 - 2 * x));
+      // (and it's moved by what the camera's doing)
+      if (pl && real > 0) {
+        const M = this.windM || (this.windM = { y: this.camera.position.y, yaw: this.look.yaw, sp: 0 }), r = Math.max(real, 0.004);
+        const sp = Math.hypot(pl.rootVel.x, pl.rootVel.z), vy = (this.camera.position.y - M.y) / r;
+        const turn = Math.atan2(Math.sin(this.look.yaw - M.yaw), Math.cos(this.look.yaw - M.yaw)) / r, dv = (sp - M.sp) / r;
+        M.y = this.camera.position.y; M.yaw = this.look.yaw; M.sp = sp;
+        if (Number.isFinite(vy + turn + dv)) this.audio.setWindMotion?.(sp, Math.max(-20, Math.min(20, dv)), Math.max(-3, Math.min(3, vy)), Math.max(-8, Math.min(8, turn)));
+      }
     }
     this.music.setRate(0.6 + 0.4 * this.timeScale);
     // music swells on an envelope with the fighting: full in combat, settling back after it
@@ -1953,6 +1955,52 @@ class Game {
   // is drawn into an HDR target, then one full-screen pass does the lot: fisheye lens, colour
   // fringing, low resolution with fake compression blocks, line wobble, scanlines, grain, a washed-out
   // grade and dark corners (it does the tone mapping itself, so colours match the normal view)
+  // the sound test room (title screen): a labelled button for every sound, played the way the game plays it
+  setupSoundRoom() {
+    const room = $('sfxroom'), grid = $('sfxgrid'), A = this.audio;
+    this.sfxMic = true;
+    const groups = { ...SOUND_LIST,
+      'GEAR (each little noise on its own)': ['swish', 'rustle', 'swivel', 'clink', 'buckle', 'mag', 'creak', 'velcro'].map(k => 'gear:' + k),
+      'FOOTSTEPS': ['step:hard', 'step:soft'],
+      'LOOPS': ['wind'] };
+    let last = null, loop = 0, windOn = false;
+    const fire = (name) => {
+      A.init(); A.ctx?.resume?.();
+      if (name === 'wind') {   // (a pretend sprint: each stride's bounce, and swinging the view left and right now and then)
+        windOn = !windOn; A.setWind(windOn ? 1 : 0); $('sfxlast').textContent = 'wind ' + (windOn ? 'on (a pretend sprint, turning now and then)' : 'off');
+        clearInterval(this.sfxWindT);
+        if (windOn) { const t0 = performance.now(); this.sfxWindT = setInterval(() => { const t = (performance.now() - t0) / 1000, sw = Math.sin(t * 0.45);
+          A.setWindMotion?.(6.9, 0, 0.45 * Math.sin(t * 2 * Math.PI * 2.4), 3 * sw * sw * sw); }, 40); }
+        return;
+      }
+      last = name; $('sfxlast').textContent = '▶ ' + name;
+      const t = A.ctx.currentTime;
+      if (name.startsWith('gear:')) A.gearBit(name.slice(5), t, 1);
+      else if (name.startsWith('step:')) A.footstep(t, 1, name === 'step:soft' ? 'forest' : 'city');
+      else A.play(name, 1);
+    };
+    for (const [g, names] of Object.entries(groups)) {
+      const row = document.createElement('div'); row.className = 'grp';
+      row.innerHTML = `<b>${g}</b>`;
+      for (const n of names) {
+        const b = document.createElement('button'); b.className = 'alt'; b.textContent = n.replace(/^(gear|step):/, '');
+        b.title = n; b.addEventListener('click', () => fire(n)); row.appendChild(b);
+      }
+      grid.appendChild(row);
+    }
+    const mic = () => { $('sfxmic').textContent = 'BODYCAM MIC: ' + (this.sfxMic ? 'ON' : 'OFF'); };
+    $('sfxmic').addEventListener('click', () => { this.sfxMic = !this.sfxMic; mic(); });
+    $('sfxloop').addEventListener('click', () => {
+      if (loop) { clearInterval(loop); loop = 0; } else loop = setInterval(() => { if (last && room.style.display !== 'none') fire(last); }, 900);
+      $('sfxloop').textContent = 'REPEAT: ' + (loop ? 'ON' : 'OFF');
+    });
+    window.addEventListener('keydown', (e) => { if (room.style.display !== 'none' && last && /^[0-9 ]$/.test(e.key)) { e.preventDefault(); fire(last); } });
+    $('sfxbtn').addEventListener('click', () => { A.init(); room.style.display = 'flex'; this.sfxOpen = true; });
+    $('sfxclose').addEventListener('click', () => {
+      room.style.display = 'none'; this.sfxOpen = false; if (windOn) { windOn = false; A.setWind(0); clearInterval(this.sfxWindT); }
+      if (loop) { clearInterval(loop); loop = 0; $('sfxloop').textContent = 'REPEAT: OFF'; }
+    });
+  }
   bodycamOn() { return true; }   // (it's the only way the game is seen now)
   bodycamPass(bw, bh) {
     let P = this.postFx;
@@ -2082,6 +2130,44 @@ class Game {
         box(clump);
       }
     }
+    // through a scope: the same bodies, boxed in the scope's own magnified picture, then carried
+    // through the lens onto the screen (and kept inside the eyepiece)
+    const S = this.scopeView, sc = this.scopeCam;
+    if (S?.live > 0.3 && sc) {
+      sc.updateMatrixWorld(); const Ps = sc.projectionMatrix.elements, kxs = Ps[0], kys = Ps[5];
+      const toScreen = (ax, ay, o) => {   // a point on the eyepiece (-1..1 across) -> screen ndc
+        _v.copy(S.ax).addScaledVector(S.rt, ax * S.tanRho).addScaledVector(S.up, ay * S.tanRho).add(_v3c).project(cam);
+        o[0] = _v.x; o[1] = _v.y;
+      };
+      const c0 = [0, 0], c1 = [0, 0];
+      const sbox = (pts) => {
+        let x0 = 2, y0 = 2, x1 = -2, y1 = -2, front = 0, dist = 1e9, seen = false;
+        for (const p of pts) {
+          const depth = -_v.copy(p).applyMatrix4(sc.matrixWorldInverse).z;
+          if (depth < 0.05) continue;
+          _v.copy(p).project(sc); front++;
+          const R = 0.16, rx = R * kxs / depth, ry = R * kys / depth;
+          x0 = Math.min(x0, _v.x - rx); x1 = Math.max(x1, _v.x + rx); y0 = Math.min(y0, _v.y - ry); y1 = Math.max(y1, _v.y + ry);
+          _dir.subVectors(p, sc.position); const L = _dir.length(); dist = Math.min(dist, L);
+          if (!seen && L > 1e-3) { _dir.multiplyScalar(1 / L); const h = env.raycast(sc.position, _dir, L); if (!h || h.t > L - 0.15) seen = true; }
+        }
+        if (!front || !seen || x1 < -1 || x0 > 1 || y1 < -1 || y0 > 1) return;
+        // (the picture's x runs the other way across the eyepiece: see the scope shader)
+        toScreen(-Math.max(-1, x0), Math.max(-1, y0), c0); toScreen(-Math.min(1, x1), Math.min(1, y1), c1);
+        const bx0 = Math.min(c0[0], c1[0]), bx1 = Math.max(c0[0], c1[0]), by0 = Math.min(c0[1], c1[1]), by1 = Math.max(c0[1], c1[1]);
+        boxes.push({ dist: dist * 0.01, b: [bx0 * 0.5 + 0.5, by0 * 0.5 + 0.5, bx1 * 0.5 + 0.5, by1 * 0.5 + 0.5] });   // (first in line)
+      };
+      for (const c of this.characters) {
+        if (c.removed) continue;
+        if (!c.alive) sbox(c.particles.filter(p => !p.detached).map(p => p.p));
+        const loose = c.particles.filter(p => p.detached).map(p => p.p);
+        while (loose.length) {
+          const seed = loose.pop(), clump = [seed];
+          for (let i = loose.length - 1; i >= 0; i--) if (loose[i].distanceTo(seed) < 0.7) clump.push(loose.splice(i, 1)[0]);
+          sbox(clump);
+        }
+      }
+    }
     boxes.sort((a, b) => a.dist - b.dist);
     const n = Math.min(CENSOR_MAX, boxes.length);
     for (let i = 0; i < n; i++) out[i].set(...boxes[i].b);
@@ -2108,7 +2194,7 @@ class Game {
     const on = this.bodycamOn() && this.running && !this.paused && !this.over;
     const osd = $('bodycamosd');
     osd.style.display = on ? 'block' : 'none';
-    this.audio.setBodycam?.(on);
+    this.audio.setBodycam?.(on || (this.sfxOpen && this.sfxMic));   // (the sound test hears it through the same mic)
     if (!on) return;
     const now = new Date(), sec = Math.floor(now.getTime() / 1000);
     if (sec !== this._osdSec) {
@@ -2143,7 +2229,7 @@ class Game {
       const vc = this.vmCam || (this.vmCam = new THREE.PerspectiveCamera(60, 1, 0.01, 12)), cam = this.camera;
       vc.layers.set(1);
       vc.position.copy(cam.position); vc.quaternion.copy(cam.quaternion);
-      const f = this.player?.weapon?.optic ? THREE.MathUtils.lerp(this.view.vmfov || 68, cam.fov, this.ads) : (this.view.vmfov || 68) * (1 - 0.14 * this.ads);
+      const f = THREE.MathUtils.lerp(this.view.vmfov || 68, cam.fov, this.ads);
       if (vc.fov !== f || vc.aspect !== cam.aspect) { vc.fov = f; vc.aspect = cam.aspect; vc.updateProjectionMatrix(); }
       const au = r.shadowMap.autoUpdate, ac = r.autoClear;
       r.shadowMap.autoUpdate = false; r.autoClear = false;

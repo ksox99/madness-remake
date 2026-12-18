@@ -1,6 +1,13 @@
 // Tiny procedural sound kit (WebAudio), no asset files needed.
 // Blood's own sounds (sprays, squirts, splats and the wet layer of hits) can be switched off here.
 const BLOOD_SOUNDS = false;   // wet sounds (squelches, squirts, splats): off
+// every sound play() knows, for the sound test room on the title screen
+export const SOUND_LIST = {
+  'GUNS': ['pistol', 'silenced', 'magnum', 'heavy', 'rifle', 'smg', 'minigun', 'shotgun', 'rail', 'rocket', 'gl', 'flame', 'ignite', 'zap', 'bolt'],
+  'HANDLING': ['magout', 'magin', 'rack', 'shell', 'dry', 'switch', 'spin', 'aim', 'unaim', 'gear'],
+  'MELEE & HITS': ['swing', 'slash', 'stab', 'thud', 'impact', 'smack', 'bone', 'flesh', 'splat', 'gib', 'grind', 'squirt', 'ric'],
+  'WORLD': ['footrun', 'jet', 'slam', 'explode', 'shatter', 'beep', 'heart'],
+};
 export class Audio {
   constructor() { this.ctx = null; this.listener = null; }
   init() {
@@ -105,15 +112,21 @@ export class Audio {
     const d = Math.hypot(pos.x - this.listener.x, pos.z - this.listener.z);
     return 1 / (1 + d * 0.08);
   }
-  burst(t0, dur, freq, q, gain, type = 'lowpass', out = this.master, f1) {
+  burst(t0, dur, freq, q, gain, type = 'lowpass', out = this.master, f1, atk = 0) {
     const c = this.ctx, src = c.createBufferSource();
     src.buffer = this.noise; src.playbackRate.value = this.rate || 1;
     const f = c.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t0); f.Q.value = q;
     if (f1) f.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
     const g = c.createGain();
-    g.gain.setValueAtTime(gain, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+    // (atk: a fade in, for soft sounds like cloth that shouldn't start with a click)
+    // and then a long smooth tail instead of a cut-off
+    let end = t0 + dur;
+    if (atk > 0) {
+      g.gain.setValueAtTime(0.0001, t0); g.gain.linearRampToValueAtTime(gain, t0 + atk);
+      g.gain.setTargetAtTime(0.0001, t0 + atk, dur / 3.5); end = t0 + atk + dur * 1.4;
+    } else { g.gain.setValueAtTime(gain, t0); g.gain.exponentialRampToValueAtTime(0.001, end); }
     src.connect(f); f.connect(g); g.connect(out);
-    src.start(t0, Math.random() * 0.5); src.stop(t0 + dur + 0.05);
+    src.start(t0, Math.random() * 0.5); src.stop(end + 0.05);
   }
   tone(t0, dur, f0, f1, gain, type = 'sine', out = this.master) {
     const c = this.ctx, o = c.createOscillator(), g = c.createGain();
@@ -121,11 +134,47 @@ export class Audio {
     g.gain.setValueAtTime(gain, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
     o.connect(g); g.connect(out); o.start(t0); o.stop(t0 + dur + 0.05);
   }
+  // the kit on a body: little noises that get mixed at random, so no two sound quite alike
+  gearBit(kind, t, k) {
+    const R = Math.random, m = this.master;
+    switch (kind) {
+      case 'swish':    // cloth on cloth
+        this.burst(t, 0.16 + R() * 0.14, 1000 + R() * 900, 0.8 + R() * 0.4, 0.045 * k, 'bandpass', m, 600 + R() * 500, 0.05 + R() * 0.05); break;
+      case 'rustle':   // nylon, brighter and grainier
+        this.burst(t, 0.12 + R() * 0.1, 2600 + R() * 1400, 1.2, 0.016 * k, 'bandpass', m, 1800 + R() * 900, 0.04);
+        this.crunch(t + 0.02, 0.08, 3000 + R() * 1500, 0.01 * k, 5); break;
+      case 'swivel': { // a sling swivel or carabiner: two or three quick knocks
+        const f = 1700 + R() * 1200, n = 2 + (R() < 0.5 ? 1 : 0);
+        for (let i = 0; i < n; i++) this.clink(t + i * (0.03 + R() * 0.04), 0.011 * k * (1 - i * 0.25), f * (0.96 + R() * 0.08), 1);
+        break;
+      }
+      case 'clink':    // one ring
+        this.clink(t, 0.012 * k, 1600 + R() * 1600, 1); break;
+      case 'buckle':   // a plastic buckle or a strap tip tapping
+        this.burst(t, 0.03, 1800 + R() * 900, 4, 0.02 * k, 'bandpass', m, undefined, 0.006);
+        if (R() < 0.5) this.burst(t + 0.05 + R() * 0.04, 0.025, 1500 + R() * 700, 4, 0.012 * k, 'bandpass', m, undefined, 0.006); break;
+      case 'mag':      // a magazine shifting in its well, or in a pouch
+        this.burst(t, 0.06, 800 + R() * 300, 3, 0.016 * k, 'bandpass', m, 1100 + R() * 400, 0.015);
+        if (R() < 0.6) this.clink(t + 0.01, 0.006 * k, 2600 + R() * 700, 1); break;
+      case 'creak':    // a webbing strap taking the weight: low, slow, a slight rise
+        this.burst(t, 0.22 + R() * 0.12, 420 + R() * 200, 5, 0.03 * k, 'bandpass', m, 560 + R() * 260, 0.08); break;
+      case 'velcro':   // just a brush of hook-and-loop, a few short tears
+        for (let i = 0, n = 3 + Math.floor(R() * 3); i < n; i++) this.burst(t + i * (0.012 + R() * 0.01), 0.02, 3200 + R() * 1500, 1.5, 0.008 * k, 'bandpass', m, undefined, 0.004);
+        break;
+    }
+  }
+  gearMix(t, k, n) {
+    const pool = ['swish', 'swish', 'rustle', 'swivel', 'clink', 'buckle', 'mag', 'creak', 'velcro'];
+    for (let i = 0, used = new Set(); i < n; i++) {
+      let kind; do kind = pool[Math.floor(Math.random() * pool.length)]; while (used.has(kind) && used.size < 6);
+      used.add(kind); this.gearBit(kind, t + i * (0.03 + Math.random() * 0.07), k);
+    }
+  }
   // a dull little metal clink: noise rung through a few inharmonic bands, pitch held still and short
   // (a pure tone sliding down reads as a bird chirp through the bodycam mic)
-  clink(t0, gain, f = 2000 + Math.random() * 900) {
-    for (const [m, a] of [[1, 1], [1.53, 0.6], [2.31, 0.35]]) this.burst(t0, 0.025 + Math.random() * 0.02, f * m, 14, gain * a, 'bandpass');
-    this.burst(t0, 0.006, 3500, 0.7, gain * 0.5, 'bandpass');
+  clink(t0, gain, f = 2000 + Math.random() * 900, soft = 0) {
+    for (const [m, a] of [[1, 1], [1.53, 0.6], [2.31, 0.35]]) this.burst(t0, (0.025 + Math.random() * 0.02) * (1 + soft * 2), f * m, 14, gain * a, 'bandpass', this.master, undefined, soft * 0.008);
+    if (!soft) this.burst(t0, 0.006, 3500, 0.7, gain * 0.5, 'bandpass');
   }
   // the very front of a sound: a few milliseconds of broadband snap
   crack(t0, gain, freq = 3000) { this.burst(t0, 0.012, freq, 0.5, gain, 'highpass'); this.burst(t0, 0.02, freq * 0.5, 0.7, gain * 0.7, 'bandpass'); }
@@ -183,15 +232,31 @@ export class Audio {
       const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; lp.Q.value = 0.7;
       const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1400; bp.Q.value = 0.8;
       const lo = c.createGain(), hi = c.createGain(), g = c.createGain(); g.gain.value = 0; hi.gain.value = 0.25;
-      src.connect(lp); lp.connect(lo); src.connect(bp); bp.connect(hi); lo.connect(g); hi.connect(g); g.connect(this.out);
+      // then how the camera's moving through the air: a swell, and which ear it's on
+      const mg = c.createGain(), pan = c.createStereoPanner ? c.createStereoPanner() : c.createGain();
+      src.connect(lp); lp.connect(lo); src.connect(bp); bp.connect(hi); lo.connect(g); hi.connect(g); g.connect(mg); mg.connect(pan); pan.connect(this.out);
       // gusts: slow wobbles on the level and the tone
       const l1 = c.createOscillator(), l1g = c.createGain(); l1.frequency.value = 0.37; l1g.gain.value = 260; l1.connect(l1g); l1g.connect(lp.frequency);
       const l2 = c.createOscillator(), l2g = c.createGain(); l2.frequency.value = 1.3; l2g.gain.value = 0.35; l2.connect(l2g); l2g.connect(lo.gain);
       src.start(); l1.start(); l2.start();
-      this.wind = { g };
+      this.wind = { g, mg, pan, src, lp, bp };
     }
-    const target = Math.min(1, lvl) * 0.55;
+    const target = Math.min(1, lvl) * 0.28;
     if (Math.abs(target - (this.wind.lv ?? -1)) > 0.01 || (target === 0 && this.wind.lv !== 0)) { this.wind.lv = target; this.wind.g.gain.setTargetAtTime(target, t, target > this.wind.g.gain.value ? 0.25 : 0.12); }
+  }
+  // the wind follows the camera, so it's never one flat hiss: the air rushing past is pitched by how
+  // fast it's coming at the mic (a Doppler-ish shift: speeding up, each stride's bounce, swinging the
+  // head round), it swells and brightens on a turn, and sits on the side that's leading into it.
+  // speed: m/s along the ground; dv: its change (m/s²); vy: the camera's up-down speed; turn: yaw rate (rad/s, + is left)
+  setWindMotion(speed, dv, vy, turn) {
+    const W = this.wind; if (!W || !this.ctx) return;
+    const t = this.ctx.currentTime, cl = (x, a, b) => Math.min(b, Math.max(a, x)), at = Math.abs(turn);
+    const rate = cl(1 + 0.05 * (speed - 6) + 0.025 * dv + 0.12 * vy + 0.05 * Math.min(4, at), 0.65, 1.5);
+    W.src.playbackRate.setTargetAtTime(rate, t, 0.05);
+    W.lp.frequency.setTargetAtTime(cl(700 * (1 + 0.25 * Math.min(4, at) + 0.3 * vy + 0.04 * dv), 350, 2400), t, 0.05);
+    W.bp.frequency.setTargetAtTime(cl(1400 * rate * (1 + 0.1 * Math.min(4, at)), 700, 3600), t, 0.05);
+    W.mg.gain.setTargetAtTime(cl(1 + 0.22 * Math.min(4, at) + 0.35 * vy + 0.05 * dv, 0.4, 2.2), t, 0.06);
+    if (W.pan.pan) W.pan.pan.setTargetAtTime(cl(-turn * 0.18, -0.7, 0.7), t, 0.08);
   }
   // a running footfall: a deep thud with a scuff of whatever's underfoot
   footstep(t, k, theme) {
@@ -235,21 +300,13 @@ export class Audio {
       // raising (or lowering) the gun: a cloth swish, and the gear on you shifting: the magazine
       // rattling in its well, a carabiner or two chinking (all very quiet)
       // gear on the move (a step, a sharp turn): a short swish, and now and then a chink or the mag
-      case 'gear': {
-        this.burst(t, 0.1 + Math.random() * 0.05, 1300 + Math.random() * 500, 0.9, 0.09 * k, 'bandpass', this.master, 800);
-        if (Math.random() < 0.55) { const tt = t + 0.02 + Math.random() * 0.06; this.clink(tt, 0.03 * k); }
-        if (Math.random() < 0.35) this.burst(t + 0.01, 0.025, 900, 3, 0.035 * k, 'bandpass', this.master, 1300);
-        break;
-      }
+      // gear on the move: a random mix from a pool of little kit noises, each one soft in and soft out
+      case 'gear': this.gearMix(t, k, 1 + (Math.random() < 0.4 ? 1 : 0) + (Math.random() < 0.15 ? 1 : 0)); break;
+      // raising (or lowering) the gun: always the cloth, then two or three bits of kit shifting
       case 'aim': case 'unaim': {
         const up = name === 'aim', g = up ? 1 : 0.6;
-        this.burst(t, up ? 0.22 : 0.16, 1500, 0.9, 0.16 * k * g, 'bandpass', this.master, 700);       // cloth
-        this.burst(t + 0.03, 0.12, 3200, 1.2, 0.05 * k * g, 'bandpass', this.master, 2200);          // (its rustle)
-        for (let i = 0, n = up ? 3 : 2; i < n; i++) {
-          const tt = t + 0.04 + i * (0.035 + Math.random() * 0.05);
-          this.clink(tt, 0.04 * k * g);                                                            // chink
-        }
-        this.burst(t + 0.02, 0.03, 900, 3, 0.05 * k * g, 'bandpass', this.master, 1300);             // mag in the well
+        this.gearBit('swish', t, k * g * (up ? 1.6 : 1.2));
+        this.gearMix(t + 0.03, k * g, up ? 2 + (Math.random() < 0.5 ? 1 : 0) : 1 + (Math.random() < 0.5 ? 1 : 0));
         break;
       }
       case 'footrun': this.footstep(t, k * 0.8, extra); break;
