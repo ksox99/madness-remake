@@ -369,11 +369,11 @@ export function generateArena(scene, wave = 1, theme = null) {
   scene.fog = new THREE.Fog(SKY[1], SKY[2], SKY[3]);
 
   // ---- shell: floor, four walls, a ceiling indoors
-  let ft;
+  let ft, ftTile = 0;   // (ftTile: metres per repeat of the floor texture; blood soaking into it follows its weave)
   if (theme === 'street') ft = streetFloorTex(hx, hz);
   else {
     const [mk, m] = { facility: [() => concreteTexture(256, '#5a5e61', true), 2.5], backrooms: [carpetTex, 2], forest: [grassTex, 3], jungle: [litterTex, 3], desert: [sandTex, 4] }[theme];
-    ft = theme === 'facility' ? mk() : mk().clone(); ft.repeat.set(hx * 2 / m, hz * 2 / m); ft.needsUpdate = true;
+    ft = theme === 'facility' ? mk() : mk().clone(); ft.repeat.set(hx * 2 / m, hz * 2 / m); ft.needsUpdate = true; ftTile = m;
   }
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(hx * 2, hz * 2), std({ map: ft, roughness: theme === 'street' ? 0.85 : 0.95 }));
   floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; group.add(floor);
@@ -845,7 +845,7 @@ export function generateArena(scene, wave = 1, theme = null) {
 
   const env = new Env(hx, hz, height, boxes);
   env.arena = true;
-  env.theme = theme; env.outdoor = outdoor;
+  env.theme = theme; env.outdoor = outdoor; env.floorTex = ft; env.floorTile = ftTile;
   env.spawns = spawns;
   env.lamps = lamps; env.group = group;
   env.spots = spots;

@@ -117,6 +117,35 @@ const bloodMat = (tex) => new THREE.MeshStandardMaterial({
   polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
 });
 
+// blood soaked into a soft floor takes on its weave: the floor's own texture, sampled at the same spot,
+// darkens the blood in its dark fibres and lets it thin out on the light tufts, and frays the stain's
+// edge along them
+const _fiberMean = new Map();
+function soakInto(mat, tex, tile, hx, hz) {
+  // the texture's average brightness, so only its pattern (not its colour) shows through
+  let mean = _fiberMean.get(tex.image);
+  if (mean == null) {
+    mean = 0.5;
+    try { const im = tex.image, c = document.createElement('canvas'); c.width = c.height = 32; const x = c.getContext('2d'); x.drawImage(im, 0, 0, 32, 32); const d = x.getImageData(0, 0, 32, 32).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += (d[i] + d[i + 1] + d[i + 2]) / 765; mean = s / (d.length / 4); } catch {}
+    _fiberMean.set(tex.image, mean);
+  }
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, { fiberMap: { value: tex }, fiberTile: { value: tile }, fiberHalf: { value: new THREE.Vector2(hx, hz) }, fiberMean: { value: mean } });
+    sh.vertexShader = 'varying vec2 vFiberW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vFiberW = (modelMatrix * vec4(position, 1.0)).xz;');
+    sh.fragmentShader = 'uniform sampler2D fiberMap; uniform float fiberTile; uniform vec2 fiberHalf; uniform float fiberMean; varying vec2 vFiberW;\n' +
+      sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        vec2 fuv = vec2(vFiberW.x + fiberHalf.x, fiberHalf.y - vFiberW.y) / fiberTile;
+        float f = dot(texture2D(fiberMap, fuv).rgb, vec3(0.3333)) - fiberMean;   // (-.. + around the weave's average)
+        float n = clamp(1.0 + f * 10.0, 0.25, 1.8);
+        diffuseColor.rgb *= mix(0.6, 1.25, clamp(n - 0.5, 0.0, 1.0));            // (dark fibres: darker, soaked deeper)
+        diffuseColor.a = clamp(diffuseColor.a * (1.45 - 0.45 * n), 0.0, 1.0);    // (thinner on the light tufts, which frays the edge)
+      }`);
+  };
+  mat.customProgramCacheKey = () => 'bloodSoak';
+  mat.needsUpdate = true;
+}
+
 export class BloodSystem {
   constructor(scene, env) {
     this.scene = scene; this.env = env;
@@ -136,6 +165,10 @@ export class BloodSystem {
       m.rotation.x = -Math.PI / 2;
       m.position.set(-hx + t.i * wM + wM / 2, 0.004, -hz + t.j * hM + hM / 2);
       m.receiveShadow = true;
+      // soaked into a soft floor it's a dull stain, not a wet sheen: carpet drinks it in, earth and
+      // sand nearly as much, snow less (hard floors and walls keep the shine)
+      const soak = { backrooms: [0.92, 0.8], forest: [0.78, 0.85], jungle: [0.78, 0.85], desert: [0.86, 0.85], snow: [0.5, 1], winter: [0.5, 1], arctic: [0.5, 1] }[env.theme];
+      if (soak) { m.material.roughness = soak[0]; m.material.metalness = 0; m.material.color.setScalar(soak[1]); if (env.floorTex && env.floorTile) soakInto(m.material, env.floorTex, env.floorTile, hx, hz); }
       m.renderOrder = 1;
       this.group.add(m);
     }
