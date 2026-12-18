@@ -8,7 +8,6 @@ import { BUILD } from './version.js';
 import { Gunfire, WEAPONS, pickupKey, weaponTag, enemyLoadout, pickupLoadout, makeWeaponMesh } from './weapons.js';
 import { Effects } from './effects.js';
 import { ArenaBrain } from './ai.js';
-import { ICONS } from './icons.js';
 const _fr = new THREE.Vector3(), _ff = new THREE.Vector3(), _fd = new THREE.Vector3(), _fp = new THREE.Vector3(), _fu = new THREE.Vector3();
 import { Audio } from './audio.js';
 
@@ -60,7 +59,7 @@ class Game {
     this.audio = new Audio();
     this.music = new Music(this.audio);
     // display toggles (remembered): crosshair, shake, shadows, censor...
-    this.view = Object.assign({ laser: true, reticle: true, shake: true, shadows: true, dot: 6, xcolor: 0, xsize: 1, xdyn: true, xhollow: false, censor: false, fov: FP_FOV, vmfov: 68 }, JSON.parse(localStorage.getItem('bleedout.view') || '{}'));
+    this.view = Object.assign({ laser: true, reticle: true, shake: true, shadows: true, dot: 6, xcolor: 0, xsize: 1, xdyn: true, xhollow: false, censor: false, manualBolt: false, fov: FP_FOV, vmfov: 68 }, JSON.parse(localStorage.getItem('bleedout.view') || '{}'));
     for (const key of ['reticle', 'shake', 'shadows']) $('view' + key).addEventListener('click', () => this.toggleView(key));
     $('dotsize').value = this.view.dot;
     $('buildid').textContent = `BUILD ${BUILD}`;
@@ -74,6 +73,7 @@ class Game {
     $('xsize').value = Math.round(this.view.xsize * 100);
     $('xsize').addEventListener('input', (e) => { this.view.xsize = +e.target.value / 100; saveView(); });
     $('censor').addEventListener('click', () => { this.view.censor = !this.view.censor; saveView(); });
+    $('manualbolt').addEventListener('click', () => { this.view.manualBolt = !this.view.manualBolt; saveView(); });
     $('fovcam').value = this.view.fov; $('fovvm').value = this.view.vmfov;
     $('fovcam').addEventListener('input', (e) => { this.view.fov = +e.target.value; saveView(); });
     $('fovvm').addEventListener('input', (e) => { this.view.vmfov = +e.target.value; saveView(); });
@@ -309,6 +309,7 @@ class Game {
       this.setPaused(!this.paused); return;
     }
     if (!pl || !pl.alive) return;
+    if (k === 'r') { this.startReload(pl); return; }
     if (k.length === 1 && k >= '1' && k <= '9') this.switchWeapon(+k - 1);
     if (k === ' ') pl.jump();
     if (k === 'e') this.tryPickup();
@@ -319,7 +320,7 @@ class Game {
     const pl = this.player;
     if (!pl || !pl.alive || i === this.weaponIdx || i >= this.inventory.length) return;
     this.weaponIdx = i;
-    pl.setWeapon(WEAPONS[this.inventory[i]]);
+    pl.setWeapon(WEAPONS[this.inventory[i]]);   // (drops any reload in progress)
     this.updateWeaponHud();
   }
 
@@ -335,6 +336,7 @@ class Game {
     this.fx.reset();
     if (this.running) this.setLevel(generateArena(this.scene, 1));
     this.inventory = [...ARENA_ARSENAL];
+    this.ammo = {};   // the player's rounds, per weapon: { mag: in the gun, res: spare }
     this.blood.reset();
     this.over = false; this.overTime = 0;
     this.wave = 1; this.spawnQueue = []; this.spawnTimer = 0; this.waveClearT = 0;
@@ -508,6 +510,48 @@ class Game {
     this.wave++;
     this.logEvent(`wave ${this.wave}`);
     this.queueWave(this.wave); this.placePickups(); this.announce(`WAVE ${this.wave}`);
+    // between waves you scrape together a couple of spare loads for whatever you're carrying
+    for (const key of this.inventory) { const w = WEAPONS[key]; if (w.magSize) { const A = this.ammoOf(key); A.res = Math.max(A.res, w.magSize * 2); } }
+  }
+
+  // ---- ammunition
+  ammoOf(key) {
+    const m = WEAPONS[key]?.magSize || 0;
+    return this.ammo[key] || (this.ammo[key] = { mag: m, res: m * 3 });
+  }
+  ammoFor(c) {
+    if (c.isPlayer) return this.ammoOf(c.weapon.key);
+    if (c.mag == null) c.mag = c.weapon.magSize || 0;
+    if (c.res == null) c.res = Infinity;
+    return c;
+  }
+  startReload(c) {
+    const w = c.weapon;
+    if (!c.alive || !c.hasGun || !w?.magSize || c.reload) return false;
+    const A = this.ammoFor(c);
+    if (A.mag >= w.magSize || A.res <= 0) return false;
+    const empty = A.mag <= 0 || !!c.boltNeeded;   // (a spent case to clear: the action's worked at the end)
+    c.boltNeeded = false;
+    c.reload = { t: 0, key: w.key, kind: w.reloadKind, T: w.reloadT + (empty && w.reloadKind === 'mag' ? 0.35 : 0), empty, next: 0.32, last: -1 };
+    c.burstQ = 0; c.spinHeld = 0;
+    return true;
+  }
+  updateReload(c, dt) {
+    const R = c.reload, w = c.weapon;
+    if (!c.alive || !c.hasGun || !w || w.key !== R.key) { c.reload = null; return; }
+    const A = this.ammoFor(c), at = c.root, k = c.isPlayer ? 1 : 0.6;
+    R.t += dt;
+    if (R.kind === 'mag') {
+      if (!R.out && R.t > R.T * 0.18) { R.out = true; this.audio.play('magout', k, at); }
+      if (!R.in && R.t > R.T * 0.62) { R.in = true; this.audio.play('magin', k, at); if (c.isPlayer && this.vmKick) this.vmKick.vu += 0.8; }
+      if (R.empty && !R.rack && R.t > R.T * 0.86) { R.rack = true; this.audio.play(w.bolt ? 'bolt' : 'rack', k, at); if (c.isPlayer && this.vmKick) this.vmKick.vb += 1.2; }
+      if (R.t >= R.T) { const n = Math.min(w.magSize - A.mag, A.res); A.mag += n; A.res -= n; c.reload = null; }
+    } else if (R.t >= R.next) {
+      // one round at a time; then, if it went in empty, work the action
+      if (A.mag < w.magSize && A.res > 0) { A.mag++; A.res--; R.last = R.t; R.next += w.singleT; this.audio.play('shell', k, at); if (c.isPlayer && this.vmKick) this.vmKick.vu += 0.5; }
+      else if (R.empty && !R.rack) { R.rack = true; R.next += 0.4; this.audio.play(w.bolt ? 'bolt' : 'rack', k, at); if (c.isPlayer && this.vmKick) this.vmKick.vb += 1.2; }
+      else c.reload = null;
+    }
   }
 
 
@@ -614,8 +658,20 @@ class Game {
     if (!c.isPlayer && c.root.distanceTo(this.player.root) > 34) return;
     const w = c.weapon;
     if (!w || w.melee) return;
+    if (w.magSize) {
+      const A = this.ammoFor(c);
+      if (A.mag <= 0) {   // click: empty. Reload if there's anything to reload with
+        if (c.isPlayer) { this.audio.play('dry', 1, c.root); if (A.res <= 0) this.msg('OUT OF AMMO'); }
+        c.cooldown = 0.25;
+        this.startReload(c);
+        return;
+      }
+      A.mag--;
+    }
     this.onCombat();
     c.cooldown = w.cd * (c.isPlayer ? 1 : (w.auto ? 1.25 : 1.6));
+    // a bolt action: worked by itself a moment after the shot, or (manual bolt) by your next click
+    if (w.bolt) { if (c.isPlayer && this.view.manualBolt) { c.boltNeeded = true; c.cooldown = 0.3; } else c.boltT = 0.32; }
     const pos = _v.set(0, 0, 0), dir = _dir.set(0, 0, 1);
     c.muzzle(pos, dir);
     const arena = true;
@@ -693,6 +749,12 @@ class Game {
   // timed things that ride on characters: M16 bursts, a bomb's countdown
   updateTriggers(dt) {
     for (const c of this.characters) {
+      if (c.reload) this.updateReload(c, dt);
+      // a bolt action is worked after every shot (and only then can it fire again: see its cooldown)
+      if (c.boltT > 0 && (c.boltT -= dt) <= 0 && c.alive) {
+        this.audio.play('bolt', c.isPlayer ? 0.9 : 0.6, c.root);
+        if (c.isPlayer && this.vmKick) { this.vmKick.vs += 4; this.vmKick.vu -= 0.6; this.vmKick.vb += 0.8; }
+      }
       if (c.burstQ > 0) {
         c.burstT -= dt;
         if (c.burstT <= 0) {
@@ -779,12 +841,22 @@ class Game {
     best.release();
     this.props.splice(this.props.indexOf(best), 1);
     this.scene.remove(best.mesh);
-    const key = pickupKey(best.weapon);
+    const key = pickupKey(best.weapon), w = WEAPONS[key];
+    // what's in it: a dropped gun keeps what's left in it; the ones lying about come with spares
+    const rounds = w.magSize ? (best.rounds ?? (best.float ? w.magSize * 3 : w.magSize)) : 0;
     let i = this.inventory.indexOf(key);
+    if (i >= 0 && w.magSize) {   // one you already carry: take the ammo, keep what's in your hands
+      this.ammoOf(key).res += rounds;
+      this.audio.play('magin', 0.6, pl.root);
+      this.msg(`+${rounds} ${w.name} ROUNDS`);
+      this.updateWeaponHud();
+      return true;
+    }
     if (i < 0) { this.inventory.push(key); i = this.inventory.length - 1; }
+    if (w.magSize) this.ammo[key] = { mag: Math.min(rounds, w.magSize), res: Math.max(0, rounds - w.magSize) };
     this.weaponIdx = -2; // force the switch
     this.switchWeapon(i);
-    this.msg(`PICKED UP ${WEAPONS[key].name}`);
+    this.msg(`PICKED UP ${w.name}`);
     return true;
   }
 
@@ -837,6 +909,7 @@ class Game {
     $('xfill').textContent = `FILL: ${this.view.xhollow ? 'HOLLOW' : 'SOLID'}`;
     $('xsizeval').textContent = `${Math.round(this.view.xsize * 100)}%`;
     $('censor').textContent = `CENSOR BODIES: ${this.view.censor ? 'ON' : 'OFF'}`;
+    $('manualbolt').textContent = `MANUAL BOLT: ${this.view.manualBolt ? 'ON' : 'OFF'}`;
     $('fovcamval').textContent = `${this.view.fov}°`; $('fovvmval').textContent = `${this.view.vmfov}°`;
     $('rscaleval').textContent = `${Math.round((this.view.quality ?? 1) * 100)}%`;
     const d = $('dot'); d.style.width = d.style.height = `${this.view.dot}px`;
@@ -890,7 +963,7 @@ class Game {
     }
     this.lookDX = this.lookDY = 0;
     if (!pl.alive) { pl.moveIntent.set(0, 0, 0); return; }
-    const canAds = this.focusHeld && pl.state === 'active' && pl.hasGun && !pl.weapon.melee;
+    const canAds = this.focusHeld && pl.state === 'active' && pl.hasGun && !pl.weapon.melee && !pl.reload;
     this.ads += ((canAds ? 1 : 0) - this.ads) * Math.min(1, dt * 11);
     pl.focus = this.ads;
     // walk where you look
@@ -998,6 +1071,19 @@ class Game {
         if (!stab) va.copy(d).addScaledVector(u, 1.6 * (uy + 0.05)).addScaledVector(r, 1.4 * rx).normalize();
       }
     }
+    // reloading: the gun comes down and cants over to show the magazine well, bobbing as rounds go in
+    {
+      const RL = pl.reload;
+      let want = 0;
+      if (RL) want = RL.kind === 'mag' ? Math.min(1, Math.min(RL.t / 0.25, (RL.T - RL.t) / 0.3)) : Math.min(1, RL.t / 0.25);
+      this.rlE = (this.rlE || 0) + (want - (this.rlE || 0)) * Math.min(1, dt * 12);
+      const e = this.rlE;
+      if (e > 0.001) {
+        const bob = RL && RL.kind === 'single' && RL.last >= 0 ? Math.exp(-(RL.t - RL.last) * 14) * 0.02 : 0;
+        hand.addScaledVector(u, -0.045 * e - bob).addScaledVector(r, -0.035 * e).addScaledVector(d, -0.04 * e);
+        va.addScaledVector(r, -0.45 * e).addScaledVector(u, 0.3 * e).normalize();
+      }
+    }
     (pl.fpAim || (pl.fpAim = new THREE.Vector3())).copy(va);
     (pl.fpTip || (pl.fpTip = new THREE.Vector3())).copy(hand).addScaledVector(va, 0.6);
     // spread bloom: sustained fire (fading), moving, in the air; aiming down the sights tightens it
@@ -1017,10 +1103,23 @@ class Game {
         if (!(pl.stunT > 0)) { this.audio.play('zap', 0.55, pl.fpTip); this.gunfire.spark(pl.fpTip, this.fpAimDir, 6, 0.5); }
       }
     }
+    // run dry and it reloads by itself once you let go of the trigger (and the action's ready)
+    if (w.magSize && !pl.reload && !this.mouseDown && pl.cooldown <= 0 && !(pl.boltT > 0) && pl.state === 'active') { const A = this.ammoOf(w.key); if (A.mag <= 0 && A.res > 0) this.startReload(pl); }
+    // manual bolt: with a spent case in the chamber, a click works the bolt instead of firing
+    if (w.bolt && pl.boltNeeded && this.mouseDown && !this.firedThisPress && !pl.reload && pl.cooldown <= 0 && pl.state === 'active') {
+      pl.boltNeeded = false; this.firedThisPress = true; pl.cooldown = 0.45;
+      this.audio.play('bolt', 0.9, pl.root);
+      if (this.vmKick) { this.vmKick.vs += 4; this.vmKick.vu -= 0.6; this.vmKick.vb += 0.8; }
+    }
+    // a pull of the trigger stops a round-by-round reload (if there's one in)
+    if (this.mouseDown && !this.firedThisPress && pl.reload?.kind === 'single' && w.magSize && this.ammoOf(w.key).mag > 0) {
+      if (pl.reload.empty && !pl.reload.rack) this.audio.play(w.bolt ? 'bolt' : 'rack', 1, pl.root);
+      pl.reload = null; pl.cooldown = Math.max(pl.cooldown, 0.25); this.firedThisPress = true;
+    }
     // fire
     if (this.mouseDown && pl.hasGun && w.spinup && pl.state === 'active') pl.spinHeld = 0.12;
     if (pl.spin > 0.05 && Math.random() < pl.spin * 0.5) this.audio.play('spin', 0.3 * pl.spin);
-    if (this.mouseDown && (document.pointerLockElement || this.edgeAim) && pl.canFire() && pl.state === 'active' && !w.melee && (w.auto || !this.firedThisPress)) {
+    if (this.mouseDown && (document.pointerLockElement || this.edgeAim) && pl.canFire() && !pl.boltNeeded && pl.state === 'active' && !w.melee && (w.auto || !this.firedThisPress)) {
       this.fireWeapon(pl);
       this.firedThisPress = true;
     }
@@ -1342,7 +1441,8 @@ class Game {
         if (Math.abs(wrapA(L.yaw - B.y)) > 1.2) B.y = L.yaw - Math.sign(wrapA(L.yaw - B.y)) * 1.2;
         vy = B.y; vp = B.p;
       }
-      cam.rotation.set(vp + this.camPunch.y * 0.04 * sk + ny * shake * 0.016 + pu.p * sk, vy + this.camPunch.x * 0.04 * sk + nx * shake * 0.016 + pu.y * sk, 0, 'YXZ');
+      // (shake and jolts at twice their old strength)
+      cam.rotation.set(vp + this.camPunch.y * 0.08 * sk + ny * shake * 0.032 + pu.p * sk, vy + this.camPunch.x * 0.08 * sk + nx * shake * 0.032 + pu.y * sk, 0, 'YXZ');
       {
         // a camera on the chest sways and rolls with every step
         const bt = this.fpBobT || 0, mv = Math.min(1, pl.rootVel.length() / 4) * (pl.airborne ? 0.3 : 1);
@@ -1735,7 +1835,18 @@ class Game {
     $('threats').textContent = `${this.threats()} HOSTILE`;
     const np = pl.alive && pl.state === 'active' ? this.nearestPickup() : null;
     $('prompt').style.display = np ? 'block' : 'none';
-    if (np) $('prompt').textContent = `E · PICK UP ${np.weapon.name}`;
+    if (np) $('prompt').textContent = np.weapon.magSize && this.inventory.includes(np.weapon.key) ? `E · TAKE AMMO · ${np.weapon.name}` : `E · PICK UP ${np.weapon.name}`;
+    // ammo
+    {
+      const w = pl.weapon, el = $('ammo');
+      if (pl.alive && pl.hasGun && w?.magSize) {
+        const A = this.ammoOf(w.key), low = A.mag <= Math.max(1, Math.floor(w.magSize * 0.25));
+        const note = pl.reload ? 'RELOADING' : A.mag === 0 ? (A.res > 0 ? 'R · RELOAD' : 'EMPTY') : low && A.res > 0 ? 'R · RELOAD' : '';
+        const html = `<span style="color:${A.mag === 0 ? '#ff5a4a' : low ? '#ffcf4a' : '#e6e1d5'}">${A.mag}</span><small> / ${A.res}</small>${note ? `<div class="lbl">${note}</div>` : ''}`;
+        if (el._h !== html) { el._h = html; el.innerHTML = html; }
+        el.style.display = 'block';
+      } else el.style.display = 'none';
+    }
     $('state').textContent = '';
     // ECG trace
     const cv = $('ecg'), ctx = cv.getContext('2d');

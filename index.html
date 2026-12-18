@@ -25,6 +25,9 @@
   @keyframes blink{50%{opacity:.25}}
   #ecg{display:block;margin-top:2px}
   #br{right:18px;bottom:18px;text-align:right;background:rgba(10,10,12,.55);border:1px solid #333;padding:10px 12px;min-width:170px}
+  #ammo{font-size:30px;letter-spacing:3px;margin-bottom:6px}
+  #ammo small{font-size:14px;color:#8a857a;letter-spacing:2px}
+  #ammo .lbl{font-size:10px;letter-spacing:3px;color:#d4a017;margin-top:2px}
   #weapons div{font-size:14px;letter-spacing:2px;color:#777;padding:2px 0}
   #weapons div.sel{color:#e6e1d5}
   #weapons b{color:#d4a017;margin-right:6px}
@@ -78,7 +81,7 @@
   <div id="row"><div><div class="lbl">HEART RATE</div><div id="hr">72</div></div><canvas id="ecg" width="170" height="40"></canvas></div>
   <div id="lowhp"></div>
 </div>
-<div class="hud" id="br"><div id="weapons"></div><div class="lbl" style="margin-top:8px">SLOW-MO</div><div id="slow"><div id="slowbar"></div></div></div>
+<div class="hud" id="br"><div id="ammo"></div><div id="weapons"></div><div class="lbl" style="margin-top:8px">SLOW-MO</div><div id="slow"><div id="slowbar"></div></div></div>
 <div class="hud" id="state"></div>
 <div class="hud" id="msgs"></div>
 <div class="hud" id="announce"></div>
@@ -103,7 +106,7 @@
   <div class="lbl" style="margin-top:12px">FIELD OF VIEW · FIRST PERSON</div>
   <div class="row"><span class="lbl" style="margin:0">CAMERA</span><input id="fovcam" type="range" min="60" max="110" step="1"><span id="fovcamval" class="lbl" style="margin:0"></span></div>
   <div class="row"><span class="lbl" style="margin:0">VIEWMODEL</span><input id="fovvm" type="range" min="40" max="100" step="1"><span id="fovvmval" class="lbl" style="margin:0"></span></div>
-  <div class="row"><button id="censor">CENSOR BODIES</button></div>
+  <div class="row"><button id="censor">CENSOR BODIES</button><button id="manualbolt">MANUAL BOLT</button></div>
 </div>
 <div id="dot"></div>
 <div id="bodycamosd"></div>

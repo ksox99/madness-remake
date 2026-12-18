@@ -280,6 +280,7 @@ export class Character {
     if (this.armOut[1] || this.particles[P.RHA].detached || !this.alive) return;
     if (this.embed) this.ripOut();
     this.weapon = w; this.hasGun = true; this.buildGun(); this.cooldown = 0.15;
+    this.reload = null; this.boltNeeded = false; this.mag = w.magSize || 0; this.res = Infinity;   // (NPCs carry plenty; the player's ammo is kept by the game)
   }
 
   // hats, bands and masks are children of the head mesh (local +z = face, +y = up)
@@ -1872,6 +1873,7 @@ export class Character {
     const boost = this.isPlayer ? 1.35 : 1;
     gripV.z = 0; tipV.z = 0; // thrown things stay in the lane
     const prop = new Prop(this.game, this.weapon, this.gunMesh, ha.p, this.gunDir, gripV.multiplyScalar(boost), tipV.multiplyScalar(boost), this);
+    if (this.weapon.magSize) prop.rounds = Math.max(0, this.mag | 0) + (this.isPlayer ? 0 : this.weapon.magSize);   // what's left in it, and their spare
     if (stuck) prop.stickInto(stuck.victim, stuck.bone, stuck.s);
     this.gunMesh = null;
     this.game.addProp(prop);
@@ -2070,7 +2072,7 @@ export class Character {
     return outPos.copy(ha.p).addScaledVector(outDir, (this.weapon?.mesh[2] || 0.2) * 0.85);
   }
 
-  canFire() { return !(this.stumble && this.stumble.str > 0.8 && !this.isPlayer) && this.hasGun && this.cooldown <= 0 && this.alive && this.conscious && this.shockT <= 0 && !this.armOut[1] && (this.standing || this.downPlan === 'shoot') && (!this.weapon.spinup || this.spin >= 1); }
+  canFire() { return !this.reload && !(this.stumble && this.stumble.str > 0.8 && !this.isPlayer) && this.hasGun && this.cooldown <= 0 && this.alive && this.conscious && this.shockT <= 0 && !this.armOut[1] && (this.standing || this.downPlan === 'shoot') && (!this.weapon.spinup || this.spin >= 1); }
 
   // ------------------------------------------------------------------ rendering
   // worn on the neck or shoulders (or flagged as chest gear): hidden with the trunk in first person

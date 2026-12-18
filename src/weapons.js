@@ -1,16 +1,13 @@
-// The full arsenal: definitions, wheel categories, multi-part models, and hitscan fire.
-// Every weapon lives in the screen plane: it can point anywhere around the shooter
-// (ahead, behind, up, down) but never toward or away from the camera. Shots, beams,
-// flames and projectiles all travel in that plane and connect with anyone they cross,
-// whatever depth of the lane that person happens to be standing in.
+// The full arsenal: definitions, categories, multi-part models, and hitscan fire.
 import * as THREE from 'three';
 
 // colours for model parts
 const C = {
   K: 0x1d1f22, G: 0x3a3e44, M: 0x55595f, S: 0xb4b9bf, W: 0x6e4a2c, D: 0x3e2a1a, O: 0x4c5638, T: 0x8c7b58,
   R: 0xa3221c, Y: 0xd9b21f, P: 0xeeede6, B: 0x2a2018, C: 0x38d8ff, F: 0xff7a1a, L: 0x9aa0a6,
+  A: 0x9c8562, N: 0x4a2326, H: 0x7a3c1e, E: 0x5c4a2a, Q: 0x2c3326,   // tan, plum polymer, red wood, dark walnut, OD green
 };
-// model parts: ['b', w,h,len, x,y,z, col, rotX, glow] boxes, ['c', r,len, x,y,z, col, r2, tag] cylinders along +z
+// model parts: ['d', r, thickness, x,y,z, col, axis] discs (drums, pans), ['b', w,h,len, x,y,z, col, rotX, glow] boxes, ['c', r,len, x,y,z, col, r2, tag] cylinders along +z
 // (r2 = radius at the far end, for tapers; tag true = glowing, or a name), ['s', r, x,y,z, col, glow] spheres,
 // ['spin', parts, x,y,z] a rotating sub-group. Units: metres; hand at the origin, +z is the muzzle/tip
 // direction and +y is the top of the weapon.
@@ -19,6 +16,72 @@ const pistolBody = (col = 'K', slide = 0.19, h = 0.034) => [
   ['b', 0.027, 0.022, slide * 0.66, 0, 0.02, slide * 0.3, 'K'],
   ['b', 0.028, 0.1, 0.04, 0, -0.02, -0.004, 'K', -0.25],
   ['b', 0.006, 0.02, 0.035, 0, 0.004, 0.035, 'K'],
+];
+
+// ---- the AR-15 family: flat-top or carry-handle upper, handguard, gas-tube barrel, straight-ish mag
+const arModel = (o = {}) => {
+  const c = o.col || 'K', hg = o.hg ?? 0.2, bl = o.barrel ?? 0.24, e = 0.2 + hg;
+  const parts = [
+    ['b', 0.04, 0.065, 0.3, 0, 0.05, 0.05, c],                                  // receiver
+    ['b', o.hgW || 0.048, 0.05, hg, 0, 0.05, 0.2 + hg / 2, o.hgCol || c],         // handguard
+    ['c', 0.009, bl, 0, 0.05, e + bl / 2, 'K'],                                  // barrel
+    ['c', 0.012, 0.035, 0, 0.05, e + bl, 'K'],                                   // flash hider
+    ['b', 0.026, o.magH || 0.14, 0.04, 0, -0.04, 0.1, o.magCol || 'K', 0.25],    // magazine
+    ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'K', -0.2],                        // grip
+  ];
+  if (o.handle) parts.push(['b', 0.014, 0.012, 0.11, 0, 0.0885, 0.04, c], ['b', 0.008, 0.03, 0.012, 0, 0.08, e + 0.06, 'K']);
+  else parts.push(['b', 0.022, 0.012, 0.22 + hg, 0, 0.088, (0.22 + hg) / 2 - 0.06, 'K']);   // top rail
+  if (o.dot) parts.push(['b', 0.03, 0.034, 0.06, 0, 0.112, 0.02, 'K'], ['s', 0.004, 0, 0.118, 0.052, 'R', true]);
+  if (o.stock === 'fixed') parts.push(['b', 0.036, 0.075, 0.3, 0, 0.035, -0.25, o.stockCol || c]);
+  else parts.push(['c', 0.012, 0.16, 0, 0.055, -0.1, 'K'], ['b', 0.034, 0.065, 0.15, 0, 0.04, -0.24, o.stockCol || c]);   // buffer tube + collapsible stock
+  return parts;
+};
+// ---- the Kalashnikov family: stamped receiver, wood or polymer furniture, gas tube over the barrel, curved mag
+const akModel = (o = {}) => {
+  const r = o.rec || 'G', w = o.wood || 'W', bl = o.barrel ?? 0.3, hz = o.short ? 0.6 : 1, e = 0.32 + bl;
+  const parts = [
+    ['b', 0.042, 0.06, 0.3, 0, 0.05, 0.06, r],                                   // receiver
+    ['b', 0.048, 0.05, 0.16 * hz, 0, 0.042, 0.21 + 0.08 * hz, w],                // lower handguard
+    ['c', 0.012, 0.2 * hz, 0, 0.072, 0.21 + 0.1 * hz, o.gas || w],               // gas tube & upper handguard
+    ['c', 0.009, bl, 0, 0.044, 0.32 + bl / 2, 'K'],                              // barrel
+    ['b', 0.03, o.magH || 0.17, 0.045, 0, -0.06 - ((o.magH || 0.17) - 0.17) / 2, 0.14, o.mag || 'R', 0.55],
+    ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.01, o.grip || 'D', -0.2],
+    ['b', 0.008, 0.025, 0.01, 0, 0.068, e - 0.03, 'K'],                          // front sight post
+  ];
+  if (o.brake) parts.push(['c', 0.014, 0.05, 0, 0.044, e, 'K']);
+  if (o.rail) parts.push(['b', 0.02, 0.012, 0.36, 0, 0.088, 0.12, 'K']);
+  if (o.bipod) parts.push(['b', 0.008, 0.15, 0.008, 0.02, -0.03, e - 0.08, 'K', -0.6], ['b', 0.008, 0.15, 0.008, -0.02, -0.03, e - 0.08, 'K', -0.6]);
+  if (o.stock === 'fold') parts.push(['b', 0.012, 0.012, 0.26, 0, 0.055, -0.19, 'K'], ['b', 0.012, 0.012, 0.26, 0, 0.0, -0.19, 'K'], ['b', 0.014, 0.075, 0.016, 0, 0.027, -0.32, 'K']);
+  else if (o.stock === 'tube') parts.push(['c', 0.013, 0.2, 0, 0.05, -0.1, 'K'], ['b', 0.034, 0.065, 0.14, 0, 0.04, -0.24, 'K']);
+  else parts.push(['b', 0.036, 0.07, 0.3, 0, 0.025, -0.24, o.stockCol || w]);
+  return parts;
+};
+// ---- classic long rifles: one-piece wooden stock from butt to fore-end, the barrel running out of it
+const longRifle = (o = {}) => {
+  const w = o.wood || 'W', bl = o.barrel ?? 0.3, fe = o.fore ?? 0.42;
+  const parts = [
+    ['b', 0.038, 0.05, 0.28, 0, 0.058, 0.06, o.rec || 'G'],                      // receiver
+    ['b', 0.044, 0.05, fe, 0, 0.035, fe / 2, w],                                 // fore-end
+    ['b', 0.026, 0.02, fe * 0.65, 0, 0.071, fe * 0.6, w],                        // upper handguard
+    ['c', 0.009, bl, 0, 0.058, fe - 0.04 + bl / 2, 'K'],                         // barrel
+    ['b', 0.04, 0.085, 0.32, 0, 0.018, -0.22, w, 0.12],                          // butt
+    ['b', 0.032, 0.06, 0.06, 0, 0.0, -0.03, w, -0.35],                           // wrist
+    ['b', 0.008, 0.026, 0.01, 0, 0.08, fe - 0.04 + bl - 0.02, 'K'],              // front sight
+  ];
+  if (o.mag) parts.push(['b', 0.026, o.mag, 0.05, 0, 0.01 - o.mag / 2, 0.1, o.magCol || 'K', 0.15]);
+  if (o.scope) parts.push(['c', 0.019, 0.2, 0, 0.125, 0.06, 'K'], ['c', 0.024, 0.04, 0, 0.125, 0.17, 'K'], ['b', 0.012, 0.04, 0.03, 0, 0.095, 0.03, 'K'], ['b', 0.012, 0.04, 0.03, 0, 0.095, 0.11, 'K']);
+  if (o.bayonet) parts.push(['b', 0.008, 0.016, 0.2, 0, 0.03, fe + 0.02, 'S']);
+  if (o.brake) parts.push(['c', 0.013, 0.05, 0, 0.058, fe - 0.04 + bl, 'K']);
+  return parts;
+};
+// a bolt action: the long rifle with its bolt handle out to the right
+const boltRifle = (o) => [...longRifle(o), ['b', 0.05, 0.008, 0.008, 0.035, 0.062, -0.01, 'S'], ['s', 0.01, 0.06, 0.052, -0.01, 'S']];
+const revolver = (col = 'S') => [
+  ['b', 0.03, 0.046, 0.1, 0, 0.044, 0.02, col],                                  // frame
+  ['c', 0.022, 0.05, 0, 0.044, 0.045, col],                                      // cylinder
+  ['c', 0.01, 0.16, 0, 0.058, 0.15, col], ['b', 0.012, 0.016, 0.16, 0, 0.046, 0.15, col],   // barrel & underlug
+  ['b', 0.03, 0.1, 0.042, 0, -0.03, -0.035, 'H', -0.35],                          // wooden grip
+  ['b', 0.006, 0.014, 0.01, 0, 0.07, 0.225, col],
 ];
 
 export const WEAPONS = {
@@ -33,6 +96,23 @@ export const WEAPONS = {
   automag: { name: 'AUTOMAG', cat: 'pistols', dmg: 40, cd: 0.1, auto: true, spread: 0.028, impulse: 7, pen: 1, sever: 0.25, range: 70, sound: 'magnum', shake: 0.22, len: 0.27, bash: 16,
     model: [['b', 0.03, 0.04, 0.31, 0, 0.048, 0.125, 'S'], ['b', 0.008, 0.012, 0.3, 0, 0.074, 0.125, 'L'], ['b', 0.027, 0.022, 0.14, 0, 0.02, 0.04, 'S'],
       ['b', 0.03, 0.105, 0.044, 0, -0.022, -0.006, 'K', -0.2]] },
+  glock: { name: 'GLOCK 17', cat: 'pistols', dmg: 30, cd: 0.15, spread: 0.013, impulse: 4.5, sever: 0.1, range: 60, sound: 'pistol', shake: 0.11, len: 0.17,
+    model: [...pistolBody('K', 0.18, 0.032), ['b', 0.022, 0.006, 0.12, 0, 0.065, 0.06, 'G']] },
+  m1911: { name: 'M1911', cat: 'pistols', dmg: 42, cd: 0.22, spread: 0.012, impulse: 6.5, sever: 0.18, range: 60, sound: 'pistol', shake: 0.16, len: 0.2,
+    model: [...pistolBody('S', 0.21, 0.032), ['b', 0.031, 0.06, 0.03, 0, -0.016, -0.01, 'H', -0.25]] },
+  fiveseven: { name: 'FIVE-SEVEN', cat: 'pistols', dmg: 28, cd: 0.13, spread: 0.01, impulse: 4, pen: 1, sever: 0.1, range: 70, sound: 'pistol', shake: 0.09, len: 0.19,
+    model: [...pistolBody('A', 0.2, 0.033), ['b', 0.028, 0.012, 0.06, 0, 0.012, 0.1, 'K']] },
+  revolver: { name: '.357 REVOLVER', cat: 'pistols', dmg: 70, cd: 0.5, spread: 0.008, impulse: 10, pen: 1, sever: 0.4, range: 70, sound: 'magnum', shake: 0.34, len: 0.24, bash: 16,
+    model: revolver('S') },
+  // the old ones: war surplus, two world wars and Vietnam
+  luger: { name: 'LUGER P08', cat: 'pistols', dmg: 32, cd: 0.17, spread: 0.012, impulse: 4.8, sever: 0.12, range: 60, sound: 'pistol', shake: 0.12, len: 0.2,
+    model: [['b', 0.026, 0.03, 0.12, 0, 0.05, 0.01, 'K'], ['c', 0.009, 0.12, 0, 0.055, 0.13, 'K'], ['s', 0.011, 0, 0.074, -0.04, 'K'], ['b', 0.028, 0.1, 0.04, 0, -0.02, -0.02, 'W', -0.45]] },
+  p38: { name: 'WALTHER P38', cat: 'pistols', dmg: 32, cd: 0.17, spread: 0.012, impulse: 4.8, sever: 0.12, range: 60, sound: 'pistol', shake: 0.12, len: 0.2,
+    model: [...pistolBody('K', 0.2, 0.032), ['b', 0.03, 0.09, 0.04, 0, -0.02, -0.006, 'B', -0.25]] },
+  webley: { name: 'WEBLEY MK VI', cat: 'pistols', dmg: 60, cd: 0.45, spread: 0.012, impulse: 9, pen: 1, sever: 0.35, range: 60, sound: 'magnum', shake: 0.3, len: 0.26, bash: 16,
+    model: [...revolver('G'), ['c', 0.009, 0.06, 0, 0.058, 0.26, 'G']] },
+  c96: { name: 'MAUSER C96', cat: 'pistols', dmg: 36, cd: 0.16, spread: 0.014, impulse: 5.2, pen: 1, sever: 0.15, range: 65, sound: 'pistol', shake: 0.13, len: 0.27,
+    model: [['b', 0.03, 0.05, 0.24, 0, 0.05, 0.07, 'G'], ['c', 0.009, 0.12, 0, 0.06, 0.25, 'K'], ['b', 0.026, 0.07, 0.06, 0, -0.008, 0.08, 'G'], ['b', 0.03, 0.1, 0.04, 0, -0.03, -0.045, 'W', -0.15]] },
   // a contact stun gun: jab it into someone. One zap, then it has to charge back up
   taser: { name: 'STUN GUN', cat: 'special', melee: true, blunt: true, stun: true, recharge: 3.0, dmg: 4, cd: 0.5, impulse: 1.5, sever: 0, len: 0.24, weight: 0.4, ai: [0.8, 1.2],
     model: [['b', 0.036, 0.05, 0.13, 0, 0.04, 0.05, 'Y'], ['b', 0.038, 0.054, 0.04, 0, 0.04, 0.13, 'K'], ['b', 0.03, 0.1, 0.042, 0, -0.02, -0.004, 'K', -0.25]] },
@@ -68,6 +148,89 @@ export const WEAPONS = {
     model: [['b', 0.044, 0.07, 0.5, 0, 0.05, 0.02, 'K'], ['b', 0.05, 0.05, 0.14, 0, 0.045, 0.3, 'K'], ['c', 0.01, 0.14, 0, 0.05, 0.43, 'K'],
       ['c', 0.02, 0.14, 0, 0.12, 0.06, 'K'], ['b', 0.026, 0.13, 0.04, 0, -0.055, -0.14, 'K', 0.2], ['b', 0.028, 0.09, 0.04, 0, -0.02, 0.0, 'K', -0.2]] },
 
+  thompson: { name: 'THOMPSON', cat: 'smgs', dmg: 22, cd: 0.075, auto: true, spread: 0.045, impulse: 3.6, range: 45, sound: 'smg', shake: 0.07, twoHanded: true, len: 0.44, burst: 6, bash: 20, weight: 1.2,
+    model: [['b', 0.044, 0.06, 0.26, 0, 0.05, 0.05, 'G'], ['c', 0.017, 0.2, 0, 0.05, 0.28, 'K'], ['c', 0.014, 0.05, 0, 0.05, 0.41, 'K'], ['b', 0.028, 0.08, 0.035, 0, 0.0, 0.22, 'W', 0.15],
+      ['d', 0.065, 0.045, 0, -0.045, 0.11, 'K'], ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'W', -0.2], ['b', 0.036, 0.075, 0.28, 0, 0.03, -0.22, 'W']] },
+  mp40: { name: 'MP40', cat: 'smgs', dmg: 18, cd: 0.1, auto: true, spread: 0.04, impulse: 3, range: 45, sound: 'smg', shake: 0.06, twoHanded: true, len: 0.34, burst: 6, bash: 17,
+    model: [['c', 0.022, 0.3, 0, 0.05, 0.06, 'K'], ['c', 0.01, 0.12, 0, 0.05, 0.27, 'K'], ['b', 0.022, 0.2, 0.032, 0, -0.07, 0.13, 'K'], ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'N', -0.2],
+      ['b', 0.01, 0.01, 0.24, 0, 0.05, -0.18, 'K'], ['b', 0.01, 0.01, 0.24, 0, 0.0, -0.18, 'K'], ['b', 0.012, 0.06, 0.016, 0, 0.025, -0.3, 'K'], ['b', 0.01, 0.02, 0.03, 0, 0.03, 0.31, 'K']] },
+  ppsh: { name: 'PPSH-41', cat: 'smgs', dmg: 17, cd: 0.055, auto: true, spread: 0.055, impulse: 2.8, range: 40, sound: 'smg', shake: 0.06, twoHanded: true, len: 0.38, burst: 8, bash: 20, weight: 1.2,
+    model: [['b', 0.044, 0.055, 0.22, 0, 0.055, 0.06, 'G'], ['c', 0.021, 0.18, 0, 0.055, 0.26, 'G'], ['c', 0.016, 0.03, 0, 0.055, 0.36, 'K'], ['d', 0.07, 0.05, 0, -0.05, 0.12, 'K'],
+      ['b', 0.04, 0.07, 0.36, 0, 0.03, -0.16, 'H', 0.08]] },
+  m3grease: { name: 'M3 GREASE GUN', cat: 'smgs', dmg: 21, cd: 0.13, auto: true, spread: 0.035, impulse: 3.6, range: 40, sound: 'smg', shake: 0.07, twoHanded: true, len: 0.3, burst: 5, bash: 16,
+    model: [['c', 0.03, 0.24, 0, 0.04, 0.06, 'G'], ['c', 0.009, 0.1, 0, 0.04, 0.23, 'K'], ['b', 0.024, 0.18, 0.032, 0, -0.08, 0.1, 'K'], ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.06, 'G', -0.2],
+      ['b', 0.008, 0.008, 0.26, 0, 0.05, -0.2, 'S'], ['b', 0.008, 0.008, 0.26, 0, 0.0, -0.2, 'S'], ['b', 0.01, 0.055, 0.01, 0, 0.025, -0.33, 'S']] },
+  sten: { name: 'STEN', cat: 'smgs', dmg: 17, cd: 0.11, auto: true, spread: 0.05, impulse: 2.9, range: 40, sound: 'smg', shake: 0.06, twoHanded: true, len: 0.3, burst: 5, bash: 15,
+    model: [['c', 0.019, 0.3, 0, 0.05, 0.04, 'K'], ['c', 0.016, 0.1, 0, 0.05, 0.24, 'K'], ['b', 0.18, 0.025, 0.035, -0.1, 0.05, 0.1, 'K'],
+      ['b', 0.01, 0.01, 0.26, 0, 0.02, -0.2, 'K'], ['b', 0.01, 0.07, 0.012, 0, 0.0, -0.33, 'K'], ['b', 0.02, 0.06, 0.03, 0, 0.01, -0.02, 'K', -0.2]] },
+  stg44: { name: 'STG 44', cat: 'rifles', dmg: 33, cd: 0.11, auto: true, spread: 0.028, impulse: 5.6, pen: 1, sever: 0.22, range: 70, sound: 'rifle', shake: 0.14, twoHanded: true, len: 0.58, burst: 4, bash: 24, weight: 1.2,
+    model: [['b', 0.044, 0.065, 0.32, 0, 0.05, 0.06, 'G'], ['c', 0.016, 0.16, 0, 0.062, 0.3, 'G'], ['c', 0.009, 0.2, 0, 0.045, 0.47, 'K'], ['b', 0.03, 0.2, 0.04, 0, -0.07, 0.12, 'G', 0.35],
+      ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'B', -0.2], ['b', 0.036, 0.075, 0.28, 0, 0.03, -0.24, 'W']] },
+
+  // ---------------------------------------------------------------- bolt actions: one big round, then work the bolt
+  mosin: { name: 'MOSIN-NAGANT', cat: 'bolt', bolt: true, dmg: 115, cd: 1.15, spread: 0.004, impulse: 12, pen: 2, sever: 0.6, range: 130, sound: 'magnum', shake: 0.34, twoHanded: true, len: 0.94, bash: 28, weight: 1.3, ai: [8, 16],
+    model: boltRifle({ wood: 'W', barrel: 0.5, fore: 0.48 }) },
+  kar98k: { name: 'KAR98K', cat: 'bolt', bolt: true, dmg: 110, cd: 1.05, spread: 0.004, impulse: 11.5, pen: 2, sever: 0.6, range: 125, sound: 'magnum', shake: 0.33, twoHanded: true, len: 0.84, bash: 27, weight: 1.25, ai: [8, 16],
+    model: boltRifle({ wood: 'E', barrel: 0.42, fore: 0.46 }) },
+  smle: { name: 'LEE-ENFIELD', cat: 'bolt', bolt: true, dmg: 100, cd: 0.8, spread: 0.005, impulse: 11, pen: 2, sever: 0.55, range: 120, sound: 'magnum', shake: 0.31, twoHanded: true, len: 0.78, bash: 27, weight: 1.25, ai: [8, 15],
+    model: boltRifle({ wood: 'W', barrel: 0.32, fore: 0.5, mag: 0.07 }) },
+  m1903: { name: 'SPRINGFIELD M1903', cat: 'bolt', bolt: true, dmg: 112, cd: 1.1, spread: 0.004, impulse: 11.5, pen: 2, sever: 0.6, range: 125, sound: 'magnum', shake: 0.33, twoHanded: true, len: 0.84, bash: 27, weight: 1.25, ai: [8, 16],
+    model: boltRifle({ wood: 'H', barrel: 0.42, fore: 0.46 }) },
+  arisaka: { name: 'ARISAKA TYPE 99', cat: 'bolt', bolt: true, dmg: 108, cd: 1.1, spread: 0.004, impulse: 11.5, pen: 2, sever: 0.6, range: 125, sound: 'magnum', shake: 0.33, twoHanded: true, len: 0.86, bash: 27, weight: 1.25, ai: [8, 16],
+    model: boltRifle({ wood: 'T', barrel: 0.44, fore: 0.46 }) },
+  obrez: { name: 'OBREZ', cat: 'bolt', bolt: true, dmg: 105, cd: 1.2, spread: 0.03, impulse: 12, pen: 1, sever: 0.55, range: 50, sound: 'magnum', shake: 0.45, len: 0.34, bash: 18,
+    model: [['b', 0.038, 0.05, 0.24, 0, 0.058, 0.06, 'G'], ['b', 0.044, 0.05, 0.16, 0, 0.035, 0.12, 'W'], ['c', 0.011, 0.14, 0, 0.058, 0.26, 'K'],
+      ['b', 0.034, 0.1, 0.045, 0, -0.02, -0.04, 'W', -0.35], ['b', 0.05, 0.008, 0.008, 0.035, 0.062, -0.01, 'S'], ['s', 0.01, 0.06, 0.052, -0.01, 'S']] },
+
+  // ---------------------------------------------------------------- semi-automatic rifles: one round a click, hard-hitting
+  sks: { name: 'SKS', cat: 'semi', dmg: 52, cd: 0.22, spread: 0.01, impulse: 7, pen: 1, sever: 0.3, range: 85, sound: 'rifle', shake: 0.16, twoHanded: true, len: 0.74, bash: 24,
+    model: longRifle({ wood: 'H', barrel: 0.36, fore: 0.42, mag: 0.05, bayonet: true }) },
+  m14: { name: 'M14', cat: 'semi', dmg: 64, cd: 0.24, spread: 0.008, impulse: 8.5, pen: 2, sever: 0.4, range: 95, sound: 'rifle', shake: 0.2, twoHanded: true, len: 0.82, bash: 26,
+    model: longRifle({ wood: 'W', barrel: 0.42, fore: 0.44, mag: 0.1, brake: true }) },
+  mini14: { name: 'MINI-14', cat: 'semi', dmg: 40, cd: 0.17, spread: 0.01, impulse: 5.5, pen: 1, sever: 0.2, range: 85, sound: 'rifle', shake: 0.12, twoHanded: true, len: 0.66, bash: 22,
+    model: longRifle({ wood: 'W', rec: 'S', barrel: 0.3, fore: 0.4, mag: 0.08 }) },
+  svd: { name: 'SVD DRAGUNOV', cat: 'semi', dmg: 90, cd: 0.4, spread: 0.004, impulse: 11, pen: 2, sever: 0.55, range: 120, sound: 'magnum', shake: 0.3, twoHanded: true, len: 0.98, bash: 26, weight: 1.3, ai: [9, 16],
+    model: longRifle({ wood: 'H', barrel: 0.56, fore: 0.46, mag: 0.1, magCol: 'G', scope: true, brake: true }) },
+  garand: { name: 'M1 GARAND', cat: 'semi', dmg: 66, cd: 0.26, spread: 0.008, impulse: 8.5, pen: 2, sever: 0.4, range: 95, sound: 'rifle', shake: 0.2, twoHanded: true, len: 0.84, bash: 26, weight: 1.2,
+    model: longRifle({ wood: 'E', barrel: 0.44, fore: 0.44 }) },
+
+  m1carbine: { name: 'M1 CARBINE', cat: 'semi', dmg: 34, cd: 0.14, spread: 0.012, impulse: 4.8, sever: 0.15, range: 70, sound: 'rifle', shake: 0.1, twoHanded: true, len: 0.54, bash: 20,
+    model: longRifle({ wood: 'W', barrel: 0.22, fore: 0.36, mag: 0.07 }) },
+  svt40: { name: 'SVT-40', cat: 'semi', dmg: 60, cd: 0.25, spread: 0.009, impulse: 8, pen: 2, sever: 0.4, range: 95, sound: 'rifle', shake: 0.2, twoHanded: true, len: 0.76, bash: 25,
+    model: longRifle({ wood: 'H', barrel: 0.4, fore: 0.4, mag: 0.09, brake: true }) },
+  g43: { name: 'GEWEHR 43', cat: 'semi', dmg: 62, cd: 0.26, spread: 0.009, impulse: 8.2, pen: 2, sever: 0.4, range: 95, sound: 'rifle', shake: 0.2, twoHanded: true, len: 0.68, bash: 25,
+    model: longRifle({ wood: 'E', barrel: 0.34, fore: 0.38, mag: 0.08 }) },
+
+  // ---------------------------------------------------------------- the AR family
+  ar15: { name: 'AR-15', cat: 'ars', dmg: 34, cd: 0.13, spread: 0.01, impulse: 5.5, pen: 1, sever: 0.2, range: 85, sound: 'rifle', shake: 0.11, twoHanded: true, len: 0.68, bash: 22,
+    model: arModel({ hg: 0.22, barrel: 0.24, dot: true }) },
+  m4: { name: 'M4A1', cat: 'ars', dmg: 30, cd: 0.075, auto: true, spread: 0.02, impulse: 5, pen: 1, sever: 0.2, range: 80, sound: 'rifle', shake: 0.11, twoHanded: true, len: 0.56, burst: 5, bash: 22,
+    model: arModel({ hg: 0.18, barrel: 0.18 }) },
+  hk416: { name: 'HK416', cat: 'ars', dmg: 31, cd: 0.08, auto: true, spread: 0.016, impulse: 5.2, pen: 1, sever: 0.2, range: 85, sound: 'rifle', shake: 0.1, twoHanded: true, len: 0.58, burst: 5, bash: 22,
+    model: arModel({ hg: 0.24, barrel: 0.14, hgW: 0.054, dot: true }) },
+  mk18: { name: 'MK18', cat: 'ars', dmg: 28, cd: 0.07, auto: true, spread: 0.026, impulse: 4.6, pen: 1, sever: 0.18, range: 65, sound: 'rifle', shake: 0.1, twoHanded: true, len: 0.44, burst: 6, bash: 20,
+    model: arModel({ hg: 0.17, barrel: 0.07, hgW: 0.054, dot: true }) },
+  scarl: { name: 'SCAR-L', cat: 'ars', dmg: 32, cd: 0.085, auto: true, spread: 0.017, impulse: 5.3, pen: 1, sever: 0.2, range: 85, sound: 'rifle', shake: 0.11, twoHanded: true, len: 0.58, burst: 5, bash: 22,
+    model: arModel({ col: 'A', hg: 0.22, barrel: 0.16, hgW: 0.056, magCol: 'K' }) },
+
+  // ---------------------------------------------------------------- the Kalashnikov family
+  akm: { name: 'AKM', cat: 'aks', dmg: 36, cd: 0.105, auto: true, spread: 0.026, impulse: 6.2, pen: 1, sever: 0.25, range: 75, sound: 'rifle', shake: 0.15, twoHanded: true, len: 0.64, burst: 4, bash: 24,
+    model: akModel({ wood: 'H', brake: true, mag: 'N' }) },
+  ak74: { name: 'AK-74', cat: 'aks', dmg: 30, cd: 0.095, auto: true, spread: 0.02, impulse: 5, pen: 1, sever: 0.2, range: 80, sound: 'rifle', shake: 0.11, twoHanded: true, len: 0.67, burst: 5, bash: 24,
+    model: akModel({ wood: 'H', brake: true, mag: 'N', barrel: 0.32 }) },
+  aks74u: { name: 'AKS-74U', cat: 'aks', dmg: 27, cd: 0.08, auto: true, spread: 0.034, impulse: 4.4, sever: 0.18, range: 50, sound: 'rifle', shake: 0.12, twoHanded: true, len: 0.42, burst: 5, bash: 20,
+    model: akModel({ wood: 'H', short: true, barrel: 0.07, brake: true, mag: 'N', stock: 'fold' }) },
+  ak12: { name: 'AK-12', cat: 'aks', dmg: 31, cd: 0.09, auto: true, spread: 0.018, impulse: 5.2, pen: 1, sever: 0.2, range: 85, sound: 'rifle', shake: 0.11, twoHanded: true, len: 0.67, burst: 5, bash: 24,
+    model: akModel({ rec: 'K', wood: 'K', gas: 'K', grip: 'K', mag: 'K', brake: true, rail: true, barrel: 0.32, stock: 'tube' }) },
+  ak103: { name: 'AK-103', cat: 'aks', dmg: 37, cd: 0.1, auto: true, spread: 0.024, impulse: 6.3, pen: 1, sever: 0.25, range: 80, sound: 'rifle', shake: 0.15, twoHanded: true, len: 0.67, burst: 4, bash: 24,
+    model: akModel({ rec: 'K', wood: 'K', gas: 'K', grip: 'K', mag: 'K', brake: true, barrel: 0.32, stock: 'fold' }) },
+  type56: { name: 'TYPE 56', cat: 'aks', dmg: 35, cd: 0.115, auto: true, spread: 0.03, impulse: 6, pen: 1, sever: 0.25, range: 72, sound: 'rifle', shake: 0.15, twoHanded: true, len: 0.62, burst: 4, bash: 24,
+    model: [...akModel({ wood: 'W', mag: 'G' }), ['b', 0.006, 0.012, 0.2, 0, 0.02, 0.48, 'S']] },
+  m70: { name: 'ZASTAVA M70', cat: 'aks', dmg: 36, cd: 0.11, auto: true, spread: 0.027, impulse: 6.1, pen: 1, sever: 0.25, range: 75, sound: 'rifle', shake: 0.15, twoHanded: true, len: 0.62, burst: 4, bash: 24,
+    model: akModel({ wood: 'E', mag: 'G', stockCol: 'E' }) },
+  rpk: { name: 'RPK', cat: 'aks', dmg: 36, cd: 0.1, auto: true, spread: 0.022, impulse: 6.2, pen: 1, sever: 0.25, range: 85, sound: 'heavy', shake: 0.15, twoHanded: true, len: 0.82, burst: 8, bash: 26, weight: 1.4, ai: [5, 11],
+    model: akModel({ wood: 'H', barrel: 0.48, mag: 'N', magH: 0.24, bipod: true }) },
+
   // ---------------------------------------------------------------- shotguns
   shotgun: { name: 'SHOTGUN', cat: 'shotguns', dmg: 14, pellets: 9, cd: 0.75, spread: 0.075, impulse: 3.2, sever: 0.55, range: 30, sound: 'shotgun', shake: 0.35, twoHanded: true, len: 0.72, bash: 24, bashImpulse: 13, ai: [3, 6],
     model: [['b', 0.042, 0.06, 0.2, 0, 0.05, 0.04, 'K'], ['c', 0.014, 0.6, 0, 0.065, 0.42, 'K'], ['c', 0.013, 0.46, 0, 0.038, 0.34, 'G'],
@@ -76,7 +239,25 @@ export const WEAPONS = {
     model: [['b', 0.044, 0.065, 0.32, 0, 0.05, 0.06, 'K'], ['b', 0.05, 0.05, 0.14, 0, 0.045, 0.29, 'K'], ['c', 0.015, 0.26, 0, 0.055, 0.46, 'K'],
       ['b', 0.05, 0.13, 0.08, 0, -0.04, 0.14, 'K', 0.15], ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.01, 'K', -0.2], ['b', 0.034, 0.07, 0.28, 0, 0.03, -0.22, 'K']] },
 
+  ithaca: { name: 'ITHACA 37', cat: 'shotguns', dmg: 14, pellets: 9, cd: 0.65, spread: 0.08, impulse: 3.2, sever: 0.55, range: 28, sound: 'shotgun', shake: 0.35, twoHanded: true, len: 0.62, bash: 23, ai: [3, 6],
+    model: [['b', 0.042, 0.06, 0.2, 0, 0.05, 0.04, 'K'], ['c', 0.014, 0.5, 0, 0.065, 0.37, 'K'], ['c', 0.013, 0.36, 0, 0.038, 0.3, 'K'],
+      ['b', 0.05, 0.05, 0.14, 0, 0.036, 0.3, 'W'], ['b', 0.04, 0.08, 0.34, 0, 0.02, -0.22, 'W', 0.08]] },
+  trench97: { name: 'TRENCH GUN', cat: 'shotguns', dmg: 15, pellets: 9, cd: 0.7, spread: 0.075, impulse: 3.4, sever: 0.6, range: 30, sound: 'shotgun', shake: 0.37, twoHanded: true, len: 0.72, bash: 26, ai: [3, 6],
+    model: [['b', 0.042, 0.06, 0.2, 0, 0.05, 0.04, 'G'], ['c', 0.014, 0.6, 0, 0.065, 0.42, 'K'], ['b', 0.036, 0.026, 0.34, 0, 0.082, 0.4, 'G'], ['c', 0.013, 0.46, 0, 0.038, 0.34, 'G'],
+      ['b', 0.05, 0.05, 0.16, 0, 0.036, 0.32, 'W'], ['b', 0.04, 0.08, 0.34, 0, 0.02, -0.22, 'W', 0.08], ['b', 0.006, 0.014, 0.2, 0, 0.04, 0.78, 'S']] },
+
   // ---------------------------------------------------------------- heavy
+  bar: { name: 'BAR', cat: 'heavy', dmg: 44, cd: 0.13, auto: true, spread: 0.03, impulse: 7.5, pen: 1, sever: 0.35, range: 85, sound: 'heavy', shake: 0.18, twoHanded: true, len: 0.66, burst: 5, bash: 27, weight: 1.6, ai: [5, 11],
+    model: [['b', 0.05, 0.07, 0.36, 0, 0.05, 0.06, 'G'], ['b', 0.046, 0.04, 0.16, 0, 0.035, 0.3, 'W'], ['c', 0.012, 0.3, 0, 0.055, 0.5, 'K'], ['c', 0.016, 0.05, 0, 0.055, 0.64, 'K'],
+      ['b', 0.03, 0.13, 0.06, 0, -0.05, 0.14, 'K'], ['b', 0.008, 0.16, 0.008, 0.02, -0.03, 0.56, 'K', -0.6], ['b', 0.008, 0.16, 0.008, -0.02, -0.03, 0.56, 'K', -0.6],
+      ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'W', -0.2], ['b', 0.038, 0.08, 0.3, 0, 0.03, -0.26, 'W']] },
+  lewis: { name: 'LEWIS GUN', cat: 'heavy', dmg: 38, cd: 0.11, auto: true, spread: 0.035, impulse: 7, pen: 1, sever: 0.3, range: 80, sound: 'heavy', shake: 0.16, twoHanded: true, len: 0.82, burst: 7, bash: 28, weight: 1.8, ai: [5, 10],
+    model: [['b', 0.05, 0.07, 0.28, 0, 0.05, 0.04, 'G'], ['c', 0.042, 0.5, 0, 0.05, 0.42, 'K'], ['c', 0.012, 0.12, 0, 0.05, 0.74, 'K'], ['d', 0.11, 0.04, 0, 0.12, 0.06, 'K', 'y'],
+      ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'W', -0.2], ['b', 0.038, 0.08, 0.28, 0, 0.03, -0.22, 'W']] },
+  mg42: { name: 'MG 42', cat: 'heavy', dmg: 34, cd: 0.05, auto: true, spread: 0.045, impulse: 6.5, pen: 1, sever: 0.3, range: 80, sound: 'heavy', shake: 0.14, twoHanded: true, len: 0.76, burst: 12, bash: 28, weight: 1.7, ai: [5, 10],
+    model: [['b', 0.05, 0.08, 0.4, 0, 0.05, 0.08, 'G'], ['c', 0.024, 0.4, 0, 0.05, 0.48, 'G'], ['c', 0.02, 0.06, 0, 0.05, 0.71, 'K'], ['b', 0.06, 0.08, 0.1, 0.06, -0.02, 0.12, 'O'],
+      ['b', 0.008, 0.16, 0.008, 0.02, -0.03, 0.62, 'K', -0.6], ['b', 0.008, 0.16, 0.008, -0.02, -0.03, 0.62, 'K', -0.6],
+      ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'K', -0.2], ['b', 0.04, 0.08, 0.28, 0, 0.035, -0.24, 'K']] },
   m60: { name: 'M60', cat: 'heavy', dmg: 38, cd: 0.095, auto: true, spread: 0.04, impulse: 7, pen: 1, sever: 0.35, range: 80, sound: 'heavy', shake: 0.16, twoHanded: true, len: 0.86, burst: 8, bash: 28, bashImpulse: 15, weight: 1.6, ai: [5, 10],
     model: [['b', 0.06, 0.09, 0.4, 0, 0.05, 0.08, 'G'], ['c', 0.016, 0.46, 0, 0.05, 0.62, 'K'], ['b', 0.05, 0.06, 0.12, 0, 0.05, 0.34, 'K'],
       ['b', 0.07, 0.1, 0.1, 0.05, -0.02, 0.1, 'O'], ['b', 0.008, 0.16, 0.008, 0.02, -0.03, 0.7, 'K', -0.6], ['b', 0.008, 0.16, 0.008, -0.02, -0.03, 0.7, 'K', -0.6],
@@ -100,6 +281,9 @@ export const WEAPONS = {
   gl: { name: 'GRENADE LAUNCHER', cat: 'explosives', kind: 'grenade', dmg: 0, cd: 0.7, spread: 0.02, impulse: 0, range: 24, sound: 'gl', shake: 0.2, twoHanded: true, len: 0.46, bash: 20, weight: 1.2, ai: [3, 5.5], minFire: 2,
     model: [['c', 0.03, 0.3, 0, 0.06, 0.3, 'K'], ['c', 0.065, 0.13, 0, 0.04, 0.1, 'G'], ['b', 0.02, 0.03, 0.4, 0, 0.11, 0.2, 'K'],
       ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'K', -0.2], ['b', 0.026, 0.08, 0.04, 0, 0.0, 0.3, 'K', 0.2], ['b', 0.034, 0.07, 0.24, 0, 0.04, -0.18, 'K']] },
+  m79: { name: 'M79 THUMPER', cat: 'explosives', kind: 'grenade', dmg: 0, cd: 1.4, spread: 0.02, impulse: 0, range: 24, sound: 'gl', shake: 0.22, twoHanded: true, len: 0.42, bash: 20, weight: 1.1, ai: [3, 6], minFire: 2,
+    model: [['c', 0.035, 0.34, 0, 0.06, 0.24, 'Q'], ['b', 0.044, 0.06, 0.1, 0, 0.05, 0.02, 'G'], ['b', 0.03, 0.03, 0.05, 0, 0.11, 0.08, 'K'],
+      ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'W', -0.2], ['b', 0.042, 0.085, 0.3, 0, 0.025, -0.2, 'W', 0.1]] },
   bomb: { name: 'SUICIDE BOMB', cat: 'explosives', kind: 'bomb', dmg: 0, cd: 2, impulse: 0, sound: 'beep', len: 0.12, noAI: true,
     model: [['b', 0.04, 0.07, 0.1, 0, 0.02, 0.04, 'K'], ['s', 0.014, 0, 0.06, 0.06, 'R', true], ['c', 0.004, 0.25, 0.01, -0.02, -0.12, 'R']] },
 
@@ -127,8 +311,31 @@ export const WEAPONS = {
   jetpack: { name: 'JETPACK', cat: 'special', kind: 'jetpack', wearable: true, noAI: true, len: 0.2 },
 };
 
+// ---- ammunition: rounds a load holds, how long a reload takes, and whether it's a whole magazine
+// swapped at once ('mag') or rounds pushed in one at a time ('single': tube shotguns, bolt actions,
+// single-shot launchers), which a pull of the trigger interrupts
+const MAGS = {
+  pistol: 15, glock: 17, m1911: 7, fiveseven: 20, silenced: 12, deagle: 7, revolver: 6, automag: 10, luger: 8, p38: 8, webley: 6, c96: 10,
+  uzi: 32, smg: 30, ump: 25, cqb: 30, thompson: 50, mp40: 32, ppsh: 71, m3grease: 30, sten: 32,
+  m16: 30, aug: 30, l85: 30, stg44: 30, ar15: 30, m4: 30, hk416: 30, mk18: 30, scarl: 30,
+  ak47: 30, akm: 30, ak74: 30, aks74u: 30, ak12: 30, ak103: 30, type56: 30, m70: 30, rpk: 45,
+  sks: 10, m14: 20, mini14: 20, svd: 10, garand: 8, m1carbine: 15, svt40: 10, g43: 10,
+  mosin: 5, kar98k: 5, smle: 10, m1903: 5, arisaka: 5, obrez: 5,
+  shotgun: 6, saiga: 8, ithaca: 5, trench97: 5,
+  m60: 100, minigun: 300, flamegun: 120, bar: 20, lewis: 47, mg42: 50,
+  rpg: 1, gl: 6, m79: 1, railgun: 4,
+};
+const SINGLE = new Set(['shotgun', 'ithaca', 'trench97', 'mosin', 'kar98k', 'm1903', 'arisaka', 'obrez', 'm79', 'sks']);
+const RELOAD_T = { pistols: 1.5, smgs: 2.0, rifles: 2.3, ars: 2.3, aks: 2.4, semi: 2.4, shotguns: 2.4, heavy: 4.6, explosives: 2.8, special: 2.6, bolt: 2.4 };
+
 // fill in defaults so every def has the full set of fields the game reads
 for (const [k, w] of Object.entries(WEAPONS)) {
+  if (MAGS[k] && !w.melee) {
+    w.magSize = MAGS[k];
+    w.reloadKind = SINGLE.has(k) ? 'single' : 'mag';
+    w.reloadT = k === 'minigun' || k === 'm60' || k === 'mg42' ? 5.2 : k === 'revolver' || k === 'webley' ? 2.2 : k === 'ppsh' || k === 'thompson' ? 2.8 : RELOAD_T[w.cat] || 2.2;
+    w.singleT = w.cat === 'bolt' || k === 'sks' ? 0.42 : k === 'm79' ? 1.4 : 0.5;   // a round in (single loaders)
+  }
   w.key = k;
   w.kind ??= w.melee ? 'melee' : 'bullet';
   w.pellets ??= 1; w.pen ??= 0; w.sever ??= 0; w.spread ??= 0.02; w.range ??= 60; w.shake ??= 0.1; w.auto ??= false;
@@ -138,12 +345,16 @@ for (const [k, w] of Object.entries(WEAPONS)) {
 }
 
 export const CATEGORIES = [
-  { id: 'pistols', label: 'PISTOLS', keys: ['pistol', 'silenced', 'deagle', 'automag'] },
-  { id: 'smgs', label: 'SMGS', keys: ['uzi', 'smg', 'ump', 'cqb'] },
-  { id: 'rifles', label: 'RIFLES', keys: ['m16', 'ak47', 'aug', 'l85'] },
-  { id: 'shotguns', label: 'SHOTGUNS', keys: ['shotgun', 'saiga'] },
-  { id: 'heavy', label: 'HEAVY', keys: ['m60', 'minigun', 'flamegun'] },
-  { id: 'explosives', label: 'EXPLOSIVES', keys: ['rpg', 'gl', 'bomb'] },
+  { id: 'pistols', label: 'PISTOLS', keys: ['pistol', 'glock', 'm1911', 'fiveseven', 'silenced', 'deagle', 'revolver', 'automag', 'luger', 'p38', 'webley', 'c96'] },
+  { id: 'smgs', label: 'SMGS', keys: ['uzi', 'smg', 'ump', 'cqb', 'thompson', 'mp40', 'ppsh', 'm3grease', 'sten'] },
+  { id: 'rifles', label: 'RIFLES', keys: ['m16', 'aug', 'l85', 'stg44'] },
+  { id: 'semi', label: 'SEMI-AUTO RIFLES', keys: ['sks', 'm14', 'mini14', 'svd', 'garand', 'm1carbine', 'svt40', 'g43'] },
+  { id: 'bolt', label: 'BOLT ACTIONS', keys: ['mosin', 'kar98k', 'smle', 'm1903', 'arisaka', 'obrez'] },
+  { id: 'ars', label: 'ARS', keys: ['ar15', 'm4', 'hk416', 'mk18', 'scarl'] },
+  { id: 'aks', label: 'KALASHNIKOVS', keys: ['ak47', 'akm', 'ak74', 'aks74u', 'ak12', 'ak103', 'type56', 'm70', 'rpk'] },
+  { id: 'shotguns', label: 'SHOTGUNS', keys: ['shotgun', 'saiga', 'ithaca', 'trench97'] },
+  { id: 'heavy', label: 'HEAVY', keys: ['m60', 'minigun', 'flamegun', 'bar', 'lewis', 'mg42'] },
+  { id: 'explosives', label: 'EXPLOSIVES', keys: ['rpg', 'gl', 'm79', 'bomb'] },
   { id: 'melee', label: 'MELEE', keys: ['fists', 'bat', 'knife', 'baton', 'axe', 'urinal', 'urinal2', 'urinal3'] },
   { id: 'special', label: 'SPECIAL', keys: ['taser', 'railgun', 'jetpack'] },
 ];
@@ -155,24 +366,26 @@ export function weaponTag(w) {
   if (w.stun) return 'STUN · CONTACT, RECHARGES';
   if (w.kind === 'melee') return w.invisible ? 'BARE HANDS' : w.shatter ? 'BLUNT · BREAKABLE' : w.blunt ? 'BLUNT' : 'BLADE';
   return { beam: 'PIERCING BEAM', rocket: 'ROCKET', grenade: 'IMPACT GRENADES', flame: 'INCENDIARY', taser: 'STUN', bomb: 'DETONATOR', jetpack: 'HOLD W TO FLY' }[w.kind]
-    || (w.spinup ? 'SPIN-UP' : w.roundBurst ? '3-ROUND BURST' : w.pellets > 1 ? (w.cd < 0.3 ? 'AUTO SCATTER' : 'SCATTER') : w.auto ? 'AUTOMATIC' : w.silenced ? 'SUPPRESSED' : 'SEMI-AUTO');
+    || (w.bolt ? 'BOLT-ACTION' : w.spinup ? 'SPIN-UP' : w.roundBurst ? '3-ROUND BURST' : w.pellets > 1 ? (w.cd < 0.3 ? 'AUTO SCATTER' : 'SCATTER') : w.auto ? 'AUTOMATIC' : w.silenced ? 'SUPPRESSED' : 'SEMI-AUTO');
 }
 
 // enemy loadouts by kind, growing with the wave number
 export function enemyLoadout(kind, wave) {
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
-  if (kind === 'drone') return pick(['pistol', 'pistol', 'silenced', 'knife', 'knife', 'bat', 'baton', 'uzi', ...(wave >= 3 ? ['deagle', 'automag', 'axe', 'urinal', 'taser'] : [])]);
-  if (kind === 'enforcer') return pick(['smg', 'ump', 'm16', 'ak47', 'cqb', 'shotgun', ...(wave >= 4 ? ['aug', 'l85', 'saiga', 'taser'] : [])]);
-  return pick(['axe', 'bat', 'baton', 'urinal', 'shotgun', ...(wave >= 4 ? ['m60', 'flamegun', 'gl'] : []), ...(wave >= 6 ? ['minigun', 'rpg', 'railgun'] : [])]);
+  if (kind === 'drone') return pick(['pistol', 'glock', 'm1911', 'fiveseven', 'silenced', 'knife', 'knife', 'bat', 'baton', 'uzi', 'luger', 'p38', 'c96', 'sten', 'm3grease', ...(wave >= 3 ? ['deagle', 'revolver', 'webley', 'automag', 'axe', 'urinal', 'taser', 'sks', 'aks74u', 'obrez', 'm1carbine', 'mp40', 'thompson', 'ppsh'] : [])]);
+  if (kind === 'enforcer') return pick(['smg', 'ump', 'm16', 'ak47', 'akm', 'ak74', 'type56', 'm70', 'aks74u', 'ar15', 'm4', 'mini14', 'sks', 'cqb', 'shotgun',
+    'thompson', 'mp40', 'ppsh', 'm1carbine', 'ithaca', 'trench97', 'mosin', 'kar98k', 'smle',
+    ...(wave >= 4 ? ['aug', 'l85', 'saiga', 'taser', 'hk416', 'mk18', 'scarl', 'ak12', 'ak103', 'm14', 'garand', 'svd', 'rpk', 'stg44', 'svt40', 'g43', 'm1903', 'arisaka', 'bar'] : [])]);
+  return pick(['axe', 'bat', 'baton', 'urinal', 'shotgun', 'trench97', ...(wave >= 4 ? ['m60', 'flamegun', 'gl', 'm79', 'bar', 'lewis', 'mg42'] : []), ...(wave >= 6 ? ['minigun', 'rpg', 'railgun'] : [])]);
 }
 // weapons lying around a wave-mode map: better stuff turns up in later waves
 export function pickupLoadout(wave) {
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
   const pools = [
-    [0, ['pistol', 'silenced', 'knife', 'bat', 'baton', 'uzi', 'urinal']],
-    [2, ['deagle', 'automag', 'smg', 'ump', 'shotgun', 'axe', 'taser']],
-    [3, ['m16', 'ak47', 'cqb', 'saiga']],
-    [4, ['aug', 'l85', 'm60', 'flamegun', 'gl']],
+    [0, ['pistol', 'glock', 'm1911', 'fiveseven', 'silenced', 'knife', 'bat', 'baton', 'uzi', 'urinal', 'luger', 'p38', 'c96', 'sten', 'm3grease']],
+    [2, ['deagle', 'revolver', 'webley', 'automag', 'smg', 'ump', 'shotgun', 'ithaca', 'trench97', 'axe', 'taser', 'sks', 'mini14', 'ar15', 'aks74u', 'm1carbine', 'mp40', 'thompson', 'ppsh', 'obrez', 'mosin', 'kar98k', 'smle']],
+    [3, ['m16', 'm4', 'ak47', 'akm', 'ak74', 'type56', 'm70', 'cqb', 'saiga', 'm14', 'garand', 'stg44', 'svt40', 'g43', 'm1903', 'arisaka']],
+    [4, ['aug', 'l85', 'hk416', 'mk18', 'scarl', 'ak12', 'ak103', 'rpk', 'svd', 'm60', 'flamegun', 'gl', 'm79', 'bar', 'lewis', 'mg42']],
     [6, ['minigun', 'rpg', 'railgun']],
   ].filter(([w]) => wave >= w);
   // bias toward the newest unlocked tier
@@ -211,6 +424,12 @@ function buildParts(g, parts) {
       m = new THREE.Mesh(new THREE.CylinderGeometry(r2 > 0 ? r2 : r, r, l, 14), partMat(col, tag === true));
       m.rotation.x = Math.PI / 2; m.position.set(x, y, z);
       if (typeof tag === 'string') m.name = tag;
+    } else if (pt[0] === 'd') {
+      // a disc: a drum or pan magazine, its axis across the gun ('x') or upright ('y')
+      const [, r, l, x, y, z, col, axis] = pt;
+      m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, 18), partMat(col));
+      if (axis !== 'y') m.rotation.z = Math.PI / 2;
+      m.position.set(x, y, z);
     } else if (pt[0] === 's') {
       const [, r, x, y, z, col, glow] = pt;
       m = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), partMat(col, glow));

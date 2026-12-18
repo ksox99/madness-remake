@@ -211,6 +211,14 @@ export class Audio {
       case 'ignite': this.burst(t, 0.5, 400, 0.5, 0.7 * k); this.burst(t, 0.2, 2500, 1, 0.2 * k, 'highpass'); break;
       case 'jet': this.burst(t, 0.3, 350, 0.5, 0.5 * k); break;
       case 'zap': for (let i = 0; i < 4; i++) this.tone(t + i * 0.03, 0.03, 1800 + Math.random() * 1500, 900, 0.08 * k, 'square'); this.burst(t, 0.12, 6000, 1, 0.25 * k, 'highpass'); break;
+      // a bolt worked: up, back (a ratcheting clack), forward, down
+      case 'bolt': this.crack(t, 0.22 * k, 4200); this.burst(t + 0.09, 0.05, 2600, 3, 0.35 * k, 'bandpass'); this.crack(t + 0.2, 0.3 * k, 3600); this.burst(t + 0.23, 0.04, 1900, 3, 0.35 * k, 'bandpass'); this.crack(t + 0.3, 0.18 * k, 5000); break;
+      // reloading
+      case 'magout': this.crack(t, 0.2 * k, 3000); this.burst(t + 0.02, 0.12, 1400, 2, 0.3 * k, 'bandpass', this.master, 700); break;
+      case 'magin': this.crack(t, 0.38 * k, 2200); this.thump(t, 0.05, 240, 120, 0.3 * k); break;
+      case 'rack': this.crack(t, 0.3 * k, 3800); this.burst(t + 0.06, 0.06, 2000, 3, 0.3 * k, 'bandpass'); this.crack(t + 0.14, 0.36 * k, 3000); break;
+      case 'shell': this.crack(t, 0.2 * k, 2600); this.thump(t, 0.04, 300, 160, 0.2 * k); break;
+      case 'dry': this.crack(t, 0.14 * k, 6000); break;
       case 'beep': this.tone(t, 0.08, 1850, 1850, 0.22 * k, 'square'); break;
       case 'explode': this.crack(t, 1.6 * k, 1500); this.thump(t, 0.9, 75, 20, 2.0 * k); this.burst(t, 1.4, 1400, 0.4, 1.8 * k, 'lowpass', this.grit, 150); this.burst(t, 0.3, 2500, 0.5, 1.0 * k); this.crunch(t + 0.03, 0.5, 1800, 0.5 * k, 18); break;
       case 'shatter':
