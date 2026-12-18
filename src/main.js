@@ -284,7 +284,7 @@ class Game {
     this.music.connect();
     if (this.music.tracks.length && this.music.el.paused && !this.music.muted) this.music.next();
     $('title').style.display = 'none';
-    this.running = true;
+    this.running = true; this.startedAt = performance.now(); this.windBuild = 0;
     this.setFP(true);
     this.lockMouse();
     this.reset();
@@ -359,6 +359,8 @@ class Game {
     for (const c of this.characters) c.dispose();
     this.characters = []; this.brains = [];
     for (const l of this.loose || []) this.scene.remove(l.obj);
+    for (const k of this.casings || []) this.scene.remove(k.m);
+    this.casings = [];
     this.loose = [];
     for (const pr of this.props || []) this.scene.remove(pr.mesh);
     this.props = [];
@@ -578,9 +580,13 @@ class Game {
       if (!R.in && R.t > R.T * 0.62) { R.in = true; this.audio.play('magin', k, at); if (c.isPlayer && this.vmKick) this.vmKick.vu += 0.8; }
       if (R.empty && !R.rack && R.t > R.T * 0.86) { R.rack = true; this.audio.play(w.bolt ? 'bolt' : 'rack', k, at); if (c.isPlayer && this.vmKick) this.vmKick.vb += 1.2; }
       if (R.t >= R.T) { const n = Math.min(w.magSize - A.mag, A.res); A.mag += n; A.res -= n; c.reload = null; }
-    } else if (R.t >= R.next) {
+    } else {
+      // a shotgun: its recorded load sounds start a little ahead, so their click lands as the shell goes in
+      const tube = w.cat === 'shotguns', n = R.n || 0;
+      if (tube && A.mag < w.magSize && A.res > 0 && R.sndN !== n && R.t >= R.next - (n ? 0.2 : 0.38)) { R.sndN = n; this.audio.play(n ? 'shellnext' : 'shellfirst', k, at); }
+      if (R.t < R.next) return;
       // one round at a time; then, if it went in empty, work the action
-      if (A.mag < w.magSize && A.res > 0) { A.mag++; A.res--; R.last = R.t; R.next += w.singleT; this.audio.play('shell', k, at); if (c.isPlayer && this.vmKick) this.vmKick.vu += 0.5; }
+      if (A.mag < w.magSize && A.res > 0) { A.mag++; A.res--; R.n = n + 1; R.last = R.t; R.next += w.singleT; if (!tube) this.audio.play('shell', k, at); if (c.isPlayer && this.vmKick) this.vmKick.vu += 0.5; }
       else if (R.empty && !R.rack) { R.rack = true; R.next += 0.45; this.audio.play(w.bolt ? 'bolt' : 'rack', k, at); if (c.isPlayer) { c.boltA = 0; if (this.vmKick) this.vmKick.vb += 1.2; } }
       else c.reload = null;
     }
@@ -627,6 +633,77 @@ class Game {
   }
 
   // ------------------------------------------------------------ knocked-off hats & glasses
+  // ---- spent cases: thrown out of the port to the right, tumbling, bouncing off the floor and walls,
+  // each knock heard from where it happens and sounding like what it hit
+  ejectCasing(c, w, muzzle, dir) {
+    if (!w.magSize || w.melee || /revolver|webley|taser/.test(w.key || '') || ['explosives', 'special'].includes(w.cat)) return;
+    if (!c.isPlayer && c.root.distanceTo(this.player.root) > 30) return;   // (too far off to matter)
+    const shell = w.cat === 'shotguns', rifle = ['ars', 'aks', 'rifles', 'semi', 'bolt', 'heavy'].includes(w.cat);
+    const C = this.casingKit || (this.casingKit = {
+      brass: new THREE.MeshStandardMaterial({ color: 0xb8913f, roughness: 0.35, metalness: 0.85 }),
+      hull: new THREE.MeshStandardMaterial({ color: 0x9b2018, roughness: 0.55 }),
+      pistol: new THREE.CylinderGeometry(0.0045, 0.0045, 0.02, 6), rifle: new THREE.CylinderGeometry(0.005, 0.0055, 0.045, 6),
+      shell: new THREE.CylinderGeometry(0.0095, 0.0095, 0.065, 8) });
+    const len = (w.mesh?.[2] || 0.4);
+    dir = dir.clone(); const right = new THREE.Vector3().crossVectors(dir, _ff.set(0, 1, 0)).normalize();   // (copies: a bolt's case flies later)
+    const port = muzzle.clone().addScaledVector(dir, -len * 0.55).addScaledVector(right, 0.02).add(new THREE.Vector3(0, 0.03, 0));
+    const delay = w.bolt ? 0.34 : (shell && !w.auto ? 0.3 : 0);   // (a bolt or a pump throws it out as it's worked)
+    const go = () => {
+      const m = new THREE.Mesh(shell ? C.shell : rifle ? C.rifle : C.pistol, shell ? C.hull : C.brass);
+      m.position.copy(port); m.quaternion.setFromUnitVectors(_ff.set(0, 1, 0), right);
+      this.scene.add(m);
+      const v = right.clone().multiplyScalar(1.6 + Math.random() * 1.4).addScaledVector(dir, -0.3 - Math.random() * 0.5);
+      v.y += 1.2 + Math.random() * 1.2; if (c.rootVel) v.add(c.rootVel);
+      const list = this.casings || (this.casings = []);
+      list.push({ m, v, w: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(40), r: shell ? 0.01 : 0.005, hull: shell, rest: 0, hits: 0, life: 0 });
+      if (list.length > 90) this.scene.remove(list.shift().m);
+    };
+    if (delay) setTimeout(() => { if (this.running) go(); }, delay * 1000); else go();
+  }
+  // what the floor here is made of, for the sound of a case landing on it
+  floorKind(onTop) {
+    const th = this.env?.theme;
+    if (onTop) return 'wood';                                          // (crates and platforms)
+    if (th === 'backrooms' || th === 'desert' || th === 'forest' || th === 'jungle') return 'soft';   // carpet, sand, earth
+    return 'hard';                                                       // concrete, tile, asphalt
+  }
+  updateCasings(dt) {
+    const env = this.env, L = this.casings; if (!L?.length) return;
+    const q = new THREE.Quaternion(), ax = new THREE.Vector3();
+    for (const k of L) {
+      if (k.rest > 0.5) continue;
+      k.life += dt;
+      k.v.y -= 9.81 * dt;
+      const p = k.m.position, px = p.x, pz = p.z;
+      p.addScaledVector(k.v, dt);
+      const sp = k.w.length();
+      if (sp > 1e-3) { q.setFromAxisAngle(ax.copy(k.w).multiplyScalar(1 / sp), sp * dt); k.m.quaternion.premultiply(q); }
+      // walls (the arena's edge, or the side of a block): a hard little tick, and back off it
+      let wall = false;
+      const lx = env.hx - k.r, lz = env.hz - k.r;
+      if (Math.abs(p.x) > lx) { p.x = Math.sign(p.x) * lx; k.v.x *= -0.35; wall = true; }
+      if (Math.abs(p.z) > lz) { p.z = Math.sign(p.z) * lz; k.v.z *= -0.35; wall = true; }
+      if (env.insideBox(p.x, p.y, p.z) && !env.insideBox(p.x, p.y + 0.06, p.z)) { /* landed on a top: the ground test below takes it */ }
+      else if (env.insideBox(p.x, p.y, p.z)) { p.x = px; p.z = pz; k.v.x *= -0.35; k.v.z *= -0.35; wall = true; }
+      if (wall && !k.hull && k.hits < 3 && Math.hypot(k.v.x, k.v.z) > 0.4) { k.hits++; this.audio.casing(p, 'wall', Math.hypot(k.v.x, k.v.z)); }
+      // the floor (or a box top): bounce, losing most of it each time, and a knock each time
+      const g = env.groundAt(p.x, p.z, p.y + 0.08) + k.r;
+      if (p.y < g) {
+        p.y = g;
+        const vy = -k.v.y;
+        if (vy > 0.6 && k.hits < (k.hull ? 1 : 4)) { k.hits++; this.audio.casing(p, this.floorKind(g - k.r > env.floorY(p.x) + 0.05), vy, k.hull); }
+        k.v.y = vy > 0.35 ? vy * 0.3 : 0;
+        k.v.x *= 0.6; k.v.z *= 0.6; k.w.multiplyScalar(0.55);
+        if (k.v.lengthSq() < 0.03) {
+          // lie on its side
+          const a = ax.set(0, 1, 0).applyQuaternion(k.m.quaternion);
+          a.y = 0; if (a.lengthSq() > 1e-4) k.m.quaternion.slerp(q.setFromUnitVectors(_ff.set(0, 1, 0), a.normalize()), Math.min(1, dt * 10));
+          k.w.multiplyScalar(0.7); k.rest += dt;
+        }
+      }
+      if (k.life > 20) k.rest = 1;
+    }
+  }
   addLoose(obj, v, r) {
     this.loose.push({ obj, v, w: new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(rand(6, 16)), r, rest: 0 });
     if (this.loose.length > 50) this.scene.remove(this.loose.shift().obj);
@@ -708,6 +785,8 @@ class Game {
     if (w.bolt) { if (c.isPlayer && this.view.manualBolt) { c.boltNeeded = true; c.cooldown = 0.3; } else c.boltT = 0.32; }
     const pos = _v.set(0, 0, 0), dir = _dir.set(0, 0, 1);
     c.muzzle(pos, dir);
+    if (c.isPlayer) this.audio.duck(0.3, 0.07, 0.22);
+    this.ejectCasing(c, w, pos, dir);
     const arena = true;
     if (c.isPlayer && this.fpAimDir) {
       // first person: the round goes from the muzzle to where the crosshair says, however the view
@@ -1259,7 +1338,7 @@ class Game {
     this.fpBobT = oldBob + dt * Math.min(pl.rootVel.length(), 4.6) * 2.1;
     // running footfalls: one each time the bob comes round
     if (Math.floor(this.fpBobT / Math.PI) !== Math.floor(oldBob / Math.PI) && !pl.airborne && this.sprintAmt > 0.5 && pl.rootVel.length() > 3)
-      this.audio.play('footrun', 1, null, this.env.theme);
+      { this.audio.play('footrun', 1, null, this.env.theme); this.audio.duck(0.22, 0.05, 0.16); }
     // the kit you're carrying shifts now and then as you go (more often, and louder, the faster)
     if (Math.floor(this.fpBobT / Math.PI) !== Math.floor(oldBob / Math.PI) && !pl.airborne && pl.rootVel.length() > 0.8 && Math.random() < (this.sprinting ? 0.4 : 0.22))
       this.audio.play('gear', Math.min(1.3, 0.35 + pl.rootVel.length() * 0.14));
@@ -1537,18 +1616,12 @@ class Game {
     // wind past the mic: only after a moment of flat-out running, gone quickly once you stop (set
     // here, every frame, so nothing can leave it hanging)
     {
-      const ok = this.running && !this.paused && !this.over && pl?.alive && this.sprinting && !pl.airborne && pl.rootVel.length() > 4.3;
+      // (along the ground only, and never in the first moments of a map, when a spawn can fling the body)
+      const ok = this.running && !this.paused && !this.over && pl?.alive && this.sprinting && !pl.airborne && pl.state === 'active'
+        && performance.now() - (this.startedAt || 0) > 1500 && Math.hypot(pl.rootVel.x, pl.rootVel.z) > 4.3 && Math.hypot(pl.rootVel.x, pl.rootVel.z) < 12;
       this.windBuild = ok ? Math.min(0.9, (this.windBuild || 0) + real) : Math.max(0, (this.windBuild || 0) - real * 4);
       const x = Math.min(1, Math.max(0, (this.windBuild - 0.15) / 0.5));
       this.audio.setWind?.(x * x * (3 - 2 * x));
-      // (and it's moved by what the camera's doing)
-      if (pl && real > 0) {
-        const M = this.windM || (this.windM = { y: this.camera.position.y, yaw: this.look.yaw, sp: 0 }), r = Math.max(real, 0.004);
-        const sp = Math.hypot(pl.rootVel.x, pl.rootVel.z), vy = (this.camera.position.y - M.y) / r;
-        const turn = Math.atan2(Math.sin(this.look.yaw - M.yaw), Math.cos(this.look.yaw - M.yaw)) / r, dv = (sp - M.sp) / r;
-        M.y = this.camera.position.y; M.yaw = this.look.yaw; M.sp = sp;
-        if (Number.isFinite(vy + turn + dv)) this.audio.setWindMotion?.(sp, Math.max(-20, Math.min(20, dv)), Math.max(-3, Math.min(3, vy)), Math.max(-8, Math.min(8, turn)));
-      }
     }
     this.music.setRate(0.6 + 0.4 * this.timeScale);
     // music swells on an envelope with the fighting: full in combat, settling back after it
@@ -1586,7 +1659,7 @@ class Game {
     this.gunfire.update(dt);
     this.fx.update(dt);
     this.updateTriggers(dt);
-    this.updateLoose(dt);
+    this.updateLoose(dt); this.updateCasings(dt);
     this.updateMedkits(dt);
     for (const pr of this.props) pr.update(dt);
     this.updatePickups(dt);
@@ -1962,22 +2035,25 @@ class Game {
     this.sfxMic = true;
     const groups = { ...SOUND_LIST,
       'GEAR (each little noise on its own)': ['swish', 'rustle', 'swivel', 'clink', 'buckle', 'mag', 'creak', 'velcro'].map(k => 'gear:' + k),
+      'FOLEY (recorded, a different piece each time)': ['foley:cloth', 'foley:metal', 'foley:pistol', 'foley:holster', 'foley:stock'],
+      'CASINGS': ['casing:hard', 'casing:soft', 'casing:wood', 'casing:wall', 'casing:hull'],
       'FOOTSTEPS': ['step:hard', 'step:soft'],
       'LOOPS': ['wind'] };
     let last = null, loop = 0, windOn = false;
     const fire = (name) => {
       A.init(); A.ctx?.resume?.();
-      if (name === 'wind') {   // (a pretend sprint: each stride's bounce, and swinging the view left and right now and then)
-        windOn = !windOn; A.setWind(windOn ? 1 : 0); $('sfxlast').textContent = 'wind ' + (windOn ? 'on (a pretend sprint, turning now and then)' : 'off');
-        clearInterval(this.sfxWindT);
-        if (windOn) { const t0 = performance.now(); this.sfxWindT = setInterval(() => { const t = (performance.now() - t0) / 1000, sw = Math.sin(t * 0.45);
-          A.setWindMotion?.(6.9, 0, 0.45 * Math.sin(t * 2 * Math.PI * 2.4), 3 * sw * sw * sw); }, 40); }
+      if (name === 'wind') {
+        windOn = !windOn; A.setWind(windOn ? 1 : 0); $('sfxlast').textContent = 'wind ' + (windOn ? 'on' : 'off');
         return;
       }
       last = name; $('sfxlast').textContent = '▶ ' + name;
       const t = A.ctx.currentTime;
       if (name.startsWith('gear:')) A.gearBit(name.slice(5), t, 1);
       else if (name.startsWith('step:')) A.footstep(t, 1, name === 'step:soft' ? 'forest' : 'city');
+      else if (name === 'foley:cloth') A.cloth(t, 0.4, 0.4);
+      else if (name === 'foley:metal') A.metal(t, 0.4);
+      else if (name.startsWith('foley:')) A.metal(t, 0.4, 'handling_' + name.slice(6));
+      else if (name.startsWith('casing:')) A.casing(null, name === 'casing:hull' ? 'hard' : name.slice(7), 3, name === 'casing:hull');
       else if (name.startsWith('ric:')) A.play('ric', 1, null, +name.slice(4));
       else A.play(name, 1);
     };
@@ -1985,7 +2061,7 @@ class Game {
       const row = document.createElement('div'); row.className = 'grp';
       row.innerHTML = `<b>${g}</b>`;
       for (const n of names) {
-        const b = document.createElement('button'); b.className = 'alt'; b.textContent = n.startsWith('ric:') ? 'ric ' + (+n.slice(4) + 1) : n.replace(/^(gear|step):/, '');
+        const b = document.createElement('button'); b.className = 'alt'; b.textContent = n.startsWith('ric:') ? 'ric ' + (+n.slice(4) + 1) : n.replace(/^(gear|step|foley|casing):/, '');
         b.title = n; b.addEventListener('click', () => fire(n)); row.appendChild(b);
       }
       grid.appendChild(row);
@@ -1999,7 +2075,7 @@ class Game {
     window.addEventListener('keydown', (e) => { if (room.style.display !== 'none' && last && /^[0-9 ]$/.test(e.key)) { e.preventDefault(); fire(last); } });
     $('sfxbtn').addEventListener('click', () => { A.init(); room.style.display = 'flex'; this.sfxOpen = true; });
     $('sfxclose').addEventListener('click', () => {
-      room.style.display = 'none'; this.sfxOpen = false; if (windOn) { windOn = false; A.setWind(0); clearInterval(this.sfxWindT); }
+      room.style.display = 'none'; this.sfxOpen = false; if (windOn) { windOn = false; A.setWind(0); }
       if (loop) { clearInterval(loop); loop = 0; $('sfxloop').textContent = 'REPEAT: OFF'; }
     });
   }

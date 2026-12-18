@@ -36,6 +36,7 @@ Outside, the reverb is mostly gone (just a slap back off the walls and trees), a
 - **Mouse:** free aim, as in Insurgency. The gun moves first, inside a small round deadzone, and the view drifts after it, turning fully once the gun reaches the edge.
 - **Left click:** fire. With a melee weapon, swing it: a cut across, or a stab with short blades. The stun gun jabs straight out and crackles across its prongs whenever it's charged.
 - **Right click:** with open sights the gun comes up the middle, sights on the centre of the view, rolled a little to the right; the view zooms in a little and the crosshair goes (optics barely zoom the view: the glass does the magnifying); it holds much steadier, kicks less and spreads less. Raising the gun makes a soft cloth swish and a bit of kit shifting, and now and then walking, running or sharp turns do too (a random mix of little noises each time). Guns with an optic come right up to the eye and you aim through it:
+- **Sound:** every sound is levelled against the others (guns loudest, then hits, reloads, casings, gear and footsteps), and everything but gunfire comes out a hair higher or lower each time. The mix ducks a touch under your own shots and running strides. Gear, aiming and reloads use recorded gun-handling and cloth foley, cut up and mixed fresh each time. Spent cases fly out of the port and bounce, each knock heard from where it lands: carpet, sand or earth sounds soft, concrete and tile hard, crates both, and walls always a hard tick. Shotguns load with a first-shell sound and a different one for each after it.
 - **Sound test:** the SOUND TEST button on the title screen has a labelled button for every sound in the game (with the bodycam mic on or off, and a repeat), to hunt down ones that sound wrong.
   - **Red dots** (M4A1, HK416, MK18, SCAR-L, AK-12): the dot is drawn at infinity, so it sits where the gun really points. The gun isn't locked to your face: it sways, breathes and kicks, and the dot drifts in the glass with it. Rounds go where the dot is.
   - **Scopes** (SVD 4×, L85 SUSAT 4×, AUG 1.5×): the eyepiece shows the scene magnified, with its own reticle (the PSO chevron, the AUG ring, the SUSAT post), dark at the rim and blacking out if your eye's off its axis.
@@ -103,3 +104,7 @@ Enemies are bullet sponges to the body: about 13 pistol rounds to the torso, wit
 ## Credits
 
 - Ricochets (`assets/sfx/ric01-14.ogg`): cut from "R18-10 Classic Western Ricochets" by Craig Smith on Freesound (sound 486071).
+- Gun handling (`assets/sfx/handling_*.ogg`): "A pistol being moved around and handled w/ foley" (725400), "A pistol or revolver being holstered/unholstered, 3 takes" (755986) and "A rifle stock being unfolded, full sequence" (719242) by serutonin-deprivd on Freesound.
+- Cloth (`assets/sfx/cloth.ogg`): "Cloth Foley 3" by pepossum on Freesound (798839).
+- Casings: "Gun shells on carpet 2" by Black Snow (145549), "Empty bullet casings falling on the floor" by Ruben Uitenweerde (486162), "Shotgun shell" by thompsonman (107342), on Freesound.
+- Shotgun loading (`assets/sfx/shotgun_load.ogg`): "Load Shotgun 5" by drinkingwindgames on Freesound (789646).

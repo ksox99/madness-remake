@@ -2,10 +2,28 @@
 // Blood's own sounds (sprays, squirts, splats and the wet layer of hits) can be switched off here.
 const BLOOD_SOUNDS = false;   // wet sounds (squelches, squirts, splats): off
 // every sound play() knows, for the sound test room on the title screen
+// recorded foley (assets/sfx/<name>.ogg), each one long take: where each sound in it starts, how
+// long it runs, and its peak level (dB), so any one can be picked out and brought to a common level
+const SFX_SEGS = {
+  handling_pistol: [[0.036,0.14,-16.0],[0.161,0.14,-19.1],[0.316,0.135,-30.5],[0.441,0.14,-31.8],[0.691,0.125,-32.7],[1.366,0.14,-16.3],[1.491,0.145,-14.1],[1.621,0.2,-17.4],[1.806,0.105,-15.9],[1.941,0.105,-24.4],[2.136,0.155,-18.1],[2.276,0.12,-8.6],[3.441,0.14,-25.5],[3.716,0.165,-31.4],[4.361,0.14,-8.9],[4.486,0.085,-8.8]],
+  handling_holster: [[0.291,0.395,-16.4],[0.671,0.315,-20.2],[0.971,0.145,-23.8],[1.101,0.235,-9.9],[1.321,0.125,-8.3],[2.151,0.14,-34.7],[2.276,0.14,-29.7],[2.401,0.17,-30.4],[2.556,0.335,-12.4],[2.881,0.155,-21.0],[3.021,0.28,-8.3],[3.286,0.22,-17.7],[3.491,0.3,-28.9],[4.346,0.21,-36.2],[4.541,0.14,-8.8],[4.666,0.165,-13.0],[4.816,0.185,-18.9],[4.986,0.14,-24.6],[5.111,0.15,-21.8],[5.246,0.14,-15.8],[5.371,0.345,-15.4],[7.011,0.285,-35.3]],
+  handling_stock: [[0.036,0.08,-20.4],[0.316,0.145,-25.9],[0.446,0.14,-11.8],[0.571,0.115,-25.4],[0.906,0.14,-17.7],[1.031,0.08,-17.3]],
+  cloth: [[0.076,0.27,-27.8],[0.331,0.34,-26.4],[0.656,0.28,-23.9],[0.921,0.285,-24.5],[1.191,0.47,-25.6],[1.646,0.57,-22.8],[2.201,0.56,-21.6]],
+  casings_soft: [[0.121,0.18,-9.9],[0.286,0.17,-8.7],[0.641,0.19,-26.8],[0.816,0.19,-9.9],[1.181,0.195,-31.5],[1.381,0.205,-6.7],[1.656,0.16,-23.9],[1.836,0.195,-13.2],[2.121,0.085,-14.7],[2.301,0.12,-13.8],[2.466,0.17,-10.5],[2.621,0.18,-8.0],[2.941,0.205,-10.4],[3.301,0.185,-12.8],[3.476,0.085,-12.4],[3.661,0.215,-22.5],[4.036,0.09,-11.3],[4.191,0.165,-23.2],[4.441,0.08,-7.6],[4.741,0.17,-6.9],[4.896,0.17,-10.1],[5.051,0.105,-31.0],[5.281,0.08,-9.6],[5.461,0.17,-28.2],[5.616,0.175,-26.8]],
+  casings_hard: [[0.636,0.18,-26.0],[0.911,0.22,-32.7],[1.116,0.145,-17.5],[1.311,0.18,-30.0],[1.506,0.19,-37.1],[1.681,0.23,-33.9],[3.451,0.21,-31.6],[3.701,0.175,-36.1],[3.861,0.205,-45.9],[4.051,0.41,-31.6],[4.761,0.275,-24.4],[5.141,0.23,-37.5],[5.356,0.175,-42.9],[5.526,0.215,-45.5],[5.731,0.26,-43.0],[5.976,0.55,-44.0],[6.601,0.22,-27.0],[6.911,0.22,-32.7],[7.116,0.25,-38.9],[7.351,0.34,-31.9],[7.676,0.22,-29.2],[7.911,0.21,-31.6],[8.111,0.34,-37.9],[8.436,0.49,-44.2],[8.911,0.715,-16.8],[10.741,0.24,-24.0],[10.966,0.17,-25.3],[11.121,0.225,-26.6],[11.351,0.19,-34.6],[11.526,0.405,-42.2],[12.351,0.22,-31.6],[12.556,0.26,-38.1],[12.801,0.18,-44.6],[14.251,0.415,-43.4],[14.991,0.21,-34.2],[15.221,0.19,-40.0],[15.396,0.17,-38.2],[15.551,0.295,-32.5],[16.986,0.19,-45.8],[17.221,0.225,-29.5],[17.511,0.24,-39.4],[17.736,0.23,-28.7],[17.951,0.17,-33.9],[18.106,0.255,-39.9],[18.346,0.255,-27.8],[18.601,0.185,-38.7],[18.771,0.285,-41.8],[19.041,0.23,-19.6],[19.286,0.28,-16.3],[19.556,0.175,-25.0],[19.716,0.28,-31.4],[19.981,0.42,-37.8],[20.396,0.37,-23.0],[20.786,0.2,-45.2],[20.971,0.185,-38.9],[21.141,0.58,-42.8],[22.731,0.2,-26.6],[22.916,0.17,-20.8],[23.071,0.22,-24.2],[23.276,0.185,-27.2],[23.446,0.71,-24.7],[25.681,0.185,-21.6],[25.916,0.185,-34.9],[26.101,0.31,-39.6],[27.506,0.24,-25.2],[27.731,0.175,-32.5],[27.891,0.21,-41.5],[28.086,0.225,-43.4],[28.676,0.165,-23.2],[28.836,0.17,-33.1],[29.151,0.17,-35.1],[29.306,0.48,-41.9],[30.436,0.21,-23.8],[30.666,0.185,-29.1],[30.876,0.19,-39.2],[31.051,0.31,-37.8],[32.216,0.21,-25.4],[32.521,0.195,-34.3],[34.496,0.165,-26.9],[34.671,0.3,-33.7],[34.986,0.245,-40.2],[36.001,0.17,-28.6],[36.156,0.22,-28.6],[36.361,0.17,-36.5],[36.516,0.17,-27.7],[36.671,0.17,-30.7],[36.891,0.24,-29.6],[37.131,0.225,-36.4],[37.341,0.175,-29.8],[37.501,0.22,-38.4],[37.706,0.295,-33.3],[37.986,0.21,-33.3],[38.181,0.17,-34.6],[38.336,0.3,-34.3],[38.621,0.175,-35.7],[38.781,0.285,-31.4],[39.051,0.205,-36.0],[39.241,0.175,-41.8],[39.401,0.18,-42.8],[39.566,0.17,-28.8],[39.721,0.255,-34.2],[39.961,0.205,-31.4],[40.151,0.27,-32.2],[40.416,0.185,-22.1],[40.586,0.17,-32.0],[40.741,0.21,-38.7],[40.936,0.355,-37.4],[42.506,0.195,-34.8],[42.686,0.28,-36.1],[42.951,0.185,-46.0],[43.121,0.205,-37.0],[43.311,0.18,-30.1],[43.476,0.23,-35.6],[43.691,0.205,-39.9],[43.881,0.185,-43.3],[44.051,0.175,-31.9],[44.211,0.205,-34.7],[44.401,0.2,-28.2],[44.586,0.305,-40.9],[44.876,0.295,-35.1],[45.156,0.27,-36.7],[45.411,0.43,-33.5],[45.826,0.235,-29.3],[46.051,0.33,-35.4],[46.366,0.17,-42.4],[46.521,0.195,-44.7]],
+  // a shotgun hull: the whole recording as it is, from the second hit on, or just the first hit
+  casings_shell: [[0,1.69,-6.7],[0.53,1.14,-6.7],[0.15,0.37,-6.8]],   // (the first is the whole file, start to end)
+};
+// the mix: each sound's level trim (dB), set by measuring its loudest tenth of a second through the
+// whole chain and bringing it to its kind's level: guns about -9 dB, hits -13, a ricochet beside you
+// -20, handling -22, casings and gear quieter still, running steps -24
+const TRIM = { pistol: -0.8, silenced: 7.5, magnum: -2.2, smg: 0.7, minigun: 2.1, shotgun: -2.5, gl: 2.5, flame: 6.7, ignite: -0.5, zap: 2.8, bolt: 13.1, magout: 10.2, magin: 5.2, rack: 8.0, dry: 19.3, switch: 8.5, spin: 19.3, aim: 4.5, unaim: 6.5, gear: 5.3, chip: -5.0, swing: 0.8, slash: 1.4, stab: -0.9, thud: -8.4, smack: -6.7, bone: -7.0, flesh: -0.7, gib: -4.9, grind: -6.3, ric: -11.3, footrun: -17.2, jet: 2.2, slam: -7.2, explode: -0.5, shatter: -0.7, beep: 10.0, heart: -2.8, shell: 8.3, shellfirst: 20.6, shellnext: 19.8 };
+const SOFT = new Set(['footrun', 'gear', 'aim', 'unaim', 'magout', 'magin', 'rack', 'shell', 'dry', 'switch', 'spin', 'bolt', 'heart', 'beep', 'shellfirst', 'shellnext']);
+const GUN_SET = new Set(['pistol', 'silenced', 'magnum', 'heavy', 'rifle', 'smg', 'minigun', 'shotgun', 'rail', 'rocket', 'gl', 'flame', 'zap']);   // (gunfire: never re-pitched)
 const RIC_COUNT = 14;   // assets/sfx/ric01.ogg .. ric14.ogg
 export const SOUND_LIST = {
   'GUNS': ['pistol', 'silenced', 'magnum', 'heavy', 'rifle', 'smg', 'minigun', 'shotgun', 'rail', 'rocket', 'gl', 'flame', 'ignite', 'zap', 'bolt'],
-  'HANDLING': ['magout', 'magin', 'rack', 'shell', 'dry', 'switch', 'spin', 'aim', 'unaim', 'gear'],
+  'HANDLING': ['magout', 'magin', 'rack', 'shell', 'shellfirst', 'shellnext', 'dry', 'switch', 'spin', 'aim', 'unaim', 'gear'],
   'MELEE & HITS': ['chip', 'swing', 'slash', 'stab', 'thud', 'impact', 'smack', 'bone', 'flesh', 'splat', 'gib', 'grind', 'squirt'],
   'RICOCHETS (ric picks one at random; the numbers are each recording)': ['ric', ...Array.from({ length: 14 }, (_, i) => 'ric:' + i)],
   'WORLD': ['footrun', 'jet', 'slam', 'explode', 'shatter', 'beep', 'heart'],
@@ -30,6 +48,9 @@ export class Audio {
       this.comp.threshold.value = -16; this.comp.knee.value = 6; this.comp.ratio.value = 6; this.comp.attack.value = 0.003; this.comp.release.value = 0.12;
       this.post = c.createGain(); this.post.gain.value = 1.15;
       this.master.connect(this.drive); this.drive.connect(this.comp); this.comp.connect(this.post); this.post.connect(this.out);
+      // the quiet things (footsteps, gear, handling) skip the drive and the squash: they don't want the
+      // punch, and their levels then mean what they say
+      this.soft = c.createGain(); this.soft.gain.value = 1; this.soft.connect(this.out);
       // a harder-driven distortion send for gore and bone
       this.grit = c.createWaveShaper(); this.grit.curve = this.satCurve(9); this.grit.connect(this.master);
       // room reverb bus, shared by sound effects and music: convolver -> darkening lowpass -> out
@@ -52,9 +73,12 @@ export class Audio {
       const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 280; hp.Q.value = 0.9;
       const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3600; lp.Q.value = 1.1;
       const mid = c.createBiquadFilter(); mid.type = 'peaking'; mid.frequency.value = 1700; mid.gain.value = 6; mid.Q.value = 0.8;
-      const clip = c.createWaveShaper(); clip.curve = this.satCurve(7); clip.oversample = '2x';
-      const sq = c.createDynamicsCompressor(); sq.threshold.value = -34; sq.knee.value = 2; sq.ratio.value = 16; sq.attack.value = 0.001; sq.release.value = 0.09;
-      const mk = c.createGain(); mk.gain.value = 1.6;
+      // (gently: a hard clip and a brutal squash dragged every quiet sound up as loud as a gunshot,
+      // so nothing faded with distance and footsteps roared; this keeps the tone and the grit, and
+      // lets quiet things stay quiet)
+      const clip = c.createWaveShaper(); clip.curve = this.satCurve(2.2); clip.oversample = '2x';
+      const sq = c.createDynamicsCompressor(); sq.threshold.value = -20; sq.knee.value = 8; sq.ratio.value = 4; sq.attack.value = 0.003; sq.release.value = 0.15;
+      const mk = c.createGain(); mk.gain.value = 1.0;
       this.camIn.connect(hp); hp.connect(mid); mid.connect(lp); lp.connect(clip); clip.connect(sq); sq.connect(mk); mk.connect(this.final);
       this.camOut = mk;
       // sounds out in the world (see spatial()) come in on their own bus: through the mic they get its
@@ -133,7 +157,8 @@ export class Audio {
   }
   burst(t0, dur, freq, q, gain, type = 'lowpass', out = this.master, f1, atk = 0) {
     const c = this.ctx, src = c.createBufferSource();
-    src.buffer = this.noise; src.playbackRate.value = this.rate || 1;
+    src.buffer = this.noise; src.playbackRate.value = (this.rate || 1) * (this.pr || 1);
+    const pr = this.pr || 1; freq *= pr; if (f1) f1 *= pr;   // (the per-sound pitch nudge: see play2)
     const f = c.createBiquadFilter(); f.type = type; f.frequency.setValueAtTime(freq, t0); f.Q.value = q;
     if (f1) f.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
     const g = c.createGain();
@@ -149,6 +174,7 @@ export class Audio {
   }
   tone(t0, dur, f0, f1, gain, type = 'sine', out = this.master) {
     const c = this.ctx, o = c.createOscillator(), g = c.createGain();
+    const pr = this.pr || 1; f0 *= pr; f1 *= pr;
     o.type = type; o.frequency.setValueAtTime(f0, t0); o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t0 + dur);
     g.gain.setValueAtTime(gain, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
     o.connect(g); g.connect(out); o.start(t0); o.stop(t0 + dur + 0.05);
@@ -219,10 +245,70 @@ export class Audio {
   loadSamples() {
     if (this.samples || !this.ctx) return;
     this.samples = { ric: new Array(RIC_COUNT).fill(null) };
+    for (const name of Object.keys(SFX_SEGS)) {
+      fetch(`assets/sfx/${name}.ogg`).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status))
+        .then(b => this.ctx.decodeAudioData(b)).then(buf => { this.samples[name] = buf; }).catch(() => {});
+    }
     for (let i = 0; i < RIC_COUNT; i++) {
       fetch(`assets/sfx/ric${String(i + 1).padStart(2, '0')}.ogg`).then(r => r.ok ? r.arrayBuffer() : Promise.reject(r.status))
         .then(b => this.ctx.decodeAudioData(b)).then(buf => { this.samples.ric[i] = buf; }).catch(() => {});
     }
+  }
+  // one sound picked out of a foley take (a random one, never the last one twice running): brought to
+  // a common level (peak about -12 dB, times gain), eased in and out so the cut never clicks.
+  // opts: rate (pitch), out, fadeIn, slice (cloth: any stretch of the take, of about this length)
+  seg(name, t, gain, opts = {}) {
+    this.loadSamples();
+    const buf = this.samples?.[name], segs = SFX_SEGS[name];
+    if (!buf || !segs?.length) return false;
+    const c = this.ctx, R = Math.random;
+    let st, dur, pk;
+    if (opts.slice) {
+      dur = opts.slice * (0.7 + R() * 0.6); st = R() * Math.max(0, buf.duration - dur);
+      pk = Math.max(...segs.map(x => x[2])) - 2;
+    } else {
+      const L = this._lastSeg || (this._lastSeg = {});
+      let i = opts.index ?? Math.floor(R() * segs.length); if (opts.index == null && i === L[name] && segs.length > 1) i = (i + 1) % segs.length; L[name] = i;
+      [st, dur, pk] = segs[i];
+    }
+    const rate = (opts.rate || (0.94 + R() * 0.12)) * (this.rate || 1) * (this.pr || 1);
+    const src = c.createBufferSource(), g = c.createGain();
+    src.buffer = buf; src.playbackRate.value = rate;
+    const lvl = gain * Math.min(10, Math.pow(10, (-12 - pk) / 20)), fi = opts.fadeIn ?? 0.004, real = dur / rate;
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(lvl, t + fi);
+    g.gain.setValueAtTime(lvl, t + Math.max(fi, real * 0.6)); g.gain.linearRampToValueAtTime(0.0001, t + real + 0.02);
+    src.connect(g); g.connect(opts.out || this.master);
+    src.start(t, Math.max(0, st), dur + 0.03); src.stop(t + real + 0.06);
+    return true;
+  }
+  // a stretch of the cloth take (any part of it: it's one long rustle), and a knock of metal from one of
+  // the gun-handling takes. Both return false until the recordings have loaded
+  cloth(t, gain, len = 0.3) { return this.seg('cloth', t, gain, { slice: len, fadeIn: 0.03 + Math.random() * 0.04 }); }
+  metal(t, gain, from) {
+    const pool = ['handling_pistol', 'handling_holster', 'handling_holster', 'handling_stock'];
+    return this.seg(from || pool[Math.floor(Math.random() * pool.length)], t, gain);
+  }
+  // a spent case landing: on the floor it's what the floor's made of (hard: concrete and tile; soft:
+  // carpet, sand, earth; wood: a bit of both), off a wall it's always a hard little tick
+  casing(pos, kind, speed = 2, hull = false) {
+    const S = this.spatial(pos, this.ctx.currentTime, 4); if (!S) return;
+    const lvl = hull ? 1 : { hard: 0.4, soft: 0.35, wood: 0.56, wall: 0.32 }[kind] ?? 0.4;   // (levels from the mix: see TRIM)
+    const v = lvl * Math.min(1, speed / 3.5) * S.k * (0.55 + Math.random() * 0.45), r = 0.95 + Math.random() * 0.2;
+    // a shotgun hull: its own recording (which already bounces and rolls), at a pitch of its own
+    if (hull) { this.seg('casings_shell', S.t, (kind === 'soft' ? 0.4 : kind === 'wall' ? 0.3 : 0.6) * v, { out: S.out, rate: 0.88 + Math.random() * 0.24 }); return; }
+    if (kind === 'soft') this.seg('casings_soft', S.t, 0.55 * v, { out: S.out, rate: r });
+    else if (kind === 'wood') { this.seg('casings_soft', S.t, 0.4 * v, { out: S.out, rate: r * 0.9 }); this.seg('casings_hard', S.t + 0.003, 0.3 * v, { out: S.out, rate: r * 0.85 }); }
+    else this.seg('casings_hard', S.t, (kind === 'wall' ? 0.35 : 0.6) * v, { out: S.out, rate: r });
+  }
+  // the room drops back a moment under something big right on you (a running stride, a shot): the
+  // mix ducks, then comes back up
+  duck(amount = 0.3, hold = 0.06, back = 0.18) {
+    if (!this.final || !this.ctx) return;
+    const g = this.final.gain, t = this.ctx.currentTime, lo = Math.max(0.2, 1 - amount);
+    if (this._duckUntil > t && this._duckLo <= lo) return;   // (already ducked at least this far)
+    this._duckUntil = t + hold + back; this._duckLo = lo;
+    g.cancelScheduledValues(t); g.setValueAtTime(g.value, t);
+    g.setTargetAtTime(lo, t + 0.008, 0.012); g.setTargetAtTime(1, t + hold, back / 3);
   }
   // a ricochet: one of the recorded ones (a different one each time, or by number for the sound test),
   // a little re-pitched so even repeats differ; until they've loaded, just the crack of the hit
@@ -301,31 +387,15 @@ export class Audio {
       const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; lp.Q.value = 0.7;
       const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1400; bp.Q.value = 0.8;
       const lo = c.createGain(), hi = c.createGain(), g = c.createGain(); g.gain.value = 0; hi.gain.value = 0.25;
-      // then how the camera's moving through the air: a swell, and which ear it's on
-      const mg = c.createGain(), pan = c.createStereoPanner ? c.createStereoPanner() : c.createGain();
-      src.connect(lp); lp.connect(lo); src.connect(bp); bp.connect(hi); lo.connect(g); hi.connect(g); g.connect(mg); mg.connect(pan); pan.connect(this.out);
+      src.connect(lp); lp.connect(lo); src.connect(bp); bp.connect(hi); lo.connect(g); hi.connect(g); g.connect(this.out);
       // gusts: slow wobbles on the level and the tone
       const l1 = c.createOscillator(), l1g = c.createGain(); l1.frequency.value = 0.37; l1g.gain.value = 260; l1.connect(l1g); l1g.connect(lp.frequency);
       const l2 = c.createOscillator(), l2g = c.createGain(); l2.frequency.value = 1.3; l2g.gain.value = 0.35; l2.connect(l2g); l2g.connect(lo.gain);
       src.start(); l1.start(); l2.start();
-      this.wind = { g, mg, pan, src, lp, bp };
+      this.wind = { g };
     }
     const target = Math.min(1, lvl) * 0.28;
     if (Math.abs(target - (this.wind.lv ?? -1)) > 0.01 || (target === 0 && this.wind.lv !== 0)) { this.wind.lv = target; this.wind.g.gain.setTargetAtTime(target, t, target > this.wind.g.gain.value ? 0.25 : 0.12); }
-  }
-  // the wind follows the camera, so it's never one flat hiss: the air rushing past is pitched by how
-  // fast it's coming at the mic (a Doppler-ish shift: speeding up, each stride's bounce, swinging the
-  // head round), it swells and brightens on a turn, and sits on the side that's leading into it.
-  // speed: m/s along the ground; dv: its change (m/s²); vy: the camera's up-down speed; turn: yaw rate (rad/s, + is left)
-  setWindMotion(speed, dv, vy, turn) {
-    const W = this.wind; if (!W || !this.ctx) return;
-    const t = this.ctx.currentTime, cl = (x, a, b) => Math.min(b, Math.max(a, x)), at = Math.abs(turn);
-    const rate = cl(1 + 0.05 * (speed - 6) + 0.025 * dv + 0.12 * vy + 0.05 * Math.min(4, at), 0.65, 1.5);
-    W.src.playbackRate.setTargetAtTime(rate, t, 0.05);
-    W.lp.frequency.setTargetAtTime(cl(700 * (1 + 0.25 * Math.min(4, at) + 0.3 * vy + 0.04 * dv), 350, 2400), t, 0.05);
-    W.bp.frequency.setTargetAtTime(cl(1400 * rate * (1 + 0.1 * Math.min(4, at)), 700, 3600), t, 0.05);
-    W.mg.gain.setTargetAtTime(cl(1 + 0.22 * Math.min(4, at) + 0.35 * vy + 0.05 * dv, 0.4, 2.2), t, 0.06);
-    if (W.pan.pan) W.pan.pan.setTargetAtTime(cl(-turn * 0.18, -0.7, 0.7), t, 0.08);
   }
   // a running footfall: a deep thud with a scuff of whatever's underfoot
   footstep(t, k, theme) {
@@ -338,8 +408,21 @@ export class Audio {
   }
   play(name, v = 1, pos, extra) {
     if (!this.ctx) return;
+    if (TRIM[name]) v *= Math.pow(10, TRIM[name] / 20);
+    if (SOFT.has(name) && this.soft) {   // (played straight into the soft bus: see init)
+      const m = this.master; this.master = this.soft;
+      try { return this.play2(name, v, pos, extra); } finally { this.master = m; }
+    }
+    return this.play2(name, v, pos, extra);
+  }
+  play2(name, v, pos, extra) {
+    // every sound but a gunshot comes out a hair higher or lower each time (about 3% either way)
+    this.pr = GUN_SET.has(name) ? 1 : 1 + (Math.random() - 0.5) * 0.06;
+    try { return this.play3(name, v, pos, extra); } finally { this.pr = 1; }
+  }
+  play3(name, v, pos, extra) {
     const t = this.ctx.currentTime, k = v * this.vol(pos);
-    if (k < 0.02) return;
+    if (k < 0.002) return;
     switch (name) {
       case 'pistol': this.shot(t, k, { lo: 140, bright: 2800, len: 0.16 }); break;
       case 'shotgun': this.shot(t, k, { snap: 1.2, body: 1.4, lo: 95, bright: 1900, len: 0.32, tail: 0.8 }); this.crunch(t + 0.01, 0.06, 2500, 0.3 * k, 6); break;
@@ -371,17 +454,26 @@ export class Audio {
       // rattling in its well, a carabiner or two chinking (all very quiet)
       // gear on the move (a step, a sharp turn): a short swish, and now and then a chink or the mag
       // gear on the move: a random mix from a pool of little kit noises, each one soft in and soft out
-      case 'gear': this.gearMix(t, k, 1 + (Math.random() < 0.4 ? 1 : 0) + (Math.random() < 0.15 ? 1 : 0)); break;
-      // raising (or lowering) the gun: always the cloth, then two or three bits of kit shifting
+      // gear on the move: a stretch of cloth, and now and then a bit of the kit knocking (recorded
+      // foley, cut up and mixed fresh each time; the synthesized kit until it's loaded)
+      case 'gear':
+        if (!this.cloth(t, 0.22 * k, 0.3)) { this.gearMix(t, k, 1 + (Math.random() < 0.4 ? 1 : 0)); break; }
+        if (Math.random() < 0.45) this.metal(t + 0.03 + Math.random() * 0.08, 0.1 * k);
+        break;
+      // raising (or lowering) the gun: the sleeve and the sling, and the gun knocking against your kit
       case 'aim': case 'unaim': {
-        const up = name === 'aim', g = up ? 1 : 0.6;
-        this.gearBit('swish', t, k * g * (up ? 1.6 : 1.2));
-        this.gearMix(t + 0.03, k * g, up ? 2 + (Math.random() < 0.5 ? 1 : 0) : 1 + (Math.random() < 0.5 ? 1 : 0));
+        const up = name === 'aim', g = up ? 1 : 0.65;
+        if (!this.cloth(t, 0.32 * k * g, up ? 0.4 : 0.3)) { this.gearBit('swish', t, k * g * 1.4); this.gearMix(t + 0.03, k * g, 2); break; }
+        this.metal(t + 0.04 + Math.random() * 0.05, 0.13 * k * g);
+        if (up && Math.random() < 0.5) this.metal(t + 0.12 + Math.random() * 0.08, 0.08 * k);
         break;
       }
       case 'footrun': this.footstep(t, k * 0.8, extra); break;
       case 'heart': this.tone(t, 0.12, 55, 40, 0.9 * k); this.tone(t + 0.16, 0.1, 50, 38, 0.6 * k); break;
-      case 'switch': this.tone(t, 0.05, 900, 600, 0.15 * k, 'square'); break;
+      // swapping guns: one goes away and the other comes out (a holster, and the sleeve)
+      case 'switch':
+        if (!this.seg('handling_holster', t, 0.3 * k)) { this.tone(t, 0.05, 900, 600, 0.15 * k, 'square'); break; }
+        this.cloth(t + 0.02, 0.18 * k, 0.3); break;
       case 'silenced': this.crack(t, 0.25 * k, 2500); this.burst(t, 0.07, 1400, 1.5, 0.4 * k, 'bandpass'); this.thump(t, 0.05, 220, 100, 0.25 * k); break;
       case 'magnum': this.shot(t, k, { snap: 1.4, body: 1.5, lo: 100, bright: 2200, len: 0.28, tail: 0.8 }); break;
       case 'heavy': this.shot(t, k, { snap: 1.1, body: 1.15, lo: 125, bright: 2400, len: 0.18, tail: 0.55 }); break;
@@ -397,10 +489,17 @@ export class Audio {
       // a bolt worked: up, back (a ratcheting clack), forward, down
       case 'bolt': this.crack(t, 0.22 * k, 4200); this.burst(t + 0.09, 0.05, 2600, 3, 0.35 * k, 'bandpass'); this.crack(t + 0.2, 0.3 * k, 3600); this.burst(t + 0.23, 0.04, 1900, 3, 0.35 * k, 'bandpass'); this.crack(t + 0.3, 0.18 * k, 5000); break;
       // reloading
-      case 'magout': this.crack(t, 0.2 * k, 3000); this.burst(t + 0.02, 0.12, 1400, 2, 0.3 * k, 'bandpass', this.master, 700); break;
-      case 'magin': this.crack(t, 0.38 * k, 2200); this.thump(t, 0.05, 240, 120, 0.3 * k); break;
-      case 'rack': this.crack(t, 0.3 * k, 3800); this.burst(t + 0.06, 0.06, 2000, 3, 0.3 * k, 'bandpass'); this.crack(t + 0.14, 0.36 * k, 3000); break;
+      // (each with a real piece of a gun being handled laid under it)
+      case 'magout': this.crack(t, 0.2 * k, 3000); this.burst(t + 0.02, 0.12, 1400, 2, 0.3 * k, 'bandpass', this.master, 700); this.metal(t, 0.25 * k); break;
+      case 'magin': this.crack(t, 0.38 * k, 2200); this.thump(t, 0.05, 240, 120, 0.3 * k); this.metal(t, 0.3 * k); break;
+      case 'rack': this.crack(t, 0.3 * k, 3800); this.burst(t + 0.06, 0.06, 2000, 3, 0.3 * k, 'bandpass'); this.crack(t + 0.14, 0.36 * k, 3000); this.metal(t + 0.01, 0.28 * k, 'handling_pistol'); break;
       case 'shell': this.crack(t, 0.2 * k, 2600); this.thump(t, 0.04, 300, 160, 0.2 * k); break;
+      // a shotgun's tube being fed: the first shell, and every one after it (recorded)
+      case 'shellfirst': case 'shellnext':
+        if (!this.seg('shotgun_load', t, 0.5 * k, { index: name === 'shellfirst' ? 0 : 1, rate: 0.97 + Math.random() * 0.06, fadeIn: 0.002 })) {
+          this.crack(t + (name === 'shellfirst' ? 0.38 : 0.2), 0.2 * k, 2600);
+        }
+        break;
       case 'dry': this.crack(t, 0.14 * k, 6000); break;
       case 'beep': this.tone(t, 0.08, 1850, 1850, 0.22 * k, 'square'); break;
       case 'explode': this.crack(t, 1.6 * k, 1500); this.thump(t, 0.9, 75, 20, 2.0 * k); this.burst(t, 1.4, 1400, 0.4, 1.8 * k, 'lowpass', this.grit, 150); this.burst(t, 0.3, 2500, 0.5, 1.0 * k); this.crunch(t + 0.03, 0.5, 1800, 0.5 * k, 18); break;
