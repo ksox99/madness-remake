@@ -515,11 +515,12 @@ export class Audio {
       const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 70;
       const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 0.5;
       const lo = c.createGain(), hi = c.createGain(), g = c.createGain(); g.gain.value = 0; hi.gain.value = 0.06; lo.gain.value = 1;
-      src.connect(hp); hp.connect(lp); lp.connect(lp2); lp2.connect(lo); src.connect(bp); bp.connect(hi); lo.connect(g); hi.connect(g); g.connect(this.out);
+      src.connect(hp); hp.connect(lp); lp.connect(lp2); lp2.connect(lo); src.connect(bp); bp.connect(hi); lo.connect(g); hi.connect(g);
+      const dk = c.createGain(); g.connect(dk); dk.connect(this.out);   // (dk: dips under each footfall, see footstep)
       const l1 = c.createOscillator(), l1g = c.createGain(); l1.frequency.value = 0.11; l1g.gain.value = 90; l1.connect(l1g); l1g.connect(lp.frequency);
       const l2 = c.createOscillator(), l2g = c.createGain(); l2.frequency.value = 0.07; l2g.gain.value = 0.12; l2.connect(l2g); l2g.connect(lo.gain);
       src.start(); l1.start(); l2.start();
-      this.wind = { g };
+      this.wind = { g, dk };
     }
     const mg = this.mixGain('wind');
     const target = Math.min(1, lvl) * 0.32 * mg;   // (a touch up: the roll-off takes the hiss out)
@@ -529,6 +530,8 @@ export class Audio {
   // a footfall on this ground (concrete, grass, carpet, wood, snow, sand): one of the recorded steps
   // (the synthesized thud only until they've loaded); a running one lands harder and a shade lower
   footstep(t, k, ground, run = true) {
+    // sprinting: the wind all but drops out under each footfall and swells back up between them
+    const W = run && this.wind?.dk; if (W) { const g = W.gain; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.setTargetAtTime(0.03, t, 0.012); g.setTargetAtTime(1, t + 0.17, 0.16); }
     const g = STEP_GROUNDS.has(ground) ? ground : ({ forest: 'grass', jungle: 'grass', desert: 'sand', backrooms: 'carpet' })[ground] || 'concrete';
     if (this.seg('step_' + g, t, (run ? 0.5 : 0.36) * k * (STEP_GAIN[g] || 1), { rate: (run ? 0.94 : 1) + Math.random() * 0.08, fadeIn: 0.003 })) return;
     const soft = g !== 'concrete' && g !== 'wood';
@@ -631,14 +634,14 @@ export class Audio {
       // gear on the move: a stretch of cloth, and now and then a bit of the kit knocking (recorded
       // foley, cut up and mixed fresh each time; the synthesized kit until it's loaded)
       case 'gear': {
-        const q = 0.5 * k;   // (half: it was too much)
+        const q = 0.25 * k;   // (a quarter: it was too much)
         if (!this.cloth(t, 0.22 * q, 0.3)) break;
         if (Math.random() < 0.45) this.metal(t + 0.03 + Math.random() * 0.08, 0.1 * q);
         break;
       }
       // raising (or lowering) the gun: the sleeve and the sling, and the gun knocking against your kit
       case 'aim': case 'unaim': {
-        const q = 0.5 * k;   // (half: it was too much)
+        const q = 0.25 * k;   // (a quarter: it was too much)
         const up = name === 'aim', g = up ? 1 : 0.65;
         if (!this.cloth(t, 0.32 * q * g, up ? 0.4 : 0.3)) break;
         this.metal(t + 0.04 + Math.random() * 0.05, 0.13 * q * g);
@@ -646,7 +649,7 @@ export class Audio {
         break;
       }
       case 'footrun': this.footstep(t, k * 1.6, extra, true); break;     // (sprinting: twice what it was)
-      case 'footwalk': this.footstep(t, k * 0.5, extra, false); break;   // (walking: half what it was)
+      case 'footwalk': this.footstep(t, k * 0.25, extra, false); break;   // (walking: a quarter of what it was)
       case 'heart': this.tone(t, 0.12, 55, 40, 0.9 * k); this.tone(t + 0.16, 0.1, 50, 38, 0.6 * k); break;
       // swapping guns: one goes away and the other comes out (a holster, and the sleeve)
       case 'switch':
