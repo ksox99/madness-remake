@@ -300,7 +300,7 @@ class Game {
   setFP() {
     this.fp = true;
     this.camera.near = 0.04; this.camera.fov = FP_FOV; this.camera.updateProjectionMatrix();
-    this.fpEyeY = null; this.ads = 0; this.thirdPerson = false;
+    this.fpEyeY = null; this.ads = 0; this.adsP = 0; this.thirdPerson = false;
   }
   // capture the mouse for play (asked for on a click or key press: browsers only allow it then)
   lockMouse() {
@@ -1174,7 +1174,8 @@ class Game {
     this.sprinting = !!(k.shift && moving && pl.state === 'active' && !(pl.tasedT > 0));
     this.sprintAmt = (this.sprintAmt || 0) + ((this.sprinting ? 1 : 0) - (this.sprintAmt || 0)) * Math.min(1, dt * 7);
     const canAds = !this.sprinting && this.focusHeld && pl.state === 'active' && pl.hasGun && !pl.weapon.melee && !pl.reload;
-    this.ads += ((canAds ? 1 : 0) - this.ads) * Math.min(1, dt * 11);
+    // raising and lowering the gun: about half a second, eased in and out (no snap)
+    { const step = dt / 0.55, P0 = this.adsP || 0; this.adsP = P0 + Math.max(-step, Math.min(step, (canAds ? 1 : 0) - P0)); const x = this.adsP; this.ads = x * x * (3 - 2 * x); }
     pl.focus = this.ads * (opt ? 1 : 0.5);
     // walk where you look
     const fw = (k.w ? 1 : 0) - (k.s ? 1 : 0), st = (k.d ? 1 : 0) - (k.a ? 1 : 0);
