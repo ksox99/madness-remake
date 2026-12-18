@@ -48,6 +48,9 @@ for (const [cat, names] of Object.entries({
   world: ['ric', 'chip', 'beep', 'ignite', 'jet', 'shatter'],
 })) for (const n of names) CAT_OF[n] = cat;
 export const MIX_CHANNELS = [['master', 'MASTER'], ['gun', 'GUNFIRE'], ['boom', 'EXPLOSIONS'], ['gore', 'HITS & BLOOD'], ['handling', 'WEAPON HANDLING'], ['foley', 'MOVEMENT & GEAR'], ['world', 'WORLD (RICOCHETS, CASINGS, WIND)']];
+// how loud a sound is from this far away (1 at a metre, about half at a metre plus 'reach', then
+// falling away steeply: roughly what a real sound does, which loses 6 dB each time the distance doubles)
+const falloff = (d, reach) => 1 / (1 + Math.pow(Math.max(0, d - 1) / reach, 1.7));
 const BLOOD_SET = new Set(['splat', 'squirt', 'gush', 'drip']);
 const STEP_GROUNDS = new Set(['concrete', 'grass', 'carpet', 'wood', 'snow', 'sand']);
 const STEP_GAIN = { concrete: 1.6, wood: 2.2, snow: 1.15 };   // (evening the grounds out: measured)
@@ -234,8 +237,8 @@ export class Audio {
     const c = this.ctx, E = this.ear;
     if (!pos || !E) return { out: this.master, t, k: 1 };
     const dx = pos.x - E.x, dy = pos.y - E.y, dz = pos.z - E.z, d = Math.hypot(dx, dy, dz);
-    const k = 1 / (1 + Math.pow(d / reach, 1.4));
-    if (k < 0.015) return null;
+    const k = falloff(d, reach);
+    if (k < 0.01) return null;
     const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.max(1200, 16000 / (1 + d * 0.12)); lp.Q.value = 0.5;
     const hx = Math.hypot(dx, dz) || 1, side = (dx * Math.cos(E.yaw) - dz * Math.sin(E.yaw)) / hx;   // -1 left .. 1 right
     let node = lp;
@@ -321,7 +324,7 @@ export class Audio {
     }
     b.seen = t;
     const dx = pos.x - E.x, dy = pos.y - E.y, dz = pos.z - E.z, d = Math.hypot(dx, dy, dz);
-    const lv = Math.min(1, amt) * 0.22 * this.mixGain('gore') / (1 + Math.pow(d / 4, 1.4));
+    const lv = Math.min(1, amt) * 0.22 * this.mixGain('gore') * falloff(d, 3);
     if (Math.abs(lv - b.lv) > 0.002) { b.lv = lv; b.g.gain.setTargetAtTime(lv, t, 0.25); }
     b.lp.frequency.setTargetAtTime(Math.max(1200, 16000 / (1 + d * 0.12)), t, 0.2);
     if (b.pn) { const hx = Math.hypot(dx, dz) || 1; b.pn.pan.setTargetAtTime(Math.max(-0.85, Math.min(0.85, (dx * Math.cos(E.yaw) - dz * Math.sin(E.yaw)) / hx * 0.85)), t, 0.1); }
@@ -355,7 +358,7 @@ export class Audio {
   // a spent case landing: on the floor it's what the floor's made of (hard: concrete and tile; soft:
   // carpet, sand, earth; wood: a bit of both), off a wall it's always a hard little tick
   casing(pos, kind, speed = 2, hull = false) {
-    const S = this.spatial(pos, this.ctx.currentTime, 4); if (!S) return;
+    const S = this.spatial(pos, this.ctx.currentTime, 3); if (!S) return;
     const lvl = hull ? 1 : { hard: 0.4, soft: 0.35, wood: 0.56, wall: 0.32 }[kind] ?? 0.4;   // (levels from the mix: see TRIM)
     const v = lvl * this.mixGain('world') * Math.min(1, speed / 3.5) * S.k * (0.55 + Math.random() * 0.45), r = 0.95 + Math.random() * 0.2;
     // a shotgun hull: its own recording (which already bounces and rolls), at a pitch of its own
@@ -472,9 +475,9 @@ export class Audio {
     // from where it happened, its distance applied after the punch and the squash, so a far-off
     // shot really is quiet (before them, the compressor pulled it straight back up)
     const E = this.ear;
-    if (pos && E && this.world && (!SOFT.has(name) || BLOOD_SET.has(name)) && name !== 'ric' && name !== 'chip') {
+    if (pos && E && this.world && name !== 'ric' && name !== 'chip') {
       const d = Math.hypot(pos.x - E.x, pos.y - E.y, pos.z - E.z);
-      if (d > 2.5) return this.playAt(name, v, pos, extra, d);
+      if (d > 1.2) return this.playAt(name, v, pos, extra, d);
     }
     if (SOFT.has(name) && this.soft) {   // (played straight into the soft bus: see init)
       const m = this.master; this.master = this.soft;
@@ -484,14 +487,14 @@ export class Audio {
   }
   playAt(name, v, pos, extra, d) {
     const c = this.ctx, now = c.currentTime;
-    const reach = GUN_SET.has(name) ? 16 : name === 'explode' || name === 'slam' ? 24 : 7;
+    const reach = GUN_SET.has(name) ? 14 : name === 'explode' || name === 'slam' ? 22 : 4;
     const S = this.spatial(pos, now, reach); if (!S) return;
     // its own little drive (the crunch the master bus would give it) and its own share of the room
     // (more of it the further off it is: a far shot is mostly the echo)
     let sh; if (SOFT.has(name)) sh = c.createGain(); else { sh = c.createWaveShaper(); sh.curve = this.driveCurve || (this.driveCurve = this.satCurve(2.2)); }   // (the wet ones: no drive)
     const gr = c.createWaveShaper(); gr.curve = this.gritCurve || (this.gritCurve = this.satCurve(9)); gr.connect(sh);
-    const g = c.createGain(); g.gain.value = S.k * 0.65; sh.connect(g); g.connect(S.out);
-    const rv = c.createGain(); rv.gain.value = 0.3 * Math.sqrt(S.k) * 0.5; sh.connect(rv); rv.connect(this.verb);
+    const g = c.createGain(); g.gain.value = S.k * (SOFT.has(name) ? 1 : 0.65); sh.connect(g); g.connect(S.out);
+    const rv = c.createGain(); rv.gain.value = 0.15 * (GUN_SET.has(name) || name === 'explode' ? Math.sqrt(S.k) : S.k);   // (a far shot is mostly echo; a far splat just fades) sh.connect(rv); rv.connect(this.verb);
     setTimeout(() => { for (const n of [sh, gr, g, rv]) try { n.disconnect(); } catch {} }, 4000 + (S.t - now) * 1000);
     const m = this.master, gt = this.grit;
     this.master = sh; this.grit = gr; this.tDelay = S.t - now; this.noVol = true;
