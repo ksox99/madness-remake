@@ -1133,7 +1133,7 @@ class Game {
     const pl = this.player, k = this.keys, L = this.look;
     const ads = this.ads;
     const opt = this.player?.weapon?.optic, AK = opt ? (opt.type === 'scope' ? { sens: 0.55, spread: 0.6, kick: 0.35, move: 0.4, bob: 0.7 } : { sens: 0.3, spread: 0.6, kick: 0.35, move: 0.35, bob: 0.7 }) : { sens: 0.3, spread: 0.55, kick: 0.42, move: 0.25, bob: 0.7 };
-    this.adsK = AK; if (this.adsCant == null) this.adsCant = -0.32;
+    this.adsK = AK; if (this.adsCant == null) this.adsCant = 0.3;
     if (pl.alive && this.edgeAim) {
       // edge aim: the gun goes where the cursor is in the window; at the edges the view turns
       const px = this.mouse.x, py = this.mouse.y;
@@ -1240,7 +1240,7 @@ class Game {
     // eye, the glass on the line of sight (a scope close, a reflex sight out at arm's length)
     let hd = twoH ? 0.38 : 0.44, hr = twoH ? 0.06 : 0.075, hu = twoH ? -0.2 : -0.215;
     if (opt) { const relief = opt.type === 'scope' ? 0.075 : 0.17; hd = THREE.MathUtils.lerp(hd, relief - opt.z, ads); hr = THREE.MathUtils.lerp(hr, 0, ads); hu = THREE.MathUtils.lerp(hu, -opt.y, ads); }
-    else { hd = THREE.MathUtils.lerp(hd, twoH ? 0.32 : 0.36, ads); hr = THREE.MathUtils.lerp(hr, twoH ? 0.0 : -0.004, ads); hu = THREE.MathUtils.lerp(hu, twoH ? -0.125 : -0.11, ads); }
+    else { hd = THREE.MathUtils.lerp(hd, twoH ? 0.27 : 0.31, ads); hr = THREE.MathUtils.lerp(hr, twoH ? 0.065 : 0.055, ads); hu = THREE.MathUtils.lerp(hu, twoH ? -0.16 : -0.145, ads); }
     hand.copy(this.fpEye).addScaledVector(d, hd).addScaledVector(r, hr).addScaledVector(u, hu);
     // walking bob
     const bob = Math.min(1, pl.rootVel.length() / 4) * (pl.airborne ? 0 : 1) * (1 - AK.bob * ads);
@@ -1266,6 +1266,12 @@ class Game {
     if (!Number.isFinite(V.b + V.p + V.u + V.s + V.vb + V.vp + V.vu + V.vs)) Object.assign(V, { b: 0, u: 0, p: 0, s: 0, vb: 0, vu: 0, vp: 0, vs: 0 });
     hand.addScaledVector(d, -V.b).addScaledVector(u, V.u);
     const va = _v2.copy(d).multiplyScalar(Math.cos(V.p)).addScaledVector(u, Math.sin(V.p)).addScaledVector(r, V.s).normalize();
+    // open sights: held in close, low and to the right, the barrel angled in so the muzzle points at
+    // the middle of the view
+    if (!opt && !pl.weapon?.melee && ads > 0.001) {
+      const tc = _ff.copy(this.fpEye).addScaledVector(d, 1.1).sub(hand).normalize();
+      va.addScaledVector(tc.sub(d), ads).normalize();   // (the turn in, on top of whatever recoil's doing)
+    }
     // jumping and landing: the gun's weight lags the body: pressed down on the way up, floating on the
     // way down, and a dip and a bounce or two when you land
     {
