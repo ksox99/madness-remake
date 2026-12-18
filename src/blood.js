@@ -333,6 +333,8 @@ export class BloodSystem {
   }
 
   splatFloor(x, z, size, vx, vz) {
+    const L = this.landed || (this.landed = { n: 0, x: 0, z: 0, size: 0 });   // (for the sound of it: see main)
+    L.n++; L.x = x; L.z = z; L.size = Math.max(L.size, size);
     const u = x + this.hx, v = z + this.hz;
     const sp = Math.hypot(vx, vz);
     const r = size * 1.05;

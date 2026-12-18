@@ -114,9 +114,6 @@ export const WEAPONS = {
     model: [...revolver('G'), ['c', 0.009, 0.06, 0, 0.058, 0.26, 'G']] },
   c96: { name: 'MAUSER C96', cat: 'pistols', dmg: 36, cd: 0.16, spread: 0.014, impulse: 5.2, pen: 1, sever: 0.15, range: 65, sound: 'pistol', shake: 0.13, len: 0.27,
     model: [['b', 0.03, 0.05, 0.24, 0, 0.05, 0.07, 'G'], ['c', 0.009, 0.12, 0, 0.06, 0.25, 'K'], ['b', 0.026, 0.07, 0.06, 0, -0.008, 0.08, 'G'], ['b', 0.03, 0.1, 0.04, 0, -0.03, -0.045, 'W', -0.15]] },
-  // a contact stun gun: jab it into someone. One zap, then it has to charge back up
-  taser: { name: 'STUN GUN', cat: 'special', melee: true, blunt: true, stun: true, recharge: 3.0, dmg: 4, cd: 0.5, impulse: 1.5, sever: 0, len: 0.24, weight: 0.4, ai: [0.8, 1.2],
-    model: [['b', 0.036, 0.05, 0.13, 0, 0.04, 0.05, 'Y'], ['b', 0.038, 0.054, 0.04, 0, 0.04, 0.13, 'K'], ['b', 0.03, 0.1, 0.042, 0, -0.02, -0.004, 'K', -0.25]] },
 
   // ---------------------------------------------------------------- sub-machine guns
   uzi: { name: 'UZI', cat: 'smgs', dmg: 13, cd: 0.065, auto: true, spread: 0.06, impulse: 2.6, range: 40, sound: 'smg', shake: 0.05, len: 0.2, burst: 6, bash: 15,
@@ -358,7 +355,7 @@ export const CATEGORIES = [
   { id: 'heavy', label: 'HEAVY', keys: ['m60', 'minigun', 'flamegun', 'bar', 'lewis', 'mg42'] },
   { id: 'explosives', label: 'EXPLOSIVES', keys: ['rpg', 'gl', 'm79', 'bomb'] },
   { id: 'melee', label: 'MELEE', keys: ['fists', 'bat', 'knife', 'baton', 'axe', 'urinal', 'urinal2', 'urinal3'] },
-  { id: 'special', label: 'SPECIAL', keys: ['taser', 'railgun', 'jetpack'] },
+  { id: 'special', label: 'SPECIAL', keys: ['railgun', 'jetpack'] },
 ];
 // everything in experimental mode (the cracked urinal stages only exist by breaking one)
 export const ALL_WEAPONS = CATEGORIES.flatMap(c => c.keys).filter(k => k !== 'urinal2' && k !== 'urinal3');
@@ -387,10 +384,10 @@ export function enemyLoadout(kind, wave, theme, faction) {
   if (fa?.length && Math.random() < 0.85) return pick(fa);
   const local = !fa?.length && THEME_ARMS[theme]?.[kind];
   if (local && Math.random() < 0.5) { const k = pick(local); if (WEAPONS[k]) return k; }
-  if (kind === 'drone') return pick(['pistol', 'glock', 'm1911', 'fiveseven', 'silenced', 'knife', 'knife', 'bat', 'baton', 'uzi', 'luger', 'p38', 'c96', 'sten', 'm3grease', ...(wave >= 3 ? ['deagle', 'revolver', 'webley', 'automag', 'axe', 'urinal', 'taser', 'sks', 'aks74u', 'obrez', 'm1carbine', 'mp40', 'thompson', 'ppsh'] : [])]);
+  if (kind === 'drone') return pick(['pistol', 'glock', 'm1911', 'fiveseven', 'silenced', 'knife', 'knife', 'bat', 'baton', 'uzi', 'luger', 'p38', 'c96', 'sten', 'm3grease', ...(wave >= 3 ? ['deagle', 'revolver', 'webley', 'automag', 'axe', 'urinal', 'sks', 'aks74u', 'obrez', 'm1carbine', 'mp40', 'thompson', 'ppsh'] : [])]);
   if (kind === 'enforcer') return pick(['smg', 'ump', 'm16', 'ak47', 'akm', 'ak74', 'type56', 'm70', 'aks74u', 'ar15', 'm4', 'mini14', 'sks', 'cqb', 'shotgun',
     'thompson', 'mp40', 'ppsh', 'm1carbine', 'ithaca', 'trench97', 'mosin', 'kar98k', 'smle',
-    ...(wave >= 4 ? ['aug', 'l85', 'saiga', 'taser', 'hk416', 'mk18', 'scarl', 'ak12', 'ak103', 'm14', 'garand', 'svd', 'rpk', 'stg44', 'svt40', 'g43', 'm1903', 'arisaka', 'bar'] : [])]);
+    ...(wave >= 4 ? ['aug', 'l85', 'saiga', 'hk416', 'mk18', 'scarl', 'ak12', 'ak103', 'm14', 'garand', 'svd', 'rpk', 'stg44', 'svt40', 'g43', 'm1903', 'arisaka', 'bar'] : [])]);
   return pick(['axe', 'bat', 'baton', 'urinal', 'shotgun', 'trench97', ...(wave >= 4 ? ['m60', 'flamegun', 'gl', 'm79', 'bar', 'lewis', 'mg42'] : []), ...(wave >= 6 ? ['minigun', 'rpg', 'railgun'] : [])]);
 }
 // weapons lying around a wave-mode map: better stuff turns up in later waves
@@ -398,7 +395,7 @@ export function pickupLoadout(wave) {
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
   const pools = [
     [0, ['pistol', 'glock', 'm1911', 'fiveseven', 'silenced', 'knife', 'bat', 'baton', 'uzi', 'urinal', 'luger', 'p38', 'c96', 'sten', 'm3grease']],
-    [2, ['deagle', 'revolver', 'webley', 'automag', 'smg', 'ump', 'shotgun', 'ithaca', 'trench97', 'axe', 'taser', 'sks', 'mini14', 'ar15', 'aks74u', 'm1carbine', 'mp40', 'thompson', 'ppsh', 'obrez', 'mosin', 'kar98k', 'smle']],
+    [2, ['deagle', 'revolver', 'webley', 'automag', 'smg', 'ump', 'shotgun', 'ithaca', 'trench97', 'axe', 'sks', 'mini14', 'ar15', 'aks74u', 'm1carbine', 'mp40', 'thompson', 'ppsh', 'obrez', 'mosin', 'kar98k', 'smle']],
     [3, ['m16', 'm4', 'ak47', 'akm', 'ak74', 'type56', 'm70', 'cqb', 'saiga', 'm14', 'garand', 'stg44', 'svt40', 'g43', 'm1903', 'arisaka']],
     [4, ['aug', 'l85', 'hk416', 'mk18', 'scarl', 'ak12', 'ak103', 'rpk', 'svd', 'm60', 'flamegun', 'gl', 'm79', 'bar', 'lewis', 'mg42']],
     [6, ['minigun', 'rpg', 'railgun']],

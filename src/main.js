@@ -11,7 +11,10 @@ import { Effects } from './effects.js';
 import { ArenaBrain } from './ai.js';
 const _fr = new THREE.Vector3(), _ff = new THREE.Vector3(), _fd = new THREE.Vector3(), _fp = new THREE.Vector3(), _fu = new THREE.Vector3();
 const _rv1 = new THREE.Vector3(), _rv2 = new THREE.Vector3(), _rm = new THREE.Matrix4();
-import { Audio, SOUND_LIST } from './audio.js';
+import { Audio, SOUND_LIST, MIX_CHANNELS } from './audio.js';
+const BLEED_LOUD = 0.6;
+// the ground of each map, for footsteps (snow: ready for a winter map)
+const SURFACE = { facility: 'concrete', street: 'concrete', forest: 'grass', jungle: 'grass', desert: 'sand', backrooms: 'carpet', snow: 'snow', winter: 'snow', arctic: 'snow' };   // a body bleeding this fast (see Character.totalBleedRate) is heard at full
 
 const $ = (id) => document.getElementById(id);
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -91,6 +94,7 @@ class Game {
     $('fovcam').addEventListener('input', (e) => { this.view.fov = +e.target.value; saveView(); });
     $('fovvm').addEventListener('input', (e) => { this.view.vmfov = +e.target.value; saveView(); });
     this.renderView();
+    this.setupOptions();
     this.gunfire = new Gunfire(this);
     this.fx = new Effects(this);
     this.characters = [];
@@ -321,6 +325,7 @@ class Game {
   }
 
   onKeyDown(k) {
+    if (this.optOpen) { if (k === 'escape') this.showOptions(false); return; }   // (the options menu takes the keys)
     if (k === 'f4') { this.saveLog(); return; }
     if (k === 'f3') { this.perfOn = !this.perfOn; $('perf').style.display = this.perfOn ? 'block' : 'none'; return; }
     if (!this.running) { if (k === 'enter') this.begin(); return; }
@@ -361,6 +366,7 @@ class Game {
     for (const l of this.loose || []) this.scene.remove(l.obj);
     for (const k of this.casings || []) this.scene.remove(k.m);
     this.casings = [];
+    this.audio.bleedTick?.(true);
     this.loose = [];
     for (const pr of this.props || []) this.scene.remove(pr.mesh);
     this.props = [];
@@ -643,8 +649,8 @@ class Game {
     const C = this.casingKit || (this.casingKit = {
       brass: new THREE.MeshStandardMaterial({ color: 0xb8913f, roughness: 0.35, metalness: 0.85 }),
       hull: new THREE.MeshStandardMaterial({ color: 0x9b2018, roughness: 0.55 }),
-      pistol: new THREE.CylinderGeometry(0.0045, 0.0045, 0.02, 6), rifle: new THREE.CylinderGeometry(0.005, 0.0055, 0.045, 6),
-      shell: new THREE.CylinderGeometry(0.0095, 0.0095, 0.065, 8) });
+      pistol: new THREE.CylinderGeometry(0.006, 0.006, 0.026, 6), rifle: new THREE.CylinderGeometry(0.0065, 0.0072, 0.058, 6),   // (a touch bigger than life, to read on the ground)
+      shell: new THREE.CylinderGeometry(0.012, 0.012, 0.082, 8) });
     const len = (w.mesh?.[2] || 0.4);
     dir = dir.clone(); const right = new THREE.Vector3().crossVectors(dir, _ff.set(0, 1, 0)).normalize();   // (copies: a bolt's case flies later)
     const port = muzzle.clone().addScaledVector(dir, -len * 0.55).addScaledVector(right, 0.02).add(new THREE.Vector3(0, 0.03, 0));
@@ -656,10 +662,42 @@ class Game {
       const v = right.clone().multiplyScalar(1.6 + Math.random() * 1.4).addScaledVector(dir, -0.3 - Math.random() * 0.5);
       v.y += 1.2 + Math.random() * 1.2; if (c.rootVel) v.add(c.rootVel);
       const list = this.casings || (this.casings = []);
-      list.push({ m, v, w: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(40), r: shell ? 0.01 : 0.005, hull: shell, rest: 0, hits: 0, life: 0 });
-      if (list.length > 90) this.scene.remove(list.shift().m);
+      list.push({ m, v, w: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(40), r: shell ? 0.013 : 0.0068, hull: shell, rest: 0, hits: 0, life: 0 });
+      if (list.length > 220) this.scene.remove(list.shift().m);
     };
     if (delay) setTimeout(() => { if (this.running) go(); }, delay * 1000); else go();
+  }
+  // blood you can hear: drops hitting the floor (a patter, as heavy as the rain of them), and the
+  // nearest few bodies still bleeding, each a stream as loud as it bleeds
+  updateBloodSounds(dt) {
+    const A = this.audio; if (!A.ctx) return;
+    const L = this.blood?.landed;
+    this.dripT = (this.dripT || 0) - dt;
+    if (L?.n && this.dripT <= 0) {
+      const y = this.env.groundAt ? this.env.groundAt(L.x, L.z, 50) : 0;
+      A.play('drip', Math.min(1, 0.25 + L.n * 0.04 + L.size * 8), { x: L.x, y, z: L.z });
+      this.dripT = 0.09 + Math.random() * 0.16; L.n = 0; L.size = 0;
+    }
+    const E = A.ear;
+    if (E) {
+      const near = [];
+      for (const c of this.characters) {
+        if (c.removed || !c.totalBleedRate) continue;
+        const r = c.totalBleedRate(); if (r < 0.01) continue;
+        const p = c.pelvis || c.root, d = Math.hypot(p.x - E.x, p.z - E.z);
+        if (d < 25) near.push([d, c, p, r]);
+      }
+      near.sort((a, b) => a[0] - b[0]);
+      for (const [, c, p, r] of near.slice(0, 4)) A.bleed(c, p, Math.min(1, r / BLEED_LOUD));
+    }
+    A.bleedTick();
+  }
+  // what a body's standing on, for its footsteps: the map's ground, or the wood of a crate or platform
+  surfaceUnder(c) {
+    const env = this.env, x = c.root.x, z = c.root.z;
+    const g = env.groundAt ? env.groundAt(x, z, (c.rootY ?? c.root.y) + 0.3) : 0;
+    if (g > env.floorY(x) + 0.05) return 'wood';
+    return SURFACE[env.theme] || 'concrete';
   }
   // what the floor here is made of, for the sound of a case landing on it
   floorKind(onTop) {
@@ -671,9 +709,11 @@ class Game {
   updateCasings(dt) {
     const env = this.env, L = this.casings; if (!L?.length) return;
     const q = new THREE.Quaternion(), ax = new THREE.Vector3();
+    // (they lie where they fell for half a minute, then shrink away)
     for (const k of L) {
-      if (k.rest > 0.5) continue;
       k.life += dt;
+      if (k.life > 29.5) { k.m.scale.setScalar(Math.max(0.01, (30 - k.life) * 2)); if (k.life > 30) { this.scene.remove(k.m); k.gone = true; } continue; }
+      if (k.rest > 0.5) continue;
       k.v.y -= 9.81 * dt;
       const p = k.m.position, px = p.x, pz = p.z;
       p.addScaledVector(k.v, dt);
@@ -702,8 +742,9 @@ class Game {
           k.w.multiplyScalar(0.7); k.rest += dt;
         }
       }
-      if (k.life > 20) k.rest = 1;
+      if (k.life > 20) k.rest = 1;   // (stop moving: a case still rolling by now never will settle)
     }
+    if (L.some(k => k.gone)) this.casings = L.filter(k => !k.gone);
   }
   addLoose(obj, v, r) {
     this.loose.push({ obj, v, w: new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(rand(6, 16)), r, rest: 0 });
@@ -1111,6 +1152,37 @@ class Game {
     $('rscaleval').textContent = `${Math.round((this.view.quality ?? 1) * 100)}%`;
     const d = $('dot'); d.style.width = d.style.height = `${this.view.dot}px`;
   }
+  // ---- the options menu (title screen or pause): tabs for audio (the mixer), music, video, the
+  // crosshair and gameplay. The settings themselves are wired up where they always were (by id)
+  setupOptions() {
+    const tabs = [...document.querySelectorAll('#opttabs button')], secs = [...document.querySelectorAll('#optpanel section')];
+    const pick = (t) => { this.optTab = t; for (const b of tabs) b.classList.toggle('on', b.dataset.tab === t); for (const x of secs) x.classList.toggle('on', x.dataset.tab === t); };
+    for (const b of tabs) b.addEventListener('click', () => pick(b.dataset.tab));
+    pick('audio');
+    // the mixer: one slider a channel, 0-150%, remembered
+    const rows = $('mixrows'), A = this.audio;
+    for (const [ch, label] of MIX_CHANNELS) {
+      const r = document.createElement('div'); r.className = 'orow';
+      r.innerHTML = `<span>${label}</span><input type="range" min="0" max="150" step="5"><b></b>`;
+      const inp = r.querySelector('input'), val = r.querySelector('b');
+      const show = () => { val.textContent = `${inp.value}%`; };
+      inp.value = Math.round((A.mix[ch] ?? 1) * 100); show();
+      inp.addEventListener('input', () => { A.setMix(ch, +inp.value / 100); show(); });
+      // (letting go of a slider plays a sound from its channel, to hear where it sits)
+      const probe = { gun: 'rifle', boom: 'explode', gore: 'splat', handling: 'magin', foley: 'gear', world: 'ric', master: 'pistol' }[ch];
+      inp.addEventListener('change', () => { A.init(); A.ctx?.resume?.(); if (probe) A.play(probe, 0.8); });
+      rows.appendChild(r);
+      if (ch === 'master') { const sp = document.createElement('div'); sp.style.height = '8px'; rows.appendChild(sp); }
+    }
+    $('optbtn').addEventListener('click', () => this.showOptions(true));
+    $('popt').addEventListener('click', () => this.showOptions(true));
+    $('optclose').addEventListener('click', () => this.showOptions(false));
+  }
+  showOptions(on) {
+    this.optOpen = on;
+    $('options').style.display = on ? 'flex' : 'none';
+    if (on) this.audio.init();
+  }
   // F: hit them with the gun (a melee weapon just swings)
   startBash(pl) {
     const w = pl.weapon;
@@ -1339,9 +1411,13 @@ class Game {
     // (strides lengthen as you run: the step rate tops out at about three a second)
     const oldBob = this.fpBobT || 0;
     this.fpBobT = oldBob + dt * Math.min(pl.rootVel.length(), 4.6) * 2.1;
-    // running footfalls: one each time the bob comes round
-    if (Math.floor(this.fpBobT / Math.PI) !== Math.floor(oldBob / Math.PI) && !pl.airborne && this.sprintAmt > 0.5 && pl.rootVel.length() > 3)
-      { this.audio.play('footrun', 1, null, this.env.theme); this.audio.duck(0.22, 0.05, 0.16); }
+    // footfalls: one each time the bob comes round, on whatever's underfoot (running ones heavier,
+    // and the mix ducks under them)
+    if (Math.floor(this.fpBobT / Math.PI) !== Math.floor(oldBob / Math.PI) && !pl.airborne) {
+      const sp = Math.hypot(pl.rootVel.x, pl.rootVel.z);
+      if (this.sprintAmt > 0.5 && sp > 3) { this.audio.play('footrun', 1, null, this.surfaceUnder(pl)); this.audio.duck(0.22, 0.05, 0.16); }
+      else if (sp > 0.7) this.audio.play('footwalk', Math.min(1, 0.45 + sp * 0.14) * (this.keys.control || this.keys.c ? 0.55 : 1), null, this.surfaceUnder(pl));
+    }
     // the kit you're carrying shifts now and then as you go (more often, and louder, the faster)
     if (Math.floor(this.fpBobT / Math.PI) !== Math.floor(oldBob / Math.PI) && !pl.airborne && pl.rootVel.length() > 0.8 && Math.random() < (this.sprinting ? 0.4 : 0.22))
       this.audio.play('gear', Math.min(1.3, 0.35 + pl.rootVel.length() * 0.14));
@@ -1608,8 +1684,7 @@ class Game {
     { const g = now - this.last, A = this.perfAcc; A.gap += g; if (g > A.worst) A.worst = g; if (g > 1000 / 45) A.spikes++; }
     const real = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
-    $('music').style.display = !this.running || this.paused || $('gameover').style.display === 'flex' ? 'block' : 'none';
-    if (!this.running || this.paused) { this.windBuild = 0; if (!this.sfxOpen) this.audio.setWind?.(0); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
+    if (!this.running || this.paused) { this.windBuild = 0; if (!this.sfxOpen) this.audio.setWind?.(0); this.audio.bleedTick?.(); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
     // slow motion
     const pl = this.player;
     const wantSlow = this.over && this.overTime < 2.5;
@@ -1662,7 +1737,7 @@ class Game {
     this.gunfire.update(dt);
     this.fx.update(dt);
     this.updateTriggers(dt);
-    this.updateLoose(dt); this.updateCasings(dt);
+    this.updateLoose(dt); this.updateCasings(dt); this.updateBloodSounds(dt);
     this.updateMedkits(dt);
     for (const pr of this.props) pr.update(dt);
     this.updatePickups(dt);
@@ -2039,7 +2114,7 @@ class Game {
     const groups = { ...SOUND_LIST,
       'FOLEY (recorded, a different piece each time)': ['foley:cloth', 'foley:metal', 'foley:pistol', 'foley:holster', 'foley:stock'],
       'CASINGS': ['casing:hard', 'casing:soft', 'casing:wood', 'casing:wall', 'casing:hull'],
-      'FOOTSTEPS': ['step:hard', 'step:soft'],
+      'FOOTSTEPS (walk / run)': ['concrete', 'grass', 'carpet', 'wood', 'sand', 'snow'].flatMap(k => ['walk:' + k, 'run:' + k]),
       'LOOPS': ['wind'] };
     let last = null, loop = 0, windOn = false;
     const fire = (name) => {
@@ -2050,7 +2125,8 @@ class Game {
       }
       last = name; $('sfxlast').textContent = '▶ ' + name;
       const t = A.ctx.currentTime;
-      if (name.startsWith('step:')) A.footstep(t, 1, name === 'step:soft' ? 'forest' : 'city');
+      if (name.startsWith('walk:')) A.play('footwalk', 1, null, name.slice(5));
+      else if (name.startsWith('run:')) A.play('footrun', 1, null, name.slice(4));
       else if (name === 'foley:cloth') A.cloth(t, 0.4, 0.4);
       else if (name === 'foley:metal') A.metal(t, 0.4);
       else if (name.startsWith('foley:')) A.metal(t, 0.4, 'handling_' + name.slice(6));
@@ -2062,7 +2138,7 @@ class Game {
       const row = document.createElement('div'); row.className = 'grp';
       row.innerHTML = `<b>${g}</b>`;
       for (const n of names) {
-        const b = document.createElement('button'); b.className = 'alt'; b.textContent = n.startsWith('ric:') ? 'ric ' + (+n.slice(4) + 1) : n.replace(/^(gear|step|foley|casing):/, '');
+        const b = document.createElement('button'); b.className = 'alt'; b.textContent = n.startsWith('ric:') ? 'ric ' + (+n.slice(4) + 1) : n.replace(/^(gear|step|foley|casing):/, '').replace(/^(walk|run):(.*)/, '$2 $1');
         b.title = n; b.addEventListener('click', () => fire(n)); row.appendChild(b);
       }
       grid.appendChild(row);

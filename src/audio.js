@@ -1,6 +1,6 @@
 // Tiny procedural sound kit (WebAudio), no asset files needed.
 // Blood's own sounds (sprays, squirts, splats and the wet layer of hits) can be switched off here.
-const BLOOD_SOUNDS = false;   // wet sounds (squelches, squirts, splats): off
+const BLOOD_SOUNDS = true;   // wet sounds (squelches, squirts, splats, and the recorded blood)
 // every sound play() knows, for the sound test room on the title screen
 // recorded foley (assets/sfx/<name>.ogg), each one long take: where each sound in it starts, how
 // long it runs, and its peak level (dB), so any one can be picked out and brought to a common level
@@ -17,24 +17,61 @@ const SFX_SEGS = {
   shotgun_first: [[0, 0.53, 0.5]],
   shotgun_next: [[0, 0.83, 0.6]],
   bolt: [[0, 0.88, -1.5]],              // a bolt worked, up-back-forward-down (whole)
-  garand_ping: [[0, 1.18, 0]],          // an M1 Garand throwing out its empty clip (whole)
+  garand_ping: [[0, 1.18, 0]],
+  // blood: splashes and drops on a floor (cut from one long take); a heavy gush, then a steady stream
+  // (looped while a body bleeds, with the pour under it)
+  blood_splats: [[0.22,0.49,-22.4],[1.58,0.4,-29.8],[2.85,0.45,-8.2],[4.42,0.4,-23.9],[5.59,0.33,-28.3],[6.61,0.47,-22.9],[7.68,0.43,-24.0],[8.98,0.42,-19.9],[10.42,0.39,-30.4],[11.58,0.5,-21.2],[12.98,0.45,-21.4],[14.28,0.5,-18.9],[15.78,0.45,-28.0],[16.98,0.5,-20.2],[18.24,0.39,-24.4],[19.33,0.43,-18.4],[20.86,0.47,-13.1],[21.97,0.33,-17.3],[23.44,0.45,-13.8],[24.58,0.61,-13.2],[27.09,0.49,-17.1]],
+  blood_gush: [[0, 1.05, -4.4]],
+  blood_pour: [[0, 2.29, -10.6]],
+  // footsteps, one take per ground (each step cut out of it): concrete, grass, carpet, wood, snow, sand
+  step_concrete: [[0.01,0.13,-1.0],[0.31,0.12,-8.8],[0.86,0.35,-18.1],[1.21,0.16,-9.6],[2.56,0.13,-15.3],[3.29,0.27,-15.0],[3.66,0.22,-17.1],[5.09,0.38,-14.0],[5.65,0.28,-14.4],[5.96,0.16,-14.1],[7.54,0.14,-12.4],[7.87,0.22,-12.4],[8.34,0.26,-12.7],[11.47,0.22,-14.6],[11.77,0.22,-9.7],[12.24,0.34,-16.1],[12.69,0.16,-10.2],[14.62,0.3,-10.2],[15.66,0.33,-13.0],[15.98,0.18,-5.4],[18.18,0.17,-3.4],[18.87,0.17,-13.1],[19.2,0.27,-14.2],[19.52,0.11,-9.5]],
+  step_grass: [[1.65,0.34,-26.6],[2.04,0.34,-21.0],[2.68,0.34,-25.9],[3.32,0.34,-10.3],[3.81,0.34,-25.8],[5.83,0.31,-1.0],[6.76,0.34,-20.4],[12.49,0.34,-18.7],[13.33,0.34,-24.7],[13.87,0.34,-22.4],[15.56,0.34,-24.9],[16.41,0.34,-23.3],[18.42,0.34,-22.8],[21.35,0.34,-18.5],[22.11,0.34,-25.7],[22.84,0.34,-23.1],[23.53,0.34,-20.4],[23.97,0.34,-23.7],[24.55,0.34,-21.8],[25.03,0.34,-25.2],[25.41,0.34,-21.8],[25.86,0.34,-21.7],[26.39,0.34,-21.8],[26.89,0.34,-20.0],[27.74,0.3,-17.3],[28.04,0.31,-14.9],[28.35,0.34,-12.1],[28.91,0.34,-7.1]],
+  step_carpet: [[1.84,0.22,-12.2],[2.3,0.31,-9.2],[2.87,0.16,-11.6],[3.36,0.18,-12.8],[5.54,0.3,-1.6],[6.56,0.17,-6.0],[7.09,0.19,-10.9],[8.14,0.23,-10.8],[8.65,0.21,-7.4],[9.18,0.23,-4.2],[9.62,0.23,-11.0],[10.18,0.22,-5.5],[10.72,0.18,-9.6],[11.79,0.29,-5.9],[12.3,0.23,-4.3],[13.36,0.24,-9.0],[13.81,0.47,-12.1],[14.88,0.29,-7.0],[15.17,0.27,-11.2],[15.92,0.16,-8.9],[16.95,0.38,-2.8],[17.84,0.26,-7.8],[21.4,0.28,-3.2],[23.31,0.23,-2.7],[25.16,0.29,-9.1],[27.09,0.24,-1.1],[28.88,0.2,-1.0],[30.72,0.23,-3.0]],
+  step_wood: [[0.86,0.17,-7.1],[1.58,0.16,-14.8],[3.06,0.25,-13.7],[3.35,0.14,-18.1],[4.29,0.19,-17.0],[4.62,0.15,-14.0],[7.76,0.12,-15.7],[8.74,0.12,-10.1],[9.45,0.15,-17.9],[11.65,0.11,-4.5],[15.23,0.15,-13.1],[16.71,0.15,-17.8],[17.93,0.15,-7.3],[19.2,0.14,-14.6],[20.46,0.14,-11.3],[21.77,0.15,-12.2],[23.42,0.13,-5.0],[24.07,0.14,-7.4],[24.74,0.14,-9.4],[25.4,0.13,-5.4],[26.05,0.11,-6.4],[26.72,0.12,-4.6],[27.07,0.18,-10.5],[28.08,0.12,-4.9],[28.73,0.13,-9.6],[35.56,0.23,-17.7],[37.94,0.14,-1.0]],
+  step_snow: [[1.5,0.23,-6.6],[1.72,0.22,-7.8],[2.99,0.23,-7.8],[4.16,0.35,-6.4],[5.55,0.25,-6.4],[11.34,0.23,-4.2],[12.95,0.17,-7.2],[14.18,0.25,-6.6],[16.54,0.28,-5.7],[17.75,0.23,-5.0],[19.06,0.23,-8.6],[19.56,0.2,-6.7],[19.81,0.13,-4.7],[21.08,0.11,-1.0],[21.92,0.23,-7.7],[22.3,0.11,-7.7],[24.26,0.13,-2.7],[25.44,0.13,-4.6],[29.86,0.12,-1.0],[30.81,0.17,-6.5],[32.02,0.21,-8.4],[32.53,0.11,-4.5],[34.0,0.14,-4.4],[34.99,0.13,-3.8],[36.5,0.36,-8.5],[38.16,0.21,-6.3],[39.12,0.1,-3.8],[40.1,0.16,-6.1]],
+  step_sand: [[0.83,0.23,-5.2],[1.05,0.23,-10.3],[1.27,0.36,-5.5],[1.62,0.19,-16.2],[2.47,0.32,-5.7],[2.78,0.24,-5.4],[3.01,0.47,-10.0],[3.54,0.47,-5.9],[4.59,0.47,-8.6],[5.13,0.27,-1.0],[5.39,0.25,-12.2],[5.63,0.38,-4.6],[6.0,0.47,-7.0],[6.51,0.47,-10.7],[7.0,0.47,-10.5],[7.51,0.23,-14.4],[7.73,0.47,-12.1],[8.44,0.34,-12.3],[8.77,0.47,-13.2],[10.14,0.47,-14.8],[10.64,0.47,-13.4],[11.97,0.47,-14.0]],          // an M1 Garand throwing out its empty clip (whole)
 };
 // the mix: each sound's level trim (dB), set by measuring its loudest tenth of a second through the
 // whole chain and bringing it to its kind's level: guns about -9 dB, hits -13, a ricochet beside you
 // -20, handling -22, casings and gear quieter still, running steps -24
-const TRIM = { pistol: -0.8, silenced: 7.5, magnum: -2.2, smg: 0.7, minigun: 2.1, shotgun: -2.5, gl: 2.5, flame: 6.7, ignite: -0.5, zap: 2.8, bolt: 17.4, magout: 10.2, magin: 8.3, rack: 11.4, dry: 14.7, switch: 8.5, spin: 19.3, aim: 3.4, unaim: 9.7, gear: 6.3, chip: -5.0, swing: 0.8, slash: 1.4, stab: -0.9, thud: -8.4, smack: -6.7, bone: -7.0, flesh: -0.7, gib: -4.9, grind: -6.3, ric: -11.3, footrun: -18.3, jet: 2.2, slam: -7.2, explode: -0.5, shatter: -0.7, beep: 10.0, heart: -2.8, shell: 11.8, shellfirst: 17.8, shellnext: 21.5, ping: 7.4 };
-const SOFT = new Set(['footrun', 'gear', 'aim', 'unaim', 'magout', 'magin', 'rack', 'shell', 'dry', 'switch', 'spin', 'bolt', 'heart', 'beep', 'shellfirst', 'shellnext', 'ping']);
+const TRIM = { pistol: -0.8, silenced: 7.5, magnum: -2.2, smg: 0.7, minigun: 2.1, shotgun: -2.5, gl: 2.5, flame: 6.7, ignite: -0.5, zap: 2.8, bolt: 17.4, magout: 10.2, magin: 8.3, rack: 11.4, dry: 14.7, switch: 8.5, spin: 19.3, aim: 3.4, unaim: 9.7, gear: 6.3, chip: -5.0, swing: 0.8, slash: 1.4, stab: -0.9, thud: -8.4, smack: -6.7, bone: -7.0, flesh: -0.7, gib: -4.9, grind: -6.3, ric: -11.3, footrun: 7.6, jet: 2.2, slam: -7.2, explode: -0.5, shatter: -0.7, beep: 10.0, heart: -2.8, shell: 11.8, shellfirst: 17.8, shellnext: 21.5, ping: 7.4, splat: -19.0, squirt: -10.9, gush: 8.0, drip: -6.1, footwalk: 4.6 };
+const SOFT = new Set(['footrun', 'footwalk', 'gear', 'aim', 'unaim', 'magout', 'magin', 'rack', 'shell', 'dry', 'switch', 'spin', 'bolt', 'heart', 'beep', 'shellfirst', 'shellnext', 'ping']);
 const GUN_SET = new Set(['pistol', 'silenced', 'magnum', 'heavy', 'rifle', 'smg', 'minigun', 'shotgun', 'rail', 'rocket', 'gl', 'flame', 'zap']);   // (gunfire: never re-pitched)
+// the mixer's channels (the options menu's volume sliders): which one each sound belongs to
+const CAT_OF = {};
+for (const [cat, names] of Object.entries({
+  gun: [...GUN_SET],
+  boom: ['explode', 'slam'],
+  gore: ['swing', 'slash', 'stab', 'thud', 'impact', 'splat', 'flesh', 'smack', 'bone', 'gib', 'grind', 'squirt', 'pour', 'gush', 'drip'],
+  handling: ['magout', 'magin', 'rack', 'bolt', 'ping', 'shell', 'shellfirst', 'shellnext', 'dry', 'switch', 'spin', 'aim', 'unaim'],
+  foley: ['gear', 'footrun', 'footwalk', 'heart'],
+  world: ['ric', 'chip', 'beep', 'ignite', 'jet', 'shatter'],
+})) for (const n of names) CAT_OF[n] = cat;
+export const MIX_CHANNELS = [['master', 'MASTER'], ['gun', 'GUNFIRE'], ['boom', 'EXPLOSIONS'], ['gore', 'HITS & BLOOD'], ['handling', 'WEAPON HANDLING'], ['foley', 'MOVEMENT & GEAR'], ['world', 'WORLD (RICOCHETS, CASINGS, WIND)']];
+const STEP_GROUNDS = new Set(['concrete', 'grass', 'carpet', 'wood', 'snow', 'sand']);
+const STEP_GAIN = { concrete: 1.6, wood: 2.2, snow: 1.15 };   // (evening the grounds out: measured)
 const RIC_COUNT = 14;   // assets/sfx/ric01.ogg .. ric14.ogg
 export const SOUND_LIST = {
   'GUNS': ['pistol', 'silenced', 'magnum', 'heavy', 'rifle', 'smg', 'minigun', 'shotgun', 'rail', 'rocket', 'gl', 'flame', 'ignite', 'zap'],
   'HANDLING': ['magout', 'magin', 'rack', 'bolt', 'ping', 'shell', 'shellfirst', 'shellnext', 'dry', 'switch', 'spin', 'aim', 'unaim', 'gear'],
-  'MELEE & HITS': ['chip', 'swing', 'slash', 'stab', 'thud', 'impact', 'smack', 'bone', 'flesh', 'splat', 'gib', 'grind', 'squirt'],
+  'MELEE & HITS': ['chip', 'swing', 'slash', 'stab', 'thud', 'impact', 'smack', 'bone', 'flesh', 'gib', 'grind'],
+  'BLOOD': ['splat', 'squirt', 'gush', 'drip'],
   'RICOCHETS (ric picks one at random; the numbers are each recording)': ['ric', ...Array.from({ length: 14 }, (_, i) => 'ric:' + i)],
   'WORLD': ['footrun', 'jet', 'slam', 'explode', 'shatter', 'beep', 'heart'],
 };
 export class Audio {
-  constructor() { this.ctx = null; this.listener = null; }
+  constructor() {
+    this.ctx = null; this.listener = null;
+    // the mixer: each channel's slider (0..1.5, 1 = as mixed), remembered
+    this.mix = Object.assign({ master: 1, gun: 1, boom: 1, gore: 1, handling: 1, foley: 1, world: 1 }, JSON.parse(localStorage.getItem('bleedout.mix') || '{}'));
+  }
+  // a slider's gain: squared, so the travel feels even to the ear (half way is about -12 dB)
+  mixGain(ch) { const v = this.mix[ch] ?? 1; return v * v; }
+  setMix(ch, v) {
+    this.mix[ch] = v; localStorage.setItem('bleedout.mix', JSON.stringify(this.mix));
+    if (ch === 'master' && this.mvol) this.mvol.gain.setTargetAtTime(this.mixGain('master'), this.ctx.currentTime, 0.02);
+    if (ch === 'world' && this.wind) { this.wind.lv = -1; this.setWind(this.windRaw || 0); }
+  }
   init() {
     if (this.ctx) return;
     try {
@@ -46,7 +83,8 @@ export class Audio {
       this.final = c.createGain();
       // (and a safety limiter last of all, so a sharp click from a recording never clips)
       const lim = c.createDynamicsCompressor(); lim.threshold.value = -2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.08;
-      this.final.connect(lim); lim.connect(c.destination);   // (the very end: everything you hear passes here)
+      this.mvol = c.createGain(); this.mvol.gain.value = this.mixGain('master');   // (the master slider)
+      this.final.connect(this.mvol); this.mvol.connect(lim); lim.connect(c.destination);   // (the very end: everything you hear passes here)
       this.dry = c.createGain(); this.out.connect(this.dry); this.dry.connect(this.final);
       // sound effects: master -> drive (soft-clipping saturation, the crunch) -> a fast, hard
       // compressor (the punch: everything slams up loud and the transient pokes through) -> out
@@ -235,7 +273,8 @@ export class Audio {
     if (!buf || !segs?.length) return false;
     const c = this.ctx, R = Math.random;
     let st, dur, pk;
-    if (opts.slice) {
+    if (opts.at) [st, dur, pk] = opts.at;
+    else if (opts.slice) {
       dur = opts.slice * (0.7 + R() * 0.6); st = R() * Math.max(0, buf.duration - dur);
       pk = Math.max(...segs.map(x => x[2])) - 2;
     } else {
@@ -260,12 +299,59 @@ export class Audio {
     const pool = ['handling_pistol', 'handling_holster', 'handling_holster', 'handling_stock'];
     return this.seg(from || pool[Math.floor(Math.random() * pool.length)], t, gain);
   }
+  // a body bleeding: a looped stream with the pour under it, as loud as it's bleeding (amt 0..1), from
+  // where it is. Called every frame for each; a body not heard from for a moment fades out
+  bleed(id, pos, amt) {
+    const c = this.ctx, S = this.samples, E = this.ear;
+    if (!BLOOD_SOUNDS || !c || !S?.blood_gush || !S?.blood_pour || !E || !this.world) return;
+    const L = this.bleeds || (this.bleeds = new Map()), t = c.currentTime;
+    let b = L.get(id);
+    if (!b) {
+      if (amt < 0.04 || L.size >= 4) return;
+      const g = c.createGain(); g.gain.value = 0;
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 8000;
+      const pn = c.createStereoPanner ? c.createStereoPanner() : null;
+      g.connect(lp); (pn ? (lp.connect(pn), pn) : lp).connect(this.world);
+      const a = c.createBufferSource(); a.buffer = S.blood_gush; a.loop = true; a.loopStart = 1.1; a.loopEnd = 5.3; a.playbackRate.value = 0.92 + Math.random() * 0.16;
+      const ag = c.createGain(); ag.gain.value = 1.1; a.connect(ag); ag.connect(g); a.start(t, 1.1 + Math.random() * 4);
+      const p = c.createBufferSource(); p.buffer = S.blood_pour; p.loop = true; p.playbackRate.value = 0.9 + Math.random() * 0.2;
+      const pg = c.createGain(); pg.gain.value = 0.7; p.connect(pg); pg.connect(g); p.start(t, Math.random() * 2);
+      b = { g, lp, pn, srcs: [a, p], lv: 0 }; L.set(id, b);
+    }
+    b.seen = t;
+    const dx = pos.x - E.x, dy = pos.y - E.y, dz = pos.z - E.z, d = Math.hypot(dx, dy, dz);
+    const lv = Math.min(1, amt) * 0.22 * this.mixGain('gore') / (1 + Math.pow(d / 4, 1.4));
+    if (Math.abs(lv - b.lv) > 0.002) { b.lv = lv; b.g.gain.setTargetAtTime(lv, t, 0.25); }
+    b.lp.frequency.setTargetAtTime(Math.max(1200, 16000 / (1 + d * 0.12)), t, 0.2);
+    if (b.pn) { const hx = Math.hypot(dx, dz) || 1; b.pn.pan.setTargetAtTime(Math.max(-0.85, Math.min(0.85, (dx * Math.cos(E.yaw) - dz * Math.sin(E.yaw)) / hx * 0.85)), t, 0.1); }
+  }
+  // a wound opening up (never two on top of each other)
+  gush(pos, v = 1) {
+    if (!this.ctx || this.ctx.currentTime - (this.gushT || 0) < 0.35) return;
+    this.gushT = this.ctx.currentTime; this.play('gush', v, pos);
+  }
+  // (once a frame) bodies that stopped bleeding, or went out of earshot, fade out and are let go;
+  // all = everything (a new map, the title screen)
+  bleedTick(all = false) {
+    const L = this.bleeds; if (!L || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (const [id, b] of L) {
+      if (all) b.seen = -9;
+      const idle = t - b.seen;
+      if (idle > 0.25 && b.lv !== 0) { b.lv = 0; b.g.gain.setTargetAtTime(0, t, 0.2); }
+      if (idle > 1.8) {
+        for (const x of b.srcs) try { x.stop(t + 0.05); } catch {}
+        setTimeout(() => { try { b.g.disconnect(); } catch {} }, 200);
+        L.delete(id);
+      }
+    }
+  }
   // a spent case landing: on the floor it's what the floor's made of (hard: concrete and tile; soft:
   // carpet, sand, earth; wood: a bit of both), off a wall it's always a hard little tick
   casing(pos, kind, speed = 2, hull = false) {
     const S = this.spatial(pos, this.ctx.currentTime, 4); if (!S) return;
     const lvl = hull ? 1 : { hard: 0.4, soft: 0.35, wood: 0.56, wall: 0.32 }[kind] ?? 0.4;   // (levels from the mix: see TRIM)
-    const v = lvl * Math.min(1, speed / 3.5) * S.k * (0.55 + Math.random() * 0.45), r = 0.95 + Math.random() * 0.2;
+    const v = lvl * this.mixGain('world') * Math.min(1, speed / 3.5) * S.k * (0.55 + Math.random() * 0.45), r = 0.95 + Math.random() * 0.2;
     // a shotgun hull: its own recording (which already bounces and rolls), at a pitch of its own
     // a shotgun hull: on carpet, sand or earth it just sounds like any case landing there; on wood, its
     // own recording with the carpet one under it; on hard floors and walls, its own recording
@@ -360,6 +446,7 @@ export class Audio {
   // wind past the mic while sprinting: low, gusting rumble and hiss, up with the speed (0..1)
   setWind(lvl) {
     if (!this.ctx) return;
+    this.windRaw = lvl;
     const c = this.ctx, t = c.currentTime;
     if (!this.wind) {
       if (lvl < 0.01) return;
@@ -374,26 +461,55 @@ export class Audio {
       src.start(); l1.start(); l2.start();
       this.wind = { g };
     }
-    const target = Math.min(1, lvl) * 0.28;
+    const mg = this.mixGain('world');
+    const target = Math.min(1, lvl) * 0.28 * mg;
     if (Math.abs(target - (this.wind.lv ?? -1)) > 0.01 || (target === 0 && this.wind.lv !== 0)) { this.wind.lv = target; this.wind.g.gain.setTargetAtTime(target, t, target > this.wind.g.gain.value ? 0.25 : 0.12); }
   }
   // a running footfall: a deep thud with a scuff of whatever's underfoot
-  footstep(t, k, theme) {
-    const soft = theme === 'forest' || theme === 'jungle' || theme === 'desert';
+  // a footfall on this ground (concrete, grass, carpet, wood, snow, sand): one of the recorded steps
+  // (the synthesized thud only until they've loaded); a running one lands harder and a shade lower
+  footstep(t, k, ground, run = true) {
+    const g = STEP_GROUNDS.has(ground) ? ground : ({ forest: 'grass', jungle: 'grass', desert: 'sand', backrooms: 'carpet' })[ground] || 'concrete';
+    if (this.seg('step_' + g, t, (run ? 0.5 : 0.36) * k * (STEP_GAIN[g] || 1), { rate: (run ? 0.94 : 1) + Math.random() * 0.08, fadeIn: 0.003 })) return;
+    const soft = g !== 'concrete' && g !== 'wood';
     const p = 0.9 + Math.random() * 0.2;
-    this.tone(t, 0.14, 85 * p, 40, 1.5 * k);                          // the low end
-    this.tone(t, 0.09, 210 * p, 95, 0.9 * k, 'triangle');            // (what a body mic keeps of it)
+    this.tone(t, 0.14, 85 * p, 40, 1.5 * k);
+    this.tone(t, 0.09, 210 * p, 95, 0.9 * k, 'triangle');
     this.burst(t, 0.07, soft ? 500 : 900, 1, (soft ? 0.5 : 0.7) * k, 'lowpass', this.master, 180);
     this.crunch(t + 0.004, 0.05, soft ? 1400 : 2600, (soft ? 0.25 : 0.18) * k, soft ? 6 : 4);
   }
   play(name, v = 1, pos, extra) {
     if (!this.ctx) return;
     if (TRIM[name]) v *= Math.pow(10, TRIM[name] / 20);
+    v *= this.mixGain(CAT_OF[name] || 'gore');
+    // a sound out in the world (somebody else's shot, a body hitting the floor over there): heard
+    // from where it happened, its distance applied after the punch and the squash, so a far-off
+    // shot really is quiet (before them, the compressor pulled it straight back up)
+    const E = this.ear;
+    if (pos && E && this.world && !SOFT.has(name) && name !== 'ric' && name !== 'chip') {
+      const d = Math.hypot(pos.x - E.x, pos.y - E.y, pos.z - E.z);
+      if (d > 2.5) return this.playAt(name, v, pos, extra, d);
+    }
     if (SOFT.has(name) && this.soft) {   // (played straight into the soft bus: see init)
       const m = this.master; this.master = this.soft;
       try { return this.play2(name, v, pos, extra); } finally { this.master = m; }
     }
     return this.play2(name, v, pos, extra);
+  }
+  playAt(name, v, pos, extra, d) {
+    const c = this.ctx, now = c.currentTime;
+    const reach = GUN_SET.has(name) ? 16 : name === 'explode' || name === 'slam' ? 24 : 7;
+    const S = this.spatial(pos, now, reach); if (!S) return;
+    // its own little drive (the crunch the master bus would give it) and its own share of the room
+    // (more of it the further off it is: a far shot is mostly the echo)
+    const sh = c.createWaveShaper(); sh.curve = this.driveCurve || (this.driveCurve = this.satCurve(2.2));
+    const gr = c.createWaveShaper(); gr.curve = this.gritCurve || (this.gritCurve = this.satCurve(9)); gr.connect(sh);
+    const g = c.createGain(); g.gain.value = S.k * 0.65; sh.connect(g); g.connect(S.out);
+    const rv = c.createGain(); rv.gain.value = 0.3 * Math.sqrt(S.k) * 0.5; sh.connect(rv); rv.connect(this.verb);
+    setTimeout(() => { for (const n of [sh, gr, g, rv]) try { n.disconnect(); } catch {} }, 4000 + (S.t - now) * 1000);
+    const m = this.master, gt = this.grit;
+    this.master = sh; this.grit = gr; this.tDelay = S.t - now; this.noVol = true;
+    try { return this.play2(name, v, null, extra); } finally { this.master = m; this.grit = gt; this.tDelay = 0; this.noVol = false; }
   }
   play2(name, v, pos, extra) {
     // every sound but a gunshot comes out a hair higher or lower each time (about 3% either way)
@@ -401,7 +517,7 @@ export class Audio {
     try { return this.play3(name, v, pos, extra); } finally { this.pr = 1; }
   }
   play3(name, v, pos, extra) {
-    const t = this.ctx.currentTime, k = v * this.vol(pos);
+    const t = this.ctx.currentTime + (this.tDelay || 0), k = v * (this.noVol ? 1 : this.vol(pos));
     if (k < 0.002) return;
     switch (name) {
       case 'pistol': this.shot(t, k, { lo: 140, bright: 2800, len: 0.16 }); break;
@@ -413,7 +529,10 @@ export class Audio {
       case 'stab': this.thump(t, 0.1, 130, 60, 0.8 * k); this.squelch(t, 0.18, 350, 1.2 * k); this.crunch(t, 0.05, 1600, 0.35 * k, 4); break;
       case 'thud': this.thump(t, 0.18, 95, 38, 1.1 * k); this.burst(t, 0.1, 600, 1, 0.5 * k); break;
       case 'impact': this.crack(t, 0.5 * k, 2200); this.thump(t, 0.1, 130, 55, 0.9 * k); this.burst(t, 0.09, 700, 1.5, 0.6 * k, 'bandpass'); break;
-      case 'splat': if (!BLOOD_SOUNDS) break; this.squelch(t, 0.28, 420, 1.2 * k); this.thump(t, 0.1, 90, 45, 0.5 * k); break;
+      case 'splat': if (!BLOOD_SOUNDS) break; this.squelch(t, 0.28, 420, 1.2 * k); this.thump(t, 0.1, 90, 45, 0.5 * k); this.seg('blood_splats', t, 0.5 * k); break;
+      // recorded blood: drops landing, a wound opening up
+      case 'drip': if (BLOOD_SOUNDS) this.seg('blood_splats', t, 0.35 * k, { rate: 1.05 + Math.random() * 0.4 }); break;
+      case 'gush': if (BLOOD_SOUNDS) this.seg('blood_gush', t, 0.5 * k, { rate: 0.9 + Math.random() * 0.2, fadeIn: 0.01 }); break;
       // a round going into a body: a wet slap with a meaty thump under it
       case 'flesh': this.crack(t, 0.35 * k, 1800); this.thump(t, 0.09, 110, 50, 0.8 * k); this.squelch(t, 0.13, 600, 0.9 * k); break;
       // blunt blow: a hard smack, a body-shaking thump and some crunch
@@ -427,7 +546,7 @@ export class Audio {
       // saw teeth in meat and bone
       case 'grind': this.crunch(t, 0.16, 2600, 0.9 * k, 14); this.tone(t, 0.18, 900, 700, 0.15 * k, 'sawtooth'); break;
       // arterial spurt
-      case 'squirt': this.spray(t, 0.16 + Math.random() * 0.1, 0.22 * k); break;
+      case 'squirt': this.spray(t, 0.16 + Math.random() * 0.1, 0.22 * k); if (BLOOD_SOUNDS) this.seg('blood_gush', t, 0.3 * k, { at: [1.1 + Math.random() * 3.8, 0.35, -13.3], fadeIn: 0.02 }); break;
       case 'ric': this.ricochet(t, v, extra, pos); break;   // (placed in the world itself, not by vol())
       case 'chip': this.chip(t, v, pos); break;
       // raising (or lowering) the gun: a cloth swish, and the gear on you shifting: the magazine
@@ -448,7 +567,8 @@ export class Audio {
         if (up && Math.random() < 0.5) this.metal(t + 0.12 + Math.random() * 0.08, 0.08 * k);
         break;
       }
-      case 'footrun': this.footstep(t, k * 0.8, extra); break;
+      case 'footrun': this.footstep(t, k * 0.8, extra, true); break;
+      case 'footwalk': this.footstep(t, k, extra, false); break;
       case 'heart': this.tone(t, 0.12, 55, 40, 0.9 * k); this.tone(t + 0.16, 0.1, 50, 38, 0.6 * k); break;
       // swapping guns: one goes away and the other comes out (a holster, and the sleeve)
       case 'switch':

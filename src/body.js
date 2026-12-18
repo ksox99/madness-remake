@@ -1644,6 +1644,8 @@ export class Character {
     this.game.scene.add(m);
     w.mesh = m;
     this.wounds.push(w);
+    // an artery opening (or a limb coming off): the gush of it
+    if ((arterial || w.stump) && !w.chunk) this.game.audio.gush?.(this.pelvis, w.stump ? 1 : 0.7);
     return w;
   }
 

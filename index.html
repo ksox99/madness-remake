@@ -67,15 +67,25 @@
   #sfxgrid .grp{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
   #sfxgrid .grp b{width:100%;letter-spacing:4px;color:#9a958a;font-size:12px;font-weight:normal}
   #sfxgrid button{font-size:13px;letter-spacing:2px;padding:7px 12px}
-  #music{display:none;position:fixed;right:18px;top:18px;width:300px;padding:12px 14px;background:rgba(14,15,18,.92);border:1px solid #2b2f35;font-size:12px;letter-spacing:1px;z-index:5;box-sizing:border-box;max-height:calc(100vh - 140px);overflow-y:auto}
-  #music .lbl{color:#d4a017;letter-spacing:4px;margin-bottom:6px}
+  #options{z-index:20;background:rgba(6,6,8,.97)}
+  #options h2{font-weight:normal}
+  #opttabs{display:flex;gap:4px;margin-bottom:0}
+  #opttabs button{font-size:13px;letter-spacing:4px;padding:10px 20px;background:#1c1f24}
+  #opttabs button.on{background:#9b0b14}
+  #optpanel{width:min(760px,94vw);min-height:340px;padding:22px 26px;background:rgba(14,15,18,.95);border:1px solid #2b2f35;box-sizing:border-box}
+  #optpanel section{display:none}
+  #optpanel section.on{display:block}
+  #options .orow{display:grid;grid-template-columns:200px 1fr 64px;gap:14px;align-items:center;margin:10px 0;font-size:12px;letter-spacing:2px}
+  #options .orow>span{color:#9a958a}
+  #options .orow>b{font-weight:normal;color:#e6e1d5;text-align:right}
+  #options .orow .btns{display:flex;flex-wrap:wrap;gap:6px}
+  #options .orow button{font-size:11px;letter-spacing:2px;padding:7px 11px}
+  #options .orow button.on{background:#6b0a10}
+  #options input[type=range]{width:100%;accent-color:#9b0b14}
+  #options .note{margin-top:16px;color:#6e6a62;font-size:11px;letter-spacing:1px}
   #musicfolder{color:#e6e1d5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left}
   #musiccount,#musicnow{color:#9a958a;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  #music .row{display:flex;gap:6px;margin-top:8px;align-items:center}
-  #music button{font-size:11px;letter-spacing:2px;padding:6px 9px;background:#2b2f35}
-  #music button:hover{background:#3c424a}
-  #music button:disabled{opacity:.35;cursor:default}
-  #music input[type=range]{flex:1;accent-color:#9b0b14}
+  #musicfolder,#musiccount,#musicnow{grid-column:span 2}
   #nowplaying{top:18px;left:50%;transform:translateX(-50%);font-size:13px;letter-spacing:3px;color:#e6e1d5;opacity:0;white-space:nowrap}
   #nowplaying.show{animation:np 4.5s ease-out}
   @keyframes np{0%{opacity:0}10%{opacity:.9}75%{opacity:.9}100%{opacity:0}}
@@ -103,26 +113,39 @@
 <div class="hud" id="announce"></div>
 <div class="hud" id="prompt"></div>
 <div class="hud" id="nowplaying"></div>
-<div id="music">
-  <div class="lbl">MUSIC</div>
-  <div id="musicfolder"></div>
-  <div id="musiccount"></div>
-  <div id="musicnow"></div>
-  <div class="row"><button id="musicpick">CHOOSE FOLDER</button><button id="musicscan">RESCAN</button></div>
-  <div class="row"><button id="musicprev">◀◀</button><button id="musicnext">▶▶</button><button id="musicmute">MUTE</button><input id="musicvol" type="range" min="0" max="100"></div>
-  <input id="musicfiles" type="file" webkitdirectory multiple style="display:none">
-  <div class="lbl" style="margin-top:12px">DISPLAY</div>
-  <div class="row"><button id="viewreticle">RETICLE</button><button id="viewshake">SHAKE</button><button id="viewshadows">SHADOWS</button></div>
-  <div class="row"><button id="viewfull">FULLSCREEN</button><button id="viewmblur">MOTION BLUR</button></div>
-  <div class="row"><span class="lbl" style="margin:0">RENDER SCALE</span><input id="rscale" type="range" min="40" max="100" step="5"><span id="rscaleval" class="lbl" style="margin:0"></span></div>
-  <div class="row"><span class="lbl" style="margin:0">DOT SIZE</span><input id="dotsize" type="range" min="2" max="24" step="1"><span id="dotsizeval" class="lbl" style="margin:0"></span></div>
-  <div class="lbl" style="margin-top:12px">CROSSHAIR · FIRST PERSON</div>
-  <div class="row"><button id="xcolor">COLOR</button><button id="xdyn">DYNAMIC</button><button id="xfill">FILL</button></div>
-  <div class="row"><span class="lbl" style="margin:0">SIZE</span><input id="xsize" type="range" min="50" max="250" step="10"><span id="xsizeval" class="lbl" style="margin:0"></span></div>
-  <div class="lbl" style="margin-top:12px">FIELD OF VIEW · FIRST PERSON</div>
-  <div class="row"><span class="lbl" style="margin:0">CAMERA</span><input id="fovcam" type="range" min="60" max="110" step="1"><span id="fovcamval" class="lbl" style="margin:0"></span></div>
-  <div class="row"><span class="lbl" style="margin:0">VIEWMODEL</span><input id="fovvm" type="range" min="40" max="100" step="1"><span id="fovvmval" class="lbl" style="margin:0"></span></div>
-  <div class="row"><button id="censor">CENSOR BODIES</button><button id="manualbolt">MANUAL BOLT</button></div>
+<div class="overlay" id="options" style="display:none"><h2 style="letter-spacing:14px;margin:0 0 14px">OPTIONS</h2>
+  <div id="opttabs"><button data-tab="audio">AUDIO</button><button data-tab="music">MUSIC</button><button data-tab="video">VIDEO</button><button data-tab="hud">CROSSHAIR</button><button data-tab="game">GAMEPLAY</button></div>
+  <div id="optpanel">
+    <section data-tab="audio">
+      <div id="mixrows"></div>
+      <div class="note">Gunfire is the loudest thing in the mix; everything else is set against it. Above 100% a channel is pushed past where it was mixed.</div>
+    </section>
+    <section data-tab="music">
+      <div class="orow"><span>VOLUME</span><input id="musicvol" type="range" min="0" max="100"><button id="musicmute" class="alt">MUTE</button></div>
+      <div class="orow"><span>FOLDER</span><div id="musicfolder"></div></div>
+      <div class="orow"><span></span><div><div id="musiccount"></div><div id="musicnow"></div></div></div>
+      <div class="orow"><span></span><div class="btns"><button id="musicpick" class="alt">CHOOSE FOLDER</button><button id="musicscan" class="alt">RESCAN</button><button id="musicprev" class="alt">◀◀</button><button id="musicnext" class="alt">▶▶</button></div></div>
+      <input id="musicfiles" type="file" webkitdirectory multiple style="display:none">
+    </section>
+    <section data-tab="video">
+      <div class="orow"><span>DISPLAY</span><div class="btns"><button id="viewfull" class="alt">FULLSCREEN</button><button id="viewshadows" class="alt">SHADOWS</button><button id="viewmblur" class="alt">MOTION BLUR</button><button id="viewshake" class="alt">SHAKE</button></div></div>
+      <div class="orow"><span>RENDER SCALE</span><input id="rscale" type="range" min="40" max="100" step="5"><b id="rscaleval"></b></div>
+      <div class="orow"><span>FIELD OF VIEW</span><input id="fovcam" type="range" min="60" max="110" step="1"><b id="fovcamval"></b></div>
+      <div class="orow"><span>VIEWMODEL FOV</span><input id="fovvm" type="range" min="40" max="100" step="1"><b id="fovvmval"></b></div>
+    </section>
+    <section data-tab="hud">
+      <div class="orow"><span>RETICLE</span><div class="btns"><button id="viewreticle" class="alt">RETICLE</button></div></div>
+      <div class="orow"><span>DOT SIZE</span><input id="dotsize" type="range" min="2" max="24" step="1"><b id="dotsizeval"></b></div>
+      <div class="orow"><span>CROSSHAIR</span><div class="btns"><button id="xcolor" class="alt">COLOR</button><button id="xdyn" class="alt">DYNAMIC</button><button id="xfill" class="alt">FILL</button></div></div>
+      <div class="orow"><span>SIZE</span><input id="xsize" type="range" min="50" max="250" step="10"><b id="xsizeval"></b></div>
+    </section>
+    <section data-tab="game">
+      <div class="orow"><span>BODIES</span><div class="btns"><button id="censor" class="alt">CENSOR BODIES</button></div></div>
+      <div class="orow"><span>BOLT ACTIONS</span><div class="btns"><button id="manualbolt" class="alt">MANUAL BOLT</button></div></div>
+    </section>
+  </div>
+  <button id="optclose" style="margin-top:18px">BACK</button>
+  <div class="lbl" style="margin-top:8px;opacity:.6">ESC back</div>
 </div>
 <div id="dot"></div>
 <div id="bodycamosd"></div>
@@ -146,14 +169,14 @@
     <b>HOLD SHIFT</b><span>sprint (no sights, and the camera's thrown about)</span>
     <b>Q / E</b><span>lean left / right</span>
     <b>F</b><span>hit them with your gun (the stock, or a handgun's butt)</span>
-    <b>K / J</b><span>crosshair · screen shake (on/off; crosshair, FOV and the body censor in the pause menu)</span>
-    <b>M</b><span>next music track (pick a music folder here or in the pause menu)</span>
+    <b>K / J</b><span>crosshair · screen shake (on/off; everything else under OPTIONS)</span>
+    <b>M</b><span>next music track (pick a music folder under OPTIONS · MUSIC)</span>
     <b>P / ESC</b><span>pause</span>
   </div>
   <div class="lbl2">MAP</div>
   <div id="maps"></div>
   <div id="teams"></div>
-  <div style="display:flex;gap:16px"><button id="start">START</button><button id="sfxbtn" class="alt">SOUND TEST</button><button id="exit" class="alt">EXIT GAME</button></div>
+  <div style="display:flex;gap:16px"><button id="start">START</button><button id="optbtn" class="alt">OPTIONS</button><button id="sfxbtn" class="alt">SOUND TEST</button><button id="exit" class="alt">EXIT GAME</button></div>
 </div>
 <div class="overlay" id="sfxroom" style="display:none"><h2 style="letter-spacing:12px;margin:0 0 6px">SOUND TEST</h2>
   <div class="lbl" style="opacity:.7;margin-bottom:12px">click a sound to play it · click again for another take (most are randomised) · press a key 1-0 to replay the last one</div>
@@ -164,7 +187,7 @@
 <div class="overlay" id="gameover"><h2 id="cause">YOU BLED OUT</h2><div class="sub" id="final" style="margin:16px 0 26px;letter-spacing:3px;color:#9a958a"></div><div>press <b style="color:#d4a017">R</b> to go again</div></div>
 <div class="overlay" id="paused"><h2 style="letter-spacing:16px">PAUSED</h2>
   <div style="display:flex;flex-direction:column;gap:12px;min-width:260px">
-    <button id="presume">RESUME</button><button id="pfull" class="alt">FULLSCREEN</button><button id="plog" class="alt">SAVE PERFORMANCE LOG</button><button id="ptitle" class="alt">QUIT TO TITLE</button><button id="pexit" class="alt">EXIT GAME</button>
+    <button id="presume">RESUME</button><button id="popt" class="alt">OPTIONS</button><button id="pfull" class="alt">FULLSCREEN</button><button id="plog" class="alt">SAVE PERFORMANCE LOG</button><button id="ptitle" class="alt">QUIT TO TITLE</button><button id="pexit" class="alt">EXIT GAME</button>
   </div>
   <div class="lbl" style="margin-top:18px;opacity:.6">ESC / P resume · F11 fullscreen</div>
   <div id="lognote" class="lbl" style="margin-top:6px;opacity:.6;font-size:11px;letter-spacing:1px"></div>
