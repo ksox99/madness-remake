@@ -36,7 +36,7 @@ export class Audio {
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
       // the body mic: thin (no lows, no highs, a honky middle), clipped, squashed flat by a brutal
-      // compressor, with a hiss underneath that the compressor pumps
+      // compressor
       this.camIn = c.createGain(); this.camIn.gain.value = 0; this.out.connect(this.camIn);
       const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 280; hp.Q.value = 0.9;
       const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3600; lp.Q.value = 1.1;
@@ -45,10 +45,7 @@ export class Audio {
       const sq = c.createDynamicsCompressor(); sq.threshold.value = -34; sq.knee.value = 2; sq.ratio.value = 16; sq.attack.value = 0.001; sq.release.value = 0.09;
       const mk = c.createGain(); mk.gain.value = 1.6;
       this.camIn.connect(hp); hp.connect(mid); mid.connect(lp); lp.connect(clip); clip.connect(sq); sq.connect(mk); mk.connect(c.destination);
-      const hiss = c.createBufferSource(); hiss.buffer = this.noise; hiss.loop = true;
-      const hh = c.createBiquadFilter(); hh.type = 'bandpass'; hh.frequency.value = 2600; hh.Q.value = 0.6;
-      this.hiss = c.createGain(); this.hiss.gain.value = 0;
-      hiss.connect(hh); hh.connect(this.hiss); this.hiss.connect(sq); hiss.start();
+
     } catch { this.ctx = null; }
   }
   setRate(r) { this.rate = r; }
@@ -59,7 +56,6 @@ export class Audio {
     const t = this.ctx.currentTime;
     this.dry.gain.setTargetAtTime(on ? 0 : 1, t, 0.04);
     this.camIn.gain.setTargetAtTime(on ? 1 : 0, t, 0.04);
-    this.hiss.gain.setTargetAtTime(on ? 0.03 : 0, t, 0.04);
   }
 
   satCurve(k) {

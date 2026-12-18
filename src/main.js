@@ -1189,7 +1189,7 @@ class Game {
     hand.copy(this.fpEye)
       .addScaledVector(d, THREE.MathUtils.lerp(twoH ? 0.36 : 0.42, twoH ? 0.34 : 0.5, ads))
       .addScaledVector(r, THREE.MathUtils.lerp(0.15, 0, ads))
-      .addScaledVector(u, THREE.MathUtils.lerp(-0.17, -0.1, ads));
+      .addScaledVector(u, THREE.MathUtils.lerp(this.view.bodycam ? -0.125 : -0.17, -0.1, ads));
     // walking bob
     const bob = Math.min(1, pl.rootVel.length() / 4) * (pl.airborne ? 0 : 1) * (1 - 0.7 * ads);
     this.fpBobT = (this.fpBobT || 0) + dt * pl.rootVel.length() * 2.1;
@@ -1631,7 +1631,17 @@ class Game {
       const st = (this.shakeT = (this.shakeT || 0) + real * 38);
       const nx = Math.sin(st) * 0.6 + Math.sin(st * 2.31 + 1.7) * 0.4, ny = Math.sin(st * 1.13 + 0.4) * 0.6 + Math.sin(st * 2.77 + 2.9) * 0.4;
       const pu = this.fpPunch || { p: 0, y: 0 };
-      cam.rotation.set(L.pitch + this.camPunch.y * 0.04 * sk + ny * shake * 0.016 + pu.p * sk, L.yaw + this.camPunch.x * 0.04 * sk + nx * shake * 0.016 + pu.y * sk, 0, 'YXZ');
+      // bodycam: the camera's strapped to the chest, not the eyes: it trails the aim a moment, so
+      // the gun swings out ahead of it and the view catches up
+      let vy = L.yaw, vp = L.pitch;
+      if (this.view.bodycam) {
+        const B = this.bcView || (this.bcView = { y: L.yaw, p: L.pitch });
+        const kk = 1 - Math.exp(-real * 11);
+        B.y += wrapA(L.yaw - B.y) * kk; B.p += (L.pitch - B.p) * kk;
+        if (Math.abs(wrapA(L.yaw - B.y)) > 1.2) B.y = L.yaw - Math.sign(wrapA(L.yaw - B.y)) * 1.2;
+        vy = B.y; vp = B.p;
+      } else this.bcView = null;
+      cam.rotation.set(vp + this.camPunch.y * 0.04 * sk + ny * shake * 0.016 + pu.p * sk, vy + this.camPunch.x * 0.04 * sk + nx * shake * 0.016 + pu.y * sk, 0, 'YXZ');
       if (this.view.bodycam) {
         // a camera on the chest sways and rolls with every step
         const bt = this.fpBobT || 0, mv = Math.min(1, pl.rootVel.length() / 4) * (pl.airborne ? 0.3 : 1);
@@ -1696,18 +1706,18 @@ class Game {
 
   // ---- bodycam: the first-person view through a cheap chest camera recording to tape. The scene
   // is drawn into an HDR target, then one full-screen pass does the lot: fisheye lens, colour
-  // fringing, smeared tape colour, line wobble and tracking glitches, scanlines, grain, a washed-out
+  // fringing, low resolution with fake compression blocks, line wobble, scanlines, grain, a washed-out
   // grade and dark corners (it does the tone mapping itself, so colours match the normal view)
   bodycamOn() { return this.view.bodycam && this.fp && this.player?.alive && !this.thirdPerson; }
   bodycamPass(bw, bh) {
     let P = this.postFx;
     if (!P) {
       const mat = new THREE.ShaderMaterial({
-        uniforms: { tDiffuse: { value: null }, res: { value: new THREE.Vector2(1, 1) }, time: { value: 0 }, glitch: { value: -1 } },
+        uniforms: { tDiffuse: { value: null }, res: { value: new THREE.Vector2(1, 1) }, src: { value: new THREE.Vector2(1, 1) }, time: { value: 0 } },
         depthTest: false, depthWrite: false,
         vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
         fragmentShader: `
-          uniform sampler2D tDiffuse; uniform vec2 res; uniform float time; uniform float glitch; varying vec2 vUv;
+          uniform sampler2D tDiffuse; uniform vec2 res; uniform vec2 src; uniform float time; varying vec2 vUv;
           float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
           float luma(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
           vec2 lens(vec2 uv){
@@ -1721,31 +1731,35 @@ class Game {
           vec3 tap(vec2 uv){ return texture2D(tDiffuse, uv).rgb; }
           void main(){
             vec2 uv = vUv;
-            // tape: each pair of lines wobbles sideways a hair, and a tracking band tears through now and then
+            // tape: each pair of lines wobbles sideways a hair
             float line = floor(gl_FragCoord.y / 2.0);
             uv.x += (hash(vec2(line, floor(time * 30.0))) - 0.5) * 0.0011;
-            float band = glitch > -0.5 ? smoothstep(0.035, 0.0, abs(vUv.y - glitch)) : 0.0;
-            uv.x += band * (hash(vec2(line, time)) - 0.5) * 0.035;
             vec2 d = lens(uv);
             if (d.x < 0.0 || d.x > 1.0 || d.y < 0.0 || d.y > 1.0) { gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0); return; }
             // cheap glass: red and blue pulled apart toward the edges
             vec2 c = d - 0.5; vec2 ca = c * (0.0025 + 0.012 * dot(c, c));
             vec3 col = vec3(tap(d + ca).r, tap(d).g, tap(d - ca).b);
-            // tape colour: sharp brightness, smeared colour
-            vec2 px = vec2(1.0 / res.x, 0.0);
-            vec3 bl = (tap(d - px * 4.0) + tap(d - px * 2.0) + tap(d) + tap(d + px * 2.0) + tap(d + px * 4.0) + tap(d + px * 7.0)) / 6.0;
-            col = vec3(luma(col)) + (bl - vec3(luma(bl))) * 0.95;
+            // compression, faked: the picture's cut into 8x8 blocks (in the camera's own pixels).
+            // Colour is one smear per block, and flat areas lose their detail to the block's average,
+            // banding into steps, while edges keep theirs.
+            vec2 sp = d * src, bc = (floor(sp / 8.0) + 0.5) * 8.0 / src, q4 = 2.5 / src;
+            vec3 b0 = tap(bc + vec2(-q4.x, -q4.y)), b1 = tap(bc + vec2(q4.x, -q4.y)), b2 = tap(bc + vec2(-q4.x, q4.y)), b3 = tap(bc + vec2(q4.x, q4.y));
+            vec3 bm = (b0 + b1 + b2 + b3) * 0.25;
+            float lb = luma(bm), lp = luma(col);
+            float busy = clamp((abs(luma(b0) - luma(b3)) + abs(luma(b1) - luma(b2))) / max(0.02, lb) * 1.5, 0.0, 1.0);
+            float l = mix(lb + (lp - lb) * 0.35, lp, busy);
+            float st = max(0.004, lb * 0.09); l = floor(l / st + 0.5) * st;
+            col = vec3(l) + (bm - vec3(lb)) * 0.95;
             col = toneMapping(col);
             col = linearToOutputTexel(vec4(col, 1.0)).rgb;
             // grade: drained, lifted blacks, a little green, a little contrast
-            float l = luma(col);
-            col = mix(vec3(l), col, 0.7) * vec3(0.95, 1.03, 0.93);
+            float gl = luma(col);
+            col = mix(vec3(gl), col, 0.7) * vec3(0.95, 1.03, 0.93);
             col = (col - 0.5) * 1.1 + 0.5;
             col = col * 0.95 + 0.06;
-            // scanlines, grain, the glitch band's snow
+            // scanlines and grain
             col *= 0.93 + 0.07 * sin(gl_FragCoord.y * 1.5708);
             col += (hash(gl_FragCoord.xy + fract(time * 7.13) * 91.7) - 0.5) * 0.085;
-            col += band * (hash(vec2(gl_FragCoord.x * 0.05, line + time)) - 0.3) * 0.35;
             // corners
             vec2 q = (vUv - 0.5) * vec2(res.x / res.y, 1.0);
             col *= mix(0.18, 1.0, smoothstep(1.05, 0.3, length(q) * 1.15));
@@ -1756,9 +1770,11 @@ class Game {
       const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); q.frustumCulled = false; scene.add(q);
       P = this.postFx = { mat, scene, cam: new THREE.Camera(), rt: null };
     }
-    if (!P.rt || P.rt.width !== bw || P.rt.height !== bh) {
+    // a cheap camera: about 720 lines, whatever the screen
+    const k = Math.min(1, 720 / bh), rw = Math.max(64, Math.round(bw * k)), rh = Math.max(64, Math.round(bh * k));
+    if (!P.rt || P.rt.width !== rw || P.rt.height !== rh) {
       P.rt?.dispose();
-      P.rt = new THREE.WebGLRenderTarget(bw, bh, { type: THREE.HalfFloatType, depthBuffer: true });
+      P.rt = new THREE.WebGLRenderTarget(rw, rh, { type: THREE.HalfFloatType, depthBuffer: true });
       P.mat.uniforms.tDiffuse.value = P.rt.texture;
     }
     return P;
@@ -1778,13 +1794,13 @@ class Game {
     return [u, v];
   }
 
-  // the overlay (recording, a clock, the unit) and the tape's tracking glitches
+  // the overlay: recording, a clock, the unit
   bodycamTick(real) {
     const on = this.bodycamOn() && this.running && !this.paused && !this.over;
     const osd = $('bodycamosd');
     osd.style.display = on ? 'block' : 'none';
     this.audio.setBodycam?.(on);
-    if (!on) { this.vhsBand = -1; return; }
+    if (!on) return;
     const now = new Date(), sec = Math.floor(now.getTime() / 1000);
     if (sec !== this._osdSec) {
       this._osdSec = sec;
@@ -1792,9 +1808,6 @@ class Game {
       const dt = `${now.getFullYear()}-${z(now.getMonth() + 1)}-${z(now.getDate())} ${z(now.getHours())}:${z(now.getMinutes())}:${z(now.getSeconds())}`;
       osd.innerHTML = `<span class="rec">${sec % 2 ? '●' : '&nbsp;'} REC</span><br>${dt}<br>UNIT 4471-B · CAM 2`;
     }
-    // a band rolls down the picture every so often (sooner after you've been hit)
-    if (this.vhsBand >= -0.2) { this.vhsBand -= real * 1.6; if (this.vhsBand < -0.2) this.vhsBand = -1; }
-    else if ((this.vhsNext = (this.vhsNext ?? 6) - real * (1 + 6 * (this.hurt || 0))) <= 0) { this.vhsNext = 4 + Math.random() * 9; this.vhsBand = 1.15; }
   }
 
   // draw over the whole of whatever drawing buffer the browser actually gave us (it can be smaller
@@ -1804,14 +1817,16 @@ class Game {
     const t0 = performance.now();
     const q = this.running && !this.paused && this.perfAcc && this.gpuTimer();
     const pr = r.getPixelRatio(), bw = gl.drawingBufferWidth || cv.width, bh = gl.drawingBufferHeight || cv.height;
-    if (bw !== this._bw || bh !== this._bh) {
-      this._bw = bw; this._bh = bh;
-      this.blood.points.material.uniforms.scale.value = bh * 0.9;
-      this.fx.resize(bh);
+    const post = this.bodycamOn() ? this.bodycamPass(bw, bh) : null;
+    // (point sprites are sized in pixels of whatever's drawn to: the bodycam draws smaller)
+    const eh = post ? post.rt.height : bh;
+    if (bw !== this._bw || eh !== this._bh) {
+      this._bw = bw; this._bh = eh;
+      this.blood.points.material.uniforms.scale.value = eh * 0.9;
+      this.fx.resize(eh);
     }
     r.setViewport(0, 0, bw / pr, bh / pr);
     this.gateLights();
-    const post = this.bodycamOn() ? this.bodycamPass(bw, bh) : null;
     if (post) r.setRenderTarget(post.rt);
     r.render(this.scene, this.camera);
     if (this._vmOn) {
@@ -1832,7 +1847,7 @@ class Game {
     if (post) {
       r.setRenderTarget(null);
       const u = post.mat.uniforms;
-      u.res.value.set(bw, bh); u.time.value = performance.now() / 1000 % 1000; u.glitch.value = this.vhsBand ?? -1;
+      u.res.value.set(bw, bh); u.time.value = performance.now() / 1000 % 1000; u.src.value.set(post.rt.width, post.rt.height);
       r.render(post.scene, post.cam);
     }
     if (q) q.end();
