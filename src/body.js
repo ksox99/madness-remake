@@ -2232,6 +2232,7 @@ export class Character {
           up = _v.set(0, 1, 0).addScaledVector(this.gunDir, -this.gunDir.y);
           if (up.lengthSq() < 1e-4) up.set(Math.sin(this.heading), 0, Math.cos(this.heading));
           up.normalize();
+          if (this.isPlayer && this.fpRoll && this.game.fp) up.applyAxisAngle(this.gunDir, this.fpRoll);   // canted over for a reload
         } else {
           up = _v.set(-this.gunDir.y, this.gunDir.x, 0); // weapon's top stays in the plane (flat faces the camera)
           // the top of a gun is up relative to the way you face: reach back behind you and it's upside down

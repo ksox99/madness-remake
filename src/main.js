@@ -10,6 +10,7 @@ import { Gunfire, WEAPONS, pickupKey, weaponTag, enemyLoadout, pickupLoadout, ma
 import { Effects } from './effects.js';
 import { ArenaBrain } from './ai.js';
 const _fr = new THREE.Vector3(), _ff = new THREE.Vector3(), _fd = new THREE.Vector3(), _fp = new THREE.Vector3(), _fu = new THREE.Vector3();
+const _rv1 = new THREE.Vector3(), _rv2 = new THREE.Vector3(), _rm = new THREE.Matrix4();
 import { Audio } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
@@ -60,7 +61,10 @@ class Game {
     this.audio = new Audio();
     this.music = new Music(this.audio);
     // display toggles (remembered): crosshair, shake, shadows, censor...
-    this.view = Object.assign({ laser: true, reticle: true, shake: true, shadows: true, dot: 6, xcolor: 0, xsize: 1, xdyn: true, xhollow: false, censor: false, manualBolt: false, fov: FP_FOV, vmfov: 68 }, JSON.parse(localStorage.getItem('bleedout.view') || '{}'));
+    // defaults (until changed in the menu): a white hollow crosshair at half size, an 8 px dot, and a
+    // field of view to suit the screen: 65° on an ultrawide, 80° on anything narrower (16:9 and so on)
+    const ultra = (screen.width || innerWidth) / (screen.height || innerHeight) > 2.1;
+    this.view = Object.assign({ laser: true, reticle: true, shake: true, shadows: true, quality: 1, dot: 8, xcolor: 1, xsize: 0.5, xdyn: true, xhollow: true, censor: false, manualBolt: false, fov: ultra ? 65 : 80, vmfov: 75 }, JSON.parse(localStorage.getItem('bleedout.view') || '{}'));
     for (const key of ['reticle', 'shake', 'shadows']) $('view' + key).addEventListener('click', () => this.toggleView(key));
     $('dotsize').value = this.view.dot;
     $('buildid').textContent = `BUILD ${BUILD}`;
@@ -75,11 +79,13 @@ class Game {
     $('xsize').addEventListener('input', (e) => { this.view.xsize = +e.target.value / 100; saveView(); });
     $('censor').addEventListener('click', () => { this.view.censor = !this.view.censor; saveView(); });
     $('manualbolt').addEventListener('click', () => { this.view.manualBolt = !this.view.manualBolt; saveView(); });
-    // the map: random each run, or always the one picked (cycles RANDOM, FACILITY, FOREST...)
-    const cycleMap = () => { const opts = ['random', ...THEMES], i = opts.indexOf(this.view.map ?? 'random'); this.view.map = opts[(i + 1) % opts.length]; saveView(); };
-    $('maptheme').addEventListener('click', cycleMap); $('maptheme2').addEventListener('click', cycleMap);
-    const cycleTeam = () => { const n = FACTIONS[this.view.map]?.length || 2; this.view.team = ((this.view.team ?? 0) + 1) % n; saveView(); };
-    $('team').addEventListener('click', cycleTeam); $('team2').addEventListener('click', cycleTeam);
+    // the map (title screen only): a picture of each, or random; then the side, where the map has them
+    for (const m of ['random', ...THEMES]) {
+      const el = document.createElement('div'); el.className = 'mapt'; el.dataset.map = m;
+      el.innerHTML = `<img src="assets/maps/${m}.jpg" alt=""><span>${m === 'random' ? 'RANDOM' : THEME_NAMES[m]}</span>`;
+      el.addEventListener('click', () => { this.view.map = m; this.view.team = 0; saveView(); });
+      $('maps').appendChild(el);
+    }
     $('fovcam').value = this.view.fov; $('fovvm').value = this.view.vmfov;
     $('fovcam').addEventListener('input', (e) => { this.view.fov = +e.target.value; saveView(); });
     $('fovvm').addEventListener('input', (e) => { this.view.vmfov = +e.target.value; saveView(); });
@@ -332,6 +338,10 @@ class Game {
   switchWeapon(i) {
     const pl = this.player;
     if (!pl || !pl.alive || i === this.weaponIdx || i >= this.inventory.length) return;
+    // the gun being put away is topped up on the way (no time's spent: it happens off screen)
+    const old = pl.weapon;
+    if (old?.magSize && this.inventory.includes(old.key)) { const A = this.ammoOf(old.key), n = Math.min(old.magSize - A.mag, A.res); if (n > 0) { A.mag += n; A.res -= n; } }
+    pl.boltNeeded = false; pl.boltA = null;
     this.weaponIdx = i;
     pl.setWeapon(WEAPONS[this.inventory[i]]);   // (drops any reload in progress)
     this.updateWeaponHud();
@@ -359,6 +369,7 @@ class Game {
     this.weaponIdx = 0;
     this.player = new Character(this, 'player', this.env.start.x, this.env.start.z, Math.PI, WEAPONS[this.inventory[0]]);
     this.player.speed = 4.2;
+    this.player.twoHand = true;   // every gun in both hands by default (middle click lets go)
     this.player.laneZ = this.env.start.z;
     this.look = { yaw: 0, pitch: 0, aimYaw: 0, aimPitch: 0 }; this.fpEyeY = null; this.thirdPerson = false; this.vmKick = null; this.fpSwing = null; this.fpHeat = 0; this.fpPunch = null; this.fpFiring = 0;
     this.characters.push(this.player);
@@ -564,7 +575,7 @@ class Game {
     } else if (R.t >= R.next) {
       // one round at a time; then, if it went in empty, work the action
       if (A.mag < w.magSize && A.res > 0) { A.mag++; A.res--; R.last = R.t; R.next += w.singleT; this.audio.play('shell', k, at); if (c.isPlayer && this.vmKick) this.vmKick.vu += 0.5; }
-      else if (R.empty && !R.rack) { R.rack = true; R.next += 0.4; this.audio.play(w.bolt ? 'bolt' : 'rack', k, at); if (c.isPlayer && this.vmKick) this.vmKick.vb += 1.2; }
+      else if (R.empty && !R.rack) { R.rack = true; R.next += 0.45; this.audio.play(w.bolt ? 'bolt' : 'rack', k, at); if (c.isPlayer) { c.boltA = 0; if (this.vmKick) this.vmKick.vb += 1.2; } }
       else c.reload = null;
     }
   }
@@ -576,7 +587,9 @@ class Game {
   toggleTwoHand() {
     const pl = this.player;
     if (!pl || !pl.alive) return;
-    pl.twoHand = !pl.twoHand;
+    // (guns are held in both hands unless you let go; melee weapons in one unless you take hold)
+    const k = pl.weapon?.melee ? 'twoHandMelee' : 'twoHand';
+    pl[k] = !pl[k];
   }
   onWeaponShatter(oldKey, newKey) {
     const i = this.inventory.indexOf(oldKey);
@@ -769,6 +782,7 @@ class Game {
       if (c.boltT > 0 && (c.boltT -= dt) <= 0 && c.alive) {
         this.audio.play('bolt', c.isPlayer ? 0.9 : 0.6, c.root);
         if (c.isPlayer && this.vmKick) { this.vmKick.vs += 4; this.vmKick.vu -= 0.6; this.vmKick.vb += 0.8; }
+        if (c.isPlayer) c.boltA = 0;
       }
       if (c.burstQ > 0) {
         c.burstT -= dt;
@@ -925,12 +939,24 @@ class Game {
     $('xsizeval').textContent = `${Math.round(this.view.xsize * 100)}%`;
     $('censor').textContent = `CENSOR BODIES: ${this.view.censor ? 'ON' : 'OFF'}`;
     $('manualbolt').textContent = `MANUAL BOLT: ${this.view.manualBolt ? 'ON' : 'OFF'}`;
-    $('maptheme').textContent = $('maptheme2').textContent = `MAP: ${THEME_NAMES[this.view.map] || 'RANDOM'}`;
-    // the team: named for the map picked; on a random map it's side A or B of whichever comes up
-    const F = FACTIONS[this.view.map], tm = (this.view.team ?? 0) % (F?.length || 2);
-    $('team').textContent = $('team2').textContent = F ? `TEAM: ${F[tm].name}` : `TEAM: SIDE ${tm ? 'B' : 'A'}`;
-    $('team').title = $('team2').title = F ? `${F[tm].name}: ${F[tm].blurb}` : 'forest, jungle and desert maps have sides to pick';
-    $('team').style.display = $('team2').style.display = !this.view.map || this.view.map === 'random' || F ? '' : 'none';
+    const map = THEMES.includes(this.view.map) ? this.view.map : 'random';
+    for (const el of $('maps').children) el.classList.toggle('sel', el.dataset.map === map);
+    // the sides: named for the map picked; on a random map it's side A or B of whichever comes up
+    const F = FACTIONS[map], tm = (this.view.team ?? 0) % (F?.length || 2), T = $('teams');
+    T.innerHTML = '';
+    const opts = F ? F.map((f, i) => [i, f.name]) : map === 'random' ? [[0, 'SIDE A'], [1, 'SIDE B']] : [];
+    if (opts.length) {
+      const l = document.createElement('div'); l.className = 'lbl2'; l.textContent = 'TEAM'; T.appendChild(l);
+      for (const [i, name] of opts) {
+        const bt = document.createElement('button'); bt.textContent = name; if (i === tm) bt.className = 'sel';
+        bt.addEventListener('click', () => { this.view.team = i; localStorage.setItem('bleedout.view', JSON.stringify(this.view)); this.renderView(); });
+        T.appendChild(bt);
+      }
+      const bl = document.createElement('div'); bl.className = 'blurb';
+      const foes = F && (F[tm].vs ? [].concat(F[tm].vs).map(id => F.find(f => f.id === id)) : F.filter(f => f !== F[tm]));
+      bl.textContent = F ? `${F[tm].blurb} · against ${foes.map(f => f.name).join(' or ')}` : 'on forest, jungle and desert: the first or second side';
+      T.appendChild(bl);
+    }
     $('fovcamval').textContent = `${this.view.fov}°`; $('fovvmval').textContent = `${this.view.vmfov}°`;
     $('rscaleval').textContent = `${Math.round((this.view.quality ?? 1) * 100)}%`;
     const d = $('dot'); d.style.width = d.style.height = `${this.view.dot}px`;
@@ -1092,17 +1118,38 @@ class Game {
         if (!stab) va.copy(d).addScaledVector(u, 1.6 * (uy + 0.05)).addScaledVector(r, 1.4 * rx).normalize();
       }
     }
-    // reloading: the gun comes down and cants over to show the magazine well, bobbing as rounds go in
+    // reloading, and working a bolt: the gun comes down and in and cants over to show its side, and
+    // the off hand does the work (see fpPose, which moves it). S.lh says what the hand's doing.
     {
-      const RL = pl.reload;
-      let want = 0;
-      if (RL) want = RL.kind === 'mag' ? Math.min(1, Math.min(RL.t / 0.25, (RL.T - RL.t) / 0.3)) : Math.min(1, RL.t / 0.25);
-      this.rlE = (this.rlE || 0) + (want - (this.rlE || 0)) * Math.min(1, dt * 12);
-      const e = this.rlE;
+      const RL = pl.reload, S = this.rlAnim || (this.rlAnim = { e: 0, roll: 0 });
+      let want = 0, roll = 0;
+      S.lh = null;
+      if (RL && RL.kind === 'mag') {
+        want = Math.min(1, RL.t / 0.2, (RL.T - RL.t) / 0.25); roll = 0.55;
+        S.lh = { kind: 'mag', f: RL.t / RL.T, empty: RL.empty };
+        // the old magazine falls out as it's pulled (a revolver's are speedloaders: nothing drops)
+        if (!RL.dropped && RL.t > RL.T * 0.22 && !w.revolver) { RL.dropped = true; this.dropMag(pl, w); }
+      } else if (RL) {
+        want = Math.min(1, RL.t / 0.2); roll = 0.7;
+        const st = RL.next - w.singleT;
+        S.lh = { kind: 'single', p: Math.min(1, Math.max(0, (RL.t - st) / w.singleT)), done: RL.rack };
+        if (RL.rack) S.lh = null;   // (the bolt or pump's worked: see boltA)
+      }
+      if (pl.boltA != null) {   // working the action: a short cant, hand to the handle, back, forward
+        pl.boltA += dt / (w.bolt ? 0.55 : 0.4);
+        if (pl.boltA >= 1 || !w.magSize) pl.boltA = null;
+        else { want = Math.max(want, 0.45 * Math.sin(Math.PI * pl.boltA)); roll = Math.max(roll, 0.3); S.lh = { kind: 'bolt', p: pl.boltA }; }
+      }
+      S.e += (want - S.e) * Math.min(1, dt * 12);
+      S.roll += (roll - S.roll) * Math.min(1, dt * 10);
+      const e = S.e;
+      pl.fpRoll = S.roll * e;
       if (e > 0.001) {
-        const bob = RL && RL.kind === 'single' && RL.last >= 0 ? Math.exp(-(RL.t - RL.last) * 14) * 0.02 : 0;
-        hand.addScaledVector(u, -0.045 * e - bob).addScaledVector(r, -0.035 * e).addScaledVector(d, -0.04 * e);
-        va.addScaledVector(r, -0.45 * e).addScaledVector(u, 0.3 * e).normalize();
+        // (in toward the middle and out a little, the muzzle swung up and off to the left, so the
+        // side of the gun and its magazine well are in view, and both hands with it)
+        const one = !w.twoHanded;   // (a handgun comes up higher: its magazine goes in through the grip)
+        hand.addScaledVector(u, (one ? 0.03 : -0.02) * e).addScaledVector(r, (one ? -0.08 : -0.12) * e).addScaledVector(d, (one ? 0.12 : 0.1) * e);
+        va.addScaledVector(r, -0.45 * e).addScaledVector(u, 0.35 * e).normalize();
       }
     }
     (pl.fpAim || (pl.fpAim = new THREE.Vector3())).copy(va);
@@ -1128,13 +1175,13 @@ class Game {
     if (w.magSize && !pl.reload && !this.mouseDown && pl.cooldown <= 0 && !(pl.boltT > 0) && pl.state === 'active') { const A = this.ammoOf(w.key); if (A.mag <= 0 && A.res > 0) this.startReload(pl); }
     // manual bolt: with a spent case in the chamber, a click works the bolt instead of firing
     if (w.bolt && pl.boltNeeded && this.mouseDown && !this.firedThisPress && !pl.reload && pl.cooldown <= 0 && pl.state === 'active') {
-      pl.boltNeeded = false; this.firedThisPress = true; pl.cooldown = 0.45;
+      pl.boltNeeded = false; this.firedThisPress = true; pl.cooldown = 0.45; pl.boltA = 0;
       this.audio.play('bolt', 0.9, pl.root);
       if (this.vmKick) { this.vmKick.vs += 4; this.vmKick.vu -= 0.6; this.vmKick.vb += 0.8; }
     }
     // a pull of the trigger stops a round-by-round reload (if there's one in)
     if (this.mouseDown && !this.firedThisPress && pl.reload?.kind === 'single' && w.magSize && this.ammoOf(w.key).mag > 0) {
-      if (pl.reload.empty && !pl.reload.rack) this.audio.play(w.bolt ? 'bolt' : 'rack', 1, pl.root);
+      if (pl.reload.empty && !pl.reload.rack) { this.audio.play(w.bolt ? 'bolt' : 'rack', 1, pl.root); pl.boltA = 0; }
       pl.reload = null; pl.cooldown = Math.max(pl.cooldown, 0.25); this.firedThisPress = true;
     }
     // fire
@@ -1326,14 +1373,82 @@ class Game {
     if (!armOk(0) || p[P.LHA].detached) return;
     p[P.LSH].p.set(pl.root.x, shY, pl.root.z).addScaledVector(right, -0.19 * sc).addScaledVector(fwd, -0.02 * sc);
     const freeL = !pl.clutch;
-    const both = freeL && (w.twoHanded || pl.twoHand || (pl.focus || 0) > 0.3);
+    const both = freeL && (w.twoHanded || (w.melee ? pl.twoHandMelee : pl.twoHand) || (pl.focus || 0) > 0.3);
     const up = _fu.crossVectors(right, a).normalize();   // the gun's own up
     const LH = p[P.LHA].p;
     if (both && w.melee) LH.copy(pl.fpHand).addScaledVector(a, w.invisible ? -0.04 * sc : -0.1 * sc).addScaledVector(right, -0.04 * sc);
     else if (both && w.twoHanded) LH.copy(pl.fpHand).addScaledVector(a, 0.28 * sc).addScaledVector(up, -0.025 * sc);
     else if (both) LH.copy(pl.fpHand).addScaledVector(a, 0.03 * sc).addScaledVector(up, -0.035 * sc).addScaledVector(right, -0.03 * sc);
     else LH.copy(p[P.LSH].p).addScaledVector(fwd, 0.12 * sc).addScaledVector(right, 0.03 * sc).add(_fd.set(0, -(pl._armLen[2] + pl._armLen[3]) * 0.85, 0));
+    this.reloadHand(pl, LH, a, up, right, fwd, sc, freeL);
     ik(P.LSH, P.LEL, P.LHA, pl._armLen[2], pl._armLen[3], -1);
+  }
+  // the off hand through a reload: to the magazine, down to the pouch, back with a fresh one and up
+  // into the well (and over to rack it if it ran dry); or round after round into the gun; or to the
+  // bolt and back. Keyframes are points on the gun (along it, its up, its right) or at the belt.
+  reloadHand(pl, LH, a, up, right, fwd, sc, freeL) {
+    const S = this.rlAnim, w = pl.weapon, props = this.rlProps || (this.rlProps = this.makeReloadProps());
+    props.mag.visible = props.round.visible = false;
+    if (!S || !S.lh || !freeL || !S.e) return;
+    const H = pl.fpHand, upG = _rv1.copy(up).applyAxisAngle(a, pl.fpRoll || 0), rG = _rv2.crossVectors(a, upG).normalize();
+    const G = (fa, fu, fr) => new THREE.Vector3().copy(H).addScaledVector(a, fa * sc).addScaledVector(upG, fu * sc).addScaledVector(rG, fr * sc);
+    const rest = LH.clone(), twoH = !!w.twoHanded, L = S.lh;
+    const pouch = new THREE.Vector3().copy(p0(pl)).addScaledVector(fwd, 0.2 * sc).addScaledVector(right, 0.02 * sc); pouch.y -= 0.42 * sc;
+    function p0(pl) { return pl.particles[P.LSH].p; }
+    const sm = (x) => x * x * (3 - 2 * x);
+    const path = (k, f) => {   // [[f, point], ...] -> the point at f, eased between keys
+      if (f <= k[0][0]) return k[0][1];
+      for (let i = 1; i < k.length; i++) if (f <= k[i][0]) { const s = sm((f - k[i - 1][0]) / Math.max(1e-4, k[i][0] - k[i - 1][0])); return k[i - 1][1].clone().lerp(k[i][1], s); }
+      return k[k.length - 1][1];
+    };
+    let out, f;
+    if (L.kind === 'mag') {
+      f = L.f;
+      const well = twoH ? G(0.14, -0.1, -0.01) : G(-0.015, -0.13, -0.01), low = well.clone().addScaledVector(upG, -0.06 * sc);
+      const handle = w.bolt ? G(-0.02, 0.03, 0.07) : twoH ? G(0.0, 0.06, 0.03) : G(-0.05, 0.06, 0.0);
+      const back = handle.clone().addScaledVector(a, -0.09 * sc);
+      const k = [[0, rest], [0.1, well], [0.18, well], [0.34, pouch], [0.44, pouch], [0.58, low], [0.64, well]];
+      if (L.empty) k.push([0.76, handle], [0.83, handle], [0.88, back], [0.92, handle], [1, rest]); else k.push([0.85, rest], [1, rest]);
+      out = path(k, f);
+      if (f > 0.12 && f < 0.64 && !w.revolver) {   // the magazine in the hand
+        const m = props.mag, big = twoH;
+        m.scale.set(big ? 0.032 : 0.024, big ? 0.17 : 0.11, big ? 0.07 : 0.035);
+        m.position.copy(out).addScaledVector(upG, (big ? 0.06 : 0.04) * sc);
+        _rm.makeBasis(rG, upG, a); m.quaternion.setFromRotationMatrix(_rm); m.visible = true;
+      }
+    } else if (L.kind === 'single') {
+      f = L.p;
+      const tube = /shotgun|ithaca|trench97/.test(w.key);
+      const port = tube ? G(0.2, -0.07, 0) : G(0.07, 0.06, -0.03), below = tube ? G(0.12, -0.22, -0.1) : G(0.02, -0.12, -0.15);
+      out = path([[0, port], [0.35, below], [0.5, below], [0.92, port], [1, port]], f);
+      if (f > 0.4) {
+        const m = props.round;
+        m.material = tube ? props.shellMat : props.brassMat;
+        m.scale.set(tube ? 0.022 : 0.008, tube ? 0.07 : 0.06, tube ? 0.022 : 0.008);
+        m.position.copy(out).addScaledVector(upG, 0.02 * sc);
+        _rm.makeBasis(rG, a, upG.clone().negate()); m.quaternion.setFromRotationMatrix(_rm); m.visible = true;
+      }
+    } else {
+      f = L.p;
+      const handle = w.bolt ? G(-0.02, 0.03, 0.07) : twoH ? G(0.0, 0.06, 0.03) : G(-0.05, 0.06, 0.0);
+      const back = handle.clone().addScaledVector(a, -0.1 * sc).addScaledVector(upG, (w.bolt ? 0.03 : 0) * sc);
+      out = path([[0, rest], [0.28, handle], [0.5, back], [0.7, handle], [1, rest]], f);
+    }
+    LH.copy(rest).lerp(out, Math.min(1, S.e * 1.4));
+  }
+  makeReloadProps() {
+    const mk = (geo, col) => { const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: col, roughness: 0.6, metalness: 0.4 })); m.layers.set(1); m.visible = false; this.scene.add(m); return m; };
+    const mag = mk(new THREE.BoxGeometry(1, 1, 1), 0x1c1d20);
+    const round = mk(new THREE.CylinderGeometry(1, 1, 1, 8), 0xb08a3a);
+    return { mag, round, brassMat: round.material, shellMat: new THREE.MeshStandardMaterial({ color: 0x9b2018, roughness: 0.5 }) };
+  }
+  // the spent magazine, let go of: it tumbles to the floor and lies there
+  dropMag(pl, w) {
+    const twoH = !!w.twoHanded;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(twoH ? 0.032 : 0.024, twoH ? 0.17 : 0.11, twoH ? 0.07 : 0.035), new THREE.MeshStandardMaterial({ color: 0x1c1d20, roughness: 0.6, metalness: 0.4 }));
+    m.position.copy(pl.fpHand || pl.root).addScaledVector(pl.fpAim || _v.set(0, 0, 0), twoH ? 0.14 : 0).y -= 0.12;
+    m.castShadow = true; this.scene.add(m);
+    this.addLoose(m, new THREE.Vector3(rand(-0.4, 0.4), -0.5, rand(-0.4, 0.4)).add(pl.rootVel), 0.03);
   }
 
   render(real) {
@@ -1598,7 +1713,7 @@ class Game {
             col += (hash(gl_FragCoord.xy + fract(time * 7.13) * 91.7) - 0.5) * 0.085;
             // corners
             vec2 q = (vUv - 0.5) * vec2(res.x / res.y, 1.0);
-            col *= mix(0.18, 1.0, smoothstep(1.05, 0.3, length(q) * 1.15));
+            col *= mix(0.96, 1.0, smoothstep(1.05, 0.3, length(q) * 1.15));   // (barely: a twentieth of what it was)
             gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
           }`,
       });

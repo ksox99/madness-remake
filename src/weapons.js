@@ -333,6 +333,7 @@ for (const [k, w] of Object.entries(WEAPONS)) {
   if (MAGS[k] && !w.melee) {
     w.magSize = MAGS[k];
     w.reloadKind = SINGLE.has(k) ? 'single' : 'mag';
+    w.revolver = k === 'revolver' || k === 'webley';   // (speedloaders: no magazine to drop)
     w.reloadT = k === 'minigun' || k === 'm60' || k === 'mg42' ? 5.2 : k === 'revolver' || k === 'webley' ? 2.2 : k === 'ppsh' || k === 'thompson' ? 2.8 : RELOAD_T[w.cat] || 2.2;
     w.singleT = w.cat === 'bolt' || k === 'sks' ? 0.42 : k === 'm79' ? 1.4 : 0.5;   // a round in (single loaders)
   }
