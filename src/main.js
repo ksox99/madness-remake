@@ -1496,21 +1496,23 @@ class Game {
   censorBoxes(out) {
     const cam = this.camera, env = this.env, boxes = [];
     cam.updateMatrixWorld(); _v3c.copy(cam.position);
+    const P = cam.projectionMatrix.elements, kx = P[0], ky = P[5];
+    // each joint is grown by a body's thickness at its own distance (about a torso's half-width),
+    // so the box just covers the body and no more
     const box = (pts) => {
       let x0 = 2, y0 = 2, x1 = -2, y1 = -2, front = 0, dist = 1e9, seen = false;
       for (const p of pts) {
+        const depth = -_v.copy(p).applyMatrix4(cam.matrixWorldInverse).z;
+        if (depth < 0.05) continue;   // (behind the camera)
         _v.copy(p).project(cam);
-        if (_v.z > 1 || _v.z < -1) continue;   // (behind the camera)
         front++;
-        x0 = Math.min(x0, _v.x); x1 = Math.max(x1, _v.x); y0 = Math.min(y0, _v.y); y1 = Math.max(y1, _v.y);
+        const R = 0.16, rx = R * kx / depth, ry = R * ky / depth;
+        x0 = Math.min(x0, _v.x - rx); x1 = Math.max(x1, _v.x + rx); y0 = Math.min(y0, _v.y - ry); y1 = Math.max(y1, _v.y + ry);
         _dir.subVectors(p, _v3c); const L = _dir.length(); dist = Math.min(dist, L);
         if (!seen && L > 1e-3) { _dir.multiplyScalar(1 / L); const h = env.raycast(_v3c, _dir, L); if (!h || h.t > L - 0.15) seen = true; }
       }
       if (!front || !seen || x1 < -1.1 || x0 > 1.1 || y1 < -1.1 || y0 > 1.1) return;
-      // padded: limbs have thickness the joints don't show; more so close up
-      const pad = 0.06 + Math.min(0.35, 0.5 / Math.max(0.5, dist));
-      const pw = (x1 - x0) * 0.12 + pad, ph = (y1 - y0) * 0.12 + pad;
-      boxes.push({ dist, b: [(x0 - pw) * 0.5 + 0.5, (y0 - ph) * 0.5 + 0.5, (x1 + pw) * 0.5 + 0.5, (y1 + ph) * 0.5 + 0.5] });
+      boxes.push({ dist, b: [x0 * 0.5 + 0.5, y0 * 0.5 + 0.5, x1 * 0.5 + 0.5, y1 * 0.5 + 0.5] });
     };
     for (const c of this.characters) {
       if (c.removed) continue;
