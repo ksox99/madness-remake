@@ -1174,8 +1174,8 @@ class Game {
     this.sprinting = !!(k.shift && moving && pl.state === 'active' && !(pl.tasedT > 0));
     this.sprintAmt = (this.sprintAmt || 0) + ((this.sprinting ? 1 : 0) - (this.sprintAmt || 0)) * Math.min(1, dt * 7);
     const canAds = !this.sprinting && this.focusHeld && pl.state === 'active' && pl.hasGun && !pl.weapon.melee && !pl.reload;
-    // raising and lowering the gun: about half a second, eased in and out (no snap)
-    { const step = dt / 0.55, P0 = this.adsP || 0; this.adsP = P0 + Math.max(-step, Math.min(step, (canAds ? 1 : 0) - P0)); const x = this.adsP; this.ads = x * x * (3 - 2 * x); }
+    // raising and lowering the gun: four tenths of a second, eased in and out (no snap)
+    { const step = dt / 0.4, P0 = this.adsP || 0; this.adsP = P0 + Math.max(-step, Math.min(step, (canAds ? 1 : 0) - P0)); const x = this.adsP; this.ads = x * x * (3 - 2 * x); }
     pl.focus = this.ads * (opt ? 1 : 0.5);
     // walk where you look
     const fw = (k.w ? 1 : 0) - (k.s ? 1 : 0), st = (k.d ? 1 : 0) - (k.a ? 1 : 0);
@@ -1266,6 +1266,17 @@ class Game {
     if (!Number.isFinite(V.b + V.p + V.u + V.s + V.vb + V.vp + V.vu + V.vs)) Object.assign(V, { b: 0, u: 0, p: 0, s: 0, vb: 0, vu: 0, vp: 0, vs: 0 });
     hand.addScaledVector(d, -V.b).addScaledVector(u, V.u);
     const va = _v2.copy(d).multiplyScalar(Math.cos(V.p)).addScaledVector(u, Math.sin(V.p)).addScaledVector(r, V.s).normalize();
+    // open sights: the barrel's tipped up so the muzzle sits right where it's aiming, in the middle of
+    // the view: the point on the line of sight a barrel's length from the grip (bore a touch above it)
+    if (!opt && !pl.weapon?.melee && ads > 0.001 && pl.weapon?.mesh) {
+      const L = pl.weapon.mesh[2], h = _ff.copy(hand).addScaledVector(u, 0.05).sub(this.fpEye);
+      const hd0 = h.dot(d), disc = hd0 * hd0 - h.lengthSq() + L * L;
+      if (disc > 0) {
+        const t = hd0 + Math.sqrt(disc);
+        const tc = _ff.copy(this.fpEye).addScaledVector(d, t).sub(hand).addScaledVector(u, -0.05).normalize();
+        va.addScaledVector(tc.sub(d), ads).normalize();   // (on top of whatever recoil's doing)
+      }
+    }
     // jumping and landing: the gun's weight lags the body: pressed down on the way up, floating on the
     // way down, and a dip and a bounce or two when you land
     {
