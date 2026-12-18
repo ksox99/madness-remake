@@ -944,13 +944,15 @@ class Game {
     // the sides: named for the map picked; on a random map it's side A or B of whichever comes up
     const F = FACTIONS[map], tm = (this.view.team ?? 0) % (F?.length || 2), T = $('teams');
     T.innerHTML = '';
-    const opts = F ? F.map((f, i) => [i, f.name]) : map === 'random' ? [[0, 'SIDE A'], [1, 'SIDE B']] : [];
+    const opts = F ? F.map((f, i) => [i, f.name, f.id]) : map === 'random' ? [[0, 'SIDE A', 'sideA'], [1, 'SIDE B', 'sideB']] : [];
     if (opts.length) {
       const l = document.createElement('div'); l.className = 'lbl2'; l.textContent = 'TEAM'; T.appendChild(l);
-      for (const [i, name] of opts) {
-        const bt = document.createElement('button'); bt.textContent = name; if (i === tm) bt.className = 'sel';
+      const row = document.createElement('div'); row.className = 'trow'; T.appendChild(row);
+      for (const [i, name, img] of opts) {
+        const bt = document.createElement('div'); bt.className = 'mapt teamt' + (i === tm ? ' sel' : '');
+        bt.innerHTML = `<img src="assets/teams/${img}.jpg" alt=""><span>${name}</span>`;
         bt.addEventListener('click', () => { this.view.team = i; localStorage.setItem('bleedout.view', JSON.stringify(this.view)); this.renderView(); });
-        T.appendChild(bt);
+        row.appendChild(bt);
       }
       const bl = document.createElement('div'); bl.className = 'blurb';
       const foes = F && (F[tm].vs ? [].concat(F[tm].vs).map(id => F.find(f => f.id === id)) : F.filter(f => f !== F[tm]));
