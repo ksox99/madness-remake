@@ -8,6 +8,9 @@ export class Audio {
     try {
       this.ctx = new (window.AudioContext || window.webkitAudioContext)();
       const c = this.ctx;
+      // everything ends up here: straight out, or (bodycam) through a cheap body mic (see setBodycam)
+      this.out = c.createGain();
+      this.dry = c.createGain(); this.out.connect(this.dry); this.dry.connect(c.destination);
       // sound effects: master -> drive (soft-clipping saturation, the crunch) -> a fast, hard
       // compressor (the punch: everything slams up loud and the transient pokes through) -> out
       this.master = c.createGain(); this.master.gain.value = 1.0;
@@ -15,26 +18,50 @@ export class Audio {
       this.comp = c.createDynamicsCompressor();
       this.comp.threshold.value = -16; this.comp.knee.value = 6; this.comp.ratio.value = 6; this.comp.attack.value = 0.003; this.comp.release.value = 0.12;
       this.post = c.createGain(); this.post.gain.value = 1.15;
-      this.master.connect(this.drive); this.drive.connect(this.comp); this.comp.connect(this.post); this.post.connect(c.destination);
+      this.master.connect(this.drive); this.drive.connect(this.comp); this.comp.connect(this.post); this.post.connect(this.out);
       // a harder-driven distortion send for gore and bone
       this.grit = c.createWaveShaper(); this.grit.curve = this.satCurve(9); this.grit.connect(this.master);
       // room reverb bus, shared by sound effects and music: convolver -> darkening lowpass -> out
       this.verb = c.createConvolver();
       this.verbLP = c.createBiquadFilter(); this.verbLP.type = 'lowpass'; this.verbLP.frequency.value = 6500;
       this.verbOut = c.createGain(); this.verbOut.gain.value = 1;
-      this.verb.connect(this.verbLP); this.verbLP.connect(this.verbOut); this.verbOut.connect(c.destination);
+      this.verb.connect(this.verbLP); this.verbLP.connect(this.verbOut); this.verbOut.connect(this.out);
       this.sfxSend = c.createGain(); this.sfxSend.gain.value = 0.3; this.master.connect(this.sfxSend); this.sfxSend.connect(this.verb);
       // music: its own dry bus plus a send into the same room
-      this.musicBus = c.createGain(); this.musicBus.gain.value = 1; this.musicBus.connect(c.destination);
+      this.musicBus = c.createGain(); this.musicBus.gain.value = 1; this.musicBus.connect(this.out);
       this.musicSend = c.createGain(); this.musicSend.gain.value = 0.35; this.musicBus.connect(this.musicSend); this.musicSend.connect(this.verb);
       this.setRoom(this.roomSize || { hx: 28, height: 5 });
       const len = this.ctx.sampleRate;
       this.noise = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const d = this.noise.getChannelData(0);
       for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+      // the body mic: thin (no lows, no highs, a honky middle), clipped, squashed flat by a brutal
+      // compressor, with a hiss underneath that the compressor pumps
+      this.camIn = c.createGain(); this.camIn.gain.value = 0; this.out.connect(this.camIn);
+      const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 280; hp.Q.value = 0.9;
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3600; lp.Q.value = 1.1;
+      const mid = c.createBiquadFilter(); mid.type = 'peaking'; mid.frequency.value = 1700; mid.gain.value = 6; mid.Q.value = 0.8;
+      const clip = c.createWaveShaper(); clip.curve = this.satCurve(7); clip.oversample = '2x';
+      const sq = c.createDynamicsCompressor(); sq.threshold.value = -34; sq.knee.value = 2; sq.ratio.value = 16; sq.attack.value = 0.001; sq.release.value = 0.09;
+      const mk = c.createGain(); mk.gain.value = 1.6;
+      this.camIn.connect(hp); hp.connect(mid); mid.connect(lp); lp.connect(clip); clip.connect(sq); sq.connect(mk); mk.connect(c.destination);
+      const hiss = c.createBufferSource(); hiss.buffer = this.noise; hiss.loop = true;
+      const hh = c.createBiquadFilter(); hh.type = 'bandpass'; hh.frequency.value = 2600; hh.Q.value = 0.6;
+      this.hiss = c.createGain(); this.hiss.gain.value = 0;
+      hiss.connect(hh); hh.connect(this.hiss); this.hiss.connect(sq); hiss.start();
     } catch { this.ctx = null; }
   }
   setRate(r) { this.rate = r; }
+  // bodycam sound on/off: a quick crossfade between the clean mix and the body mic
+  setBodycam(on) {
+    if (!this.ctx || !this.camIn || this._cam === on) return;
+    this._cam = on;
+    const t = this.ctx.currentTime;
+    this.dry.gain.setTargetAtTime(on ? 0 : 1, t, 0.04);
+    this.camIn.gain.setTargetAtTime(on ? 1 : 0, t, 0.04);
+    this.hiss.gain.setTargetAtTime(on ? 0.03 : 0, t, 0.04);
+  }
+
   satCurve(k) {
     const n = 2048, c = new Float32Array(n), norm = Math.tanh(k);
     for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(k * x) / norm; }

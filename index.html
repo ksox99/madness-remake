@@ -8,6 +8,8 @@
   html,body{margin:0;height:100%;background:#07080a;overflow:hidden;font-family:"Courier New",ui-monospace,monospace;color:#e6e1d5;user-select:none}
   #c{width:100vw;height:100vh;display:block;cursor:crosshair}
   body.ingame #c{cursor:none}
+  #bodycamosd{position:fixed;right:28px;top:22px;display:none;pointer-events:none;z-index:4;font:600 15px/1.35 'Courier New',monospace;color:#f2f2ea;letter-spacing:1px;text-align:right;text-shadow:0 0 3px rgba(0,0,0,.9),1px 1px 0 #000;opacity:.88}
+  #bodycamosd .rec{color:#ff3b30}
   #xhair{position:fixed;left:0;top:0;pointer-events:none;display:none;transform:translate(-50%,-50%);z-index:5;overflow:visible}
   #dot{position:fixed;left:0;top:0;border-radius:50%;background:#ff3b30;box-shadow:0 0 0 1px rgba(0,0,0,.65);pointer-events:none;display:none;transform:translate(-50%,-50%);z-index:5}
   .hud{position:fixed;pointer-events:none;text-shadow:0 1px 2px #000}
@@ -125,8 +127,10 @@
   <div class="lbl" style="margin-top:12px">FIELD OF VIEW · FIRST PERSON</div>
   <div class="row"><span class="lbl" style="margin:0">CAMERA</span><input id="fovcam" type="range" min="60" max="110" step="1"><span id="fovcamval" class="lbl" style="margin:0"></span></div>
   <div class="row"><span class="lbl" style="margin:0">VIEWMODEL</span><input id="fovvm" type="range" min="40" max="100" step="1"><span id="fovvmval" class="lbl" style="margin:0"></span></div>
+  <div class="row"><button id="bodycam">BODYCAM</button></div>
 </div>
 <div id="dot"></div>
+<div id="bodycamosd"></div>
 <svg id="xhair" xmlns="http://www.w3.org/2000/svg"></svg>
 <div id="getup"><div id="getupkey"><div id="getupfill"></div><span>W</span></div><div class="lbl">MASH TO GET UP</div></div>
 <div id="fade"></div>
