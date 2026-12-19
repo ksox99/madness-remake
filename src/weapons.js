@@ -51,7 +51,7 @@ export const WEAPONS = {
     model: M.ar({ hg: 0.15, barrel: 0.04, rail: true, hgW: 0.052, stockCol: 'G' }) },
 
   // ---------------------------------------------------------------- rifles
-  m16: { name: 'M16', cat: 'rifles', dmg: 32, cd: 0.32, roundBurst: 3, burstGap: 0.06, spread: 0.012, impulse: 5.5, pen: 1, sever: 0.2, range: 80, sound: 'rifle', shake: 0.12, twoHanded: true, len: 0.64, bash: 22,
+  m16: { sightY: 0.118, name: 'M16', cat: 'rifles', dmg: 32, cd: 0.32, roundBurst: 3, burstGap: 0.06, spread: 0.012, impulse: 5.5, pen: 1, sever: 0.2, range: 80, sound: 'rifle', shake: 0.12, twoHanded: true, len: 0.64, bash: 22,
     model: M.ar({ hg: 0.2, barrel: 0.24, handle: true, stock: 'fixed' }) },
   ak47: { name: 'AK-47', cat: 'rifles', dmg: 35, cd: 0.11, auto: true, spread: 0.028, impulse: 6, pen: 1, sever: 0.25, range: 75, sound: 'rifle', shake: 0.14, twoHanded: true, len: 0.62, burst: 4, bash: 24,
     model: M.ak({ wood: 'W', mag: 'R', rec: 'G' }) },

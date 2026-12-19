@@ -885,7 +885,8 @@ class Game {
       if (want.lengthSq() > 0.25) dir.copy(want.normalize()); else dir.copy(this.fpAimDir);
       // looking through an optic, it goes where the sight's pointing: the dot or the reticle, wherever
       // the gun's drifted to (not the middle of the screen)
-      if (c.weapon?.optic && this.ads > 0.5 && c.fpAim) dir.copy(c.fpAim);
+      // (and so do iron sights on a long gun: it's swinging loose, and the sights are what you aim with)
+      if ((c.weapon?.optic || c.weapon?.twoHanded) && this.ads > 0.5 && c.fpAim) dir.copy(c.fpAim);
     }
     dir.normalize();
     let k = 1.8;
@@ -1463,7 +1464,9 @@ class Game {
     if (opt) { const relief = opt.type === 'scope' ? 0.075 : 0.17; hd = THREE.MathUtils.lerp(hd, relief - opt.z, ads); hr = THREE.MathUtils.lerp(hr, 0, ads); hu = THREE.MathUtils.lerp(hu, -opt.y, ads); }
     // open sights: the gun comes up the middle, straight along the aim, at the height that puts its
     // sights on the middle of the view (the bore's 5 cm over the grip, the sights a few above that)
-    else { hd = THREE.MathUtils.lerp(hd, twoH ? 0.34 : 0.6, ads); hr = THREE.MathUtils.lerp(hr, 0, ads); hu = THREE.MathUtils.lerp(hu, -(pl.weapon?.sightY ?? (twoH ? 0.095 : 0.045)), ads); }   // (a gun with tall sights says how high: sightY)
+    // (a long gun comes right up to the cheek, the rear sight a hand's width from the eye, both sights
+    // dead in the middle of the view; a handgun's held out at arm's length)
+    else { hd = THREE.MathUtils.lerp(hd, twoH ? 0.24 : 0.6, ads); hr = THREE.MathUtils.lerp(hr, 0, ads); hu = THREE.MathUtils.lerp(hu, -(pl.weapon?.sightY ?? (twoH ? 0.095 : 0.045)), ads); }   // (a gun with tall sights says how high: sightY)
     hand.copy(this.fpEye).addScaledVector(d, hd).addScaledVector(r, hr).addScaledVector(u, hu);
     // walking bob
     const bob = Math.min(1, pl.rootVel.length() / 4) * (pl.airborne ? 0 : 1) * (1 - AK.bob * ads);
@@ -1628,7 +1631,7 @@ class Game {
       S.e += (want - S.e) * Math.min(1, dt * 12);
       S.roll += (roll - S.roll) * Math.min(1, dt * 10);
       const e = S.e;
-      pl.fpRoll = S.roll * e + 0.6 * (this.mantleA?.e || 0) + (w.optic || w.melee ? 0 : this.ads * (1 - e) * this.adsCant);
+      pl.fpRoll = S.roll * e + 0.6 * (this.mantleA?.e || 0) + (w.optic || w.melee || w.twoHanded ? 0 : this.ads * (1 - e) * this.adsCant);
       if (e > 0.001) {
         // (in toward the middle and out a little, the muzzle swung up and off to the left, so the
         // side of the gun and its magazine well are in view, and both hands with it)
@@ -1659,6 +1662,34 @@ class Game {
           .addScaledVector(u, (Math.sin(bt * 1.27 + 0.5) * 0.004 + Math.sin(bt * 0.41) * 0.002) * ads * mv);
       }
       va.normalize();
+    }
+    // a long gun has weight: it swings after the aim on a loose spring, overshoots and settles, and
+    // trails behind when you start, stop and strafe. (Handguns stay as they are: tight.) Half as loose
+    // up on the sights, but never quite still
+    if (twoH && !w.melee) {
+      const LZ = this.loose || (this.loose = { y: ay, p: ap, vy: 0, vp: 0, mx: 0, mz: 0, vmx: 0, vmz: 0 });
+      const n = Math.min(8, Math.ceil(dt / 0.004)), h = dt / Math.max(1, n);
+      const om = 7, ze = 0.28, omM = 5.5, zeM = 0.28, rv = pl.rootVel;
+      for (let i = 0; i < n; i++) {
+        const ey = wrapA(LZ.y - ay), ep = LZ.p - ap;
+        LZ.vy += (-om * om * ey - 2 * ze * om * LZ.vy) * h; LZ.vp += (-om * om * ep - 2 * ze * om * LZ.vp) * h;
+        LZ.y += LZ.vy * h; LZ.p += LZ.vp * h;
+        LZ.vmx += (-omM * omM * (LZ.mx - rv.x) - 2 * zeM * omM * LZ.vmx) * h; LZ.vmz += (-omM * omM * (LZ.mz - rv.z) - 2 * zeM * omM * LZ.vmz) * h;
+        LZ.mx += LZ.vmx * h; LZ.mz += LZ.vmz * h;
+      }
+      // (a flick can only leave it so far behind)
+      const lim = 0.42;
+      if (Math.abs(wrapA(LZ.y - ay)) > lim) { LZ.y = ay + Math.sign(wrapA(LZ.y - ay)) * lim; LZ.vy *= 0.5; }
+      if (Math.abs(LZ.p - ap) > lim) { LZ.p = ap + Math.sign(LZ.p - ap) * lim; LZ.vp *= 0.5; }
+      if (!Number.isFinite(LZ.y + LZ.p + LZ.vy + LZ.vp + LZ.mx + LZ.mz + LZ.vmx + LZ.vmz)) Object.assign(LZ, { y: ay, p: ap, vy: 0, vp: 0, mx: rv.x, mz: rv.z, vmx: 0, vmz: 0 });
+      const loose = 1 - 0.5 * ads, ey = wrapA(LZ.y - ay) * loose, ep = (LZ.p - ap) * loose;
+      va.addScaledVector(r, -ey * Math.cos(ap)).addScaledVector(u, ep).normalize();
+      // the body's lag: where the hands are, behind where the body's going
+      const lx = clampN((LZ.mx - rv.x) * 0.022, -0.07, 0.07), lz = clampN((LZ.mz - rv.z) * 0.022, -0.07, 0.07);
+      const side = lx * r.x + lz * r.z, fwd = lx * d.x + lz * d.z;
+      hand.addScaledVector(r, (side - ey * 0.12) * loose).addScaledVector(d, fwd * 0.5 * loose).addScaledVector(u, ep * 0.1 * loose);
+      va.addScaledVector(r, side * 0.8 * loose).normalize();
+      pl.fpRoll = (pl.fpRoll || 0) + clampN(-LZ.vy * 0.15 - side * 3.5, -0.6, 0.6) * loose;   // (it rolls into a fast turn, sights up or not)
     }
     (pl.fpAim || (pl.fpAim = new THREE.Vector3())).copy(va);
     (pl.fpTip || (pl.fpTip = new THREE.Vector3())).copy(hand).addScaledVector(va, 0.6);
