@@ -616,13 +616,13 @@ export class Audio {
       const fl = c.createGain(); fl.gain.value = 0; fl.connect(out);
       let src = null;
       if (S?.chute_flap) { src = c.createBufferSource(); src.buffer = S.chute_flap; src.loop = true; src.connect(fl); src.start(t + 0.4, Math.random() * 8); }
-      fl.gain.setValueAtTime(0, t + 0.5); fl.gain.linearRampToValueAtTime(0.45 * mg, t + 3);
+      fl.gain.setValueAtTime(0, t + 0.5); fl.gain.linearRampToValueAtTime(0.12 * mg, t + 3);
       this.chuteSnd = { out, fl, src, t0: t };
     } else if (!on && this.chuteSnd) {
       const C = this.chuteSnd; this.chuteSnd = null;
       C.out.gain.setTargetAtTime(0, t, 0.12);
       setTimeout(() => { try { C.src?.stop(); } catch {} C.out.disconnect(); }, 1000);
-    } else if (on && t - this.chuteSnd.t0 > 3) this.chuteSnd.fl.gain.setTargetAtTime((0.3 + 0.45 * Math.min(1, amt)) * mg, t, 0.4);
+    } else if (on && t - this.chuteSnd.t0 > 3) this.chuteSnd.fl.gain.setTargetAtTime((0.07 + 0.11 * Math.min(1, amt)) * mg, t, 0.4);
   }
   // a vehicle's engine, kept running and updated every frame: s = { kind: 'quad' | 'heli', on, rpm
   // (0..1), load (0..1), rotor (0..1, the minicopter's blades), pos, inside (you're on it) }
@@ -693,6 +693,22 @@ export class Audio {
   // a running footfall: a deep thud with a scuff of whatever's underfoot
   // a footfall on this ground (concrete, grass, carpet, wood, snow, sand): one of the recorded steps
   // (the synthesized thud only until they've loaded); a running one lands harder and a shade lower
+  // sprinting with the camera on your chest: a deep thump through it with every footfall, and the
+  // housing and its mount rattling (hard plastic clicks and a hollow clack, different every stride)
+  camJolt(k = 1) {
+    if (!this.ctx) return;
+    const c = this.ctx, t = c.currentTime, R = Math.random, mg = this.mixGain('foley') * k;
+    if (mg < 0.002) return;
+    this.tone(t, 0.2, 68 + R() * 10, 34, 1.5 * mg);                                 // the thump
+    this.tone(t + 0.004, 0.09, 140 + R() * 30, 70, 0.45 * mg, 'triangle');
+    this.burst(t, 0.06, 260, 0.9, 0.45 * mg, 'lowpass', this.master, 90);
+    const n = 2 + Math.floor(R() * 3);
+    for (let i = 0; i < n; i++) {                                                    // the rattle
+      const tt = t + 0.012 + i * (0.018 + R() * 0.03), f = 2200 + R() * 2600;
+      this.burst(tt, 0.012 + R() * 0.012, f, 6 + R() * 6, (0.16 + R() * 0.12) * mg * (i ? 0.7 : 1), 'bandpass');
+    }
+    this.burst(t + 0.02 + R() * 0.03, 0.035, 650 + R() * 350, 4, 0.22 * mg, 'bandpass');   // (the hollow clack of the shell)
+  }
   footstep(t, k, ground, run = true) {
     // sprinting: the wind dips under each footfall and swells back up between them
     const W = run && this.wind?.dk; if (W) { const g = W.gain; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.setTargetAtTime(0.25, t, 0.015); g.setTargetAtTime(1, t + 0.08, 0.1); }

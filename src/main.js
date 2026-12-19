@@ -1900,7 +1900,7 @@ class Game {
         const fx = pl.root.x + uz * side + ux * 0.25, fz = pl.root.z - ux * side + uz * 0.25;
         if (this.deform.onGround(fx, pl.rootY, fz)) this.deform.foot(fx, fz, Math.atan2(uz, ux), this.sprintAmt > 0.5 ? 0.042 : 0.032);
       }
-      if (this.sprintAmt > 0.5 && sp > 3) { this.audio.play('footrun', 1, null, this.surfaceUnder(pl)); this.audio.duck(0.22, 0.05, 0.16); }
+      if (this.sprintAmt > 0.5 && sp > 3) { this.audio.play('footrun', 1, null, this.surfaceUnder(pl)); this.audio.camJolt(Math.min(1, (this.sprintAmt - 0.5) * 2)); this.audio.duck(0.22, 0.05, 0.16); }
       else if (sp > 0.7) this.audio.play('footwalk', Math.min(1, 0.45 + sp * 0.14) * (this.keys.control || this.keys.c ? 0.55 : 1), null, this.surfaceUnder(pl));
     }
     // the kit you're carrying shifts now and then as you go (more often, and louder, the faster)
@@ -2247,7 +2247,7 @@ class Game {
       // desert a breeze all the time, low under everything
       const live = this.running && !this.paused && !this.over && pl?.alive;
       const sp3 = pl ? Math.hypot(pl.rootVel.x, pl.vy || 0, pl.rootVel.z) : 0;
-      const chuteW = live && pl.chute ? clampN(0.35 + sp3 / 16, 0, 1) : 0;
+      const chuteW = live && pl.chute ? clampN(0.08 + sp3 / 70, 0, 0.3) : 0;
       const fallW = live && pl.airborne && !pl.chute && (pl.vy || 0) < -7 ? clampN((-pl.vy - 7) / 18, 0, 1) : 0;
       // (the breeze: now and then a gust picks up for a few seconds and dies away, and between them
       // there can be a minute or more of nothing)

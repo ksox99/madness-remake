@@ -727,7 +727,7 @@ export class VehicleCam {
     // the vehicle's heading as a camera yaw (the camera looks along -z of its own yaw)
     const vy = veh.yaw(), camVY = Math.atan2(-Math.sin(vy), -Math.cos(vy));
     // first person: the head turns with the machine (the look is kept relative to it)
-    if (this.lastVY != null) this.yaw += wrapA(vy - this.lastVY) * this.fp;
+    if (this.lastVY != null) { const dvy = wrapA(vy - this.lastVY); this.yaw += dvy * this.fp; this.vyRate = (this.vyRate || 0) + (dvy / Math.max(1e-3, real) - (this.vyRate || 0)) * Math.min(1, real * 6); }
     this.lastVY = vy;
     const moved = Math.abs(dx) + Math.abs(dy) > 0.01;
     if (moved) { this.yaw -= dx * sens; this.pitch = clamp(this.pitch - dy * sens, -1.2, 0.9); this.idle = 0; this.follow = 0; }
@@ -743,7 +743,7 @@ export class VehicleCam {
         // the minicopter: the camera swings round after it on a soft spring with some weight to it,
         // lagging well behind a quick turn and drifting on a little after the machine has stopped
         const w = this.follow * this.follow, h = Math.min(real, 0.05);
-        this.yawV = (this.yawV || 0) + (wrapA(camVY - this.yaw) * 6 * w - this.yawV * 3.5) * h;
+        this.yawV = (this.yawV || 0) + (wrapA(camVY - this.yaw) * 6 * w + ((this.vyRate || 0) * 0.7 * w - this.yawV) * 3.5) * h;   // (matching the machine's own turn: it only lags while the turn changes, then settles dead behind)
         this.yaw += this.yawV * h;
       } else this.yaw += wrapA((back ? camVY + Math.PI : camVY) - this.yaw) * k;
       const pWant = this.fp > 0.5 ? -0.05 : veh.kind === 'heli' ? -0.22 : -0.16;
@@ -765,8 +765,8 @@ export class VehicleCam {
     let pv = veh.mesh.position;
     if (veh.kind === 'heli') {
       const S = this.pvS || (this.pvS = pv.clone());
-      S.addScaledVector(veh.vel, real * 0.75).lerp(pv, 1 - Math.exp(-real * 2.4));
-      const off = _v3.subVectors(S, pv), ol = off.length(); if (ol > 5) S.copy(pv).addScaledVector(off, 5 / ol);
+      S.addScaledVector(veh.vel, real * 0.9).lerp(pv, 1 - Math.exp(-real * 2.4));   // (all of the speed led: it only trails while the speed changes)
+      const off = _v3.subVectors(S, pv), ol = off.length(); if (ol > 2.5) S.copy(pv).addScaledVector(off, 2.5 / ol);
       pv = _v6.copy(S).lerp(veh.mesh.position, this.fp);
     }
     const pivot = _v.set(pv.x, pv.y + veh.def.pivot + (this.hgt - 1.8) * 0.4, pv.z);
