@@ -1,5 +1,6 @@
 // The full arsenal: definitions, categories, multi-part models, and hitscan fire.
 import * as THREE from 'three';
+import * as M from './models.js';
 
 // colours for model parts
 const C = {
@@ -100,43 +101,38 @@ const revolver = (col = 'S') => [
 export const WEAPONS = {
   // ---------------------------------------------------------------- pistols
   pistol: { name: 'PISTOL', cat: 'pistols', dmg: 34, cd: 0.18, spread: 0.012, impulse: 5, sever: 0.12, range: 60, sound: 'pistol', shake: 0.12, len: 0.17,
-    model: pistolBody() },
+    model: M.pistol() },
   silenced: { name: 'SILENCED PISTOL', cat: 'pistols', dmg: 30, cd: 0.2, spread: 0.008, impulse: 4.5, sever: 0.1, range: 60, sound: 'silenced', silenced: true, shake: 0.06, len: 0.31,
-    model: [...pistolBody('G'), ['c', 0.019, 0.15, 0, 0.046, 0.235, 'K']] },
+    model: [...M.pistol({ slide: 'G' }), M.L([[0.006, 0.158], [0.016, 0.162], [0.0175, 0.17], [0.0175, 0.3], [0.016, 0.306], [0.006, 0.308]], 0.0477, 'K')] },
   deagle: { name: 'DESERT EAGLE', cat: 'pistols', dmg: 62, cd: 0.42, spread: 0.01, impulse: 9, pen: 1, sever: 0.35, range: 70, sound: 'magnum', shake: 0.3, len: 0.22, bash: 18,
-    model: [['b', 0.034, 0.048, 0.26, 0, 0.05, 0.1, 'S'], ['b', 0.03, 0.026, 0.17, 0, 0.018, 0.05, 'M'], ['b', 0.032, 0.11, 0.046, 0, -0.024, -0.006, 'K', -0.22],
-      ['b', 0.012, 0.012, 0.25, 0, 0.078, 0.1, 'S']] },
+    model: M.pistol({ len: 0.27, h: 0.05, slide: 'S', frame: 'M', grip: 'K', thick: 0.034, rib: true, hammer: true, dust: 0.82, gripH: 0.082 }) },
   automag: { name: 'AUTOMAG', cat: 'pistols', dmg: 40, cd: 0.1, auto: true, spread: 0.028, impulse: 7, pen: 1, sever: 0.25, range: 70, sound: 'magnum', shake: 0.22, len: 0.27, bash: 16,
-    model: [['b', 0.03, 0.04, 0.31, 0, 0.048, 0.125, 'S'], ['b', 0.008, 0.012, 0.3, 0, 0.074, 0.125, 'L'], ['b', 0.027, 0.022, 0.14, 0, 0.02, 0.04, 'S'],
-      ['b', 0.03, 0.105, 0.044, 0, -0.022, -0.006, 'K', -0.2]] },
+    model: M.pistol({ len: 0.32, h: 0.04, slide: 'S', frame: 'S', grip: 'K', rib: true, ribCol: 'L', thick: 0.03, dust: 0.5, gripH: 0.08 }) },
   glock: { name: 'GLOCK 17', cat: 'pistols', dmg: 30, cd: 0.15, spread: 0.013, impulse: 4.5, sever: 0.1, range: 60, sound: 'pistol', shake: 0.11, len: 0.17,
-    model: [...pistolBody('K', 0.18, 0.032), ['b', 0.022, 0.006, 0.12, 0, 0.065, 0.06, 'G']] },
+    model: M.pistol({ len: 0.185, h: 0.033, rail: true, frame: 'K', slide: 'K' }) },
   m1911: { name: 'M1911', cat: 'pistols', dmg: 42, cd: 0.22, spread: 0.012, impulse: 6.5, sever: 0.18, range: 60, sound: 'pistol', shake: 0.16, len: 0.2,
-    model: [...pistolBody('S', 0.21, 0.032), ['b', 0.031, 0.06, 0.03, 0, -0.016, -0.01, 'H', -0.25]] },
+    model: M.pistol({ len: 0.21, h: 0.032, slide: 'S', frame: 'S', grip: 'S', panel: 'H', hammer: true, thick: 0.027 }) },
   fiveseven: { name: 'FIVE-SEVEN', cat: 'pistols', dmg: 28, cd: 0.13, spread: 0.01, impulse: 4, pen: 1, sever: 0.1, range: 70, sound: 'pistol', shake: 0.09, len: 0.19,
-    model: [...pistolBody('A', 0.2, 0.033), ['b', 0.028, 0.012, 0.06, 0, 0.012, 0.1, 'K']] },
+    model: M.pistol({ len: 0.2, h: 0.033, slide: 'A', frame: 'K', rail: true, thick: 0.029 }) },
   revolver: { name: '.357 REVOLVER', cat: 'pistols', dmg: 70, cd: 0.5, spread: 0.008, impulse: 10, pen: 1, sever: 0.4, range: 70, sound: 'magnum', shake: 0.34, len: 0.24, bash: 16,
-    model: revolver('S') },
+    model: M.revolver({ col: 'S' }) },
   // the old ones: war surplus, two world wars and Vietnam
   luger: { name: 'LUGER P08', cat: 'pistols', dmg: 32, cd: 0.17, spread: 0.012, impulse: 4.8, sever: 0.12, range: 60, sound: 'pistol', shake: 0.12, len: 0.2,
-    model: [['b', 0.026, 0.03, 0.12, 0, 0.05, 0.01, 'K'], ['c', 0.009, 0.12, 0, 0.055, 0.13, 'K'], ['s', 0.011, 0, 0.074, -0.04, 'K'], ['b', 0.028, 0.1, 0.04, 0, -0.02, -0.02, 'W', -0.45]] },
+    model: M.luger() },
   p38: { name: 'WALTHER P38', cat: 'pistols', dmg: 32, cd: 0.17, spread: 0.012, impulse: 4.8, sever: 0.12, range: 60, sound: 'pistol', shake: 0.12, len: 0.2,
-    model: [...pistolBody('K', 0.2, 0.032), ['b', 0.03, 0.09, 0.04, 0, -0.02, -0.006, 'B', -0.25]] },
+    model: M.pistol({ len: 0.2, h: 0.032, hammer: true, panel: 'B', thick: 0.027 }) },
   webley: { name: 'WEBLEY MK VI', cat: 'pistols', dmg: 60, cd: 0.45, spread: 0.012, impulse: 9, pen: 1, sever: 0.35, range: 60, sound: 'magnum', shake: 0.3, len: 0.26, bash: 16,
-    model: [...revolver('G'), ['c', 0.009, 0.06, 0, 0.058, 0.26, 'G']] },
+    model: M.revolver({ col: 'G', barrel: 0.17, grip: 'D' }) },
   c96: { name: 'MAUSER C96', cat: 'pistols', dmg: 36, cd: 0.16, spread: 0.014, impulse: 5.2, pen: 1, sever: 0.15, range: 65, sound: 'pistol', shake: 0.13, len: 0.27,
-    model: [['b', 0.03, 0.05, 0.24, 0, 0.05, 0.07, 'G'], ['c', 0.009, 0.12, 0, 0.06, 0.25, 'K'], ['b', 0.026, 0.07, 0.06, 0, -0.008, 0.08, 'G'], ['b', 0.03, 0.1, 0.04, 0, -0.03, -0.045, 'W', -0.15]] },
+    model: M.c96() },
 
   // ---------------------------------------------------------------- sub-machine guns
   uzi: { name: 'UZI', cat: 'smgs', dmg: 13, cd: 0.065, auto: true, spread: 0.06, impulse: 2.6, range: 40, sound: 'smg', shake: 0.05, len: 0.2, burst: 6, bash: 15,
-    model: [['b', 0.04, 0.065, 0.25, 0, 0.05, 0.06, 'K'], ['b', 0.026, 0.19, 0.036, 0, -0.06, 0.0, 'K'], ['c', 0.011, 0.06, 0, 0.055, 0.2, 'K'],
-      ['b', 0.008, 0.012, 0.22, 0, 0.09, -0.03, 'M']] },
+    model: M.uzi() },
   smg: { name: 'SMG', cat: 'smgs', dmg: 16, cd: 0.08, auto: true, spread: 0.045, impulse: 2.8, range: 45, sound: 'smg', shake: 0.05, twoHanded: true, len: 0.27, burst: 5, bash: 16,
-    model: [['b', 0.04, 0.056, 0.32, 0, 0.05, 0.08, 'K'], ['b', 0.046, 0.05, 0.12, 0, 0.044, 0.2, 'G'], ['b', 0.024, 0.13, 0.032, 0, -0.03, 0.12, 'K', 0.28],
-      ['b', 0.028, 0.09, 0.04, 0, -0.015, -0.01, 'K', -0.2], ['b', 0.03, 0.05, 0.2, 0, 0.035, -0.18, 'K'], ['c', 0.01, 0.04, 0, 0.05, 0.255, 'K']] },
+    model: M.mp5() },
   ump: { name: 'UMP', cat: 'smgs', dmg: 20, cd: 0.1, auto: true, spread: 0.035, impulse: 3.2, range: 50, sound: 'smg', shake: 0.06, twoHanded: true, len: 0.29, burst: 5, bash: 17,
-    model: [['b', 0.046, 0.07, 0.36, 0, 0.048, 0.09, 'G'], ['b', 0.03, 0.15, 0.04, 0, -0.04, 0.13, 'K'], ['b', 0.03, 0.1, 0.044, 0, -0.02, -0.01, 'G', -0.2],
-      ['b', 0.02, 0.06, 0.22, 0, 0.04, -0.2, 'K'], ['c', 0.012, 0.05, 0, 0.05, 0.28, 'K'], ['b', 0.02, 0.02, 0.12, 0, 0.092, 0.07, 'K']] },
+    model: M.ump() },
   cqb: { name: 'CQB', cat: 'smgs', dmg: 26, cd: 0.09, auto: true, spread: 0.03, impulse: 4, range: 55, sound: 'rifle', shake: 0.08, twoHanded: true, len: 0.38, burst: 4, bash: 18,
     model: [['b', 0.04, 0.06, 0.22, 0, 0.05, 0.04, 'K'], ['b', 0.05, 0.05, 0.16, 0, 0.05, 0.23, 'G'], ['c', 0.011, 0.08, 0, 0.05, 0.35, 'K'],
       ['b', 0.026, 0.12, 0.04, 0, -0.03, 0.08, 'K', 0.2], ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.01, 'K', -0.2], ['b', 0.034, 0.06, 0.15, 0, 0.04, -0.14, 'K'],
@@ -159,20 +155,15 @@ export const WEAPONS = {
       ['c', 0.02, 0.14, 0, 0.12, 0.06, 'K'], ['b', 0.026, 0.13, 0.04, 0, -0.055, -0.14, 'K', 0.2], ['b', 0.028, 0.09, 0.04, 0, -0.02, 0.0, 'K', -0.2]] },
 
   thompson: { name: 'THOMPSON', cat: 'smgs', dmg: 22, cd: 0.075, auto: true, spread: 0.045, impulse: 3.6, range: 45, sound: 'smg', shake: 0.07, twoHanded: true, len: 0.44, burst: 6, bash: 20, weight: 1.2,
-    model: [['b', 0.044, 0.06, 0.26, 0, 0.05, 0.05, 'G'], ['c', 0.017, 0.2, 0, 0.05, 0.28, 'K'], ['c', 0.014, 0.05, 0, 0.05, 0.41, 'K'], ['b', 0.028, 0.08, 0.035, 0, 0.0, 0.22, 'W', 0.15],
-      ['d', 0.065, 0.045, 0, -0.05, 0.11, 'K', 'z'], ['c', 0.012, 0.012, 0, -0.05, 0.08, 'G'], ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'W', -0.2], ['b', 0.036, 0.075, 0.28, 0, 0.03, -0.22, 'W']] },
+    model: M.thompson() },
   mp40: { name: 'MP40', cat: 'smgs', dmg: 18, cd: 0.1, auto: true, spread: 0.04, impulse: 3, range: 45, sound: 'smg', shake: 0.06, twoHanded: true, len: 0.34, burst: 6, bash: 17,
-    model: [['c', 0.022, 0.3, 0, 0.05, 0.06, 'K'], ['c', 0.01, 0.12, 0, 0.05, 0.27, 'K'], ['b', 0.022, 0.2, 0.032, 0, -0.07, 0.13, 'K'], ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'N', -0.2],
-      ['b', 0.01, 0.01, 0.24, 0, 0.05, -0.18, 'K'], ['b', 0.01, 0.01, 0.24, 0, 0.0, -0.18, 'K'], ['b', 0.012, 0.06, 0.016, 0, 0.025, -0.3, 'K'], ['b', 0.01, 0.02, 0.03, 0, 0.03, 0.31, 'K']] },
+    model: M.mp40() },
   ppsh: { name: 'PPSH-41', cat: 'smgs', dmg: 17, cd: 0.055, auto: true, spread: 0.055, impulse: 2.8, range: 40, sound: 'smg', shake: 0.06, twoHanded: true, len: 0.38, burst: 8, bash: 20, weight: 1.2,
-    model: [['b', 0.044, 0.055, 0.22, 0, 0.055, 0.06, 'G'], ['c', 0.021, 0.18, 0, 0.055, 0.26, 'G'], ['c', 0.016, 0.03, 0, 0.055, 0.36, 'K'], ['d', 0.07, 0.05, 0, -0.05, 0.12, 'K'],
-      ['b', 0.04, 0.07, 0.36, 0, 0.03, -0.16, 'H', 0.08]] },
+    model: M.ppsh() },
   m3grease: { name: 'M3 GREASE GUN', cat: 'smgs', dmg: 21, cd: 0.13, auto: true, spread: 0.035, impulse: 3.6, range: 40, sound: 'smg', shake: 0.07, twoHanded: true, len: 0.3, burst: 5, bash: 16,
-    model: [['c', 0.03, 0.24, 0, 0.04, 0.06, 'G'], ['c', 0.009, 0.1, 0, 0.04, 0.23, 'K'], ['b', 0.024, 0.18, 0.032, 0, -0.08, 0.1, 'K'], ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.06, 'G', -0.2],
-      ['b', 0.008, 0.008, 0.26, 0, 0.05, -0.2, 'S'], ['b', 0.008, 0.008, 0.26, 0, 0.0, -0.2, 'S'], ['b', 0.01, 0.055, 0.01, 0, 0.025, -0.33, 'S']] },
+    model: M.greaseGun() },
   sten: { name: 'STEN', cat: 'smgs', dmg: 17, cd: 0.11, auto: true, spread: 0.05, impulse: 2.9, range: 40, sound: 'smg', shake: 0.06, twoHanded: true, len: 0.3, burst: 5, bash: 15,
-    model: [['c', 0.019, 0.3, 0, 0.05, 0.04, 'K'], ['c', 0.016, 0.1, 0, 0.05, 0.24, 'K'], ['b', 0.18, 0.025, 0.035, -0.1, 0.05, 0.1, 'K'],
-      ['b', 0.01, 0.01, 0.26, 0, 0.02, -0.2, 'K'], ['b', 0.01, 0.07, 0.012, 0, 0.0, -0.33, 'K'], ['b', 0.02, 0.06, 0.03, 0, 0.01, -0.02, 'K', -0.2]] },
+    model: M.sten() },
   stg44: { name: 'STG 44', cat: 'rifles', dmg: 33, cd: 0.11, auto: true, spread: 0.028, impulse: 5.6, pen: 1, sever: 0.22, range: 70, sound: 'rifle', shake: 0.14, twoHanded: true, len: 0.58, burst: 4, bash: 24, weight: 1.2,
     model: [['b', 0.044, 0.065, 0.32, 0, 0.05, 0.06, 'G'], ['c', 0.016, 0.16, 0, 0.062, 0.3, 'G'], ['c', 0.009, 0.2, 0, 0.045, 0.47, 'K'], ['b', 0.03, 0.2, 0.04, 0, -0.07, 0.12, 'G', 0.35],
       ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'B', -0.2], ['b', 0.036, 0.075, 0.28, 0, 0.03, -0.24, 'W']] },
@@ -435,28 +426,97 @@ function partMat(col, glow) {
   }
   return matCache.get(k);
 }
+// ---- shaped geometry (each made once and shared until a gun's parts are merged into its own)
+const geoCache = new Map();
+const shared = new WeakSet();
+const cached = (key, make) => { let g = geoCache.get(key); if (!g) { g = make(); shared.add(g); geoCache.set(key, g); } return g; };
+// a box with its edges rounded over (a soft corner radius round its length, a small bevel at its ends):
+// machined and moulded parts never have knife edges. Very thin parts stay plain boxes.
+function roundBoxGeo(w, h, l, round = 1) {
+  return cached(`rb${w},${h},${l},${round}`, () => {
+    const m = Math.min(w, h, l);
+    if (m < 0.005 || round <= 0) return new THREE.BoxGeometry(w, h, l);
+    const b = Math.min(0.0035, m * 0.14) * Math.min(1, round), r = Math.min(Math.min(w, h) * 0.32 * round, Math.min(w, h) / 2 - b - 1e-4);
+    const sw = w - 2 * b, sh = h - 2 * b, rr = Math.max(0, Math.min(r - b, sw / 2 - 1e-4, sh / 2 - 1e-4));
+    const sp = new THREE.Shape(), x0 = -sw / 2, y0 = -sh / 2;
+    sp.moveTo(x0 + rr, y0); sp.lineTo(x0 + sw - rr, y0); sp.quadraticCurveTo(x0 + sw, y0, x0 + sw, y0 + rr);
+    sp.lineTo(x0 + sw, y0 + sh - rr); sp.quadraticCurveTo(x0 + sw, y0 + sh, x0 + sw - rr, y0 + sh);
+    sp.lineTo(x0 + rr, y0 + sh); sp.quadraticCurveTo(x0, y0 + sh, x0, y0 + sh - rr);
+    sp.lineTo(x0, y0 + rr); sp.quadraticCurveTo(x0, y0, x0 + rr, y0);
+    const d = Math.max(1e-4, l - 2 * b);
+    const g = new THREE.ExtrudeGeometry(sp, { depth: d, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 2, curveSegments: 3 });
+    g.translate(0, 0, -d / 2);
+    return g;
+  });
+}
+// a side profile (the outline seen from the gun's side, as [z, y] points, or [z, y, r] to round that
+// corner off with radius r) cut out of stock `thick` wide across the gun, its edges softened
+function outline(sp, pts) {
+    const n = pts.length, P = pts.map(q => new THREE.Vector2(q[0], q[1]));
+    for (let i = 0; i < n; i++) {
+      const q = pts[i], c = P[i], r = q[2] || 0;
+      if (!r) { i ? sp.lineTo(c.x, c.y) : sp.moveTo(c.x, c.y); continue; }
+      const a = P[(i + n - 1) % n], e = P[(i + 1) % n];
+      const da = a.clone().sub(c), de = e.clone().sub(c), ra = Math.min(r, da.length() / 2), re = Math.min(r, de.length() / 2);
+      const p0 = c.clone().addScaledVector(da.normalize(), ra), p1 = c.clone().addScaledVector(de.normalize(), re);
+      i ? sp.lineTo(p0.x, p0.y) : sp.moveTo(p0.x, p0.y);
+      sp.quadraticCurveTo(c.x, c.y, p1.x, p1.y);
+    }
+    sp.closePath();
+    return sp;
+}
+// (holes: outlines cut right through it: a trigger guard's loop, a thumbhole)
+function profileGeo(pts, thick, soft = 1, holes = null) {
+  return cached('p' + JSON.stringify(pts) + thick + ',' + soft + JSON.stringify(holes), () => {
+    const b = Math.min(0.0035, thick * 0.16) * soft, sp = outline(new THREE.Shape(), pts);
+    if (holes) for (const h of holes) sp.holes.push(outline(new THREE.Path(), h));
+    const d = Math.max(1e-4, thick - 2 * b);
+    const g = new THREE.ExtrudeGeometry(sp, { depth: d, bevelEnabled: b > 0, bevelThickness: b, bevelSize: b * 0.8, bevelSegments: 2, curveSegments: 6 });
+    g.translate(0, 0, -d / 2); g.rotateY(-Math.PI / 2);   // (the outline's x runs along the gun's z, its extrusion across it)
+    return g;
+  });
+}
+// a turned part (barrel, brake, can, knob): an outline of [radius, z] points spun round the bore
+function latheGeo(pts, segs = 20) {
+  return cached('l' + JSON.stringify(pts) + segs, () => {
+    const g = new THREE.LatheGeometry(pts.map(([r, z]) => new THREE.Vector2(Math.max(1e-4, r), z)), segs);
+    g.rotateX(Math.PI / 2);   // (the lathe's axis, y, onto the bore, z)
+    return g;
+  });
+}
 function buildParts(g, parts) {
   for (const pt of parts) {
     let m;
-    if (pt[0] === 'b') {
+    if (pt[0] === 'b' || pt[0] === 'bs') {
+      // 'b' a rounded-over box; 'bs' a sharp one (a blade's edge, a sight post)
       const [, w, h, l, x, y, z, col, rx, glow] = pt;
-      m = new THREE.Mesh(new THREE.BoxGeometry(w, h, l), partMat(col, glow));
+      m = new THREE.Mesh(pt[0] === 'bs' ? new THREE.BoxGeometry(w, h, l) : roundBoxGeo(w, h, l), partMat(col, glow));
       m.position.set(x, y, z); if (rx) m.rotation.x = rx;
+    } else if (pt[0] === 'p') {
+      // ['p', [[z, y(, r)], ...], thick, x, col, soft, holes]: a shaped piece from its side outline
+      const [, pts, thick, x, col, soft, holes] = pt;
+      m = new THREE.Mesh(profileGeo(pts, thick, soft ?? 1, holes), partMat(col));
+      m.position.x = x || 0;
+    } else if (pt[0] === 'l') {
+      // ['l', [[r, z], ...], x, y, col, segs]: a turned part along the bore
+      const [, pts, x, y, col, segs] = pt;
+      m = new THREE.Mesh(latheGeo(pts, segs || 20), partMat(col));
+      m.position.set(x || 0, y || 0, 0);
     } else if (pt[0] === 'c') {
       const [, r, l, x, y, z, col, r2, tag] = pt;
       // CylinderGeometry runs along +y with radiusTop at +y; rotating +90° about x sends +y to +z
-      m = new THREE.Mesh(new THREE.CylinderGeometry(r2 > 0 ? r2 : r, r, l, 14), partMat(col, tag === true));
+      m = new THREE.Mesh(new THREE.CylinderGeometry(r2 > 0 ? r2 : r, r, l, 22), partMat(col, tag === true));
       m.rotation.x = Math.PI / 2; m.position.set(x, y, z);
       if (typeof tag === 'string') m.name = tag;
     } else if (pt[0] === 'd') {
       // a disc: a drum or pan magazine, its axis across the gun ('x'), upright ('y') or along it ('z')
       const [, r, l, x, y, z, col, axis] = pt;
-      m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, 18), partMat(col));
+      m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, 32), partMat(col));
       if (axis === 'z') m.rotation.x = Math.PI / 2; else if (axis !== 'y') m.rotation.z = Math.PI / 2;
       m.position.set(x, y, z);
     } else if (pt[0] === 's') {
       const [, r, x, y, z, col, glow] = pt;
-      m = new THREE.Mesh(new THREE.SphereGeometry(r, 10, 8), partMat(col, glow));
+      m = new THREE.Mesh(new THREE.SphereGeometry(r, 16, 12), partMat(col, glow));
       m.position.set(x, y, z);
     } else if (pt[0] === 'spin') {
       const [, sub, x, y, z] = pt;
@@ -467,6 +527,31 @@ function buildParts(g, parts) {
     m.castShadow = true;
     g.add(m);
   }
+  mergeParts(g);
+}
+// all of a gun's plain parts in one colour become one mesh: a detailed gun costs one draw per colour,
+// not one per part (named parts, and sub-groups, stay as they are)
+function mergeParts(g) {
+  const byMat = new Map();
+  for (const c of g.children) if (c.isMesh && !c.name) { if (!byMat.has(c.material)) byMat.set(c.material, []); byMat.get(c.material).push(c); }
+  for (const [mat, list] of byMat) {
+    if (list.length < 2) continue;
+    const pos = [], nor = [];
+    for (const c of list) {
+      c.updateMatrix();
+      const geo = (c.geometry.index ? c.geometry.toNonIndexed() : c.geometry.clone()); geo.applyMatrix4(c.matrix);
+      if (!geo.attributes.normal) geo.computeVertexNormals();
+      pos.push(geo.attributes.position.array); nor.push(geo.attributes.normal.array); geo.dispose();
+      g.remove(c);
+    }
+    const cat = (arrs) => { const n = arrs.reduce((a, b) => a + b.length, 0), out = new Float32Array(n); let o = 0; for (const a of arrs) { out.set(a, o); o += a.length; } return out; };
+    const mg = new THREE.BufferGeometry();
+    mg.setAttribute('position', new THREE.BufferAttribute(cat(pos), 3)); mg.setAttribute('normal', new THREE.BufferAttribute(cat(nor), 3));
+    mg.computeBoundingSphere();
+    const m = new THREE.Mesh(mg, mat); m.castShadow = true; g.add(m);
+  }
+  // (a shared geometry left on its own gets a copy: whoever's done with a gun may dispose of its geometry)
+  for (const c of g.children) if (c.isMesh && shared.has(c.geometry)) c.geometry = c.geometry.clone();
 }
 // ---------------------------------------------------------------- optics
 // Guns with a sight on them come right up to the eye when you aim, and you look through it.
