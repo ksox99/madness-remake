@@ -626,18 +626,50 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
       loot.push({ ...xyz(B, 3, 4), y: py });
     } else if (p.kind === 'crash') {
       // a transport plane come down in two pieces, a wing torn off, wreckage strewn about, scorched ground
-      const fl = 13, rr = 2.0, a = rng() * Math.PI;
+      // (laid square to the map so the walk-in hull's colliders match what's drawn)
+      const rr = 2.0, a = rng() < 0.5 ? 0 : Math.PI / 2; p.hull = a;
       const ca = Math.cos(a), sa = Math.sin(a);
-      for (const [o, L] of [[-7, 13], [9, 9]]) {
-        const cx = px + ca * o, cz = pz + sa * o, y = terrain.heightAt(cx, cz) + rr - 0.6;
-        B.addGeo(new THREE.CylinderGeometry(rr, rr, L, 14, 1, true), 'paint', cx, y, cz, -a + Math.PI / 2, 1, 1, 1, Math.PI / 2, o > 0 ? 0.08 : -0.05);
-        for (let s = -L / 2 + 1; s < L / 2; s += 2) { const x = cx + ca * s, z = cz + sa * s; B.ghostW(x - 1.4, y - rr, z - 1.4, x + 1.4, y + rr * 0.85, z + 1.4, { deck: true }); }
+      // a box given along the hull (s) and across it (l)
+      const hb = (cx, cz, s0, s1, l0, l1, y0, y1, key, flags) => {
+        const xa = cx + ca * s0 - sa * l0, za = cz + sa * s0 + ca * l0, xb = cx + ca * s1 - sa * l1, zb = cz + sa * s1 + ca * l1;
+        const x0 = Math.min(xa, xb), x1 = Math.max(xa, xb), z0 = Math.min(za, zb), z1 = Math.max(za, zb);
+        return key ? B.boxW(x0, y0, z0, x1, y1, z1, key, flags) : B.ghostW(x0, y0, z0, x1, y1, z1, flags);
+      };
+      // the same mesh turned inside out (the hull's inner skin)
+      const inside = (geo) => {
+        const g = geo.index ? geo.toNonIndexed() : geo, P = g.attributes.position.array, N = g.attributes.normal.array, U = g.attributes.uv.array;
+        for (let i = 0; i < P.length; i += 9) for (let k = 0; k < 3; k++) { const t = P[i + 3 + k]; P[i + 3 + k] = P[i + 6 + k]; P[i + 6 + k] = t; const q = N[i + 3 + k]; N[i + 3 + k] = N[i + 6 + k]; N[i + 6 + k] = q; }
+        for (let i = 0; i < U.length; i += 6) for (let k = 0; k < 2; k++) { const t = U[i + 2 + k]; U[i + 2 + k] = U[i + 4 + k]; U[i + 4 + k] = t; }
+        for (let i = 0; i < N.length; i++) N[i] = -N[i];
+        return g;
+      };
+      let lootAt = null;
+      for (const [o, L, end] of [[-7, 13, -1], [9, 9, 1]]) {
+        const cx = px + ca * o, cz = pz + sa * o, g = terrain.heightAt(cx, cz), y = g + rr - 0.6, yf = y - rr + 0.75;
+        const rot = -a + Math.PI / 2, roll = o > 0 ? 0.08 : -0.05;
+        B.addGeo(new THREE.CylinderGeometry(rr, rr, L, 16, 1, true), 'paint', cx, y, cz, rot, 1, 1, 1, Math.PI / 2, roll);
+        B.addGeo(inside(new THREE.CylinderGeometry(rr - 0.07, rr - 0.07, L, 16, 1, true)), 'rust', cx, y, cz, rot, 1, 1, 1, Math.PI / 2, roll);
+        // the closed end: the nose cone on the front piece, the tail cone on the back one
+        const ce = end * (L / 2 + (end > 0 ? 1.3 : 1.6)), ex = cx + ca * ce, ez = cz + sa * ce;
+        B.addGeo(end > 0 ? new THREE.CylinderGeometry(0.5, rr, 2.6, 16) : new THREE.CylinderGeometry(rr, 0.45, 3.2, 16), 'paint', ex, y + (end > 0 ? 0 : 0.5), ez, rot, 1, 1, 1, Math.PI / 2);
+        hb(cx, cz, end * L / 2 - (end < 0 ? 0.1 : 0), end * (L / 2 + 0.25), -rr, rr, g - 0.5, y + rr);   // the bulkhead shutting it
+        hb(cx, cz, end * (L / 2 + 0.25), end * (L / 2 + 2.6), -1.2, 1.2, g - 0.5, y + 1.0);
+        // the deck inside, the curved sides (in three steps), and the roof
+        hb(cx, cz, -L / 2, L / 2, -1.5, 1.5, g - 1, yf, 'rust', { deck: true });
+        for (const sd of [-1, 1]) {
+          hb(cx, cz, -L / 2, L / 2, sd * 1.42, sd * 1.95, g - 1, y - 0.7);
+          hb(cx, cz, -L / 2, L / 2, sd * 1.72, sd * 2.02, y - 0.7, y + 1.0);
+          hb(cx, cz, -L / 2, L / 2, sd * 1.25, sd * 1.75, y + 1.0, y + 1.6);
+        }
+        hb(cx, cz, -L / 2, L / 2, -1.3, 1.3, y + 1.6, y + rr);
+        if (end < 0) lootAt = { x: cx + ca * -2, y: yf, z: cz + sa * -2 };
       }
-      { const cx = px - ca * 14, cz = pz - sa * 14, y = terrain.heightAt(cx, cz); B.addGeo(new THREE.BoxGeometry(0.3, 5, 4), 'paint', cx, y + 3.4, cz, -a, 1, 1, 1, 0.1); B.ghostW(cx - 1, y, cz - 1, cx + 1, y + 1.8, cz + 1); }
-      { const wx = px - sa * 9, wz = pz + ca * 9, y = terrain.heightAt(wx, wz); B.addGeo(new THREE.BoxGeometry(12, 0.35, 3.2), 'paint', wx, y + 0.5, wz, -a + 0.4, 1, 1, 1, 0, 0.12); B.ghostW(wx - 3, y, wz - 3, wx + 3, y + 0.9, wz + 3, { deck: true }); }
+      { const cx = px - ca * 15.3, cz = pz - sa * 15.3, y = terrain.heightAt(cx, cz) + rr - 0.6; B.addGeo(new THREE.BoxGeometry(0.3, 4, 3.4), 'paint', cx, y + 2.9, cz, -a, 1, 1, 1, 0.12); B.ghostW(cx - 0.4, y + 1, cz - 0.4, cx + 0.4, y + 4.6, cz + 0.4); }
+      // the torn-off wing, flat on the sand across the hull's line
+      { const wx = px - sa * 9.5, wz = pz + ca * 9.5, y = terrain.heightAt(wx, wz); hb(wx, wz, -1.6, 1.6, -6, 6, y - 0.2, y + 0.3, 'paint', { deck: true }); }
       for (let i = 0; i < 26; i++) { const x = px + R(-24, 24), z = pz + R(-24, 24), s = R(0.3, 1.4), y = terrain.heightAt(x, z); B.addGeo(new THREE.BoxGeometry(s, s * R(0.1, 0.5), s * R(0.4, 1.2)), rng() < 0.5 ? 'paint' : 'char', x, y + 0.1, z, R(0, 6), 1, 1, 1, R(-0.4, 0.4), R(-0.4, 0.4)); }
       p.scorch = true;
-      loot.push({ x: px + ca * 3, y: terrain.heightAt(px + ca * 3, pz + sa * 3), z: pz + sa * 3 });
+      loot.push(lootAt);
     } else if (p.kind === 'ruins') {
       // old stone: the outlines of rooms with walls broken off at every height, columns (some down), rubble
       for (let i = 0; i < 7; i++) {
@@ -655,7 +687,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
       for (let i = 0; i < 10; i++) {
         const [x, z] = B.tx(R(-12, 12) + (i % 2 ? -6 : 6), -18 + i * 3.6);
         if (rng() < 0.7) { const h = R(1.5, 5.5); B.ghostW(x - 0.4, py, z - 0.4, x + 0.4, py + h, z + 0.4); B.addGeo(new THREE.CylinderGeometry(0.4, 0.45, h, 10), 'stone', x, py + h / 2, z); }
-        else { B.addGeo(new THREE.CylinderGeometry(0.4, 0.4, 4, 10), 'stone', x, py + 0.4, z, R(0, 6), 1, 1, 1, Math.PI / 2); B.ghostW(x - 1.4, py, z - 1.4, x + 1.4, py + 0.8, z + 1.4, { deck: true }); }
+        else { B.addGeo(new THREE.CylinderGeometry(0.4, 0.4, 4, 10), 'stone', x, py + 0.4, z, R(0, 6), 1, 1, 1, Math.PI / 2); B.ghostW(x - 1.4, py, z - 1.4, x + 1.4, py + 0.8, z + 1.4); }
       }
       for (let i = 0; i < 30; i++) { const [x, z] = B.tx(R(-35, 35), R(-35, 35)), s = R(0.3, 0.9); B.addGeo(rockGeo(s, s * 0.6, s), 'stone', x, py + s * 0.25, z, R(0, 6)); }
       loot.push({ ...xyz(B, 0, 0), y: py });
