@@ -517,7 +517,14 @@ class Game {
     if (dead) return;
     const env = this.env;
     let spot = null;
+    // jumping out in the air: out of the side at the height you were, and down you go
+    const hAir = v.pos.y - env.groundAt(v.pos.x, v.pos.z, v.pos.y + 0.5);
+    if (hAir > 2.5) {
+      const e = v.def.exit, w = v.toWorld(_v.set(e[0], 0, e[2]), new THREE.Vector3());
+      spot = { x: w.x, y: Math.max(env.groundAt(w.x, w.z, v.pos.y + 0.5), v.pos.y - 0.6), z: w.z };
+    }
     for (const sx of [1, -1]) {
+      if (spot) break;
       const e = v.def.exit, w = v.toWorld(_v.set(e[0] * sx, 0, e[2]), new THREE.Vector3());
       const y = env.groundAt(w.x, w.z, v.pos.y + 1.2);
       if (Math.abs(y - v.pos.y) > 2) continue;
@@ -527,6 +534,7 @@ class Game {
     if (!spot) spot = { x: v.pos.x, y: env.groundAt(v.pos.x, v.pos.z, v.pos.y + 2.5), z: v.pos.z };
     c.state = 'active'; c.stateTime = 0; c.heading = c.wantHeading = v.yaw();
     c.teleport(spot.x, spot.y, spot.z);
+    if (hAir > 2.5) { c.airborne = true; c.vy = v.vel.y; c.peakY = spot.y; c.rootVel.set(v.vel.x, 0, v.vel.z); }   // (carrying the machine's speed)
     for (const pt of c.particles) pt.t.copy(pt.p);   // (the pose targets were left where you got on)
     c.aimPoint.set(spot.x - Math.sin(c.heading + Math.PI) * 5, spot.y + 1.3, spot.z - Math.cos(c.heading + Math.PI) * 5);
     if (c.fpHand) c.fpHand.set(spot.x, spot.y + 1.3, spot.z); if (c.fpTip) c.fpTip.set(spot.x, spot.y + 1.3, spot.z);
@@ -592,7 +600,10 @@ class Game {
       // over on its side or its back: you come off
       const up = v.upright();
       v.upsideT = up < (v.kind === 'heli' ? -0.1 : 0.25) ? v.upsideT + dt : 0;
-      if (v.rider && v.upsideT > (v.kind === 'heli' ? 0.8 : 0.35)) this.leaveVehicle(v.rider);
+      // (the minicopter can loop and roll in the air: only a crashed one, on its back on the ground and
+      // all but stopped, throws you out)
+      const downed = v.kind !== 'heli' || (v.pos.y - this.env.groundAt(v.pos.x, v.pos.z, v.pos.y + 0.5) < 2.5 && v.vel.length() < 4);
+      if (v.rider && downed && v.upsideT > (v.kind === 'heli' ? 0.8 : 0.35)) this.leaveVehicle(v.rider);
       // bodies in its way: knocked flying, or run down
       const vs = v.vel.length();
       const box = v.kind === 'heli' ? [0.75, 1.3, 1.1] : [0.6, 0.8, 1.05];
@@ -1799,6 +1810,7 @@ class Game {
     const sy = Math.sin(L.yaw), cy = Math.cos(L.yaw);
     const mv = pl.moveIntent.set(-sy * fw + cy * st, 0, -cy * fw - sy * st);
     if (mv.lengthSq() > 1) mv.normalize();
+    pl.chuteIn = { f: fw, t: st };   // (under a canopy W/S and A/D fly it: see Character.updateChute)
     const crouch = !!(k.control || k.c);
     pl.crouchWant = crouch; pl.fastFall = false; pl.jetUp = pl.jetDown = false; pl.rappelWant = false; pl.climbWant = false;
     // tased: the current's still running through you: slowed right down, the gun jerking in your hands
@@ -3131,8 +3143,10 @@ class Game {
     $('threats').textContent = `${this.threats()} HOSTILE`;
     const np = pl.alive && pl.state === 'active' ? this.nearestPickup() : null;
     const nv = !np && pl.alive && pl.state === 'active' ? this.nearestVehicle() : null;
-    $('prompt').style.display = np || nv || pl.seat ? 'block' : 'none';
-    if (pl.seat || nv) {
+    const chuteHint = pl.alive && pl.state === 'active' && pl.airborne && !pl.seat && !pl.jetpack && (pl.chute || pl.chuteHeight() > 6);
+    $('prompt').style.display = np || nv || pl.seat || chuteHint ? 'block' : 'none';
+    if (chuteHint && !pl.seat) { const el = $('prompt'), h = `<div>SPACE · ${pl.chute ? 'CUT AWAY' : 'PARACHUTE'}${pl.chute ? ' · A/D · TURN · W · DIVE · S · FLARE' : ''}</div>`; if (el._h !== h) { el._h = h; el.innerHTML = h; } }
+    else if (pl.seat || nv) {
       const v = pl.seat || nv, el = $('prompt');
       const h = pl.seat ? `<div>F · GET OFF · V · CAMERA · M · MAP${pl.seat.kind === 'heli' ? ' · RMB · LOOK' : ''}</div>` : `<div>F · ${v.upright() < 0.5 ? 'TURN OVER' : v.kind === 'heli' ? 'FLY' : 'DRIVE'} ${v.name}</div>`;
       if (el._h !== h) { el._h = h; el.innerHTML = h; }

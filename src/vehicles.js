@@ -13,7 +13,7 @@ import { P } from './body.js';
 
 const G = 9.81, SUB = 2, h = H / SUB;   // two steps per physics step: 240 a second
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3(), _v5 = new THREE.Vector3();
-const _vi = new THREE.Vector3();
+const _vi = new THREE.Vector3(), _v6 = new THREE.Vector3();
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m3 = new THREE.Matrix3(), _m4 = new THREE.Matrix4(), _e = new THREE.Euler();
 const UP = new THREE.Vector3(0, 1, 0);
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
@@ -713,7 +713,7 @@ export class VehicleCam {
   constructor() { this.mode = 1; this.d = 6; this.hgt = 1.8; this.fp = 0; this.yaw = 0; this.pitch = -0.18; this.idle = 9; this.follow = 0; this.dEff = 6; this.lastVY = null; }
   start(veh, camYaw) {
     this.yaw = Number.isFinite(camYaw) ? camYaw : Math.atan2(-Math.sin(veh.yaw()), -Math.cos(veh.yaw()));
-    this.pitch = -0.18; this.idle = 9; this.follow = 1; this.lastVY = veh.yaw();
+    this.pitch = -0.18; this.idle = 9; this.follow = 1; this.lastVY = veh.yaw(); this.yawV = 0; this.tP = this.tR = 0; this.pvS = veh.mesh.position.clone();
     const M = MODES[this.mode]; this.d = this.dEff = M.d || 0.01; this.hgt = M.h; this.fp = this.mode === 3 ? 1 : 0;
   }
   cycle() { this.mode = (this.mode + 1) % 4; }   // (middle, close, first person, far, middle...)
@@ -739,7 +739,13 @@ export class VehicleCam {
       const k = (1 - Math.exp(-real * 2.2)) * this.follow * this.follow;
       // (going backwards fast: look the way it's going)
       const back = veh.kind !== 'heli' && veh.vel.dot(veh.axis(2, _v)) < -4 && this.fp < 0.5;
-      this.yaw += wrapA((back ? camVY + Math.PI : camVY) - this.yaw) * k;
+      if (veh.kind === 'heli' && this.fp < 0.5) {
+        // the minicopter: the camera swings round after it on a soft spring with some weight to it,
+        // lagging well behind a quick turn and drifting on a little after the machine has stopped
+        const w = this.follow * this.follow, h = Math.min(real, 0.05);
+        this.yawV = (this.yawV || 0) + (wrapA(camVY - this.yaw) * 6 * w - this.yawV * 3.5) * h;
+        this.yaw += this.yawV * h;
+      } else this.yaw += wrapA((back ? camVY + Math.PI : camVY) - this.yaw) * k;
       const pWant = this.fp > 0.5 ? -0.05 : veh.kind === 'heli' ? -0.22 : -0.16;
       this.pitch += (pWant - this.pitch) * k;
     }
@@ -750,11 +756,19 @@ export class VehicleCam {
       const f = veh.axis(2, _v), l = veh.axis(0, _v2), w = this.follow * this.follow;
       tp = Math.min(0, Math.asin(clamp(f.y, -1, 1))) * w; tr = Math.asin(clamp(l.y, -1, 1)) * w;
     }
-    const kt = 1 - Math.exp(-real * 5);
+    const kt = 1 - Math.exp(-real * (veh.kind === 'heli' ? 1.6 : 5));   // (the heli's lean comes in slowly)
     this.tP = (this.tP || 0) + (tp - (this.tP || 0)) * kt; this.tR = (this.tR || 0) + (tr - (this.tR || 0)) * kt;
     const P = clamp(this.pitch + this.tP, -1.4, 0.9);
     // third person: on a boom behind a point over the vehicle, pulled in short of anything in the way
-    const pv = veh.mesh.position;
+    // the minicopter: what the camera watches trails the machine on a spring, so it pulls away as it
+    // speeds up or turns and the camera catches up after (part of the speed is led, to keep it near)
+    let pv = veh.mesh.position;
+    if (veh.kind === 'heli') {
+      const S = this.pvS || (this.pvS = pv.clone());
+      S.addScaledVector(veh.vel, real * 0.75).lerp(pv, 1 - Math.exp(-real * 2.4));
+      const off = _v3.subVectors(S, pv), ol = off.length(); if (ol > 5) S.copy(pv).addScaledVector(off, 5 / ol);
+      pv = _v6.copy(S).lerp(veh.mesh.position, this.fp);
+    }
     const pivot = _v.set(pv.x, pv.y + veh.def.pivot + (this.hgt - 1.8) * 0.4, pv.z);
     const cp = Math.cos(P), dir = _v2.set(-Math.sin(this.yaw) * cp, Math.sin(P), -Math.cos(this.yaw) * cp);
     let want = this.d;

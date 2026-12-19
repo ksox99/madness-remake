@@ -44,6 +44,30 @@ const CHAR_COL = new THREE.Color(0x15110e);
 const UP = new THREE.Vector3(0, 1, 0);
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = THREE.MathUtils.clamp;
+// a ram-air canopy: a wing of cells bowed over in an arc, its span across your shoulders, lines
+// from under each cell down to the risers (see Character.updateChute). Built facing -z, like a look.
+function makeChute() {
+  const g = new THREE.Group(), R = 4.2, N = 9, A = 0.9, chord = 2.5, th = 0.38, rim = [];
+  const mats = [new THREE.MeshLambertMaterial({ color: 0x8a9a80 }), new THREE.MeshLambertMaterial({ color: 0x7a8a72 })];
+  const cw = 2 * R * Math.sin(A / N) * 1.04;
+  for (let i = 0; i < N; i++) {
+    const t = -A + (i + 0.5) / N * 2 * A, cx = R * Math.sin(t), cy = R * Math.cos(t) - R;
+    // a cell: a fat aerofoil, its nose rounded and open at the front, tapering to the tail
+    const cell = new THREE.Group(); cell.position.set(cx, cy, 0); cell.rotation.z = -t;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(cw, th, chord * 0.72), mats[i % 2]); body.position.z = chord * 0.06; cell.add(body);
+    const nose = new THREE.Mesh(new THREE.CylinderGeometry(th * 0.5, th * 0.5, cw, 10, 1, true), mats[i % 2]); nose.rotation.z = Math.PI / 2; nose.position.z = -chord * 0.3; cell.add(nose);
+    const tail = new THREE.Mesh(new THREE.BoxGeometry(cw, th * 0.35, chord * 0.22), mats[i % 2]); tail.position.set(0, th * 0.2, chord * 0.5); cell.add(tail);
+    for (const m of [body, nose, tail]) { m.castShadow = true; m.material.side = THREE.DoubleSide; }
+    g.add(cell);
+    // two line points under it, front and back
+    const dn = new THREE.Vector3(Math.sin(t), Math.cos(t), 0).multiplyScalar(-th * 0.5);
+    rim.push(new THREE.Vector3(cx + dn.x, cy + dn.y, -chord * 0.25), new THREE.Vector3(cx + dn.x, cy + dn.y, chord * 0.3));
+  }
+  const lg = new THREE.BufferGeometry(); lg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(rim.length * 6), 3));
+  const lines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0xd8d8d0, transparent: true, opacity: 0.7 })); lines.frustumCulled = false; g.add(lines);
+  g.userData.rim = rim; g.userData.lines = lines;
+  return g;
+}
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _m = new THREE.Matrix4(), _zAx = new THREE.Vector3(0, 0, 1);
 
 let uid = 0;
@@ -580,6 +604,7 @@ export class Character {
     this.prevTip = null;
   }
   teleport(x, y, z = this.root.z) {
+    this.cutChute();
     const dx = x - this.root.x, dy = y - this.rootY, dz = z - this.root.z;
     for (const pt of this.particles) { pt.p.x += dx; pt.p.y += dy; pt.p.z += dz; pt.o.copy(pt.p); }
     this.root.set(x, 0, z); this.rootPrev.copy(this.root); this.rootY = y; this.rootVel.set(0, 0, 0);
@@ -871,6 +896,7 @@ export class Character {
   }
 
   fall(dir, why) {
+    this.cutChute();
     this.stumble = null;
     if (!this.standing) return;
     if (this.isPlayer && this.alive) return;   // the player is never knocked down: they stay on their feet until they die
@@ -935,7 +961,11 @@ export class Character {
     this.wade = wat && !this.swim ? clamp(wat.y - this.rootY, 0, SW) : 0;
     const floatY = this.swim ? wat.y - SW : -Infinity;
     if (wat) { const slow = this.swim ? 0.5 : 1 - 0.4 * clamp(this.wade / 1.1, 0, 1); _v.x *= slow; _v.z *= slow; }
-    const ctl = !this.airborne ? 9 : this.airLock > 0 ? 0.5 : this.jetOn ? 7 : 4;
+    if (this.chute && this.airborne) {   // (the canopy carries you forward the way it faces)
+      const C = this.chute, In = this.chuteIn || { f: 0 }, sp = (9 + Math.max(0, In.f) * 3 - C.flare * 5) * Math.min(1, C.t / 0.8);
+      _v.set(-Math.sin(C.dir) * sp, 0, -Math.cos(C.dir) * sp);
+    }
+    const ctl = !this.airborne ? 9 : this.chute ? 1.6 : this.airLock > 0 ? 0.5 : this.jetOn ? 7 : 4;
     this.rootVel.lerp(_v, Math.min(1, dt * ctl));
     const prevX = this.root.x;
     if (!this.rappel) this.root.addScaledVector(this.rootVel, dt);
@@ -973,10 +1003,27 @@ export class Character {
       for (const pt of this.particles) if (!pt.detached) pt.addVel(0, 9.81 * dt * 0.7, 0);
       this.jetFx(dt);
     }
+    if (this.chute && (!this.airborne || this.state !== 'active' || !this.alive || this.rappel || this.mantle)) this.cutChute();
     if (this.rappel) this.updateRappel(dt);
     else if (this.airborne) {
       const prevY = this.rootY;
       this.vy -= (this.fastFall && !this.jetOn ? 26 : 9.81) * dt;
+      if (this.chute) {
+        // under the canopy: the drag pulls the fall back to a few metres a second as it fills, and
+        // once it's open a landing is a soft one
+        const C = this.chute; C.t += dt;
+        const k = Math.min(1, C.t / 0.8);
+        // a ram-air wing: it flies forward all the time; A/D turn it (banking), W dives it faster,
+        // S flares it, slowing the glide and the sink
+        const In = this.chuteIn || { f: 0, t: 0 };
+        C.dir -= In.t * 0.95 * dt * k;
+        C.bank += (In.t * 0.38 - C.bank) * Math.min(1, dt * 3);
+        C.flare += ((In.f < 0 ? 1 : 0) - C.flare) * Math.min(1, dt * 2.5);
+        const sink = -(4.2 + Math.max(0, In.f) * 1.6 - C.flare * 2.1 + Math.abs(In.t) * 0.8);
+        this.vy += 9.81 * dt * k; this.vy += (sink - this.vy) * Math.min(1, dt * 2.5 * k);
+        if (k >= 1 && this.vy > -5) this.peakY = this.rootY;
+        this.updateChute(dt);
+      }
       // sliding down a wall you're pressing into: friction caps the fall speed
       const into = this.wallSide && Math.sign(this.moveIntent.x) === this.wallSide;
       this.wallSliding = into && this.vy < -1.4;
@@ -1025,6 +1072,7 @@ export class Character {
     const drop = Math.max(0, (this.peakY ?? g) - g);
     const fallSpeed = Math.sqrt(2 * 9.81 * drop);   // what that drop would hit at under plain gravity
     this.rootY = g; this.airborne = false; this.airJumps = 1; this.wallSliding = false; this.leftAt = null;
+    if (this.chute) { this.cutChute(); this.game.audio.play('gear', 0.7, this.root); }
     if (this.jetOn) { this.jetOn = false; this.game.audio.play('switch', 0.4, this.root); }   // touching down cuts the engine
     this.landT = 0.18 + Math.min(0.25, impact * 0.03);
     this.game.audio.play('thud', Math.min(1, 0.25 + impact * 0.05), this.root);
@@ -1080,7 +1128,43 @@ export class Character {
       for (const pt of this.particles) if (!pt.detached) pt.addVel(this.rootVel.x * 0.2, 3.4, this.rootVel.z * 0.2);
       return true;
     }
+    // in the air, high up: Space opens a parachute (and again cuts it away)
+    if (this.isPlayer && !this.jetpack) {
+      if (this.chute) { this.cutChute(true); return true; }
+      if (this.chuteHeight() > 6) { this.openChute(); return true; }
+    }
     return false;   // (one jump, from the ground: no second jump in the air, none off walls)
+  }
+  // how far it is to the ground straight down
+  chuteHeight() { return this.rootY - this.game.env.groundAt(this.root.x, this.root.z, this.rootY + 0.1); }
+  openChute() {
+    const lk = this.game.look, dir = this.isPlayer && lk ? lk.yaw : Math.atan2(-this.rootVel.x, -this.rootVel.z);
+    this.chute = { t: 0, dir, bank: 0, flare: 0, mesh: this.chuteMesh || (this.chuteMesh = makeChute()) };
+    this.game.scene.add(this.chute.mesh); this.chute.mesh.scale.setScalar(0.05);
+    this.game.audio.play('swing', 1, this.root); this.game.audio.play('gear', 0.8, this.root);
+  }
+  cutChute(cut = false) {
+    if (!this.chute) return;
+    this.game.scene.remove(this.chute.mesh); this.chute = null;
+    if (cut) { this.peakY = this.rootY; this.game.audio.play('switch', 0.5, this.root); }
+  }
+  // the canopy over you, its lines down to your shoulders; it opens out over most of a second and
+  // leans the way you're going
+  updateChute(dt) {
+    const C = this.chute, m = C.mesh, k = Math.min(1, C.t / 0.8), e = 1 - (1 - k) ** 3;
+    m.scale.set(0.12 + 0.88 * e, 0.4 + 0.6 * e, 0.3 + 0.7 * e);
+    const sc = this.sc, fx = -Math.sin(C.dir), fz = -Math.cos(C.dir);
+    // (it flies a little ahead of you, and leans into a turn; flaring rocks it back)
+    m.position.set(this.root.x + fx * 0.9, this.rootY + 1.5 * sc + 4.6 * e, this.root.z + fz * 0.9);
+    m.rotation.set(-0.08 + C.flare * 0.22, C.dir, C.bank, 'YXZ');
+    m.updateMatrixWorld(true);
+    const L = m.userData.lines, pos = L.geometry.attributes.position, rim = m.userData.rim, inv = _m.copy(m.matrixWorld).invert();
+    const ls = this.particles[P.LSH].p, rs = this.particles[P.RSH].p;
+    for (let i = 0; i < rim.length; i++) {
+      const sh = rim[i].x < 0 ? ls : rs, a = _v.copy(sh).applyMatrix4(inv);
+      pos.setXYZ(i * 2, rim[i].x, rim[i].y, rim[i].z); pos.setXYZ(i * 2 + 1, a.x, a.y + 0.25, a.z);
+    }
+    pos.needsUpdate = true;
   }
 
   // ---------------- mantling: hands on the edge, haul up and over ----------------
