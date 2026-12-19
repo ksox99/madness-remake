@@ -31,7 +31,7 @@ const PAR_LIMP = [1, 8, 1, 2, 2, 1, 5, 5, -1, 8, 9, 10, 8, 12, 13];
 const K_ACTIVE = [0.1, 0.2, 0.15, 0.07, 0.08, 0.15, 0.07, 0.08, 0.26, 0.2, 0.15, 0.35, 0.2, 0.15, 0.35];
 
 export const STYLES = {
-  player:   { body: 0xe6e1d5, limb: 0xd9d3c5, head: 0xefebe2, visor: 0x101010, accent: 0xd4a017, joint: 0x8a6d1c, scale: 1.0, hp: 1.0 },
+  player:   { body: 0xe6e1d5, limb: 0xd9d3c5, head: 0xefebe2, visor: 0x101010, scale: 1.0, hp: 1.0 },   // (plain: no gold scarf or joints, the old look)
   drone:    { body: 0xaaa69c, limb: 0x9d998f, head: 0xc4c0b6, visor: 0x18181a, scale: 1.0, hp: 1.0 },
   enforcer: { joint: 0x22272c, body: 0x66737f, limb: 0x58646f, head: 0xb9bcbd, visor: 0xff7a1a, glow: true, band: 0xd8d2c4, scale: 1.03, hp: 1.3 },
   brute:    { joint: 0x5a1f1a, body: 0xd2cabb, limb: 0xc5bdac, head: 0xd8d2c4, visor: 0x2a2522, vertical: true, strap: 0x2a2522, scale: 1.14, hp: 2.0 },
@@ -2542,7 +2542,7 @@ function pickOutfit(kind, theme, faction) {
   const o = {};
   const cloth = [0x9b2d20, 0x56643a, 0x2f5d62, 0xc9b27c, 0x6e3b5c, 0x8a8f94];
   const felt = [0x3a3028, 0x5a5048, 0x22252a, 0x6b4f35];
-  if (kind === 'player') { o.headband = 0xd4a017; o.gloves = 0x3b2a1e; if (faction) faction.dress(o, kind, true); return o; }   // (only a faction's uniform, which you see on your arms)
+  if (kind === 'player') { o.gloves = 0x3b2a1e; if (faction) faction.dress(o, kind, true); return o; }   // (only a faction's uniform, which you see on your arms)
   if (kind === 'drone') {
     const r = Math.random();
     if (r < 0.22) o.headband = pickFrom(cloth);
