@@ -504,7 +504,7 @@ class Game {
     for (const m of mats) for (const rs of [false, true]) { const ms = new THREE.Mesh(m.vertexColors ? G.lumps[0] : box, m); ms.receiveShadow = rs; ms.castShadow = rs; g.add(ms); }
     // the guns with glass (their lens shaders), and one plain one
     for (const k of ['svd', 'aug', 'l85', 'm4', 'glock']) if (WEAPONS[k]) g.add(makeWeaponMesh(WEAPONS[k]));
-    { const M = this.medkitKit(); g.add(new THREE.Sprite(M.glow)); g.add(new THREE.Mesh(M.disc, M.pool)); for (const m of [M.white, M.red, M.dark]) g.add(new THREE.Mesh(M.box, m)); }
+    { const M = this.medkitKit(); for (const m of [M.white, M.red, M.dark]) g.add(new THREE.Mesh(M.box, m)); }
     g.position.set(0, -500, 0);
     return (this._warmKit = g);
   }
@@ -567,14 +567,7 @@ class Game {
   // ---- medkits: walk over one to heal (only picked up when you're hurt)
   medkitKit() {
     if (!this.medkitGeo) {
-      // the glow: a soft green halo, drawn additive (no light: a lamp would cost every pixel)
-      const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
-      const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.3, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
-      x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
-      const gt = new THREE.CanvasTexture(c);
       this.medkitGeo = {
-        glow: new THREE.SpriteMaterial({ map: gt, color: 0x30ff50, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.8 }),
-        pool: new THREE.MeshBasicMaterial({ map: gt, color: 0x22e044, transparent: true, depthWrite: false, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -2 }),   // (a plain green wash: additive would vanish into a bright floor) disc: new THREE.PlaneGeometry(1, 1),
         box: new THREE.BoxGeometry(0.36, 0.24, 0.2), bar: new THREE.BoxGeometry(0.16, 0.05, 0.01), handle: new THREE.BoxGeometry(0.12, 0.04, 0.04),
         white: new THREE.MeshStandardMaterial({ color: 0xe8e4da, roughness: 0.6 }), red: new THREE.MeshBasicMaterial({ color: 0xc8101c }),
         dark: new THREE.MeshStandardMaterial({ color: 0x2a2a2c, roughness: 0.8 }),
@@ -592,20 +585,16 @@ class Game {
     const hd = new THREE.Mesh(G.handle, G.dark); hd.position.y = 0.14; g.add(hd);
     g.position.set(x, y + 0.14, z);
     this.scene.add(g);
-    // a green glow round it, and a pool of it on the ground under it
-    const glow = new THREE.Sprite(G.glow.clone()); glow.scale.set(1.3, 1.3, 1); glow.renderOrder = 3; this.scene.add(glow);
-    const pool = new THREE.Mesh(G.disc, G.pool.clone()); pool.rotation.x = -Math.PI / 2; pool.scale.set(1.5, 1.5, 1); pool.position.set(x, y + 0.02, z); pool.renderOrder = 2; this.scene.add(pool);
-    this.medkits.push({ mesh: g, glow, pool, x, y, z, t: Math.random() * 6 });
+    this.medkits.push({ mesh: g, x, y, z, t: Math.random() * 6 });
   }
   clearMedkits() { for (const m of this.medkits || []) this.dropMedkit(m); this.medkits = []; }
-  dropMedkit(m) { this.scene.remove(m.mesh); if (m.glow) { this.scene.remove(m.glow); m.glow.material.dispose(); } if (m.pool) { this.scene.remove(m.pool); m.pool.material.dispose(); } }
+  dropMedkit(m) { this.scene.remove(m.mesh); }
   updateMedkits(dt) {
     const pl = this.player;
     for (const m of this.medkits) {
       m.t += dt;
       m.mesh.position.y = m.y + 0.16 + Math.sin(m.t * 2.6) * 0.04;
       m.mesh.rotation.y = Math.sin(m.t * 0.9) * 0.5;
-      if (m.glow) { const pu = 0.75 + 0.25 * Math.sin(m.t * 3.1); m.glow.position.copy(m.mesh.position); m.glow.material.opacity = 0.85 * pu; m.pool.material.opacity = 0.5 * pu; }
       if (!pl || !pl.alive || !pl.standing || (pl.hp >= pl.hpMax && !pl.wounds.some(w => w.rate > 0))) continue;
       if (Math.abs(pl.root.x - m.x) < 0.5 && Math.abs(pl.rootY - m.y) < 1.0 && (!this.env.arena || Math.abs(pl.root.z - m.z) < 0.6)) {
         const before = pl.hp;

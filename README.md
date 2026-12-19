@@ -71,7 +71,7 @@ Outside, the reverb is mostly gone (just a slap back off the walls and trees), a
 
 **Bolt actions** work the bolt by themselves after each shot: your hand goes to the handle and runs it back and forward. With **MANUAL BOLT** on (OPTIONS), you click again to cycle the bolt before the next shot.
 
-**Waves:** enemies come in through doors in the outer walls and find their way round the walls inside. Weapon pickups glow faintly red, and float and spin around the arena, along with a medkit or two (glowing green), and enemies sometimes drop one when they die. Walk over a medkit to heal 45% of your health and close every wound; it's only picked up when you're hurt. Clear a wave and the next one pours in.
+**Waves:** enemies come in through doors in the outer walls and find their way round the walls inside. Weapon pickups glow faintly red, and float and spin around the arena, along with a medkit or two, and enemies sometimes drop one when they die. Walk over a medkit to heal 45% of your health and close every wound; it's only picked up when you're hurt. Clear a wave and the next one pours in.
 
 **You** have one health pool, four times what it takes to put an enemy down through the body, and medkits are the only way to get it back. You don't bleed out, your limbs don't give out, and nothing knocks you down: you stay on your feet until you die. A stun gun or taser doesn't drop you either: for a few seconds you're slowed right down and the gun jerks about in your hands, so aiming is hard.
 
