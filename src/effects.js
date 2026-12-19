@@ -414,7 +414,7 @@ export class Effects {
       it.v.multiplyScalar(Math.exp(-dt * (it.dmg ? 2.2 : 3)));
       it.v.y += (it.dmg ? 2.5 : 3.5) * dt;
       it.p.addScaledVector(it.v, dt);
-      const fl = env.floorY(it.p.x) + 0.03;
+      const fl = env.floorAt(it.p.x, it.p.z) + 0.03;
       if (it.p.y < fl) { it.p.y = fl; it.v.y = Math.abs(it.v.y) * 0.2; it.v.x *= 0.6; }
       if (Math.abs(it.p.x) > env.hx - 0.05) { it.p.x = Math.sign(it.p.x) * (env.hx - 0.05); it.v.x *= -0.2; }
       if (it.dmg && it.t > it.T * 0.6 && Math.random() < dt * 6) this.smokeAt(it.p, _v.set(rand(-0.2, 0.2), 0.6, 0), 1.2, 0.3, 0.25);

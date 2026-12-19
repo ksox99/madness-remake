@@ -64,6 +64,25 @@ export class ArenaBrain {
       return;
     }
     if (!c.standing) return;
+    // posted (the open map): stand about and look round until they see you, get hit, or hear a
+    // shot close by; then the whole post is stirred up
+    const G = this.guard;
+    if (G && !G.alert) {
+      c.moveIntent.set(0, 0, 0); c.aiming = false;
+      this.idleT = (this.idleT ?? rand(1, 4)) - dt;
+      if (this.idleT <= 0) { this.idleT = rand(3, 7); c.wantHeading = c.heading + rand(-1.6, 1.6); }
+      this.lookT = (this.lookT || 0) - dt;
+      if (this.lookT <= 0) {
+        this.lookT = 0.25;
+        const dx = pl.root.x - c.root.x, dz = pl.root.z - c.root.z, d = Math.hypot(dx, dz);
+        const S = game.shotAt, heard = S && performance.now() - S.t < 700 && Math.hypot(S.x - c.root.x, S.z - c.root.z) < 75;
+        let saw = false;
+        if (pl.alive && d < 110 && (Math.cos(Math.atan2(dx, dz) - c.heading) > 0.25 || d < 14)) saw = this.hasLOS(_v.copy(c.particles[1].p), pl.chest);
+        this.spot = saw ? (this.spot || 0) + (d < 35 ? 0.5 : 0.25) : Math.max(0, (this.spot || 0) - 0.05);
+        if (heard || c.wounds.length || this.spot >= 0.75) { G.alert = true; this.reaction = rand(0.4, 1.0); }
+      }
+      if (!G.alert) return;
+    }
     const move = c.moveIntent.set(0, 0, 0);
     if (!target) { c.aiming = false; return; }
     _to.set(target.pelvis.x - c.root.x, 0, target.pelvis.z - c.root.z);
@@ -72,7 +91,7 @@ export class ArenaBrain {
     const w = c.weapon, sh = c.particles[5].p;
     const eye = _v.copy(c.particles[1].p);
     const los = this.hasLOS(eye, target.chest);
-    if (los) { this.lastSeen = (this.lastSeen || new THREE.Vector3()).copy(target.root); this.noLos = 0; } else this.noLos += dt;
+    if (los) { this.lastSeen = (this.lastSeen || new THREE.Vector3()).copy(target.root).setY(target.rootY); this.noLos = 0; } else this.noLos += dt;
     // where to go: at the player if they're in sight, else where they were last seen, else straight at them
     let goal = !los && this.lastSeen && this.noLos < 6 ? this.lastSeen : target.root;
     // walls in the way (high up: not cover you can step round): head for the waypoint that's in
@@ -82,14 +101,15 @@ export class ArenaBrain {
       this.navT = (this.navT || 0) - dt;
       if (this.navT <= 0) {
         this.navT = rand(0.35, 0.55); this.wp = null;
-        const hy = Math.min(env.height - 0.5, 3.1);
-        _e.set(c.root.x, hy, c.root.z); _g.set(goal.x, hy, goal.z);
+        // (the open map's ground rises and falls: everything's looked at from head height over its own floor)
+        const open = !!env.terrain, hy = Math.min(env.height - 0.5, 3.1);
+        _e.set(c.root.x, open ? c.rootY + 1.4 : hy, c.root.z); _g.set(goal.x, open ? (goal === target.root ? target.rootY : goal.y) + 1.4 : hy, goal.z);
         if (!this.hasLOS(_e, _g)) {
           let best = Infinity;
           for (const w of env.nav) {
             const dc = Math.hypot(w.x - c.root.x, w.z - c.root.z);
-            if (dc < 0.9) continue;
-            _w.set(w.x, hy, w.z);
+            if (dc < 0.9 || (open && dc > 40)) continue;
+            _w.set(w.x, open ? w.y + 1.4 : hy, w.z);
             if (!this.hasLOS(_e, _w)) continue;
             const score = dc + Math.hypot(goal.x - w.x, goal.z - w.z) + (this.hasLOS(_w, _g) ? 0 : 8);
             if (score < best) { best = score; this.wp = w; }

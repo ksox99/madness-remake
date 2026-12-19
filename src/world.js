@@ -1,0 +1,860 @@
+// The open map: a mile of desert (1.6 km a side) with rolling ground, dune fields, rocky highlands
+// and a dry riverbed; villages, a walled compound, an oasis, a gas station, a hilltop outpost, a crash
+// site, ruins, a camp and a road checkpoint, joined by dirt roads. Buildings have insides: rooms,
+// doorways, windows, stairs up to a second floor or the roof. A test mode for walking about in;
+// some places have a few guards posted, who stay put until they see or hear you.
+//
+// The ground is a height grid (2 m apart) drawn in 128 m patches; everything solid on top of it is
+// still a plain box, filed in the physics grid, and drawn merged into a few meshes per place.
+import * as THREE from 'three';
+import { Env } from './physics.js';
+import { canvasTex, grain, blots, tex, sandTex, adobeTex, plankTex, sandbagTex, hescoTex, barkTex, concreteTexture, rockGeo } from './level.js';
+
+export const WORLD_HALF = 805;         // metres from the middle to the edge (a mile across)
+const CELL = 2;                        // height grid spacing
+const GN = Math.round(WORLD_HALF * 2 / CELL) + 1;   // samples per side
+const CHUNK = 64;                      // cells per drawn patch of ground
+
+// ------------------------------------------------------------------ noise
+function mulberry(seed) {
+  return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+function makeNoise(rng) {
+  const perm = new Uint8Array(512);
+  for (let i = 0; i < 256; i++) perm[i] = i;
+  for (let i = 255; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); const t = perm[i]; perm[i] = perm[j]; perm[j] = t; }
+  for (let i = 0; i < 256; i++) perm[i + 256] = perm[i];
+  const h = (i, j) => perm[(perm[i & 255] + j) & 255] / 255;
+  const vn = (x, z) => {
+    const i = Math.floor(x), j = Math.floor(z), fx = x - i, fz = z - j;
+    const u = fx * fx * (3 - 2 * fx), v = fz * fz * (3 - 2 * fz);
+    const a = h(i, j), b = h(i + 1, j), c = h(i, j + 1), d = h(i + 1, j + 1);
+    return (a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v) * 2 - 1;
+  };
+  return (x, z, oct = 4) => { let s = 0, a = 0.5, f = 1, n = 0; for (let o = 0; o < oct; o++) { s += a * vn(x * f, z * f); n += a; a *= 0.5; f *= 2.03; } return s / n; };
+}
+const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const clamp01 = (x) => Math.min(1, Math.max(0, x));
+
+// ------------------------------------------------------------------ the ground
+class Terrain {
+  constructor(H) { this.H = H; this._n = new THREE.Vector3(); }
+  // height at (x, z), on the same two triangles per cell the ground is drawn with
+  heightAt(x, z) {
+    let gx = (x + WORLD_HALF) / CELL, gz = (z + WORLD_HALF) / CELL;
+    gx = Math.min(GN - 1.0001, Math.max(0, gx)); gz = Math.min(GN - 1.0001, Math.max(0, gz));
+    const i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j, H = this.H, k = j * GN + i;
+    const h00 = H[k], h10 = H[k + 1], h01 = H[k + GN], h11 = H[k + GN + 1];
+    if (fx + fz <= 1) return h00 + (h10 - h00) * fx + (h01 - h00) * fz;
+    return h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fz);
+  }
+  normalAt(x, z) {
+    const e = 0.6, dx = this.heightAt(x + e, z) - this.heightAt(x - e, z), dz = this.heightAt(x, z + e) - this.heightAt(x, z - e);
+    return this._n.set(-dx, 2 * e, -dz).normalize();
+  }
+}
+
+// ------------------------------------------------------------------ textures made for this map
+const tileTex = () => tex('wtile', () => canvasTex(128, 128, (c, w, h) => {
+  for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) {
+    c.fillStyle = ['#a8664a', '#9c5c42', '#b07052', '#94573f'][(x * 3 + y * 5) % 4]; c.fillRect(x * 32, y * 32, 32, 32);
+  }
+  c.strokeStyle = 'rgba(60,40,30,0.7)'; c.lineWidth = 2;
+  for (let i = 0; i <= 128; i += 32) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i, 128); c.moveTo(0, i); c.lineTo(128, i); c.stroke(); }
+  blots(c, w, h, 10, ['#6e4a36', '#c4a080'], 4, 14, 0.25);
+  grain(c, w, h, 14);
+}));
+const corrugTex = () => tex('wcorrug', () => canvasTex(64, 64, (c, w, h) => {
+  for (let x = 0; x < w; x++) { const s = Math.sin(x / w * Math.PI * 8); const v = 120 + s * 40; c.fillStyle = `rgb(${v},${v * 0.98},${v * 0.94})`; c.fillRect(x, 0, 1, h); }
+  blots(c, w, h, 12, ['#7a4a2a', '#5a3a22', '#8a5a32'], 3, 12, 0.5);   // rust
+  grain(c, w, h, 16);
+}));
+const plasterTex = () => tex('wplaster', () => canvasTex(256, 256, (c, w, h) => {
+  c.fillStyle = '#e4dccd'; c.fillRect(0, 0, w, h);
+  blots(c, w, h, 40, ['#d6ccba', '#ece6da', '#cfc3ae'], 8, 40, 0.5);
+  blots(c, w, h, 8, ['#b8a888', '#a89878'], 6, 20, 0.35);   // where it's flaked off to the mud brick
+  c.strokeStyle = 'rgba(80,64,44,0.25)'; c.lineWidth = 1;
+  for (let i = 0; i < 6; i++) { let x = rnd() * w, y = rnd() * h; c.beginPath(); c.moveTo(x, y); for (let k = 0; k < 5; k++) { x += (rnd() - 0.5) * 16; y += rnd() * 12; c.lineTo(x, y); } c.stroke(); }
+  const g = c.createLinearGradient(0, h, 0, h * 0.75); g.addColorStop(0, 'rgba(120,96,60,0.35)'); g.addColorStop(1, 'rgba(120,96,60,0)');
+  c.fillStyle = g; c.fillRect(0, 0, w, h);   // dust splashed up the bottom
+  grain(c, w, h, 12);
+}));
+// sandstone: layered bands of buff and rust, pitted
+const rockTex = () => tex('wrock', () => canvasTex(256, 256, (c, w, h) => {
+  for (let y = 0; y < h; y += 4) { const t = Math.sin(y * 0.11) * 0.5 + Math.sin(y * 0.037 + 1) * 0.5; c.fillStyle = `rgb(${172 + t * 22 | 0},${138 + t * 18 | 0},${104 + t * 12 | 0})`; c.fillRect(0, y, w, 4); }
+  blots(c, w, h, 50, ['#9a7452', '#c8a882', '#8a6446', '#b08a64'], 4, 22, 0.45, 0.4);
+  for (let i = 0; i < 300; i++) { c.fillStyle = 'rgba(60,40,26,0.35)'; c.fillRect(rnd() * w, rnd() * h, 1 + rnd() * 2, 1 + rnd() * 2); }
+  grain(c, w, h, 18);
+}));
+const rnd = Math.random;
+function sky(horizon, top) {
+  // a wide sky with the far mountains painted along its horizon (they're past the fog: nothing out
+  // there is real), then the haze below
+  const t = canvasTex(2048, 512, (c, w, h) => {
+    const g = c.createLinearGradient(0, 0, 0, h / 2);
+    g.addColorStop(0, top); g.addColorStop(1, horizon);
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+    c.fillStyle = horizon; c.fillRect(0, h / 2, w, h / 2);
+    const ridge = (amp, base, col, f) => {
+      c.fillStyle = col; c.beginPath(); c.moveTo(0, h / 2 + 2);
+      let p1 = rnd() * 9, p2 = rnd() * 9, p3 = rnd() * 9;
+      for (let x = 0; x <= w; x += 4) {
+        const u = x / w * Math.PI * 2;
+        const y = base + amp * (0.55 * Math.max(0, Math.sin(u * f + p1)) + 0.3 * Math.abs(Math.sin(u * f * 2.7 + p2)) + 0.15 * Math.abs(Math.sin(u * f * 7.3 + p3)));
+        c.lineTo(x, h / 2 - y);
+      }
+      c.lineTo(w, h / 2 + 2); c.closePath(); c.fill();
+    };
+    ridge(16, 2, 'rgba(150,146,150,0.55)', 3);
+    ridge(10, 0, 'rgba(176,164,150,0.6)', 5);
+  }, false);
+  t.mapping = THREE.EquirectangularReflectionMapping;
+  t.wrapS = THREE.RepeatWrapping;
+  return t;
+}
+
+// ------------------------------------------------------------------ merged box building
+// Everything built goes through here: a box is a collision box (filed for the physics) and six
+// faces in the mesh for its material; the faces are textured by world position, in metres, so
+// nothing's stretched. Each place is flushed into its own few meshes (one per material).
+class Builder {
+  constructor(boxes, group, mats) {
+    this.boxes = boxes; this.group = group; this.mats = mats; this.g = new Map();
+    this.fx = 0; this.fz = 0; this.rot = 0;
+  }
+  // local frame: (lx, lz) turned by rot quarter-turns and moved to (fx, fz)
+  frame(x, z, rot) { this.fx = x; this.fz = z; this.rot = ((rot % 4) + 4) % 4; }
+  tx(lx, lz) {
+    switch (this.rot) {
+      case 0: return [this.fx + lx, this.fz + lz];
+      case 1: return [this.fx + lz, this.fz - lx];
+      case 2: return [this.fx - lx, this.fz - lz];
+      default: return [this.fx - lz, this.fz + lx];
+    }
+  }
+  // a local box's world corners
+  world(x0, z0, x1, z1) {
+    const [ax, az] = this.tx(x0, z0), [bx, bz] = this.tx(x1, z1);
+    return [Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz)];
+  }
+  geo(key) { let g = this.g.get(key); if (!g) this.g.set(key, g = { p: [], n: [], u: [] }); return g; }
+  face(g, ox, oy, oz, ux, uy, uz, vx, vy, vz, nx, ny, nz, s, axis) {
+    const P = [[ox, oy, oz], [ox + ux, oy + uy, oz + uz], [ox + ux + vx, oy + uy + vy, oz + uz + vz], [ox + vx, oy + vy, oz + vz]];
+    for (const k of [0, 1, 2, 0, 2, 3]) {
+      const [x, y, z] = P[k];
+      g.p.push(x, y, z); g.n.push(nx, ny, nz);
+      if (axis === 0) g.u.push(z / s, y / s); else if (axis === 1) g.u.push(x / s, z / s); else g.u.push(x / s, y / s);
+    }
+  }
+  // a drawn box in world coordinates (skip: faces to leave out, bits -y +y -x +x -z +z)
+  vboxW(x0, y0, z0, x1, y1, z1, key, skip = 0) {
+    const g = this.geo(key), s = this.mats[key].s, dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+    if (!(skip & 1)) this.face(g, x0, y0, z0, dx, 0, 0, 0, 0, dz, 0, -1, 0, s, 1);
+    if (!(skip & 2)) this.face(g, x0, y1, z1, dx, 0, 0, 0, 0, -dz, 0, 1, 0, s, 1);
+    if (!(skip & 4)) this.face(g, x0, y0, z0, 0, 0, dz, 0, dy, 0, -1, 0, 0, s, 0);
+    if (!(skip & 8)) this.face(g, x1, y0, z1, 0, 0, -dz, 0, dy, 0, 1, 0, 0, s, 0);
+    if (!(skip & 16)) this.face(g, x1, y0, z0, -dx, 0, 0, 0, dy, 0, 0, 0, -1, s, 2);
+    if (!(skip & 32)) this.face(g, x0, y0, z1, dx, 0, 0, 0, dy, 0, 0, 0, 1, s, 2);
+  }
+  ghostW(x0, y0, z0, x1, y1, z1, flags = {}) {
+    const b = { min: new THREE.Vector3(x0, y0, z0), max: new THREE.Vector3(x1, y1, z1), ...flags };
+    this.boxes.push(b); return b;
+  }
+  boxW(x0, y0, z0, x1, y1, z1, key, flags = {}, skip = 0) { this.vboxW(x0, y0, z0, x1, y1, z1, key, skip); return this.ghostW(x0, y0, z0, x1, y1, z1, flags); }
+  // the same in the local frame
+  box(x0, y0, z0, x1, y1, z1, key, flags, skip = 1) { const [a, b, c, d] = this.world(x0, z0, x1, z1); return this.boxW(a, y0, b, c, y1, d, key, flags, skip); }
+  vbox(x0, y0, z0, x1, y1, z1, key, skip = 1) { const [a, b, c, d] = this.world(x0, z0, x1, z1); this.vboxW(a, y0, b, c, y1, d, key, skip); }
+  ghost(x0, y0, z0, x1, y1, z1, flags) { const [a, b, c, d] = this.world(x0, z0, x1, z1); return this.ghostW(a, y0, b, c, y1, d, flags); }
+  // any geometry, placed (world position, turn about y), merged into the material's mesh
+  addGeo(geo, key, x, y, z, ry = 0, sx = 1, sy = 1, sz = 1, rx = 0, rz = 0) {
+    const g = this.geo(key), m = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')), new THREE.Vector3(sx, sy, sz));
+    const src = geo.index ? geo.toNonIndexed() : geo, P = src.attributes.position, N = src.attributes.normal, U = src.attributes.uv;
+    const nm = new THREE.Matrix3().getNormalMatrix(m), v = new THREE.Vector3(), n = new THREE.Vector3(), M = this.mats[key];
+    for (let i = 0; i < P.count; i++) {
+      v.fromBufferAttribute(P, i).applyMatrix4(m); g.p.push(v.x, v.y, v.z);
+      n.fromBufferAttribute(N, i).applyMatrix3(nm).normalize(); g.n.push(n.x, n.y, n.z);
+      // (world-textured materials: projected along the face's main axis, in metres, like the boxes)
+      if (M.world) { const ax = Math.abs(n.x), ay = Math.abs(n.y), az = Math.abs(n.z); if (ay >= ax && ay >= az) g.u.push(v.x / M.s, v.z / M.s); else if (ax >= az) g.u.push(v.z / M.s, v.y / M.s); else g.u.push(v.x / M.s, v.y / M.s); }
+      else if (U) g.u.push(U.getX(i), U.getY(i)); else g.u.push(0, 0);
+    }
+    if (src !== geo) src.dispose();
+  }
+  flush() {
+    for (const [key, g] of this.g) {
+      if (!g.p.length) continue;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(g.p, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(g.n, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(g.u, 2));
+      geo.computeBoundingSphere();
+      const M = this.mats[key], m = new THREE.Mesh(geo, M.m);
+      m.castShadow = M.shadow !== false; m.receiveShadow = true;
+      this.group.add(m);
+    }
+    this.g.clear();
+  }
+}
+
+// ------------------------------------------------------------------ buildings
+// A house in its own frame, centred on (0, 0): w along x, d along z, standing on ground y. Floors
+// of 3 m; doorways on the ground floor, windows all round; a dividing wall with a doorway in bigger
+// ones; stairs up the west wall to the second floor (two storeys) or, outside, up to the roof.
+// Returns the spots inside where someone could stand (for guards) and loot.
+function house(B, cx, cz, rot, w, d, y, o = {}) {
+  B.frame(cx, cz, rot);
+  const floors = o.floors || 1, t = 0.3, H = 3, y0 = y + 0.2, wall = o.wall || 'plaster', trim = o.trim || 'darkwood';
+  const x0 = -w / 2, x1 = w / 2, z0 = -d / 2, z1 = d / 2;
+  const posts = [], rooms = [];
+  B.box(x0 - 0.15, y - 1.5, z0 - 0.15, x1 + 0.15, y0, z1 + 0.15, 'concrete', { deck: true });   // the footing (sunk into the ground)
+  // stairs: inside up the west wall for a second floor; outside up the south wall to the roof
+  const inStair = floors > 1, outStair = !inStair && o.roof !== false && w >= 5.2 && rnd() < 0.55;
+  const sw = 1.0, sRun = 2.9, sz0 = z1 - t - 1.1 - sRun;   // (inside: the flight runs north, with room at its foot by the south wall)
+  // which walls get a door: the front (south, +z) always, the others now and then
+  const doorSides = new Set(['s']); if (rnd() < 0.5) doorSides.add(rnd() < 0.5 ? 'n' : (rnd() < 0.5 ? 'e' : 'w'));
+  if (outStair) doorSides.delete('n');
+  const doors = [];
+  for (let k = 0; k < floors; k++) {
+    const fy = y0 + k * H, top = fy + H;
+    const runOf = (side) => {   // openings along one wall: [centre, width, bottom, top]
+      const L = side === 's' || side === 'n' ? w : d, ops = [];
+      let slots = Math.max(1, Math.floor((L - 1.2) / 2.6));
+      const step = (L - 1.2) / slots;
+      for (let i = 0; i < slots; i++) {
+        let c = -L / 2 + 0.6 + step * (i + 0.5) + (rnd() - 0.5) * step * 0.25;
+        // keep clear of the stairs (inside along the west wall, outside along the south)
+        if (outStair && side === 'n' && k === 0) continue;   // (the flight's in front of them)
+        ops.push([c, 1.0, fy + 1.0, fy + 2.1]);
+      }
+      if (k === 0 && doorSides.has(side)) {
+        let c = ops.length ? ops[Math.floor(ops.length / 2)][0] : 0;
+        if (inStair && side === 'w') return ops;   // (no door behind the flight)
+        if (inStair && side === 's') c = Math.max(c, x0 + t + sw + 0.9);
+        const i = ops.findIndex(q => Math.abs(q[0] - c) < 1.4);
+        if (i >= 0) ops.splice(i, 1);
+        ops.push([c, 1.1, fy, fy + 2.2]); doors.push([side, c]);
+      }
+      return ops.sort((a, b) => a[0] - b[0]);
+    };
+    const run = (along, f0, f1, a0, a1, ops) => {
+      let cur = a0;
+      const solid = (a, b, ya, yb) => { if (b - a < 0.02 || yb - ya < 0.02) return; if (along === 'x') B.box(a, ya, f0, b, yb, f1, wall); else B.box(f0, ya, a, f1, yb, b, wall); };
+      for (const [c, ow, ob, ot] of ops) {
+        const s = Math.max(a0, c - ow / 2), e = Math.min(a1, c + ow / 2);
+        solid(cur, s, fy, top); solid(s, e, fy, ob); solid(s, e, ot, top);
+        // a wooden frame round it, standing proud of the wall outside
+        const fr = 0.06;
+        if (along === 'x') { const zo = f1 > 0 ? f1 : f0 - fr, zi = f1 > 0 ? f1 + fr : f0; B.vbox(s - 0.08, ot, zo, e + 0.08, ot + 0.1, zi, trim); if (ob > fy + 0.1) B.vbox(s - 0.05, ob - 0.06, zo, e + 0.05, ob, zi, trim); }
+        else { const xo = f1 > 0 ? f1 : f0 - fr, xi = f1 > 0 ? f1 + fr : f0; B.vbox(xo, ot, s - 0.08, xi, ot + 0.1, e + 0.08, trim); if (ob > fy + 0.1) B.vbox(xo, ob - 0.06, s - 0.05, xi, ob, e + 0.05, trim); }
+        cur = e;
+      }
+      solid(cur, a1, fy, top);
+    };
+    run('x', z1 - t, z1, x0, x1, runOf('s'));
+    run('x', z0, z0 + t, x0, x1, runOf('n').map(q => q));
+    run('z', x0, x0 + t, z0 + t, z1 - t, inStair ? runOf('w').filter(q => q[0] < sz0 - 0.6 || q[3] - q[2] < 1.5) : runOf('w'));
+    run('z', x1 - t, x1, z0 + t, z1 - t, runOf('e'));
+    // the floor inside: tiles on the ground floor, boards upstairs
+    if (k === 0) B.vbox(x0 + t, y0, z0 + t, x1 - t, y0 + 0.01, z1 - t, o.floorMat || 'tile');
+    // a dividing wall (with a doorway) across bigger houses
+    const iw = x1 - x0 - 2 * t;
+    if (iw > 6.5) {
+      const xm = x0 + t + (inStair ? Math.max(sw + 1.8, iw * 0.45) : iw * 0.5), dc = z0 + t + 1 + rnd() * (d - 2 * t - 2);
+      B.box(xm - 0.1, fy, z0 + t, xm + 0.1, top, dc - 0.5, 'plaster'); B.box(xm - 0.1, fy, dc + 0.5, xm + 0.1, top, z1 - t, 'plaster');
+      B.box(xm - 0.1, fy + 2.15, dc - 0.5, xm + 0.1, top, dc + 0.5, 'plaster');
+      rooms.push([x0 + t, xm - 0.1, fy], [xm + 0.1, x1 - t, fy]);
+    } else rooms.push([x0 + t, x1 - t, fy]);
+    // the next floor up: boards, with a hole over the flight and a rail along it
+    if (k < floors - 1) {
+      const sy = top - 0.25, hx1 = x0 + t + sw, hz0 = sz0 - 0.1, hz1 = sz0 + sRun + 0.05;
+      B.box(x0 + t, sy, z0 + t, x1 - t, top, hz0, 'wood', { deck: true });
+      B.box(x0 + t, sy, hz1, x1 - t, top, z1 - t, 'wood', { deck: true });
+      B.box(hx1, sy, hz0, x1 - t, top, hz1, 'wood', { deck: true });
+      B.box(hx1, top, hz0, hx1 + 0.06, top + 1.0, hz1, 'darkwood');   // the rail
+      const n = 10, rise = H / n, tr = sRun / (n - 1);
+      for (let s = 0; s < n - 1; s++) B.box(x0 + t, fy, sz0 + sRun - tr * (s + 1), hx1, fy + rise * (s + 1), sz0 + sRun - tr * s, 'wood', { stair: true });
+    }
+  }
+  // the roof: a slab with a low parapet (a gap where the outside stairs arrive)
+  const ry = y0 + floors * H;
+  B.box(x0, ry, z0, x1, ry + 0.25, z1, o.roofMat || wall, { deck: true });
+  const py = ry + 0.25, ph = 0.65, pt = 0.2;
+  if (outStair) B.box(x0 + 1.2, py, z0, x1, py + ph, z0 + pt, wall); else B.box(x0, py, z0, x1, py + ph, z0 + pt, wall);
+  B.box(x0, py, z0 + pt, x0 + pt, py + ph, z1 - pt, wall);
+  B.box(x1 - pt, py, z0 + pt, x1, py + ph, z1 - pt, wall);
+  B.box(x0, py, z1 - pt, x1, py + ph, z1, wall);
+  if (outStair) {   // up the outside of the back (north) wall, climbing west to a landing at the roof's corner
+    const n = Math.ceil((py - y) / 0.29), rise = (py - y) / n, tr = Math.min(0.32, (w - 1.3) / (n - 1));
+    for (let s = 0; s < n - 1; s++) {
+      const xa = x0 + 1.2 + tr * (n - 2 - s);
+      B.box(xa, y - 0.5, z0 - 1.1, xa + tr, y + rise * (s + 1), z0 - 0.02, wall, { stair: true });
+    }
+    B.box(x0, y - 0.5, z0 - 1.1, x0 + 1.2, py, z0 - 0.02, wall, { deck: true });   // the landing, walled on its open sides
+    B.box(x0, py, z0 - 1.1, x0 + 0.2, py + ph, z0 - 0.02, wall); B.box(x0 + 0.2, py, z0 - 1.1, x0 + 1.2, py + ph, z0 - 0.9, wall);
+  }
+  if (o.roof !== false && (outStair || inStair || rnd() < 0.3)) {
+    // things on the roof: a water tank, a line of washing, a dish
+    if (rnd() < 0.5) { const [tx, tz] = B.tx(x1 - 1.2, z0 + 1.2); B.ghostW(tx - 0.6, py, tz - 0.6, tx + 0.6, py + 1.4, tz + 0.6); B.addGeo(new THREE.CylinderGeometry(0.6, 0.6, 1.2, 12), 'metal', tx, py + 0.8, tz); B.addGeo(new THREE.BoxGeometry(1.0, 0.2, 1.0), 'rust', tx, py + 0.1, tz); }
+    if (outStair || inStair) posts.push({ ...xyz(B, 0.5, z0 / 2), y: py, roof: true });
+  }
+  // furniture along the walls of each room, kept out of the doorways and off the stairs
+  for (const [ra, rb, fy] of rooms) {
+    const keep = [];
+    for (const [side, c] of doors) if (fy === y0) keep.push(side === 's' ? [c - 1, z1 - 1.6, c + 1, z1] : side === 'n' ? [c - 1, z0, c + 1, z0 + 1.6] : side === 'w' ? [x0, c - 1, x0 + 1.6, c + 1] : [x1 - 1.6, c - 1, x1, c + 1]);
+    if (inStair) keep.push([x0, sz0 - 1.2, x0 + t + sw + 0.8, z1]);
+    if (fy > y0) keep.push([x0, sz0 - 1.4, x0 + t + sw + 0.8, sz0 + sRun + 0.4]);
+    const free = (a, b, c, e) => !keep.some(k => a < k[2] && c > k[0] && b < k[3] && e > k[1]);
+    const items = [['table', 1.3, 0.8, 0.75], ['bed', 0.95, 1.95, 0.5], ['shelf', 1.2, 0.42, 1.8], ['crate', 0.8, 0.8, 0.8], ['cabinet', 0.9, 0.5, 0.95]];
+    const placed = [];
+    for (let i = 0, n = 2 + Math.floor(rnd() * 3); i < n; i++) {
+      const [kind, iw0, id0, ih] = items[Math.floor(rnd() * items.length)];
+      for (let tries = 0; tries < 12; tries++) {
+        const turn = rnd() < 0.5, iw = turn ? id0 : iw0, id = turn ? iw0 : id0;
+        // against a wall, or (tables) out in the room
+        let ax, az;
+        const side = Math.floor(rnd() * (kind === 'table' ? 5 : 4));
+        if (side === 0) { ax = ra + 0.05 + rnd() * (rb - ra - iw - 0.1); az = z0 + t + 0.05; }
+        else if (side === 1) { ax = ra + 0.05 + rnd() * (rb - ra - iw - 0.1); az = z1 - t - id - 0.05; }
+        else if (side === 2) { ax = ra + 0.05; az = z0 + t + 0.05 + rnd() * (d - 2 * t - id - 0.1); }
+        else if (side === 3) { ax = rb - iw - 0.05; az = z0 + t + 0.05 + rnd() * (d - 2 * t - id - 0.1); }
+        else { ax = (ra + rb) / 2 - iw / 2 + (rnd() - 0.5); az = -id / 2 + (rnd() - 0.5) * (d - 4); }
+        if (ax < ra || ax + iw > rb) continue;
+        if (!free(ax - 0.3, az - 0.3, ax + iw + 0.3, az + id + 0.3) || placed.some(p => ax < p[2] + 0.4 && ax + iw > p[0] - 0.4 && az < p[3] + 0.4 && az + id > p[1] - 0.4)) continue;
+        placed.push([ax, az, ax + iw, az + id]);
+        const fy2 = fy + (fy === y0 ? 0.01 : 0);
+        if (kind === 'bed') { B.box(ax, fy2, az, ax + iw, fy2 + 0.32, az + id, 'darkwood', { deck: true }); B.vbox(ax + 0.03, fy2 + 0.32, az + 0.03, ax + iw - 0.03, fy2 + 0.5, az + id - 0.03, 'clothC'); }
+        else if (kind === 'table') { B.box(ax, fy2 + 0.68, az, ax + iw, fy2 + 0.75, az + id, 'wood', { deck: true }); for (const [lx, lz] of [[ax + 0.05, az + 0.05], [ax + iw - 0.1, az + 0.05], [ax + 0.05, az + id - 0.1], [ax + iw - 0.1, az + id - 0.1]]) B.vbox(lx, fy2, lz, lx + 0.05, fy2 + 0.68, lz + 0.05, 'darkwood'); B.ghost(ax + 0.1, fy2, az + 0.1, ax + iw - 0.1, fy2 + 0.6, az + id - 0.1); }
+        else B.box(ax, fy2, az, ax + iw, fy2 + ih, az + id, kind === 'crate' ? 'wood' : 'darkwood', { deck: kind !== 'shelf' });
+        break;
+      }
+    }
+    if (rnd() < 0.6) { const rw = Math.min(2.4, rb - ra - 1), rd = Math.min(1.6, d - 2 * t - 1.5), cx2 = (ra + rb) / 2; if (free(cx2 - rw / 2, -rd / 2, cx2 + rw / 2, rd / 2)) B.vbox(cx2 - rw / 2, fy + 0.012, -rd / 2, cx2 + rw / 2, fy + 0.022, rd / 2, rnd() < 0.5 ? 'clothR' : 'clothB'); }
+    posts.push({ ...xyz(B, (ra + rb) / 2 + (rnd() - 0.5), (rnd() - 0.5) * (d - 3)), y: fy + 0.01 });
+  }
+  // waypoints for getting in and out: a step inside and outside each door, the foot and head of the stairs
+  const nav = [];
+  for (const [side, c] of doors) for (const o of [-1.0, 1.4]) {
+    const [lx, lz] = side === 's' ? [c, z1 + (o > 0 ? o : o - t)] : side === 'n' ? [c, z0 - (o > 0 ? o : o - t)] : side === 'w' ? [x0 - (o > 0 ? o : o - t), c] : [x1 + (o > 0 ? o : o - t), c];
+    const [x, z] = B.tx(lx, lz); nav.push({ x, z, y: o > 0 ? y : y0 });
+  }
+  if (inStair) { const a = B.tx(x0 + t + sw / 2, sz0 + sRun + 0.7), b2 = B.tx(x0 + t + sw / 2, sz0 - 0.7); nav.push({ x: a[0], z: a[1], y: y0 }, { x: b2[0], z: b2[1], y: y0 + H }); }
+  B.nav?.push(...nav);
+  return { posts, doors, nav };
+}
+const xyz = (B, lx, lz) => { const [x, z] = B.tx(lx, lz); return { x, z }; };
+
+// ------------------------------------------------------------------ the map
+export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
+  const rng = mulberry(seed);
+  const noise = makeNoise(rng);
+  const R = (a, b) => a + rng() * (b - a);
+  const group = new THREE.Group(); scene.add(group);
+  const boxes = [];
+  const t0 = performance.now();
+
+  // ---- the ground's shape
+  const H = new Float32Array(GN * GN), rocky = new Float32Array(GN * GN), duneM = new Float32Array(GN * GN);
+  const dA = R(0, Math.PI), dC = Math.cos(dA), dS = Math.sin(dA);
+  for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) {
+    const x = i * CELL - WORLD_HALF, z = j * CELL - WORLD_HALF, k = j * GN + i;
+    let h = 24 * noise(x / 460 + 11, z / 460 - 7, 4) + 7 * noise(x / 120 - 5, z / 120 + 13, 3);
+    // dune fields: long crests with a gentle windward side and a steeper slip face
+    const m = clamp01((noise(x / 800 + 40, z / 800 - 20, 3) + 0.05) * 2.4);
+    if (m > 0) {
+      const s = (x * dC + z * dS) / 46 + 2.4 * noise(x / 260, z / 260, 2), f = s - Math.floor(s);
+      const prof = f < 0.72 ? sstep(0, 1, f / 0.72) : 1 - sstep(0, 1, (f - 0.72) / 0.28);
+      h += m * prof * 8 * (0.65 + 0.35 * noise(x / 150 + 3, z / 150, 2));
+    }
+    // rocky highlands: ridges and knolls
+    const r = clamp01((noise(x / 700 - 30, z / 700 + 50, 3) - 0.12) * 3);
+    if (r > 0) { const q = 1 - Math.abs(noise(x / 170 + 9, z / 170 + 4, 4)); h += r * 28 * q * q; }
+    h += 0.5 * noise(x / 18, z / 18, 2);   // small lumps
+    H[k] = h; rocky[k] = r; duneM[k] = m;
+  }
+  const at = (x, z) => { const i = Math.round((x + WORLD_HALF) / CELL), j = Math.round((z + WORLD_HALF) / CELL); return (Math.min(GN - 1, Math.max(0, j))) * GN + Math.min(GN - 1, Math.max(0, i)); };
+  const terrain = new Terrain(H);
+  // stamp: pull the ground toward target(x, z) within reach of points along a line, by weight w(d)
+  const stamp = (pts, reach, wOf, target, mark) => {
+    const best = new Map();
+    for (const p of pts) {
+      const i0 = Math.max(0, Math.floor((p.x - reach + WORLD_HALF) / CELL)), i1 = Math.min(GN - 1, Math.ceil((p.x + reach + WORLD_HALF) / CELL));
+      const j0 = Math.max(0, Math.floor((p.z - reach + WORLD_HALF) / CELL)), j1 = Math.min(GN - 1, Math.ceil((p.z + reach + WORLD_HALF) / CELL));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+        const x = i * CELL - WORLD_HALF, z = j * CELL - WORLD_HALF, dd = Math.hypot(x - p.x, z - p.z), w = wOf(dd, p);
+        if (w <= 0) continue;
+        const k = j * GN + i, b = best.get(k);
+        if (!b || w > b[0]) best.set(k, [w, target(x, z, p, dd)]);
+      }
+    }
+    for (const [k, [w, t]] of best) { H[k] += (t - H[k]) * w; if (mark) mark[k] = Math.max(mark[k], w); }
+  };
+  // the dry riverbed: a winding channel right across
+  const wadi = [];
+  {
+    const a = R(0, Math.PI * 2), ca = Math.cos(a), sa = Math.sin(a);
+    for (let s = -1000; s <= 1000; s += 4) {
+      const off = 140 * noise(s / 500 + 77, 3, 3);
+      wadi.push({ x: s * ca - off * sa, z: s * sa + off * ca });
+    }
+  }
+  const wadiM = new Float32Array(GN * GN);
+  {
+    // the bed follows the ground's lie, smoothed along its length, cut 4 m into it
+    const hs = wadi.map(p => terrain.heightAt(p.x, p.z));
+    const sm = hs.map((_, i) => { let s = 0, n = 0; for (let k = -25; k <= 25; k++) { const v = hs[i + k]; if (v != null) { s += v; n++; } } return s / n; });
+    wadi.forEach((p, i) => { p.y = Math.min(sm[i], hs[i]) - 4; });
+    stamp(wadi, 30, (dd) => 1 - sstep(5, 28, dd), (x, z, p, dd) => p.y + 0.004 * dd * dd, wadiM);
+  }
+
+  // ---- places: spread out, clear of the riverbed and the edge
+  const KINDS = ['village', 'village', 'compound', 'oasis', 'gas', 'outpost', 'crash', 'ruins', 'camp', 'checkpoint'];
+  const pois = [];
+  const nearWadi = (x, z, m) => wadi.some(p => Math.abs(p.x - x) < m && Math.abs(p.z - z) < m && Math.hypot(p.x - x, p.z - z) < m);
+  for (const kind of KINDS.sort(() => rng() - 0.5)) {
+    let best = null;
+    for (let tries = 0; tries < 400; tries++) {
+      const x = R(-640, 640), z = R(-640, 640);
+      if (pois.some(p => Math.hypot(p.x - x, p.z - z) < 250) || nearWadi(x, z, 70)) continue;
+      // the outpost wants a hilltop; the others want flattish ground
+      const h = terrain.heightAt(x, z), rough = Math.abs(terrain.heightAt(x + 30, z) - terrain.heightAt(x - 30, z)) + Math.abs(terrain.heightAt(x, z + 30) - terrain.heightAt(x, z - 30));
+      const score = kind === 'outpost' ? h - rough * 0.2 : -rough;
+      if (!best || score > best.score) best = { x, z, score };
+      if (kind !== 'outpost' && tries > 60 && best) break;
+    }
+    if (best) pois.push({ kind, x: best.x, z: best.z });
+  }
+  const PAD = { village: 60, compound: 42, oasis: 40, gas: 28, outpost: 22, crash: 26, ruins: 40, camp: 22, checkpoint: 18 };
+  for (const p of pois) { p.r = PAD[p.kind]; p.y = terrain.heightAt(p.x, p.z); }
+
+  // ---- roads: every place joined to its nearest (a spanning tree), plus a couple of loops
+  const roadM = new Float32Array(GN * GN);
+  const edges = [];
+  {
+    const inT = [pois[0]], out = pois.slice(1);
+    while (out.length) {
+      let bi = 0, bj = 0, bd = Infinity;
+      out.forEach((p, i) => inT.forEach((q, j) => { const d = Math.hypot(p.x - q.x, p.z - q.z); if (d < bd) { bd = d; bi = i; bj = j; } }));
+      edges.push([out[bi], inT[bj]]); inT.push(out[bi]); out.splice(bi, 1);
+    }
+    for (let k = 0; k < 2; k++) { const a = pois[Math.floor(rng() * pois.length)], b = pois.slice().sort((p, q) => Math.hypot(p.x - a.x, p.z - a.z) - Math.hypot(q.x - a.x, q.z - a.z))[2]; if (b && !edges.some(e => (e[0] === a && e[1] === b) || (e[0] === b && e[1] === a))) edges.push([a, b]); }
+  }
+  const roads = [];
+  for (const [a, b] of edges) {
+    const L = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(L / 2), px = -(b.z - a.z) / L, pz = (b.x - a.x) / L, ph = rng() * 50;
+    const pts = [];
+    for (let i = 0; i <= n; i++) {
+      const s = i / n, bend = Math.sin(s * Math.PI) * 60 * noise(s * L / 300 + ph, ph, 2);
+      pts.push({ x: a.x + (b.x - a.x) * s + px * bend, z: a.z + (b.z - a.z) * s + pz * bend });
+    }
+    const hs = pts.map(p => terrain.heightAt(p.x, p.z));
+    let sm = hs;
+    for (let pass = 0; pass < 2; pass++) sm = sm.map((_, i) => { let s = 0, m = 0; for (let k = -14; k <= 14; k++) { const v = sm[i + k]; if (v != null) { s += v; m++; } } return s / m; });
+    pts.forEach((p, i) => { p.y = sm[i]; });
+    roads.push(pts);
+    stamp(pts, 10, (dd) => 1 - sstep(3.2, 10, dd), (x, z, p) => p.y, roadM);
+  }
+  // the places themselves: flattened (the oasis sinks into a hollow round its pool)
+  for (const p of pois) {
+    p.y = terrain.heightAt(p.x, p.z);
+    if (p.kind === 'oasis') p.y -= 1.5;
+    stamp([p], p.r + 34, (dd) => 1 - sstep(p.r, p.r + 34, dd), (x, z, q, dd) => p.kind === 'oasis' ? p.y - 3 * (1 - sstep(0, 26, dd)) : p.y);
+  }
+  // the start: on a road, a little way out of the place nearest the middle
+  const home = pois.slice().sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))[0];
+  let start = new THREE.Vector3(home.x, 0, home.z + home.r + 30), face = home;
+  for (const pts of roads) {
+    const i = pts.findIndex(q => Math.hypot(q.x - home.x, q.z - home.z) > home.r + 25 && Math.hypot(q.x - home.x, q.z - home.z) < home.r + 40);
+    if (i >= 0) { start.set(pts[i].x, 0, pts[i].z); break; }
+  }
+  start.y = terrain.heightAt(start.x, start.z);
+
+  // ---- materials
+  const std = (o) => new THREE.MeshStandardMaterial({ roughness: 0.92, ...o });
+  const C = (fn, c) => { const t = fn().clone(); t.needsUpdate = true; return std({ map: t, color: c ?? 0xffffff }); };
+  const mats = {
+    plaster: { m: C(plasterTex), s: 3 }, plasterT: { m: C(plasterTex, 0xd8bc94), s: 3 }, plasterB: { m: C(plasterTex, 0xb8c8cc), s: 3 },
+    adobe: { m: C(adobeTex, 0xe0ccaa), s: 3 }, concrete: { m: std({ map: concreteTexture(256, '#8c8a84', false, 3), color: 0xffffff }), s: 4 },
+    tile: { m: C(tileTex), s: 1.6 }, wood: { m: C(plankTex), s: 2 }, darkwood: { m: std({ color: 0x4a3626 }), s: 1 },
+    metal: { m: std({ map: corrugTex().clone(), roughness: 0.6, metalness: 0.35 }), s: 1.4 }, rust: { m: std({ color: 0x5e3a26, roughness: 0.95 }), s: 1 },
+    sandbag: { m: C(sandbagTex), s: 1.0 }, hesco: { m: C(hescoTex), s: 1.4 }, rock: { m: std({ map: rockTex().clone(), flatShading: true }), s: 4, world: true },
+    stone: { m: C(adobeTex, 0xc8b89a), s: 2, world: true },
+    clothR: { m: std({ color: 0x8a2c24, roughness: 1, side: THREE.DoubleSide }), s: 1 }, clothB: { m: std({ color: 0x2c4a6a, roughness: 1, side: THREE.DoubleSide }), s: 1 },
+    clothC: { m: std({ color: 0xcdbf9e, roughness: 1, side: THREE.DoubleSide }), s: 1 }, clothK: { m: std({ color: 0x4a3c30, roughness: 1, side: THREE.DoubleSide }), s: 1 },
+    bark: { m: std({ map: barkTex().clone(), roughness: 1 }), s: 1 }, frond: { m: std({ color: 0x4f6c2c, roughness: 1, side: THREE.DoubleSide, flatShading: true }), s: 1 },
+    paint: { m: std({ color: 0x8a8d90, roughness: 0.5, metalness: 0.3 }), s: 1 }, glass: { m: std({ color: 0x16191d, roughness: 0.15, metalness: 0.5 }), s: 1 },
+    dark: { m: std({ color: 0x151412, roughness: 0.9 }), s: 1 }, char: { m: std({ color: 0x1c1a18, roughness: 1 }), s: 1 },
+    water: { m: new THREE.MeshStandardMaterial({ color: 0x3a6670, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.88 }), s: 1, shadow: false },
+    reed: { m: std({ color: 0x6a7a3a, roughness: 1 }), s: 1, shadow: false },
+  };
+  const B = new Builder(boxes, group, mats);
+  B.nav = [];
+  const posts = [];   // {x, y, z, poi}
+  const loot = [];
+
+  // a palm: trunk leaning a little, a crown of fronds
+  const palm = (x, z, y, k = 1) => {
+    const lean = R(-0.15, 0.15), ry = R(0, 6);
+    B.ghostW(x - 0.25, y, z - 0.25, x + 0.25, y + 6 * k, z + 0.25);
+    B.addGeo(new THREE.CylinderGeometry(0.15 * k, 0.26 * k, 7 * k, 7), 'bark', x, y + 3.5 * k, z, ry, 1, 1, 1, lean);
+    const top = new THREE.Vector3(0, 7 * k, 0).applyEuler(new THREE.Euler(lean, ry, 0, 'YXZ'));
+    const fr = new THREE.BoxGeometry(0.5, 0.04, 2.6); fr.translate(0, 0, 1.3);
+    for (let i = 0; i < 8; i++) B.addGeo(fr, 'frond', x + top.x, y + top.y, z + top.z, i * Math.PI / 4 + R(0, 0.3), k, k, k, 0.35 + R(0, 0.25));
+  };
+  // a car (or the burnt-out shell of one)
+  const car = (x, z, y, along, burnt) => {
+    const S = (a, b) => along ? [a, b] : [b, a];
+    const [bw, bd] = S(4.3, 1.85), key = burnt ? 'char' : 'paint';
+    B.boxW(x - bw / 2, y + 0.28, z - bd / 2, x + bw / 2, y + 1.0, z + bd / 2, key, { deck: true });
+    B.ghostW(x - bw / 2, y, z - bd / 2, x + bw / 2, y + 0.28, z + bd / 2);
+    const [cw, cd] = S(2.2, 1.6);
+    B.boxW(x - cw / 2, y + 1.0, z - cd / 2, x + cw / 2, y + 1.5, z + cd / 2, burnt ? 'char' : 'glass', { deck: true });
+    for (const a of [-1, 1]) for (const b of [-1, 1]) { const [wx, wz] = S(a * 1.35, b * 0.84); B.addGeo(new THREE.CylinderGeometry(0.33, 0.33, 0.24, 12), burnt ? 'rust' : 'dark', x + wx, y + 0.33, z + wz, along ? 0 : Math.PI / 2, 1, 1, 1, Math.PI / 2); }
+  };
+  const sandbags = (x0, z0, x1, z1, y, h = 1.0) => B.boxW(Math.min(x0, x1), y - 0.3, Math.min(z0, z1), Math.max(x0, x1), y + h, Math.max(z0, z1), 'sandbag', { deck: true }, 1);
+  const crates = (x, z, y) => { for (let i = 0, n = 1 + Math.floor(rng() * 3); i < n; i++) { const s = R(0.7, 1.1), ox = x + R(-0.8, 0.8), oz = z + R(-0.8, 0.8); B.boxW(ox - s / 2, y, oz - s / 2, ox + s / 2, y + s, oz + s / 2, 'wood', { deck: true }); } };
+  // a guard tower: legs, a deck with a sandbag rim, a flight up to it
+  const tower = (x, z, y, hgt = 4.5) => {
+    for (const [a, b] of [[-1.4, -1.4], [1.3, -1.4], [-1.4, 1.3], [1.3, 1.3]]) B.boxW(x + a, y - 0.3, z + b, x + a + 0.12, y + hgt, z + b + 0.12, 'darkwood');
+    B.boxW(x - 1.5, y + hgt - 0.2, z - 1.5, x + 1.5, y + hgt, z + 1.5, 'wood', { deck: true });
+    sandbags(x - 1.5, z - 1.5, x + 1.5, z - 1.2, y + hgt, 0.9); sandbags(x - 1.5, z - 1.2, x - 1.2, z + 1.5, y + hgt, 0.9); sandbags(x + 1.2, z - 1.2, x + 1.5, z + 1.5, y + hgt, 0.9);
+    B.addGeo(new THREE.BoxGeometry(3.4, 0.08, 3.4), 'metal', x, y + hgt + 2.3, z);   // a tin roof on posts
+    for (const [a, b] of [[-1.5, -1.5], [1.4, -1.5]]) B.vboxW(x + a, y + hgt, z + b, x + a + 0.08, y + hgt + 2.3, z + b + 0.08, 'darkwood');
+    const n = Math.ceil(hgt / 0.3), rise = hgt / n, tr = 0.3;
+    for (let s = 0; s < n - 1; s++) B.boxW(x - 0.6, y - 0.3, z + 1.5 + tr * (n - 2 - s), x + 0.6, y + rise * (s + 1), z + 1.5 + tr * (n - 1 - s), 'wood', { stair: true });
+    curPosts.push({ x, y: y + hgt, z });
+  };
+  let curPosts = posts;
+
+  // ---- build each place
+  for (const p of pois) {
+    const { x: px, z: pz, y: py } = p;
+    const here = []; p.posts = here; curPosts = here;
+    const post = (o) => { here.push(o); };
+    const rot = Math.floor(rng() * 4);
+    B.frame(px, pz, rot);
+    if (p.kind === 'village') {
+      // houses round a square with a well, market stalls, palms, a car or two
+      const rects = [[-11, -11, 11, 11]];
+      for (let tries = 0, n = 0; tries < 200 && n < 13; tries++) {
+        const w = Math.round(R(5.5, 10.5) * 2) / 2, d = Math.round(R(5.5, 9.5) * 2) / 2, a = R(0, Math.PI * 2), r = R(14, 50);
+        const hx = Math.cos(a) * r, hz = Math.sin(a) * r;
+        // face the door (south in the house's frame) toward the square
+        const face = ((Math.round(Math.atan2(-hx, -hz) / (Math.PI / 2)) % 4) + 4) % 4, ww = face % 2 ? d : w, dd = face % 2 ? w : d;
+        const box = [hx - ww / 2 - 1.8, hz - dd / 2 - 1.8, hx + ww / 2 + 1.8, hz + dd / 2 + 1.8];
+        if (rects.some(b => box[0] < b[2] + 1.5 && box[2] > b[0] - 1.5 && box[1] < b[3] + 1.5 && box[3] > b[1] - 1.5)) continue;
+        rects.push(box); n++;
+        const [wx, wz] = B.tx(hx, hz);
+        const res = house(B, wx, wz, (rot + face) % 4, w, d, py, { floors: rng() < 0.3 ? 2 : 1, wall: ['plaster', 'plasterT', 'plasterB', 'adobe'][Math.floor(rng() * 4)] });
+        res.posts.forEach(post);
+        B.frame(px, pz, rot);
+      }
+      const [wx, wz] = B.tx(0, 0);
+      B.ghostW(wx - 0.9, py, wz - 0.9, wx + 0.9, py + 0.9, wz + 0.9, { deck: true });
+      B.addGeo(new THREE.CylinderGeometry(0.9, 0.95, 0.9, 16, 1, true), 'stone', wx, py + 0.45, wz);
+      B.addGeo(new THREE.CircleGeometry(0.85, 16), 'dark', wx, py + 0.6, wz, 0, 1, 1, 1, -Math.PI / 2);
+      for (let i = 0; i < 3; i++) {   // market stalls: a counter under a cloth awning
+        const a = i * 2.1 + R(0, 0.5), [sx, sz] = B.tx(Math.cos(a) * 7, Math.sin(a) * 7), along = rng() < 0.5;
+        const [aw, ad] = along ? [2.4, 1.2] : [1.2, 2.4];
+        B.boxW(sx - aw / 2, py, sz - ad / 2, sx + aw / 2, py + 0.9, sz + ad / 2, 'wood', { deck: true });
+        for (const [a2, b2] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) B.vboxW(sx + a2 * (aw / 2 + 0.2) - 0.04, py, sz + b2 * (ad / 2 + 0.2) - 0.04, sx + a2 * (aw / 2 + 0.2) + 0.04, py + 2.3, sz + b2 * (ad / 2 + 0.2) + 0.04, 'darkwood');
+        B.vboxW(sx - aw / 2 - 0.3, py + 2.3, sz - ad / 2 - 0.3, sx + aw / 2 + 0.3, py + 2.33, sz + ad / 2 + 0.3, ['clothR', 'clothB', 'clothC'][i], 0);
+      }
+      for (let i = 0; i < 6; i++) { const a = R(0, 6.3), r = R(9, 55), [x, z] = B.tx(Math.cos(a) * r, Math.sin(a) * r); if (!rects.some(b => { const [lx, lz] = [Math.cos(a) * r, Math.sin(a) * r]; return lx > b[0] - 1 && lx < b[2] + 1 && lz > b[1] - 1 && lz < b[3] + 1; })) palm(x, z, py, R(0.9, 1.2)); }
+      for (let i = 0; i < 2; i++) { const [x, z] = B.tx(R(-9, 9), R(-9, 9) > 0 ? 9.5 : -9.5); car(x, z, py, rng() < 0.5, rng() < 0.4); }
+      loot.push({ x: px, y: py, z: pz });
+    } else if (p.kind === 'compound') {
+      // a high wall round a yard with a gate; towers on two corners; a two-storey barracks, a store, hescos
+      const W = 30, D = 24, t = 0.5, hh = 3.6, gate = 5;
+      B.box(-W, py - 0.5, -D, W, py + hh, -D + t, 'concrete');
+      B.box(-W, py - 0.5, -D + t, -W + t, py + hh, D - t, 'concrete');
+      B.box(W - t, py - 0.5, -D + t, W, py + hh, D - t, 'concrete');
+      B.box(-W, py - 0.5, D - t, -gate / 2, py + hh, D, 'concrete'); B.box(gate / 2, py - 0.5, D - t, W, py + hh, D, 'concrete');
+      for (const [a, b] of [[-W + 2.2, -D + 2.2], [W - 2.2, -D + 2.2]]) { const [x, z] = B.tx(a, b); tower(x, z, py, 5.2); }
+      const [bx, bz] = B.tx(-8, -10); house(B, bx, bz, rot, 16, 8, py, { floors: 2, wall: 'concrete', floorMat: 'concrete', trim: 'rust' }).posts.forEach(post); B.frame(px, pz, rot);
+      const [sx, sz] = B.tx(14, -12); house(B, sx, sz, rot, 9, 7, py, { wall: 'plasterT' }).posts.forEach(post); B.frame(px, pz, rot);
+      for (const [a, b, c, e] of [[-6, 8, 2, 9.4], [6, 4, 7.4, 12], [-20, 2, -12, 3.4]]) { const [x0, z0, x1, z1] = B.world(a, b, c, e); B.boxW(x0, py - 0.3, z0, x1, py + 1.4, z1, 'hesco', { deck: true }, 1); }
+      for (let i = 0; i < 4; i++) { const [x, z] = B.tx(R(-24, 24), R(0, 18)); crates(x, z, py); }
+      { const [x, z] = B.tx(18, 10); car(x, z, py, true, false); }
+      loot.push({ ...xyz(B, 0, 0), y: py });
+      p.gateOut = xyz(B, 0, D + 8);
+    } else if (p.kind === 'oasis') {
+      // a pool in the hollow, palms round it, reeds, tents and a mud hut
+      const wy = py - 1.2;
+      B.addGeo(new THREE.CircleGeometry(19, 40), 'water', px, wy, pz, 0, 1, 1, 1, -Math.PI / 2);
+      for (let i = 0; i < 18; i++) { const a = R(0, 6.3), r = R(20, 34); const x = px + Math.cos(a) * r, z = pz + Math.sin(a) * r; palm(x, z, terrain.heightAt(x, z) - 0.1, R(0.85, 1.3)); }
+      const reed = new THREE.ConeGeometry(0.05, 1, 4);
+      for (let i = 0; i < 140; i++) { const a = R(0, 6.3), r = R(12, 17); const x = px + Math.cos(a) * r, z = pz + Math.sin(a) * r; B.addGeo(reed, 'reed', x, terrain.heightAt(x, z) + 0.45, z, R(0, 6), 1, R(0.7, 1.6), 1, R(-0.2, 0.2), R(-0.2, 0.2)); }
+      for (let i = 0; i < 3; i++) { const a = i * 2.1 + R(0, 0.6), x = px + Math.cos(a) * 30, z = pz + Math.sin(a) * 30; tent(B, x, z, terrain.heightAt(x, z), rng() * Math.PI); }
+      { const a = R(0, 6.3); house(B, px + Math.cos(a) * 33, pz + Math.sin(a) * 33, Math.floor(rng() * 4), 5.5, 5, terrain.heightAt(px + Math.cos(a) * 33, pz + Math.sin(a) * 33), { wall: 'adobe', roof: false }).posts.forEach(post); }
+      loot.push({ x: px + 24, y: terrain.heightAt(px + 24, pz), z: pz });
+    } else if (p.kind === 'gas') {
+      // a canopy over the pumps, the shop behind, a sign on a pole
+      for (const [a, b] of [[-6, -3.5], [6, -3.5], [-6, 3.5], [6, 3.5]]) B.box(a - 0.2, py, b - 0.2, a + 0.2, py + 4.6, b + 0.2, 'concrete');
+      B.box(-8, py + 4.6, -5, 8, py + 5.2, 5, 'paint', { deck: true }, 0);
+      for (const a of [-3, 3]) { B.box(a - 1.6, py, -0.5, a + 1.6, py + 0.18, 0.5, 'concrete', { deck: true }); for (const b of [-0.9, 0.9]) B.box(a + b - 0.3, py + 0.18, -0.25, a + b + 0.3, py + 1.5, 0.25, 'paint'); }
+      const [hx, hz] = B.tx(0, -13); house(B, hx, hz, rot, 11, 7, py, { wall: 'plasterB', floorMat: 'concrete' }).posts.forEach(post); B.frame(px, pz, rot);
+      const [sx, sz] = B.tx(10, 6); B.boxW(sx - 0.15, py, sz - 0.15, sx + 0.15, py + 7, sz + 0.15, 'metal'); B.vboxW(sx - 1.4, py + 6, sz - 0.1, sx + 1.4, py + 7.6, sz + 0.1, 'clothR', 0);
+      { const [x, z] = B.tx(-11, 4); car(x, z, py, rot % 2 === 0, true); }
+      loot.push({ ...xyz(B, 0, -9), y: py });
+    } else if (p.kind === 'outpost') {
+      // a lattice radio mast, a concrete bunker with slits, a ring of sandbags
+      const mh = 26;
+      for (const [a, b] of [[-1.2, -1.2], [1.2, -1.2], [-1.2, 1.2], [1.2, 1.2]]) {
+        const [x, z] = B.tx(a, b); B.ghostW(x - 0.1, py, z - 0.1, x + 0.1, py + 3, z + 0.1);
+        B.addGeo(new THREE.CylinderGeometry(0.05, 0.08, mh, 5), 'rust', x * 0.85 + B.tx(0, 0)[0] * 0.15, py + mh / 2, z * 0.85 + B.tx(0, 0)[1] * 0.15, 0, 1, 1, 1, Math.sign(b) * 0.04, -Math.sign(a) * 0.04);
+      }
+      for (let yy = 2; yy < mh; yy += 2.5) { const s = 1.2 * (1 - yy / mh * 0.85); B.addGeo(new THREE.BoxGeometry(s * 2, 0.06, 0.06), 'rust', px, py + yy, pz, rot * Math.PI / 2 + (yy % 5 < 2.5 ? 0 : Math.PI / 2)); }
+      B.addGeo(new THREE.SphereGeometry(0.25, 6, 4), 'clothR', px, py + mh + 0.2, pz);
+      const [bx, bz] = B.tx(-9, 2); house(B, bx, bz, rot, 6.5, 5.5, py, { wall: 'concrete', floorMat: 'concrete', trim: 'rust' }).posts.forEach(post); B.frame(px, pz, rot);
+      for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2, b2 = a + 0.45, r = 15; const [x0, z0] = B.tx(Math.cos(a) * r, Math.sin(a) * r), [x1, z1] = B.tx(Math.cos(b2) * r, Math.sin(b2) * r); if (i !== 3) sandbags(Math.min(x0, x1) - 0.3, Math.min(z0, z1) - 0.3, Math.max(x0, x1) + 0.3, Math.max(z0, z1) + 0.3, py, 1.0); }
+      { const [x, z] = B.tx(7, -6); tower(x, z, py, 4); }
+      loot.push({ ...xyz(B, 3, 4), y: py });
+    } else if (p.kind === 'crash') {
+      // a transport plane come down in two pieces, a wing torn off, wreckage strewn about, scorched ground
+      const fl = 13, rr = 2.0, a = rng() * Math.PI;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      for (const [o, L] of [[-7, 13], [9, 9]]) {
+        const cx = px + ca * o, cz = pz + sa * o, y = terrain.heightAt(cx, cz) + rr - 0.6;
+        B.addGeo(new THREE.CylinderGeometry(rr, rr, L, 14, 1, true), 'paint', cx, y, cz, -a + Math.PI / 2, 1, 1, 1, Math.PI / 2, o > 0 ? 0.08 : -0.05);
+        for (let s = -L / 2 + 1; s < L / 2; s += 2) { const x = cx + ca * s, z = cz + sa * s; B.ghostW(x - 1.4, y - rr, z - 1.4, x + 1.4, y + rr * 0.85, z + 1.4, { deck: true }); }
+      }
+      { const cx = px - ca * 14, cz = pz - sa * 14, y = terrain.heightAt(cx, cz); B.addGeo(new THREE.BoxGeometry(0.3, 5, 4), 'paint', cx, y + 3.4, cz, -a, 1, 1, 1, 0.1); B.ghostW(cx - 1, y, cz - 1, cx + 1, y + 1.8, cz + 1); }
+      { const wx = px - sa * 9, wz = pz + ca * 9, y = terrain.heightAt(wx, wz); B.addGeo(new THREE.BoxGeometry(12, 0.35, 3.2), 'paint', wx, y + 0.5, wz, -a + 0.4, 1, 1, 1, 0, 0.12); B.ghostW(wx - 3, y, wz - 3, wx + 3, y + 0.9, wz + 3, { deck: true }); }
+      for (let i = 0; i < 26; i++) { const x = px + R(-24, 24), z = pz + R(-24, 24), s = R(0.3, 1.4), y = terrain.heightAt(x, z); B.addGeo(new THREE.BoxGeometry(s, s * R(0.1, 0.5), s * R(0.4, 1.2)), rng() < 0.5 ? 'paint' : 'char', x, y + 0.1, z, R(0, 6), 1, 1, 1, R(-0.4, 0.4), R(-0.4, 0.4)); }
+      p.scorch = true;
+      loot.push({ x: px + ca * 3, y: terrain.heightAt(px + ca * 3, pz + sa * 3), z: pz + sa * 3 });
+    } else if (p.kind === 'ruins') {
+      // old stone: the outlines of rooms with walls broken off at every height, columns (some down), rubble
+      for (let i = 0; i < 7; i++) {
+        const cx = R(-28, 28), cz = R(-28, 28), w = R(5, 10), d = R(5, 9);
+        for (const [x0, z0, x1, z1] of [[cx - w / 2, cz - d / 2, cx + w / 2, cz - d / 2 + 0.6], [cx - w / 2, cz + d / 2 - 0.6, cx + w / 2, cz + d / 2], [cx - w / 2, cz - d / 2, cx - w / 2 + 0.6, cz + d / 2], [cx + w / 2 - 0.6, cz - d / 2, cx + w / 2, cz + d / 2]]) {
+          // in pieces: lengths of wall at random heights, gaps between
+          const along = x1 - x0 > z1 - z0, L = along ? x1 - x0 : z1 - z0;
+          for (let s = 0; s < L;) {
+            const l = Math.min(L - s, R(0.8, 3.5)), h = rng() < 0.25 ? 0 : R(0.5, 3.8);
+            if (h > 0) along ? B.box(x0 + s, py - 0.3, z0, x0 + s + l, py + h, z1, 'stone', { deck: h < 1.5 }) : B.box(x0, py - 0.3, z0 + s, x1, py + h, z0 + s + l, 'stone', { deck: h < 1.5 });
+            s += l + (rng() < 0.4 ? R(0.9, 2) : 0);
+          }
+        }
+      }
+      for (let i = 0; i < 10; i++) {
+        const [x, z] = B.tx(R(-12, 12) + (i % 2 ? -6 : 6), -18 + i * 3.6);
+        if (rng() < 0.7) { const h = R(1.5, 5.5); B.ghostW(x - 0.4, py, z - 0.4, x + 0.4, py + h, z + 0.4); B.addGeo(new THREE.CylinderGeometry(0.4, 0.45, h, 10), 'stone', x, py + h / 2, z); }
+        else { B.addGeo(new THREE.CylinderGeometry(0.4, 0.4, 4, 10), 'stone', x, py + 0.4, z, R(0, 6), 1, 1, 1, Math.PI / 2); B.ghostW(x - 1.4, py, z - 1.4, x + 1.4, py + 0.8, z + 1.4, { deck: true }); }
+      }
+      for (let i = 0; i < 30; i++) { const [x, z] = B.tx(R(-35, 35), R(-35, 35)), s = R(0.3, 0.9); B.addGeo(rockGeo(s, s * 0.6, s), 'stone', x, py + s * 0.25, z, R(0, 6)); }
+      loot.push({ ...xyz(B, 0, 0), y: py });
+    } else if (p.kind === 'camp') {
+      for (let i = 0; i < 4; i++) { const a = i * 1.57 + R(0, 0.5), [x, z] = B.tx(Math.cos(a) * 10, Math.sin(a) * 10); tent(B, x, z, py, a + Math.PI / 2); }
+      B.addGeo(new THREE.TorusGeometry(0.6, 0.15, 5, 10), 'stone', px, py + 0.1, pz, 0, 1, 1, 1, Math.PI / 2);
+      B.addGeo(new THREE.CircleGeometry(0.55, 10), 'char', px, py + 0.03, pz, 0, 1, 1, 1, -Math.PI / 2);
+      for (let i = 0; i < 3; i++) { const [x, z] = B.tx(R(-6, 6), R(-6, 6)); crates(x, z, py); }
+      { const [x, z] = B.tx(14, 3); car(x, z, py, rng() < 0.5, false); }
+      loot.push({ x: px + 2, y: py, z: pz });
+    } else if (p.kind === 'checkpoint') {
+      // a hesco wall with a gap for the road, a sandbagged post, a pole across, a shack
+      for (const [a, b, c, e] of [[-14, -1, -3, 0.4], [3, -1, 14, 0.4]]) { const [x0, z0, x1, z1] = B.world(a, b, c, e); B.boxW(x0, py - 0.3, z0, x1, py + 2.2, z1, 'hesco', { deck: true }, 1); }
+      { const [x0, z0, x1, z1] = B.world(-3, -0.4, 3, -0.2); B.vboxW(x0, py + 1.0, z0, x1, py + 1.1, z1, 'clothR', 0); }
+      { const [x0, z0, x1, z1] = B.world(5, 3, 8.5, 6.5); sandbags(x0, z0, x1, z0 + 0.4, py, 1.2); sandbags(x0, z0, x0 + 0.4, z1, py, 1.2); sandbags(x1 - 0.4, z0, x1, z1, py, 1.2); }
+      const [hx, hz] = B.tx(-8, 7); house(B, hx, hz, rot, 5.5, 4.5, py, { wall: 'concrete', floorMat: 'concrete' }).posts.forEach(post); B.frame(px, pz, rot);
+      for (let i = 0; i < 2; i++) { const [x, z] = B.tx(R(-10, 10), R(4, 10)); crates(x, z, py); }
+      loot.push({ ...xyz(B, 6.5, 4.8), y: py });
+    }
+    B.flush();
+  }
+  function tent(B, x, z, y, a) {
+    // a ridge tent of dark cloth on poles, open at the front: walk in under it
+    const L = 4.5, W = 3.6, h = 2.3, ca = Math.cos(a), sa = Math.sin(a);
+    const phi = Math.atan2(W / 2, h), panel = new THREE.PlaneGeometry(L, Math.hypot(W / 2, h));
+    for (const s of [-1, 1]) B.addGeo(panel, 'clothK', x + s * W / 4 * sa, y + h / 2, z + s * W / 4 * ca, a, 1, 1, 1, -s * phi, 0);
+    B.addGeo(new THREE.BoxGeometry(0.06, h, 0.06), 'darkwood', x + ca * L / 2, y + h / 2, z - sa * L / 2);
+    B.addGeo(new THREE.BoxGeometry(0.06, h, 0.06), 'darkwood', x - ca * L / 2, y + h / 2, z + sa * L / 2);
+    B.ghostW(x - 0.1, y, z - 0.1, x + 0.1, y + h, z + 0.1);
+  }
+
+  // ---- out in the open: rock outcrops, boulders, scrub, telegraph poles along a road, wrecks
+  const awayFromAll = (x, z, m) => !pois.some(p => Math.hypot(p.x - x, p.z - z) < p.r + m) && roadM[at(x, z)] < 0.05 && Math.hypot(x - start.x, z - start.z) > 12;
+  const rockBld = new Builder(boxes, group, mats);
+  for (let i = 0; i < 46; i++) {   // outcrops: piles of big blocks you can climb about on
+    let x, z, tries = 0;
+    do { x = R(-760, 760); z = R(-760, 760); tries++; } while ((!awayFromAll(x, z, 30) || rocky[at(x, z)] < 0.15 * (i % 3)) && tries < 50);
+    if (tries >= 50) continue;
+    for (let k = 0, n = 3 + Math.floor(rng() * 6); k < n; k++) {
+      const w = R(2, 7), d = R(2, 7), h = R(1.2, 5.5), ox = x + R(-6, 6), oz = z + R(-6, 6);
+      const y = Math.min(terrain.heightAt(ox - w / 2, oz - d / 2), terrain.heightAt(ox + w / 2, oz + d / 2), terrain.heightAt(ox, oz)) - 0.4;
+      rockBld.addGeo(rockGeo(w, h, d), 'rock', ox, y + h / 2, oz, 0);
+      rockBld.ghostW(ox - w * 0.42, y - 1, oz - d * 0.42, ox + w * 0.42, y + h - 0.05, oz + d * 0.42, { deck: true });
+    }
+    if (i % 8 === 7) rockBld.flush();
+  }
+  for (let i = 0; i < 260; i++) {   // lone boulders
+    const x = R(-790, 790), z = R(-790, 790);
+    if (!awayFromAll(x, z, 6)) continue;
+    const s = R(0.5, 1.6), y = terrain.heightAt(x, z);
+    rockBld.addGeo(rockGeo(s * R(1, 1.6), s, s * R(1, 1.6)), 'rock', x, y + s * 0.35, z, R(0, 6));
+    if (s > 0.9) rockBld.ghostW(x - s * 0.5, y - 0.5, z - s * 0.5, x + s * 0.5, y + s * 0.8, z + s * 0.5, { deck: true });
+    if (i % 40 === 39) rockBld.flush();
+  }
+  rockBld.flush();
+  {   // telegraph poles down the longest road, and a burnt-out wreck or two along the roads
+    const longest = roads.slice().sort((a, b) => b.length - a.length)[0] || [];
+    for (let i = 10; i < longest.length - 10; i += 22) {
+      const p = longest[i], q = longest[Math.min(longest.length - 1, i + 1)], dx = q.x - p.x, dz = q.z - p.z, L = Math.hypot(dx, dz) || 1;
+      const x = p.x - dz / L * 5.5, z = p.z + dx / L * 5.5, y = terrain.heightAt(x, z);
+      if (pois.some(o => Math.hypot(o.x - x, o.z - z) < o.r + 4)) continue;
+      B.boxW(x - 0.12, y - 0.5, z - 0.12, x + 0.12, y + 7, z + 0.12, 'darkwood', {}, 1);
+      B.vboxW(x - (Math.abs(dz) > Math.abs(dx) ? 0.9 : 0.06), y + 6.5, z - (Math.abs(dz) > Math.abs(dx) ? 0.06 : 0.9), x + (Math.abs(dz) > Math.abs(dx) ? 0.9 : 0.06), y + 6.62, z + (Math.abs(dz) > Math.abs(dx) ? 0.06 : 0.9), 'darkwood');
+      if (i % 220 === 10) B.flush();
+    }
+    for (const pts of roads) if (pts.length > 120 && rng() < 0.7) {
+      const p = pts[Math.floor(R(0.3, 0.7) * pts.length)], q = pts[pts.indexOf(p) + 1];
+      if (!pois.some(o => Math.hypot(o.x - p.x, o.z - p.z) < o.r + 8)) car(p.x + 3, p.z, terrain.heightAt(p.x + 3, p.z), Math.abs(q.x - p.x) > Math.abs(q.z - p.z), true);
+    }
+    B.flush();
+  }
+
+  // ---- the ground's colour: dust and gravel, rock on the slopes, the riverbed pale, roads packed
+  // dark with ruts, trampled earth round the places, scorched round the crash
+  const COL = new Float32Array(GN * GN * 3);
+  for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) {
+    const k = j * GN + i, x = i * CELL - WORLD_HALF, z = j * CELL - WORLD_HALF;
+    const hx = H[k + (i < GN - 1 ? 1 : 0)] - H[k - (i > 0 ? 1 : 0)], hz = H[k + (j < GN - 1 ? GN : 0)] - H[k - (j > 0 ? GN : 0)];
+    const slope = Math.hypot(hx, hz) / (2 * CELL);
+    let v = 1 + 0.09 * noise(x / 55, z / 55, 3) + 0.05 * noise(x / 9, z / 9, 2) + clamp01((H[k] + 10) / 50) * 0.08 - 0.05;
+    let r = v, g = v, b = v;
+    // facing the sun lighter, away from it darker (baked in a little: the haze flattens real shading)
+    const lit = (-hx * -0.42 + -hz * 0.5) / (2 * CELL);
+    r += lit * 0.25; g += lit * 0.22; b += lit * 0.18;
+    const rk = clamp01(sstep(0.25, 0.65, slope) + rocky[k] * 0.45 * (0.5 + 0.5 * noise(x / 25, z / 25, 2)));
+    r += (0.7 - r) * rk; g += (0.6 - g) * rk; b += (0.52 - b) * rk;
+    const dn = duneM[k] * 0.06; r += dn; g += dn * 0.8; b += dn * 0.4;
+    const wd = wadiM[k] * sstep(0.6, 1, wadiM[k]); r += (1.1 - r) * wd * 0.6; g += (1.06 - g) * wd * 0.6; b += (1.0 - b) * wd * 0.6;
+    const rd = roadM[k], rut = 0.9 + 0.1 * Math.abs(Math.sin((x + z) * 1.3));
+    r += (0.8 * rut - r) * rd * 0.8; g += (0.72 * rut - g) * rd * 0.8; b += (0.64 * rut - b) * rd * 0.8;
+    COL[k * 3] = r; COL[k * 3 + 1] = g; COL[k * 3 + 2] = b;
+  }
+  for (const p of pois) {
+    const rr = p.r + 10, sc = p.scorch;
+    for (let j = Math.max(0, Math.floor((p.z - rr + WORLD_HALF) / CELL)); j <= Math.min(GN - 1, Math.ceil((p.z + rr + WORLD_HALF) / CELL)); j++)
+      for (let i = Math.max(0, Math.floor((p.x - rr + WORLD_HALF) / CELL)); i <= Math.min(GN - 1, Math.ceil((p.x + rr + WORLD_HALF) / CELL)); i++) {
+        const x = i * CELL - WORLD_HALF, z = j * CELL - WORLD_HALF, d = Math.hypot(x - p.x, z - p.z), k = j * GN + i;
+        let w = (1 - sstep(p.r * 0.6, rr, d)) * 0.7, tr = 0.84, tg = 0.78, tb = 0.7;
+        if (sc) { w = (1 - sstep(4, 26, d + 6 * noise(x / 6, z / 6, 2))) * 0.95; tr = 0.32; tg = 0.29; tb = 0.27; }
+        if (p.kind === 'oasis') { w = (1 - sstep(16, 40, d)) * 0.8; tr = 0.62; tg = 0.6; tb = 0.42; }
+        COL[k * 3] += (tr - COL[k * 3]) * w; COL[k * 3 + 1] += (tg - COL[k * 3 + 1]) * w; COL[k * 3 + 2] += (tb - COL[k * 3 + 2]) * w;
+      }
+  }
+
+  // ---- the ground, in 128 m patches
+  const sand = sandTex().clone(); sand.needsUpdate = true;
+  const groundMat = new THREE.MeshStandardMaterial({ map: sand, vertexColors: true, roughness: 0.97 });
+  const TILE = 4;   // metres per repeat of the sand texture (the blood soaking into it follows the same weave)
+  const nCh = Math.ceil((GN - 1) / CHUNK);
+  for (let cj = 0; cj < nCh; cj++) for (let ci = 0; ci < nCh; ci++) {
+    const i0 = ci * CHUNK, j0 = cj * CHUNK, i1 = Math.min(GN - 1, i0 + CHUNK), j1 = Math.min(GN - 1, j0 + CHUNK);
+    const nx = i1 - i0 + 1, nz = j1 - j0 + 1, P = new Float32Array(nx * nz * 3), N = new Float32Array(nx * nz * 3), U = new Float32Array(nx * nz * 2), Cl = new Float32Array(nx * nz * 3);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const v = (j - j0) * nx + (i - i0), k = j * GN + i, x = i * CELL - WORLD_HALF, z = j * CELL - WORLD_HALF;
+      P[v * 3] = x; P[v * 3 + 1] = H[k]; P[v * 3 + 2] = z;
+      const hx = H[j * GN + Math.min(GN - 1, i + 1)] - H[j * GN + Math.max(0, i - 1)], hz = H[Math.min(GN - 1, j + 1) * GN + i] - H[Math.max(0, j - 1) * GN + i];
+      const l = Math.hypot(hx, 2 * CELL, hz); N[v * 3] = -hx / l; N[v * 3 + 1] = 2 * CELL / l; N[v * 3 + 2] = -hz / l;
+      U[v * 2] = (x + WORLD_HALF) / TILE; U[v * 2 + 1] = (WORLD_HALF - z) / TILE;
+      Cl[v * 3] = COL[k * 3]; Cl[v * 3 + 1] = COL[k * 3 + 1]; Cl[v * 3 + 2] = COL[k * 3 + 2];
+    }
+    const idx = [];
+    for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
+      const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(U, 2)); geo.setAttribute('color', new THREE.BufferAttribute(Cl, 3));
+    geo.setIndex(nx * nz > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
+    geo.computeBoundingSphere();
+    const m = new THREE.Mesh(geo, groundMat); m.receiveShadow = true; group.add(m);
+  }
+  // past the edge: the ground carried on, coarse (and tucked under the real ground inside), so the
+  // world doesn't stop at a cliff
+  {
+    const S = 1500, n = 100, P = [], idx = [], UV = [], step = S * 2 / n;
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
+      const x = -S + i * step, z = -S + j * step, e = Math.max(Math.abs(x), Math.abs(z));
+      const edge = terrain.heightAt(x, z), far = 15 * noise(x / 420 + 11, z / 420 - 7, 4);
+      const y = e < WORLD_HALF - 4 ? edge - 8 : edge + (far - edge) * sstep(WORLD_HALF, WORLD_HALF + 260, e);
+      P.push(x, y, z); UV.push((x + WORLD_HALF) / TILE, (WORLD_HALF - z) / TILE);
+    }
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const a2 = j * (n + 1) + i, b2 = a2 + 1, c = a2 + n + 1, d = c + 1; idx.push(a2, c, b2, b2, c, d); }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(new Array(P.length).fill(0.96), 3));
+    geo.setIndex(idx); geo.computeVertexNormals();
+    group.add(new THREE.Mesh(geo, groundMat));
+  }
+  // scrub and dry grass: thousands of little bushes in a few draws
+  {
+    const ico = new THREE.IcosahedronGeometry(1, 0);
+    const scrubMat = std({ color: 0x6e6a4a, roughness: 1, flatShading: true });
+    const tuftMat = std({ color: 0x9a8a5a, roughness: 1 });
+    const o = new THREE.Object3D();
+    const place = (geo, mat, n, sizeFn, yOff) => {
+      const list = [];
+      for (let i = 0; i < n * 2 && list.length < n; i++) {
+        const x = R(-800, 800), z = R(-800, 800);
+        if (roadM[at(x, z)] > 0.2 || pois.some(p => Math.hypot(p.x - x, p.z - z) < p.r * 0.7)) continue;
+        list.push([x, terrain.heightAt(x, z), z]);
+      }
+      // (in 400 m squares, so the ones off screen or out in the haze aren't drawn)
+      const reg = new Map();
+      for (const it of list) { const k = Math.floor((it[0] + 800) / 400) * 8 + Math.floor((it[2] + 800) / 400); if (!reg.has(k)) reg.set(k, []); reg.get(k).push(it); }
+      for (const part of reg.values()) {
+        const m = new THREE.InstancedMesh(geo, mat, part.length);
+        part.forEach(([x, y, z], i) => { const [sx, sy, sz] = sizeFn(); o.position.set(x, y + yOff * sy, z); o.rotation.set(0, R(0, 6), 0); o.scale.set(sx, sy, sz); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
+        m.computeBoundingSphere(); m.receiveShadow = true; m.castShadow = false; group.add(m);
+      }
+    };
+    place(ico, scrubMat, 5000, () => { const s = R(0.25, 0.7); return [s, s * R(0.45, 0.7), s]; }, 0.3);
+    place(new THREE.ConeGeometry(0.25, 1, 5), tuftMat, 6000, () => [R(0.6, 1.2), R(0.25, 0.6), R(0.6, 1.2)], 0.4);
+  }
+
+  // ---- sky, haze and the sun (its shadows follow you about: see follow())
+  scene.background = sky('#e6dac6', '#5a8ec4');
+  scene.fog = new THREE.Fog(0xdcd0bb, 90, 680);
+  group.add(new THREE.HemisphereLight(0xe6eef6, 0x9a7a52, 1.45));
+  const key = new THREE.DirectionalLight(0xfff0d0, 3.3);
+  key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
+  const sc = key.shadow.camera; sc.left = -48; sc.right = 48; sc.top = 48; sc.bottom = -48; sc.near = 1; sc.far = 220; sc.updateProjectionMatrix();
+  key.shadow.bias = -0.0005; key.shadow.normalBias = 0.05;
+  group.add(key); group.add(key.target);
+  const sunDir = new THREE.Vector3(-14, 30, 16).normalize();
+
+  const env = new Env(WORLD_HALF, WORLD_HALF, 300, boxes);
+  env.terrain = terrain;
+  env.buildGrid(8);
+  env.arena = true; env.open = true;
+  env.theme = 'desert'; env.outdoor = true; env.floorTex = sand; env.floorTile = TILE;
+  env.spawns = []; env.lamps = []; env.spots = []; env.nav = B.nav.map(n => new THREE.Vector3(n.x, n.y, n.z)); env.features = []; env.stepFeatures = () => {};
+  env.layout = 'open'; env.group = group; env.viewFar = 720;
+  env.start = start; env.startFace = face;
+  env.pois = pois; env.roads = roads; env.loot = loot;
+  env.seed = seed;
+  // the sun's shadow box goes with the camera, stepped a texel at a time so shadow edges don't crawl
+  const texel = 96 / 2048;
+  env.follow = (p) => {
+    const x = Math.round(p.x / texel) * texel, z = Math.round(p.z / texel) * texel, y = Math.round(p.y / texel) * texel;
+    key.target.position.set(x, y, z); key.position.set(x + sunDir.x * 110, y + sunDir.y * 110, z + sunDir.z * 110);
+    key.target.updateMatrixWorld();
+  };
+  env.follow(start);
+  // somewhere clear to stand within reach of `from` (for medkits, dropped things)
+  env.randomSpot = (minD = 8, tries = 60, from = start) => {
+    for (let i = 0; i < tries; i++) {
+      const a = R(0, Math.PI * 2), d = R(minD, minD + 30), x = from.x + Math.cos(a) * d, z = from.z + Math.sin(a) * d;
+      if (Math.abs(x) > WORLD_HALF - 2 || Math.abs(z) > WORLD_HALF - 2) continue;
+      const y = env.groundAt(x, z, 1e4);
+      if (env.near(x, z, 0.5).some(b => x > b.min.x - 0.4 && x < b.max.x + 0.4 && z > b.min.z - 0.4 && z < b.max.z + 0.4 && b.min.y < y + 1.8 && b.max.y > y + 0.05)) continue;
+      return { x, y, z };
+    }
+    return { x: from.x, y: env.groundAt(from.x, from.z, 1e4), z: from.z };
+  };
+  env.buildMs = performance.now() - t0;
+  return env;
+}

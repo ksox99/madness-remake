@@ -59,21 +59,33 @@ export function fleshHoleTexture() { return holeTexture(true); }
 // A big paintable surface made of canvas tiles, so only touched tiles get re-uploaded.
 class PaintLayer {
   // u,v are metres across the surface; canvas y grows with v unless flipV
-  constructor(widthM, heightM, ppm, cols, rows) {
+  // (lazy: a tile's canvas is only made the first time something is painted on it, and makeMesh(tile)
+  // is called then to put it in the world: a mile of open ground can't have them all up front)
+  constructor(widthM, heightM, ppm, cols, rows, makeMesh = null) {
     this.ppm = ppm; this.widthM = widthM; this.heightM = heightM;
     this.cols = cols; this.rows = rows;
     this.tileW = Math.ceil(widthM * ppm / cols);
     this.tileH = Math.ceil(heightM * ppm / rows);
     this.tiles = [];
-    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
-      const c = document.createElement('canvas');
-      c.width = this.tileW; c.height = this.tileH;
-      const ctx = c.getContext('2d');
-      const tex = new THREE.CanvasTexture(c);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = 4;
-      this.tiles.push({ i, j, c, ctx, tex, dirty: false, sent: 0 });
-    }
+    this.makeMesh = makeMesh;
+    if (makeMesh) { this.at = new Map(); return; }
+    for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) this.tiles.push(this.newTile(i, j));
+  }
+  newTile(i, j) {
+    const c = document.createElement('canvas');
+    c.width = this.tileW; c.height = this.tileH;
+    const ctx = c.getContext('2d');
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    return { i, j, c, ctx, tex, dirty: false, sent: 0 };
+  }
+  tile(i, j) {
+    if (!this.at) return this.tiles[j * this.cols + i];
+    const k = j * this.cols + i;
+    let t = this.at.get(k);
+    if (!t) { t = this.newTile(i, j); this.at.set(k, t); this.tiles.push(t); this.makeMesh(t); }
+    return t;
   }
   // draw(ctx) is called with ctx transformed so that 1 unit = 1 metre in (u,v)
   paint(u, v, radius, draw) {
@@ -82,7 +94,7 @@ class PaintLayer {
     const i0 = Math.max(0, Math.floor(x0 / this.tileW)), i1 = Math.min(this.cols - 1, Math.floor(x1 / this.tileW));
     const j0 = Math.max(0, Math.floor(y0 / this.tileH)), j1 = Math.min(this.rows - 1, Math.floor(y1 / this.tileH));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const tile = this.tiles[j * this.cols + i];
+      const tile = this.tile(i, j);
       const ctx = tile.ctx;
       ctx.setTransform(ppm, 0, 0, ppm, -i * this.tileW, -j * this.tileH);
       draw(ctx);
@@ -156,7 +168,23 @@ export class BloodSystem {
     // ---- floor layer ----
     // (a deep arena floor is tiled both ways; the side-on lane is one row)
     const cols = Math.ceil(hx * 2 / 8), rows = Math.max(1, Math.ceil(hz * 2 / 8));
-    this.floor = new PaintLayer(hx * 2, hz * 2, 50, cols, rows);
+    const soak = { backrooms: [0.92, 0.8], forest: [0.78, 0.85], jungle: [0.78, 0.85], desert: [0.74, 0.85], snow: [0.5, 1], winter: [0.5, 1], arctic: [0.5, 1] }[env.theme];
+    if (env.terrain) {
+      // open ground: each 8 m tile is a sheet laid over the terrain (its corners follow the ground's
+      // rise and fall), made the first time blood lands on it
+      this.floor = new PaintLayer(hx * 2, hz * 2, 50, cols, rows, (t) => {
+        const wM = this.floor.tileW / 50, hM = this.floor.tileH / 50, x0 = -hx + t.i * wM, z0 = -hz + t.j * hM;
+        const geo = new THREE.PlaneGeometry(wM, hM, 8, 8); geo.rotateX(-Math.PI / 2);
+        const P = geo.attributes.position;
+        for (let k = 0; k < P.count; k++) P.setY(k, env.terrain.heightAt(x0 + wM / 2 + P.getX(k), z0 + hM / 2 + P.getZ(k)) + 0.012);
+        geo.computeVertexNormals(); geo.computeBoundingSphere();
+        const m = new THREE.Mesh(geo, bloodMat(t.tex));
+        t.mesh = m; m.visible = false; m.position.set(x0 + wM / 2, 0, z0 + hM / 2);
+        m.receiveShadow = true; m.renderOrder = 1;
+        if (soak) { m.material.roughness = soak[0]; m.material.metalness = 0; m.material.color.setScalar(soak[1]); if (env.floorTex && env.floorTile) soakInto(m.material, env.floorTex, env.floorTile, hx, hz); }
+        this.group.add(m);
+      });
+    } else this.floor = new PaintLayer(hx * 2, hz * 2, 50, cols, rows);
     for (const t of this.floor.tiles) {
       // the last canvas tile may be a few px larger than its share: size the plane to match the canvas
       const wM = this.floor.tileW / 50, hM = this.floor.tileH / 50;
@@ -167,7 +195,6 @@ export class BloodSystem {
       m.receiveShadow = true;
       // soaked into a soft floor it's a dull stain, not a wet sheen: carpet drinks it in, earth and
       // sand nearly as much, snow less (hard floors and walls keep the shine)
-      const soak = { backrooms: [0.92, 0.8], forest: [0.78, 0.85], jungle: [0.78, 0.85], desert: [0.74, 0.85], snow: [0.5, 1], winter: [0.5, 1], arctic: [0.5, 1] }[env.theme];
       if (soak) { m.material.roughness = soak[0]; m.material.metalness = 0; m.material.color.setScalar(soak[1]); if (env.floorTex && env.floorTile) soakInto(m.material, env.floorTex, env.floorTile, hx, hz); }
       m.renderOrder = 1;
       this.group.add(m);
@@ -181,7 +208,7 @@ export class BloodSystem {
       { w: 3, len: hz * 2, place: (m, wM, hM) => { m.position.set(hx - 0.004, env.height - hM / 2, -hz + wM / 2); m.rotation.y = -Math.PI / 2; } },
     ];
     for (const def of wallDefs) {
-      if (!def) { this.walls.push(null); continue; }
+      if (!def || env.open) { this.walls.push(null); continue; }
       const c = Math.max(1, Math.ceil(def.len / 8));
       const layer = new PaintLayer(def.len, env.height, 50, c, 1);
       for (const t of layer.tiles) {
@@ -198,28 +225,15 @@ export class BloodSystem {
 
     // ---- deck layers: catwalk and block tops catch blood too ----
     this.decks = [];
-    for (const b of env.boxes) {
-      if (!b.deck) continue;
-      const w = b.max.x - b.min.x, d = b.max.z - b.min.z;
-      const layer = new PaintLayer(w, d, 50, Math.max(1, Math.ceil(w / 8)), 1);
-      for (const t of layer.tiles) {
-        const wM = layer.tileW / 50, hM = layer.tileH / 50;
-        const m = new THREE.Mesh(new THREE.PlaneGeometry(wM, hM), bloodMat(t.tex));
-        t.mesh = m; m.visible = false;
-        m.rotation.x = -Math.PI / 2;
-        m.position.set(b.min.x + t.i * wM + wM / 2, b.max.y + 0.004, b.min.z + hM / 2);
-        m.renderOrder = 1;
-        this.group.add(m);
-      }
-      b.layer = layer;
-      this.decks.push(layer);
-    }
+    if (!env.open) for (const b of env.boxes) if (b.deck) this.deckLayer(b);
 
     // ---- wetness grid (litres per cell, used for footprints and soaking) ----
+    // (on an open map it's kept in 16 m patches, made where blood actually is)
     this.gridRes = 0.25;
     this.gridNX = Math.ceil(hx * 2 / this.gridRes);
     this.gridNZ = Math.ceil(hz * 2 / this.gridRes);
-    this.wet = new Float32Array(this.gridNX * this.gridNZ);
+    if (env.open) { this.wetPatches = new Map(); this.wet = new Float32Array(1); }
+    else this.wet = new Float32Array(this.gridNX * this.gridNZ);
 
     // ---- droplets ----
     const N = this.N = 16000;
@@ -352,15 +366,52 @@ export class BloodSystem {
     }
   }
 
+  // a deck's blood layer, made the first time something lands on it
+  deckLayer(b) {
+    if (b.layer) return b.layer;
+    const w = b.max.x - b.min.x, d = b.max.z - b.min.z;
+    const layer = new PaintLayer(w, d, 50, Math.max(1, Math.ceil(w / 8)), Math.max(1, Math.ceil(d / 8)));
+    for (const t of layer.tiles) {
+      const wM = layer.tileW / 50, hM = layer.tileH / 50;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(wM, hM), bloodMat(t.tex));
+      t.mesh = m; m.visible = false;
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(b.min.x + t.i * wM + wM / 2, b.max.y + 0.004, b.min.z + t.j * hM + hM / 2);
+      m.renderOrder = 1;
+      this.group.add(m);
+    }
+    b.layer = layer;
+    this.decks.push(layer);
+    return layer;
+  }
   // ------------- painting helpers -------------
+  // open maps: the wetness patch holding (x, z) and the cell's index in it (this._wi), or null
+  wetPatch(x, z, make) {
+    const i = Math.floor((x + this.hx) / this.gridRes), j = Math.floor((z + this.hz) / this.gridRes);
+    if (i < 0 || j < 0 || i >= this.gridNX || j >= this.gridNZ) return null;
+    const k = (i >> 6) * 8192 + (j >> 6);
+    let a = this.wetPatches.get(k);
+    if (!a) { if (!make) return null; this.wetPatches.set(k, a = new Float32Array(4096)); }
+    this._wi = (j & 63) * 64 + (i & 63);
+    return a;
+  }
   cell(x, z) {
     const i = Math.floor((x + this.hx) / this.gridRes), j = Math.floor((z + this.hz) / this.gridRes);
     if (i < 0 || j < 0 || i >= this.gridNX || j >= this.gridNZ) return -1;
     return j * this.gridNX + i;
   }
-  addWet(x, z, amt) { const c = this.cell(x, z); if (c >= 0) this.wet[c] = Math.min(3, this.wet[c] + amt); }
-  wetAt(x, z) { const c = this.cell(x, z); return c >= 0 ? this.wet[c] : 0; }
-  takeWet(x, z, amt) { const c = this.cell(x, z); if (c >= 0) this.wet[c] = Math.max(0, this.wet[c] - amt); }
+  addWet(x, z, amt) {
+    if (this.wetPatches) { const a = this.wetPatch(x, z, true); if (a) a[this._wi] = Math.min(3, a[this._wi] + amt); return; }
+    const c = this.cell(x, z); if (c >= 0) this.wet[c] = Math.min(3, this.wet[c] + amt);
+  }
+  wetAt(x, z) {
+    if (this.wetPatches) { const a = this.wetPatch(x, z, false); return a ? a[this._wi] : 0; }
+    const c = this.cell(x, z); return c >= 0 ? this.wet[c] : 0;
+  }
+  takeWet(x, z, amt) {
+    if (this.wetPatches) { const a = this.wetPatch(x, z, false); if (a) a[this._wi] = Math.max(0, a[this._wi] - amt); return; }
+    const c = this.cell(x, z); if (c >= 0) this.wet[c] = Math.max(0, this.wet[c] - amt);
+  }
   wallUV(w, x, y, z) {
     const u = w === 0 ? x + this.hx : w === 1 ? this.hx - x : w === 2 ? this.hz - z : z + this.hz;
     return [u, this.env.height - y];
@@ -402,7 +453,7 @@ export class BloodSystem {
   splatDeck(b, x, z, size, vx, vz) {
     const u = x - b.min.x, v = z - b.min.z, r = size * 1.05;
     const stretch = 1 + Math.min(3, Math.hypot(vx, vz) * 0.35), ang = Math.atan2(vz, vx);
-    b.layer.paint(u, v, r * stretch * 2 + 0.1, (ctx) => {
+    this.deckLayer(b).paint(u, v, r * stretch * 2 + 0.1, (ctx) => {
       ctx.fillStyle = bloodColor(0.85);
       ctx.beginPath(); ctx.ellipse(u, v, r * stretch, r, ang, 0, Math.PI * 2); ctx.fill();
     });
@@ -481,19 +532,35 @@ export class BloodSystem {
     const fr = r * Math.max(0, 1 - pos.y / (r * 2.5));
     if (fr > 0.1) { const u = pos.x + this.hx, v = pos.z + this.hz; this.floor.paint(u, v, fr * 1.5, (ctx) => soot(ctx, u, v, fr)); }
     const wr = r * Math.max(0, 1 - (pos.z + this.hz) / (r * 2.2));
-    if (wr > 0.1) { const [u, v] = this.wallUV(0, pos.x, pos.y, pos.z); this.walls[0].paint(u, v, wr * 1.5, (ctx) => soot(ctx, u, v, wr)); }
+    if (wr > 0.1 && this.walls[0]) { const [u, v] = this.wallUV(0, pos.x, pos.y, pos.z); this.walls[0].paint(u, v, wr * 1.5, (ctx) => soot(ctx, u, v, wr)); }
     for (const w of [2, 3]) {
       const d = w === 2 ? pos.x + this.hx : this.hx - pos.x;
       const er = r * Math.max(0, 1 - d / (r * 2));
-      if (er > 0.1) { const [u, v] = this.wallUV(w, pos.x, pos.y, pos.z); this.walls[w].paint(u, v, er * 1.5, (ctx) => soot(ctx, u, v, er)); }
+      if (er > 0.1 && this.walls[w]) { const [u, v] = this.wallUV(w, pos.x, pos.y, pos.z); this.walls[w].paint(u, v, er * 1.5, (ctx) => soot(ctx, u, v, er)); }
     }
     // the heat cooks off nearby wet blood
-    const c = this.cell(pos.x, pos.z); if (c >= 0) this.wet[c] *= 0.3;
+    if (this.wetPatches) { const a = this.wetPatch(pos.x, pos.z, false); if (a) a[this._wi] *= 0.3; }
+    else { const c = this.cell(pos.x, pos.z); if (c >= 0) this.wet[c] *= 0.3; }
   }
 
-  footprint(x, z, angle, left, alpha) {
-    const u = x + this.hx, v = z + this.hz;
-    this.floor.paint(u, v, 0.2, (ctx) => {
+  // open maps: the deck (a building's floor, a roof) a body at height y is lying or standing on, or
+  // null on the open ground; what's painted there goes on that deck's layer
+  deckUnder(x, z, y) {
+    const env = this.env;
+    if (!env.open || y == null) return null;
+    const g = env.groundAt(x, z, y + 0.25);
+    if (g < env.floorAt(x, z) + 0.03) return null;
+    for (const b of env.near(x, z, 0)) if (b.deck && Math.abs(b.max.y - g) < 0.01 && x >= b.min.x && x <= b.max.x && z >= b.min.z && z <= b.max.z) return b;
+    return null;
+  }
+  // the layer and (u, v) to paint at (x, z): the ground's, or the deck's
+  layerAt(x, z, deck) {
+    if (deck) { this._u = x - deck.min.x; this._v = z - deck.min.z; return this.deckLayer(deck); }
+    this._u = x + this.hx; this._v = z + this.hz; return this.floor;
+  }
+  footprint(x, z, angle, left, alpha, y) {
+    const L = this.layerAt(x, z, this.deckUnder(x, z, y)), u = this._u, v = this._v;
+    L.paint(u, v, 0.2, (ctx) => {
       ctx.save();
       ctx.translate(u, v); ctx.rotate(angle);
       ctx.fillStyle = bloodColor(alpha, 0.2);
@@ -503,10 +570,11 @@ export class BloodSystem {
     });
   }
 
-  smear(x0, z0, x1, z1, width, alpha) {
-    const u0 = x0 + this.hx, v0 = z0 + this.hz, u1 = x1 + this.hx, v1 = z1 + this.hz;
+  smear(x0, z0, x1, z1, width, alpha, y) {
+    const dk = this.deckUnder(x1, z1, y), L = this.layerAt(x0, z0, dk), u0 = this._u, v0 = this._v;
+    this.layerAt(x1, z1, dk); const u1 = this._u, v1 = this._v;
     const r = Math.hypot(u1 - u0, v1 - v0) + width;
-    this.floor.paint((u0 + u1) / 2, (v0 + v1) / 2, r, (ctx) => {
+    L.paint((u0 + u1) / 2, (v0 + v1) / 2, r, (ctx) => {
       ctx.strokeStyle = bloodColor(alpha, 0.1);
       ctx.lineWidth = width; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.moveTo(u0, v0); ctx.lineTo(u1, v1); ctx.stroke();
@@ -515,14 +583,15 @@ export class BloodSystem {
   }
 
   // Blood flowing straight out of a body lying on the floor collects into pools
-  deposit(x, z, litres) {
+  deposit(x, z, litres, y) {
     if (this.env.holes.length && this.env.floorY(x) < 0) return;
     this.totalSpilled += litres;
+    const deck = this.deckUnder(x, z, y);
     let best = null, bd = 0.35;
-    for (const p of this.pools) { const d = Math.hypot(p.x - x, p.z - z); if (d < bd) { bd = d; best = p; } }
+    for (const p of this.pools) { const d = Math.hypot(p.x - x, p.z - z); if (d < bd && (p.deck || null) === deck) { bd = d; best = p; } }
     if (!best) {
       if (this.pools.length > 160) this.pools.shift();
-      best = { x, z, vol: 0, drawn: 0, seed: Math.random() * 100 };
+      best = { x, z, vol: 0, drawn: 0, seed: Math.random() * 100, deck };
       this.pools.push(best);
     }
     // the pool's centre creeps toward where new blood arrives
@@ -543,8 +612,8 @@ export class BloodSystem {
       if (target - p.drawn < 0.012) continue;
       const r = Math.min(target, p.drawn + 0.03);
       p.drawn = r;
-      const u = p.x + this.hx, v = p.z + this.hz;
-      this.floor.paint(u, v, r * 1.4, (ctx) => {
+      const L = this.layerAt(p.x, p.z, p.deck), u = this._u, v = this._v;
+      L.paint(u, v, r * 1.4, (ctx) => {
         ctx.fillStyle = bloodColor(0.22, 0.15);
         for (let k = 0; k < 4; k++) {
           const a = p.seed + k * 1.7, o = r * 0.22;
@@ -621,9 +690,10 @@ export class BloodSystem {
         n.vy += g; n.vx *= drag; n.vz *= drag;
         n.x += n.vx * dt; n.y += n.vy * dt; n.z += n.vz * dt; n.age += dt;
         let dead = n.age > 4;
-        if (n.y <= 0.005) {
-          const fy = env.holes.length ? env.floorY(n.x) : 0;
-          if (fy === 0) { if (Math.random() < 0.5) this.splatFloor(n.x, n.z, n.w * 0.9, n.vx, n.vz); this.feedPool(n.x, n.z, n.w * n.w * 4); this.addWet(n.x, n.z, n.w); dead = true; }
+        const gy = env.terrain ? env.terrain.heightAt(n.x, n.z) : 0;
+        if (n.y <= gy + 0.005) {
+          const fy = env.terrain ? gy : env.floorAt(n.x, n.z);
+          if (fy === gy) { if (Math.random() < 0.5) this.splatFloor(n.x, n.z, n.w * 0.9, n.vx, n.vz); this.feedPool(n.x, n.z, n.w * n.w * 4); this.addWet(n.x, n.z, n.w); dead = true; }
           else if (n.y <= fy + 0.005) dead = true;
         } else if (n.x <= -hx || n.x >= hx || n.z <= -hz || n.z >= hz) {
           const w = n.z <= -hz ? 0 : n.z >= hz ? 1 : n.x <= -hx ? 2 : 3;
@@ -631,7 +701,7 @@ export class BloodSystem {
           dead = true;
         } else {
           const b = env.insideBox(n.x, n.y, n.z);
-          if (b) { if (b.layer && n.y > b.max.y - 0.15 && n.vy < 0 && Math.random() < 0.5) this.splatDeck(b, n.x, n.z, n.w * 0.9, n.vx, n.vz); dead = true; }
+          if (b) { if (b.deck && n.y > b.max.y - 0.15 && n.vy < 0 && Math.random() < 0.5) this.splatDeck(b, n.x, n.z, n.w * 0.9, n.vx, n.vz); dead = true; }
         }
         if (dead) n.live = false; else live++;
       }
@@ -690,9 +760,10 @@ export class BloodSystem {
       this.life[i] -= dt;
       const x = pos[k], y = pos[k + 1], z = pos[k + 2], s = this.size[i];
       let dead = this.life[i] <= 0;
-      if (y <= 0.005) {
-        const fy = this.env.holes.length ? this.env.floorY(x) : 0;
-        if (fy === 0) { this.splatFloor(x, z, s, vel[k], vel[k + 2]); this.feedPool(x, z, s * s * 6); dead = true; }
+      const gy = env.terrain ? env.terrain.heightAt(x, z) : 0;
+      if (y <= gy + 0.005) {
+        const fy = env.terrain ? gy : env.floorAt(x, z);
+        if (fy === gy) { this.splatFloor(x, z, s, vel[k], vel[k + 2]); this.feedPool(x, z, s * s * 6); dead = true; }
         else if (y <= fy + 0.005) dead = true;   // into a pit: gone
       }
       else if (x <= -hx || x >= hx || z <= -hz || z >= hz) {
@@ -701,7 +772,7 @@ export class BloodSystem {
         dead = true;
       } else {
         const b = env.insideBox(x, y, z);
-        if (b) { if (b.layer && y > b.max.y - 0.15 && vel[k + 1] < 0) this.splatDeck(b, x, z, s, vel[k], vel[k + 2]); dead = true; }
+        if (b) { if (b.deck && y > b.max.y - 0.15 && vel[k + 1] < 0) this.splatDeck(b, x, z, s, vel[k], vel[k + 2]); dead = true; }
       }
       if (dead) { this.alive[i] = 0; sizes[i] = 0; pos[k + 1] = -10; }
       else sizes[i] = s;
@@ -713,6 +784,7 @@ export class BloodSystem {
     // puddles slowly soak into concrete / dry, so footprints don't last forever
     const decay = 1 - dt * 0.004;
     for (let i = 0; i < this.wet.length; i++) if (this.wet[i] > 0) this.wet[i] *= decay;
+    if (this.wetPatches) for (const a of this.wetPatches.values()) for (let i = 0; i < 4096; i++) if (a[i] > 0) a[i] *= decay;
     // a shared budget of tile uploads per frame across every painted surface
     let budget = 3; const now = performance.now();
     budget -= this.floor.flush(budget, now);

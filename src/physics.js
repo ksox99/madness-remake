@@ -92,6 +92,76 @@ export class Env {
   constructor(hx, hz, height, boxes) {
     this.hx = hx; this.hz = hz; this.height = height; this.boxes = boxes; // {min:Vector3,max:Vector3}
     this.holes = [];   // pits in the floor: {x0, x1, bottom}
+    this.terrain = null;   // open maps: the ground's height everywhere, {heightAt(x, z)}
+    this.grid = null;      // big maps: boxes filed by 8 m cell, so a query only looks at what's near
+    this._bufs = [[], [], [], []]; this._bi = 0; this._stamp = 0;
+  }
+  // ---- broad phase: on a big map the boxes are filed in a grid of cells and only those near the
+  // query are checked (an arena has a few dozen boxes and just checks them all)
+  buildGrid(cell = 8) {
+    this.cell = cell; this.grid = new Map();
+    for (const b of this.boxes) this.file(b);
+  }
+  file(b) {
+    const c = this.cell, i0 = Math.floor(b.min.x / c), i1 = Math.floor(b.max.x / c), j0 = Math.floor(b.min.z / c), j1 = Math.floor(b.max.z / c);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      const k = (i + 4096) * 8192 + (j + 4096);
+      let a = this.grid.get(k); if (!a) this.grid.set(k, a = []); a.push(b);
+    }
+  }
+  // the boxes that could touch a circle of radius r round (x, z) (a few buffers take turns, so one
+  // query can be made inside another's loop)
+  near(x, z, r = 0.5) {
+    if (!this.grid) return this.boxes;
+    const out = this._bufs[this._bi = (this._bi + 1) & 3]; out.length = 0;
+    const s = ++this._stamp, c = this.cell;
+    const i0 = Math.floor((x - r) / c), i1 = Math.floor((x + r) / c), j0 = Math.floor((z - r) / c), j1 = Math.floor((z + r) / c);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      const a = this.grid.get((i + 4096) * 8192 + (j + 4096));
+      if (a) for (const b of a) if (b._s !== s) { b._s = s; out.push(b); }
+    }
+    return out;
+  }
+  // the boxes in every cell a ray crosses (in the xz plane), out to maxT
+  alongRay(o, d, maxT) {
+    if (!this.grid) return this.boxes;
+    const out = this._bufs[this._bi = (this._bi + 1) & 3]; out.length = 0;
+    const s = ++this._stamp, c = this.cell;
+    let i = Math.floor(o.x / c), j = Math.floor(o.z / c);
+    const si = d.x > 0 ? 1 : -1, sj = d.z > 0 ? 1 : -1;
+    const dx = Math.abs(d.x) > 1e-9 ? c / Math.abs(d.x) : Infinity, dz = Math.abs(d.z) > 1e-9 ? c / Math.abs(d.z) : Infinity;
+    let tx = Math.abs(d.x) > 1e-9 ? ((si > 0 ? (i + 1) * c - o.x : o.x - i * c) / Math.abs(d.x)) : Infinity;
+    let tz = Math.abs(d.z) > 1e-9 ? ((sj > 0 ? (j + 1) * c - o.z : o.z - j * c) / Math.abs(d.z)) : Infinity;
+    for (let n = 0; n < 4000; n++) {
+      const a = this.grid.get((i + 4096) * 8192 + (j + 4096));
+      if (a) for (const b of a) if (b._s !== s) { b._s = s; out.push(b); }
+      if (tx < tz) { if (tx > maxT) break; i += si; tx += dx; } else { if (tz > maxT) break; j += sj; tz += dz; }
+    }
+    return out;
+  }
+  // the ground's height at (x, z): the open map's terrain, a pit's bottom, or 0
+  floorAt(x, z) {
+    if (this.terrain) return this.terrain.heightAt(x, z);
+    return this.holes.length ? this.floorY(x) : 0;
+  }
+  // where a ray first meets the terrain (marched in steps no bigger than its clearance allows, the
+  // slopes being no steeper than 45 degrees, then narrowed down), or -1
+  rayTerrain(o, d, maxT) {
+    const T = this.terrain;
+    let t = 0, prev = o.y - T.heightAt(o.x, o.z);
+    if (prev < -0.05) return -1;   // (starting under it: a body lying in a hollow; let it go)
+    while (t < maxT) {
+      const t2 = Math.min(maxT, t + Math.max(0.25, prev * 0.45));
+      const y = o.y + d.y * t2, h = T.heightAt(o.x + d.x * t2, o.z + d.z * t2), diff = y - h;
+      if (diff < 0) {
+        let a = t, b = t2;
+        for (let k = 0; k < 10; k++) { const m = (a + b) / 2; if (o.y + d.y * m - T.heightAt(o.x + d.x * m, o.z + d.z * m) < 0) b = m; else a = m; }
+        return b;
+      }
+      t = t2; prev = diff;
+      if (d.y > 0 && diff > 120) break;   // (climbing away into the sky)
+    }
+    return -1;
   }
   // the floor's height at x: 0, or the bottom of a pit
   floorY(x) {
@@ -103,7 +173,7 @@ export class Env {
   collideParticle(pt) {
     const p = pt.p, r = pt.r;
     pt.grounded = false;
-    const fy = this.holes.length ? this.floorY(p.x) + r : r;
+    const fy = this.terrain ? this.terrain.heightAt(p.x, p.z) + r : this.holes.length ? this.floorY(p.x) + r : r;
     if (p.y < fy) {
       p.y = fy;
       // friction against floor: bleed off horizontal velocity
@@ -118,7 +188,7 @@ export class Env {
     if (p.x < -lx) { p.x = -lx; pt.o.x += (p.x - pt.o.x) * 0.3; }
     if (p.z > lz) { p.z = lz; pt.o.z += (p.z - pt.o.z) * 0.3; }
     if (p.z < -lz) { p.z = -lz; pt.o.z += (p.z - pt.o.z) * 0.3; }
-    for (const b of this.boxes) {
+    for (const b of this.near(p.x, p.z, r)) {
       if (p.x < b.min.x - r || p.x > b.max.x + r || p.y < b.min.y - r || p.y > b.max.y + r || p.z < b.min.z - r || p.z > b.max.z + r) continue;
       // catwalks are solid from every side; only a body dropping through on purpose (S) passes
       if (b.oneWay && pt.noOneWay) continue;
@@ -146,8 +216,8 @@ export class Env {
   // Height of the walkable surface under (x,z): the floor, a block top or a catwalk deck, whichever
   // is highest without being above `maxY` (so you only land on things you're above).
   groundAt(x, z, maxY = Infinity, skipOneWay = false, r = 0.12) {
-    let g = this.holes.length ? this.floorY(x) : 0;
-    for (const b of this.boxes) {
+    let g = this.terrain ? this.terrain.heightAt(x, z) : this.holes.length ? this.floorY(x) : 0;
+    for (const b of this.near(x, z, r)) {
       if (b.max.y > maxY || b.max.y <= g || (skipOneWay && b.oneWay)) continue;
       if (x < b.min.x - r || x > b.max.x + r || z < b.min.z || z > b.max.z) continue;
       g = b.max.y;
@@ -158,20 +228,20 @@ export class Env {
   // An escalator tread's speed under a foot at (x, y), or 0
   conveyorAt(x, z, y) {
     // (the same 0.12 m reach as groundAt, so you ride the tread you're actually standing on)
-    for (const b of this.boxes) if (b.conv && x >= b.min.x - 0.12 && x <= b.max.x + 0.12 && Math.abs(b.max.y - y) < 0.08) return b.conv;
+    for (const b of this.near(x, z, 0.2)) if (b.conv && x >= b.min.x - 0.12 && x <= b.max.x + 0.12 && Math.abs(b.max.y - y) < 0.08) return b.conv;
     return 0;
   }
 
   // on (or just over) a flight of stairs at height y? Walking down one shouldn't count as falling.
-  stairAt(x, y) {
-    for (const b of this.boxes) if (b.stair && x >= b.min.x - 0.2 && x <= b.max.x + 0.2 && b.max.y <= y + 0.05 && b.max.y > y - 0.36) return true;
+  stairAt(x, y, z) {
+    for (const b of (z == null ? this.boxes : this.near(x, z, 0.3))) if (b.stair && x >= b.min.x - 0.2 && x <= b.max.x + 0.2 && (z == null || (z >= b.min.z - 0.2 && z <= b.max.z + 0.2)) && b.max.y <= y + 0.05 && b.max.y > y - 0.36) return true;
     return false;
   }
 
   // The underside of whatever is overhead at (x,z): the lowest box bottom at or above y (Infinity if open).
   ceilingAt(x, z, y, r = 0.2) {
     let c = Infinity;
-    for (const b of this.boxes) {
+    for (const b of this.near(x, z, r)) {
       if (b.min.y < y || b.min.y >= c || x < b.min.x - r || x > b.max.x + r || z < b.min.z || z > b.max.z) continue;
       c = b.min.y;
     }
@@ -182,14 +252,14 @@ export class Env {
   // `reach` horizontally, whose top lies between yLo and yHi. Returns {x: edge, top, box} or null.
   ledgeAt(x, z, dir, yLo, yHi, reach = 0.5) {
     let best = null;
-    for (const b of this.boxes) {
+    for (const b of this.near(x, z, reach + 0.5)) {
       if (b.max.y < yLo || b.max.y > yHi || z < b.min.z || z > b.max.z) continue;
       const edge = dir > 0 ? b.min.x : b.max.x;
       const d = (edge - x) * dir;
       if (d < -0.15 || d > reach) continue;
       // room to stand up there?
       const cx = edge + dir * 0.35;
-      if (this.boxes.some(o => o !== b && !o.oneWay && cx > o.min.x && cx < o.max.x && o.min.y < b.max.y + 1.6 && o.max.y > b.max.y + 0.05)) continue;
+      if (this.near(cx, z, 0.1).some(o => o !== b && !o.oneWay && cx > o.min.x && cx < o.max.x && o.min.y < b.max.y + 1.6 && o.max.y > b.max.y + 0.05)) continue;
       if (!best || d < best.d) best = { x: edge, top: b.max.y, box: b, d };
     }
     return best;
@@ -201,7 +271,7 @@ export class Env {
     const lx = this.hx - r, lz = this.hz - r;
     v.x = Math.max(-lx, Math.min(lx, v.x));
     v.z = Math.max(-lz, Math.min(lz, v.z));
-    for (const b of this.boxes) {
+    for (const b of this.near(v.x, v.z, r)) {
       if ((b.oneWay && dropping) || b.max.y < y0 + 0.4 || b.min.y > y1) continue;
       if (b.full) { // spans the whole lane depth: a wall in side view, push out along x only
         if (v.x > b.min.x - r && v.x < b.max.x + r) v.x = v.x < (b.min.x + b.max.x) / 2 ? b.min.x - r : b.max.x + r;
@@ -223,7 +293,7 @@ export class Env {
   }
 
   insideBox(x, y, z) {
-    for (const b of this.boxes) if (x > b.min.x && x < b.max.x && y > b.min.y && y < b.max.y && z > b.min.z && z < b.max.z) return b;
+    for (const b of this.near(x, z, 0)) if (x > b.min.x && x < b.max.x && y > b.min.y && y < b.max.y && z > b.min.z && z < b.max.z) return b;
     return null;
   }
 
@@ -233,7 +303,10 @@ export class Env {
     const consider = (t, kind, nx, ny, nz, wall = -1) => {
       if (t > 1e-4 && t < maxT && (!best || t < best.t)) best = { t, kind, wall, normal: new THREE.Vector3(nx, ny, nz) };
     };
-    if (d.y < -1e-6) {
+    if (this.terrain) {
+      const t = this.rayTerrain(o, d, maxT);
+      if (t > 0) { const n = this.terrain.normalAt(o.x + d.x * t, o.z + d.z * t); consider(t, 'floor', n.x, n.y, n.z); }
+    } else if (d.y < -1e-6) {
       let t = -o.y / d.y;
       const h = this.holes.length && this.holeAt(o.x + d.x * t);
       if (h) t = (h.bottom - o.y) / d.y;   // down into a pit (its side walls are boxes)
@@ -244,7 +317,7 @@ export class Env {
     if (d.z > 1e-6) consider((hz - o.z) / d.z, 'wall', 0, 0, -1, 1);
     if (d.x < -1e-6) consider((-hx - o.x) / d.x, 'wall', 1, 0, 0, 2);
     if (d.x > 1e-6) consider((hx - o.x) / d.x, 'wall', -1, 0, 0, 3);
-    for (const b of this.boxes) {
+    for (const b of this.alongRay(o, d, best ? best.t : maxT)) {
       let tmin = -Infinity, tmax = Infinity, axis = -1, sign = 0;
       for (let a = 0; a < 3; a++) {
         const oa = a === 0 ? o.x : a === 1 ? o.y : o.z;

@@ -835,7 +835,8 @@ export class Gunfire {
       const sp = this.sparks[i];
       sp.t -= dt; if (sp.t <= 0) { this.sparks.splice(i, 1); continue; }
       sp.v.y -= 9.8 * dt; sp.p.addScaledVector(sp.v, dt);
-      if (sp.p.y < 0.01) { sp.p.y = 0.01; sp.v.y *= -0.3; }
+      const fy = (this.game.env.terrain ? this.game.env.terrain.heightAt(sp.p.x, sp.p.z) : 0) + 0.01;
+      if (sp.p.y < fy) { sp.p.y = fy; sp.v.y *= -0.3; }
     }
     for (const sp of this.sparks) { this.sparkPos[s * 3] = sp.p.x; this.sparkPos[s * 3 + 1] = sp.p.y; this.sparkPos[s * 3 + 2] = sp.p.z; s++; }
     this.sparkPts.geometry.setDrawRange(0, s);

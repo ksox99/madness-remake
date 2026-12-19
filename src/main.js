@@ -4,6 +4,7 @@ import { H, collideBodies } from './physics.js';
 import { Character, P, Prop } from './body.js';
 import { BloodSystem } from './blood.js';
 import { generateArena, disposeLevel, THEMES, THEME_NAMES } from './level.js';
+import { generateWorld } from './world.js';
 import { FACTIONS, factionsFor } from './factions.js';
 import { BUILD } from './version.js';
 import { Gunfire, WEAPONS, pickupKey, weaponTag, enemyLoadout, pickupLoadout, makeWeaponMesh, SCOPE } from './weapons.js';
@@ -108,9 +109,9 @@ class Game {
     $('censor').addEventListener('click', () => { this.view.censor = !this.view.censor; saveView(); });
     $('manualbolt').addEventListener('click', () => { this.view.manualBolt = !this.view.manualBolt; saveView(); });
     // the map (title screen only): a picture of each, or random; then the side, where the map has them
-    for (const m of ['random', ...THEMES]) {
+    for (const m of ['random', ...THEMES, 'open']) {
       const el = document.createElement('div'); el.className = 'mapt'; el.dataset.map = m;
-      el.innerHTML = `<img src="assets/maps/${m}.jpg" alt=""><span>${m === 'random' ? 'RANDOM' : THEME_NAMES[m]}</span>`;
+      el.innerHTML = `<img src="assets/maps/${m}.jpg" alt=""><span>${m === 'random' ? 'RANDOM' : m === 'open' ? 'OPEN DESERT' : THEME_NAMES[m]}</span>`;
       el.addEventListener('click', () => { this.view.map = m; this.view.team = 0; saveView(); });
       $('maps').appendChild(el);
     }
@@ -323,10 +324,10 @@ class Game {
     this.reset();
     this.announce(this.startLine());
   }
-  startLine() { return `${THEME_NAMES[this.env.theme] || ''}${this.factions ? ` · ${this.factions.player.name} vs ${this.factions.enemy.name}` : ''} · WAVE ${this.wave}`; }
+  startLine() { if (this.env.open) return `OPEN DESERT · FREE ROAM${this.factions ? ` · ${this.factions.player.name}` : ''}`; return `${THEME_NAMES[this.env.theme] || ''}${this.factions ? ` · ${this.factions.player.name} vs ${this.factions.enemy.name}` : ''} · WAVE ${this.wave}`; }
   // the next run's map: the one picked in the menu, or a random one that isn't the last one
   pickTheme() {
-    if (THEMES.includes(this.view.map)) return this.view.map;
+    if (THEMES.includes(this.view.map) || this.view.map === 'open') return this.view.map;
     const opts = THEMES.filter(t => t !== this.env?.theme);
     return opts[Math.floor(Math.random() * opts.length)];
   }
@@ -402,7 +403,7 @@ class Game {
     this.props = [];
     this.clearMedkits();
     this.fx.reset();
-    if (this.running) this.setLevel(generateArena(this.scene, 1, this.pickTheme()));
+    if (this.running) { const th = this.pickTheme(); this.setLevel(th === 'open' ? generateWorld(this.scene) : generateArena(this.scene, 1, th)); }
     // forest, jungle and desert have sides: you're on the team picked, they're on the other
     this.factions = this.running ? factionsFor(this.env.theme, this.view.team ?? 0) : null;
     this.inventory = [...(this.factions?.player.start.filter(k => WEAPONS[k]) || ARENA_ARSENAL)];
@@ -417,11 +418,77 @@ class Game {
     this.player.speed = 4.2;
     this.player.twoHand = true;   // every gun in both hands by default (middle click lets go)
     this.player.laneZ = this.env.start.z;
+    if (this.env.terrain) this.player.teleport(this.env.start.x, this.env.start.y, this.env.start.z);
     this.look = { yaw: 0, pitch: 0, aimYaw: 0, aimPitch: 0 }; this.fpEyeY = null; this.thirdPerson = false; this.vmKick = null; this.fpSwing = null; this.fpBash = null; this.leanP = 0; this.leanShown = 0; this.fpHeat = 0; this.fpPunch = null; this.fpFiring = 0;
     this.characters.push(this.player);
     $('gameover').style.display = 'none';
-    if (this.running) { this.queueWave(1); this.placePickups(); }
+    if (this.running) { if (this.env.open) this.setupOpen(); else { this.queueWave(1); this.placePickups(); } }
     this.updateWeaponHud();
+  }
+
+  // ---- the open map: no waves. Some places have a few guards posted (made when you come near, so
+  // a mile of map isn't simulating people nobody can see); each place has a gun and a medkit lying about
+  setupOpen() {
+    this.garrisons = [];
+    const env = this.env, pl = this.player;
+    for (const p of env.pois) {
+      const near = Math.hypot(p.x - pl.root.x, p.z - pl.root.z) < p.r + 60;
+      if (Math.random() < (near ? 0.25 : 0.55)) {
+        const n = 2 + Math.floor(Math.random() * (p.kind === 'compound' || p.kind === 'village' ? 4 : 2));
+        const spots = (p.posts || []).slice().sort(() => Math.random() - 0.5);
+        const at = [];
+        for (let i = 0; i < n; i++) {
+          if (spots[i]) at.push(spots[i]);
+          else { const a = Math.random() * 6.28, d = rand(4, p.r * 0.6), x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d; at.push({ x, y: env.groundAt(x, z, 1e4), z }); }
+        }
+        this.garrisons.push({ poi: p, at, made: false, alert: false, chars: [] });
+      }
+      for (const s of env.loot.filter(l => Math.hypot(l.x - p.x, l.z - p.z) < p.r + 10).slice(0, 1)) {
+        const key = pickupLoadout(1 + Math.floor(Math.random() * 6)), w = WEAPONS[key];
+        const mesh = makeWeaponMesh(w); this.scene.add(mesh);
+        const y = env.groundAt(s.x, s.z, s.y + 1.5);
+        const pr = new Prop(this, w, mesh, new THREE.Vector3(s.x - w.len / 2, y + 0.08, s.z), new THREE.Vector3(1, 0, 0));
+        pr.float = { x: s.x, y, z: s.z, t: Math.random() * 6 };
+        this.addProp(pr);
+        const m = env.randomSpot(2, 30, s); this.addMedkit(m.x, m.y, m.z);
+      }
+    }
+    this.announce(this.startLine());
+  }
+  updateOpen(dt) {
+    const pl = this.player; if (!pl) return;
+    for (const g of this.garrisons || []) {
+      const d = Math.hypot(g.poi.x - pl.root.x, g.poi.z - pl.root.z);
+      if (!g.made && d < g.poi.r + 120) {
+        g.made = true;
+        for (const s of g.at) {
+          const kind = Math.random() < 0.2 ? 'enforcer' : 'drone';
+          this.spawnArena(kind, null, s);
+          const c = this.characters[this.characters.length - 1], b = this.brains[this.brains.length - 1];
+          b.guard = g; c.heading = c.wantHeading = Math.random() * 6.28;
+          g.chars.push(c);
+        }
+      }
+      // gone far off with nobody stirred up: they're put away again (the dead stay where they fell)
+      if (g.made && !g.alert && d > g.poi.r + 260 && g.chars.every(c => c.alive)) {
+        for (const c of g.chars) { c.dispose(); this.characters.splice(this.characters.indexOf(c), 1); this.brains = this.brains.filter(b => b.c !== c); }
+        g.chars = []; g.made = false;
+      }
+    }
+  }
+  // the top-left line on the open map: which way you're facing, and the nearest place
+  compassLine() {
+    const d = this.camera.getWorldDirection(_v3c), yaw = (Math.atan2(d.x, -d.z) * 180 / Math.PI + 360) % 360;
+    const card = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(yaw / 45) % 8];
+    const pl = this.player; if (!pl || !this.env.pois) return card;
+    const NAMES = { village: 'VILLAGE', compound: 'COMPOUND', oasis: 'OASIS', gas: 'GAS STATION', outpost: 'OUTPOST', crash: 'CRASH SITE', ruins: 'RUINS', camp: 'CAMP', checkpoint: 'CHECKPOINT' };
+    let best = null, bd = Infinity;
+    for (const p of this.env.pois) { const dd = Math.hypot(p.x - pl.root.x, p.z - pl.root.z) - p.r; if (dd > 0 && dd < bd) { bd = dd; best = p; } }
+    if (!best) return `${card} ${Math.round(yaw)}°`;
+    const bear = (Math.atan2(best.x - pl.root.x, -(best.z - pl.root.z)) * 180 / Math.PI + 360) % 360;
+    const rel = ((bear - yaw + 540) % 360) - 180;
+    const arrow = Math.abs(rel) < 22 ? '↑' : Math.abs(rel) > 158 ? '↓' : rel > 0 ? (rel > 67 ? '→' : '↗') : (rel < -67 ? '←' : '↖');
+    return `${card} ${Math.round(yaw)}° · ${NAMES[best.kind]} ${Math.round(bd + best.r)} m ${arrow}`;
   }
 
   queueWave(n) {
@@ -543,6 +610,7 @@ class Game {
     this.poolLamps(env); this.cheapenLevel(env);
     this.blood = new BloodSystem(this.scene, env);
     this.audio.setRoom(env);
+    this.camera.far = env.viewFar || 120; this.camera.updateProjectionMatrix();
     this.resize();
   }
 
@@ -733,7 +801,7 @@ class Game {
   // stone, and the wood of crates and platforms)
   bloodGround(p) {
     const env = this.env; if (!p || !env) return 'hard';
-    if (env.groundAt && env.groundAt(p.x, p.z, (p.y ?? 0) + 0.3) > env.floorY(p.x) + 0.05) return 'hard';   // (on a crate)
+    if (env.groundAt && env.groundAt(p.x, p.z, (p.y ?? 0) + 0.3) > env.floorAt(p.x, p.z) + 0.05) return 'hard';   // (on a crate)
     const g = SURFACE[env.theme] || 'concrete';
     return g === 'concrete' || g === 'wood' ? 'hard' : 'cloth';
   }
@@ -796,7 +864,7 @@ class Game {
   surfaceUnder(c) {
     const env = this.env, x = c.root.x, z = c.root.z;
     const g = env.groundAt ? env.groundAt(x, z, (c.rootY ?? c.root.y) + 0.3) : 0;
-    if (g > env.floorY(x) + 0.05) return 'wood';
+    if (g > env.floorAt(x, z) + 0.05) return env.open ? 'concrete' : 'wood';
     return SURFACE[env.theme] || 'concrete';
   }
   // what the floor here is made of, for the sound of a case landing on it
@@ -832,7 +900,7 @@ class Game {
       if (p.y < g) {
         p.y = g;
         const vy = -k.v.y;
-        if (vy > 0.6 && k.hits < (k.hull ? 1 : 4)) { k.hits++; this.audio.casing(p, this.floorKind(g - k.r > env.floorY(p.x) + 0.05), vy, k.hull); }
+        if (vy > 0.6 && k.hits < (k.hull ? 1 : 4)) { k.hits++; this.audio.casing(p, this.floorKind(g - k.r > env.floorAt(p.x, p.z) + 0.05), vy, k.hull); }
         k.v.y = vy > 0.35 ? vy * 0.3 : 0;
         k.v.x *= 0.6; k.v.z *= 0.6; k.w.multiplyScalar(0.55);
         if (k.v.lengthSq() < 0.03) {
@@ -860,7 +928,7 @@ class Game {
       const sp = l.w.length();
       if (sp > 1e-3) { q.setFromAxisAngle(ax.copy(l.w).multiplyScalar(1 / sp), sp * dt); l.obj.quaternion.premultiply(q); }
       const p = l.obj.position;
-      const fl = (env.groundAt ? env.groundAt(p.x, p.z, p.y + 0.3) : env.floorY(p.x)) + l.r;
+      const fl = (env.groundAt ? env.groundAt(p.x, p.z, p.y + 0.3) : env.floorAt(p.x, p.z)) + l.r;
       if (p.y < fl) {
         p.y = fl;
         if (l.land && l.v.y < -0.8) l.land(p);
@@ -900,7 +968,7 @@ class Game {
     }
     const wpn = wpnOverride || WEAPONS[enemyLoadout(kind, this.wave, this.env.theme, this.factions?.enemy)];
     const c = new Character(this, kind, p.x, p.z, Math.atan2(pl.root.x - p.x, pl.root.z - p.z), wpn);
-    if (p.y > 0) c.teleport(p.x, p.y, p.z);
+    if (p.y > 0 || this.env.terrain) c.teleport(p.x, p.y, p.z);
     c.speed = 2.3;
     c.physical = false;   // the balance walker only knows side-on; in the round they walk kinematically
     c.laneZ = p.z;
@@ -926,6 +994,7 @@ class Game {
       if (w.key === 'garand' && A.mag === 0) this.audio.play('ping', c.isPlayer ? 1 : 0.7, c.root);
     }
     this.onCombat();
+    if (c.isPlayer && !w.silent) this.shotAt = { x: c.root.x, z: c.root.z, t: performance.now() };   // (posted guards hear it: see ArenaBrain)
     c.cooldown = w.cd * (c.isPlayer ? 1 : (w.auto ? 1.25 : 1.6));
     // a bolt action: worked by itself a moment after the shot, or (manual bolt) by your next click
     if (w.bolt) { if (c.isPlayer && this.view.manualBolt) { c.boltNeeded = true; c.cooldown = 0.3; } else c.boltT = 0.32; }
@@ -1820,7 +1889,7 @@ class Game {
     if (steps) for (const c of [...chars]) {
       if (!c.broken()) continue;
       console.warn('physics blew up for', c.isPlayer ? 'the player' : 'an NPC', '- recovering');
-      if (c === this.player) { const s = this.lastGood || this.env.start; c.rebuild(s.x, s.y ?? 0, 0.15); }
+      if (c === this.player) { const s = this.lastGood || this.env.start; c.rebuild(s.x, s.y ?? 0, s.z ?? 0.15); }
       else { c.dispose(); this.characters.splice(this.characters.indexOf(c), 1); this.brains = this.brains.filter(b => b.c !== c && b.char !== c && b.body !== c); }
     }
     // too many bodies: clear the oldest, off-screen ones first
@@ -1832,7 +1901,7 @@ class Game {
       }
     }
     const pl = this.player;
-    if (pl && pl.alive && pl.standing && !pl.airborne) (this.lastGood || (this.lastGood = { x: 0, y: 0 })).x = pl.root.x, this.lastGood.y = pl.rootY;
+    if (pl && pl.alive && pl.standing && !pl.airborne) (this.lastGood || (this.lastGood = { x: 0, y: 0, z: 0 })).x = pl.root.x, this.lastGood.y = pl.rootY, this.lastGood.z = pl.root.z;
   }
 
   frame(now) {
@@ -1890,7 +1959,7 @@ class Game {
     if (pl) {
       let ceil = this.env.height;
       const hy = pl.rootY + 1.6;
-      for (const b of this.env.boxes) if (pl.root.x > b.min.x && pl.root.x < b.max.x && b.min.y > hy && b.min.y < ceil) ceil = b.min.y;
+      for (const b of this.env.near(pl.root.x, pl.root.z, 0)) if (pl.root.x > b.min.x && pl.root.x < b.max.x && (!this.env.grid || (pl.root.z > b.min.z && pl.root.z < b.max.z)) && b.min.y > hy && b.min.y < ceil) ceil = b.min.y;
       this.audio.setEnclosure(Math.min(1, Math.max(0, (ceil - hy) / 3.5)));
     }
     const dt = real * this.timeScale;
@@ -1919,8 +1988,9 @@ class Game {
     for (const pr of this.props) pr.update(dt);
     this.updatePickups(dt);
 
-    // waves
-    if (this.spawnQueue.length) {
+    // waves (the open map has none: just who's posted about the places, see updateOpen)
+    if (this.env.open) this.updateOpen(dt);
+    else if (this.spawnQueue.length) {
       this.spawnTimer -= dt;
       const alive = this.characters.filter(c => !c.isPlayer && c.alive && c.conscious).length;
       const cap = Math.min(9, 3 + this.wave);
@@ -2560,6 +2630,7 @@ class Game {
   // than asked for); point sprites are sized to that buffer too
   draw() {
     const r = this.renderer, gl = r.getContext(), cv = r.domElement;
+    this.env.follow?.(this.camera.position);   // (the open map's sun: its shadows come with you)
     const t0 = performance.now();
     const q = this.running && !this.paused && this.perfAcc && this.gpuTimer();
     const pr = r.getPixelRatio(), bw = gl.drawingBufferWidth || cv.width, bh = gl.drawingBufferHeight || cv.height;
@@ -2737,7 +2808,7 @@ class Game {
     $('hpval').textContent = `${Math.max(0, Math.ceil(frac * 100))}%`;
     $('hr').textContent = pl.alive ? Math.round(pl.hr) : '--';
     $('lowhp').textContent = pl.alive && frac < 0.25 ? 'FIND A MEDKIT' : '';
-    $('wave').textContent = `WAVE ${this.wave}`;
+    $('wave').textContent = this.env.open ? this.compassLine() : `WAVE ${this.wave}`;
     $('kills').textContent = `${this.stats.kills} KILLS`;
     $('threats').textContent = `${this.threats()} HOSTILE`;
     const np = pl.alive && pl.state === 'active' ? this.nearestPickup() : null;

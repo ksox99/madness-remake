@@ -872,3 +872,6 @@ export function generateArena(scene, wave = 1, theme = null) {
   };
   return env;
 }
+
+// shared with the open map (world.js)
+export { canvasTex, grain, blots, tex, sandTex, adobeTex, plankTex, stoneTex, sandbagTex, hescoTex, barkTex, concreteTexture, rockGeo, skyTex };

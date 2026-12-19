@@ -937,7 +937,7 @@ export class Character {
     // what's underfoot
     if (!this.airborne) {
       const g = env.groundAt(this.root.x, this.root.z, this.rootY + 0.45, this.dropT > 0);
-      if (g < this.rootY - (env.stairAt(this.root.x, this.rootY) ? 0.36 : 0.12)) {
+      if (g < this.rootY - (env.stairAt(this.root.x, this.rootY, this.root.z) ? 0.36 : 0.12)) {
         // walked off an edge: on the rope you swing down under the lip, otherwise you fall
         if (this.rappelWant && !this.legOut[0] && !this.legOut[1]) this.startRappel(prevX);
         else { this.airborne = true; this.vy = 0; this.airJumps = 1; this.peakY = this.rootY; this.leftAt = { x: prevX, y: this.rootY, t: 0.8 }; }
@@ -1085,7 +1085,7 @@ export class Character {
     if (ml < 0.3) return null;
     const dx = mx / ml, dz = mz / ml, x = this.root.x, z = this.root.z;
     let best = null;
-    for (const b of env.boxes) {
+    for (const b of env.near(x, z, reach + 0.5)) {
       if (b.max.y < yLo || b.max.y > yHi) continue;
       // where the line ahead enters the box's footprint (slabs), and which face it crosses
       let t0 = -Infinity, t1 = Infinity, nx = 0, nz = 0;
@@ -1099,7 +1099,7 @@ export class Character {
       if (-(nx * dx + nz * dz) < 0.45) continue;   // (too glancing a line: you'd slide along it)
       // room to stand up there?
       const sx = x + dx * Math.min(t1 - 0.05, t0 + 0.4), sz = z + dz * Math.min(t1 - 0.05, t0 + 0.4);
-      if (env.boxes.some(o => o !== b && !o.oneWay && sx > o.min.x - 0.2 && sx < o.max.x + 0.2 && sz > o.min.z - 0.2 && sz < o.max.z + 0.2 && o.min.y < b.max.y + 1.6 && o.max.y > b.max.y + 0.05)) continue;
+      if (env.near(sx, sz, 0.3).some(o => o !== b && !o.oneWay && sx > o.min.x - 0.2 && sx < o.max.x + 0.2 && sz > o.min.z - 0.2 && sz < o.max.z + 0.2 && o.min.y < b.max.y + 1.6 && o.max.y > b.max.y + 0.05)) continue;
       if (!best || t0 < best.t) best = { t: t0, ex: x + dx * t0, ez: z + dz * t0, top: b.max.y, dx, dz, over: Math.min(t1 - 0.05, t0 + 0.4) - t0 };
     }
     return best;
@@ -1648,7 +1648,7 @@ export class Character {
 
   // ------------------------------------------------------------------ after physics
   postPhysics(dt) {
-    const p = this.particles, blood = this.game.blood;
+    const p = this.particles, blood = this.game.blood, env = this.game.env;
     if (this.staggerTime > 0) this.staggerTime -= dt;
     if (this.hasGun && this.weapon) this.meleeSweep(dt);
     if (this.embed) this.checkPullOut(dt);
@@ -1673,12 +1673,12 @@ export class Character {
       for (let s = 0; s < 2; s++) {
         const ft = p[s === 0 ? P.LFT : P.RFT];
         if (ft.detached) continue;
-        const down = ft.p.y < ft.r + 0.025;
+        const down = ft.p.y < ft.r + 0.025 + (env.terrain ? env.groundAt(ft.p.x, ft.p.z, ft.p.y + 0.1) : 0);
         if (down && !this.footDown[s]) {
           const wet = blood.wetAt(ft.p.x, ft.p.z);
           if (wet > 0.05) { this.footWet[s] = Math.min(12, this.footWet[s] + 3 + wet * 4); blood.takeWet(ft.p.x, ft.p.z, 0.02); }
           if (this.footWet[s] > 0.5) {
-            blood.footprint(ft.p.x, ft.p.z, Math.atan2(Math.cos(this.heading), Math.sin(this.heading)), s === 0, 0.18 + 0.06 * Math.min(10, this.footWet[s]));
+            blood.footprint(ft.p.x, ft.p.z, Math.atan2(Math.cos(this.heading), Math.sin(this.heading)), s === 0, 0.18 + 0.06 * Math.min(10, this.footWet[s]), ft.p.y);
             this.footWet[s] -= 1;
             ft.blood = Math.min(1, ft.blood + 0.1);
           }
@@ -1690,21 +1690,21 @@ export class Character {
     }
     // a hard knock of the head on the floor can send a hat flying too
     const hd = p[P.HEAD];
-    if (this.headwear && this.headwear.length && hd.p.y < hd.r + 0.03) {
+    if (this.headwear && this.headwear.length && hd.p.y < hd.r + 0.03 + (env.terrain ? env.groundAt(hd.p.x, hd.p.z, hd.p.y + 0.1) : 0)) {
       const vy = (hd.p.y - hd.o.y) / H, vh = Math.hypot(hd.p.x - hd.o.x, hd.p.z - hd.o.z) / H;
       const slam = Math.max(-vy, 0) + vh * 0.5;
       if (slam > 2.2 && Math.random() < 0.5) this.detachHeadwear(this.headwear[0], _v.set(hd.p.x - hd.o.x, 0, hd.p.z - hd.o.z).normalize(), slam * 2);
     }
     // soak up and smear blood when lying in it / being dragged through it
     for (const pt of p) {
-      if (pt.p.y > pt.r + 0.04) { pt.lastSmear = null; continue; }
+      if (pt.p.y > pt.r + 0.04 + (env.terrain ? env.groundAt(pt.p.x, pt.p.z, pt.p.y + 0.1) : 0)) { pt.lastSmear = null; continue; }
       const wet = blood.wetAt(pt.p.x, pt.p.z);
       if (wet > 0.02) { pt.blood = Math.min(1, pt.blood + dt * wet * 0.8); }
       if (!pt.lastSmear) { pt.lastSmear = new THREE.Vector2(pt.p.x, pt.p.z); continue; }
       const dx = pt.p.x - pt.lastSmear.x, dz = pt.p.z - pt.lastSmear.y;
       if (dx * dx + dz * dz > 0.0016) {
         if (pt.blood > 0.12 && !(this.standing && (pt.idx === P.LFT || pt.idx === P.RFT))) {
-          blood.smear(pt.lastSmear.x, pt.lastSmear.y, pt.p.x, pt.p.z, pt.r * 1.5, 0.22 * pt.blood);
+          blood.smear(pt.lastSmear.x, pt.lastSmear.y, pt.p.x, pt.p.z, pt.r * 1.5, 0.22 * pt.blood, pt.p.y);
           pt.blood = Math.max(0, pt.blood - 0.008);
         }
         pt.lastSmear.set(pt.p.x, pt.p.z);
@@ -1778,7 +1778,7 @@ export class Character {
   worstWound() { let b = null; for (const w of this.wounds) if (!w.chunk && !w.bandaged && (!b || w.rate > b.rate)) b = w; return b; }
 
   bleed(dt) {
-    const blood = this.bloodOut; if (blood) blood.src = this;
+    const blood = this.bloodOut, env = this.game.env; if (blood) blood.src = this;
     const pressure = this.alive ? clamp(this.blood / this.bloodMax, 0, 1) * (0.6 + this.hr / 180) : 0;
     const pos = this._wp || (this._wp = new THREE.Vector3()), n = this._wn || (this._wn = new THREE.Vector3());
     const pv = this._pv || (this._pv = new THREE.Vector3());
@@ -1833,10 +1833,10 @@ export class Character {
       if (w.bone && w.bone.b) w.bone.b.blood = Math.min(1, w.bone.b.blood + vol * 10);
       // body velocity at the wound
       (w.pt || w.bone.a).vel(pv);
-      const nearFloor = pos.y < 0.45;
+      const nearFloor = pos.y < 0.45 + (env.terrain ? env.groundAt(pos.x, pos.z, pos.y + 0.1) : 0);
       if (nearFloor && speed < 1.2) {
         // pours onto the floor: most of it goes straight into a pool
-        blood.deposit(pos.x + n.x * 0.05, pos.z + n.z * 0.05, vol * 1.3);
+        blood.deposit(pos.x + n.x * 0.05, pos.z + n.z * 0.05, vol * 1.3, pos.y);
         w.acc += vol * 0.25;
       } else w.acc += vol;
       const per = 0.0012;
