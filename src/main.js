@@ -892,15 +892,15 @@ class Game {
         k = w.pellets > 1 ? 3.5 : w.auto ? (w.weight > 1.5 ? 0.8 : 1.2) : w.dmg > 45 ? 3 : 1.8;
         break;
       case 'beam':
-        this.audio.play('rail', 1, pos); this.fx.rail(c, pos.clone(), dir.clone(), w); this.gunfire.flash(pos, dir, 1.6, 0x60d8ff); k = 4; break;
+        this.audio.play('rail', 1, c.isPlayer ? null : pos); this.fx.rail(c, pos.clone(), dir.clone(), w); this.gunfire.flash(pos, dir, 1.6, 0x60d8ff); k = 4; break;
       case 'rocket':
-        this.audio.play('rocket', 1, pos); this.fx.fireRocket(c, pos.clone(), dir.clone()); k = 2.5;
+        this.audio.play('rocket', 1, c.isPlayer ? null : pos); this.fx.fireRocket(c, pos.clone(), dir.clone()); k = 2.5;
         // back-blast out of the tube
         this.fx.smokeAt(_v2.copy(pos).addScaledVector(dir, -1.1), _v2.clone().set(-dir.x * 3, 0.3, 0), 1.2, 0.5, 0.4);
         break;
-      case 'grenade': this.audio.play('gl', 1, pos); this.fx.fireGrenade(c, pos.clone(), dir.clone()); k = 2.2; break;
+      case 'grenade': this.audio.play('gl', 1, c.isPlayer ? null : pos); this.fx.fireGrenade(c, pos.clone(), dir.clone()); k = 2.2; break;
       case 'flame':
-        if (Math.random() < 0.35) this.audio.play('flame', c.isPlayer ? 0.7 : 0.4, pos);
+        if (Math.random() < 0.35) this.audio.play('flame', c.isPlayer ? 0.7 : 0.4, c.isPlayer ? null : pos);
         this.fx.spitFlame(c, pos.clone(), dir.clone(), c.rootVel); k = 0.15; break;
       case 'taser': this.audio.play('zap', 1, pos); this.fx.taser(c, pos.clone(), dir.clone(), w); k = 0.6; break;
       case 'bomb':
@@ -2226,11 +2226,11 @@ class Game {
     let P = this.postFx;
     if (!P) {
       const mat = new THREE.ShaderMaterial({
-        uniforms: { tDiffuse: { value: null }, res: { value: new THREE.Vector2(1, 1) }, src: { value: new THREE.Vector2(1, 1) }, time: { value: 0 }, mb: { value: new THREE.Vector3() }, boxes: { value: Array.from({ length: CENSOR_MAX }, () => new THREE.Vector4()) }, nBox: { value: 0 } },
+        uniforms: { tDiffuse: { value: null }, res: { value: new THREE.Vector2(1, 1) }, src: { value: new THREE.Vector2(1, 1) }, time: { value: 0 }, hurt: { value: 0 }, mb: { value: new THREE.Vector3() }, boxes: { value: Array.from({ length: CENSOR_MAX }, () => new THREE.Vector4()) }, nBox: { value: 0 } },
         depthTest: false, depthWrite: false,
         vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
         fragmentShader: `
-          uniform sampler2D tDiffuse; uniform vec2 res; uniform vec2 src; uniform float time; uniform vec4 boxes[${CENSOR_MAX}]; uniform int nBox; uniform vec3 mb; varying vec2 vUv;
+          uniform sampler2D tDiffuse; uniform vec2 res; uniform vec2 src; uniform float time; uniform float hurt; uniform vec4 boxes[${CENSOR_MAX}]; uniform int nBox; uniform vec3 mb; varying vec2 vUv;
           float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
           float luma(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
           vec2 lens(vec2 uv){
@@ -2274,16 +2274,18 @@ class Game {
             // compression, faked: the picture's cut into 8x8 blocks (in the camera's own pixels).
             // Colour is one smear per block, and flat areas lose their detail to the block's average,
             // banding into steps, while edges keep theirs.
-            vec2 sp = d * src, bc = (floor(sp / 8.0) + 0.5) * 8.0 / src, q4 = 2.5 / src;
+            // (badly hurt, the camera's starved: bigger blocks, coarser steps, more of the colour smeared)
+            float bs = 8.0 + 8.0 * hurt;
+            vec2 sp = d * src, bc = (floor(sp / bs) + 0.5) * bs / src, q4 = bs * 0.31 / src;
             vec3 b0 = tap(bc + vec2(-q4.x, -q4.y)), b1 = tap(bc + vec2(q4.x, -q4.y)), b2 = tap(bc + vec2(-q4.x, q4.y)), b3 = tap(bc + vec2(q4.x, q4.y));
             vec3 bm = (b0 + b1 + b2 + b3) * 0.25;
             float lb = luma(bm), lp = luma(col);
             float busy = clamp((abs(luma(b0) - luma(b3)) + abs(luma(b1) - luma(b2))) / max(0.02, lb) * 1.5, 0.0, 1.0);
-            float l = mix(lb + (lp - lb) * 0.35, lp, busy);
-            float st = max(0.004, lb * 0.09); l = floor(l / st + 0.5) * st;
+            float l = mix(lb + (lp - lb) * 0.35 * (1.0 - 0.7 * hurt), lp, busy * (1.0 - 0.5 * hurt));
+            float st = max(0.004, lb * (0.09 + 0.16 * hurt)); l = floor(l / st + 0.5) * st;
             // (half the colour is the pixel's own: all of it from the block turns a thin red line grey
             // and smears its red into squares round it)
-            vec3 ch = mix(bm - vec3(lb), col - vec3(lp), 0.5) * 0.95;
+            vec3 ch = mix(bm - vec3(lb), col - vec3(lp), 0.5 - 0.35 * hurt) * 0.95;
             // (kept in proportion to the brightness: a block holding a light would otherwise push its
             // darker pixels' colour below zero and they'd come out navy)
             col = max(vec3(l) + clamp(ch, vec3(-0.8 * l), vec3(1.5 * l + 0.02)), vec3(0.0));
@@ -2291,7 +2293,7 @@ class Game {
             col = linearToOutputTexel(vec4(col, 1.0)).rgb;
             // grade: drained, lifted blacks, a little green, a little contrast
             float gl = luma(col);
-            col = mix(vec3(gl), col, 0.7) * vec3(0.95, 1.03, 0.93);
+            col = mix(vec3(gl), col, 0.7 + 0.45 * hurt) * vec3(0.95, 1.03, 0.93);
             col = (col - 0.5) * 1.1 + 0.5;
             col = col * 0.95 + 0.06;
             // scanlines and grain
@@ -2307,8 +2309,9 @@ class Game {
       const q = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat); q.frustumCulled = false; scene.add(q);
       P = this.postFx = { mat, scene, cam: new THREE.Camera(), rt: null };
     }
-    // a cheap camera: about 720 lines, whatever the screen
-    const k = Math.min(1, 720 / bh), rw = Math.max(64, Math.round(bw * k)), rh = Math.max(64, Math.round(bh * k));
+    // a cheap camera: about 720 lines, whatever the screen (down to 360 as your health runs out)
+    const lines = 720 - 90 * Math.round((this.hurtFx || 0) * 4);
+    const k = Math.min(1, lines / bh), rw = Math.max(64, Math.round(bw * k)), rh = Math.max(64, Math.round(bh * k));
     if (!P.rt || P.rt.width !== rw || P.rt.height !== rh) {
       P.rt?.dispose();
       P.rt = new THREE.WebGLRenderTarget(rw, rh, { type: THREE.HalfFloatType, depthBuffer: true });
@@ -2463,7 +2466,7 @@ class Game {
     if (post) {
       r.setRenderTarget(null);
       const u = post.mat.uniforms;
-      u.res.value.set(bw, bh); u.time.value = performance.now() / 1000 % 1000; u.src.value.set(post.rt.width, post.rt.height);
+      u.res.value.set(bw, bh); u.time.value = performance.now() / 1000 % 1000; u.hurt.value = this.hurtFx || 0; u.src.value.set(post.rt.width, post.rt.height);
       u.nBox.value = this.view.censor ? this.censorBoxes(u.boxes.value) : 0;
       // motion blur from how fast the camera's turning (an exposure of about a fiftieth of a second)
       {
@@ -2641,11 +2644,12 @@ class Game {
       i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
     }
     ctx.stroke();
-    // damage vignette, and the world draining of colour as your health runs low
+    // damage vignette; and as your health runs low the camera gets worse: blockier, lower resolution,
+    // the colour pushed (see bodycamPass)
     this.hurt = Math.max(0, this.hurt - real * 1.5);
     const loss = (1 - frac) * 0.85;
     $('vignette').style.opacity = Math.min(1, this.hurt * 0.8 + Math.max(0, loss - 0.2) * 1.4);
-    $('c').style.filter = loss > 0.25 ? `saturate(${Math.max(0.15, 1 - (loss - 0.25) * 2.4)}) brightness(${Math.max(0.55, 1 - (loss - 0.25) * 0.9)})` : 'none';
+    this.hurtFx = THREE.MathUtils.clamp((loss - 0.25) / 0.6, 0, 1);
     // messages
     for (const m of this.messages) m.t -= real;
     this.messages = this.messages.filter(m => m.t > 0);

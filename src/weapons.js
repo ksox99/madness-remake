@@ -138,69 +138,50 @@ export const WEAPONS = {
 
   // ---------------------------------------------------------------- shotguns
   shotgun: { name: 'SHOTGUN', cat: 'shotguns', dmg: 14, pellets: 9, cd: 0.75, spread: 0.075, impulse: 3.2, sever: 0.55, range: 30, sound: 'shotgun', shake: 0.35, twoHanded: true, len: 0.72, bash: 24, bashImpulse: 13, ai: [3, 6],
-    model: [['b', 0.042, 0.06, 0.2, 0, 0.05, 0.04, 'K'], ['c', 0.014, 0.6, 0, 0.065, 0.42, 'K'], ['c', 0.013, 0.46, 0, 0.038, 0.34, 'G'],
-      ['b', 0.05, 0.05, 0.16, 0, 0.036, 0.32, 'W'], ['b', 0.04, 0.08, 0.34, 0, 0.02, -0.22, 'W', 0.08]] },
+    model: M.pump() },
   saiga: { name: 'SAIGA-12', cat: 'shotguns', dmg: 12, pellets: 8, cd: 0.22, spread: 0.08, impulse: 3, sever: 0.45, range: 28, sound: 'shotgun', shake: 0.3, twoHanded: true, len: 0.6, burst: 3, bash: 22, ai: [3, 6],
-    model: [['b', 0.044, 0.065, 0.32, 0, 0.05, 0.06, 'K'], ['b', 0.05, 0.05, 0.14, 0, 0.045, 0.29, 'K'], ['c', 0.015, 0.26, 0, 0.055, 0.46, 'K'],
-      ['b', 0.05, 0.13, 0.08, 0, -0.04, 0.14, 'K', 0.15], ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.01, 'K', -0.2], ['b', 0.034, 0.07, 0.28, 0, 0.03, -0.22, 'K']] },
+    model: M.ak({ rec: 'K', wood: 'K', gas: 'K', grip: 'K', mag: 'K', barrel: 0.2, stock: 'tube', box: true, bore: 0.012 }) },
 
   ithaca: { name: 'ITHACA 37', cat: 'shotguns', dmg: 14, pellets: 9, cd: 0.65, spread: 0.08, impulse: 3.2, sever: 0.55, range: 28, sound: 'shotgun', shake: 0.35, twoHanded: true, len: 0.62, bash: 23, ai: [3, 6],
-    model: [['b', 0.042, 0.06, 0.2, 0, 0.05, 0.04, 'K'], ['c', 0.014, 0.5, 0, 0.065, 0.37, 'K'], ['c', 0.013, 0.36, 0, 0.038, 0.3, 'K'],
-      ['b', 0.05, 0.05, 0.14, 0, 0.036, 0.3, 'W'], ['b', 0.04, 0.08, 0.34, 0, 0.02, -0.22, 'W', 0.08]] },
+    model: M.pump({ len: 0.62, wood: 'H' }) },
   trench97: { name: 'TRENCH GUN', cat: 'shotguns', dmg: 15, pellets: 9, cd: 0.7, spread: 0.075, impulse: 3.4, sever: 0.6, range: 30, sound: 'shotgun', shake: 0.37, twoHanded: true, len: 0.72, bash: 26, ai: [3, 6],
-    model: [['b', 0.042, 0.06, 0.2, 0, 0.05, 0.04, 'G'], ['c', 0.014, 0.6, 0, 0.065, 0.42, 'K'], ['b', 0.036, 0.026, 0.34, 0, 0.082, 0.4, 'G'], ['c', 0.013, 0.46, 0, 0.038, 0.34, 'G'],
-      ['b', 0.05, 0.05, 0.16, 0, 0.036, 0.32, 'W'], ['b', 0.04, 0.08, 0.34, 0, 0.02, -0.22, 'W', 0.08], ['b', 0.006, 0.014, 0.2, 0, 0.04, 0.78, 'S']] },
+    model: M.pump({ rec: 'G', heat: true }) },
 
   // ---------------------------------------------------------------- heavy
   bar: { name: 'BAR', cat: 'heavy', dmg: 44, cd: 0.13, auto: true, spread: 0.03, impulse: 7.5, pen: 1, sever: 0.35, range: 85, sound: 'heavy', shake: 0.18, twoHanded: true, len: 0.66, burst: 5, bash: 27, weight: 1.6, ai: [5, 11],
-    model: [['b', 0.05, 0.07, 0.36, 0, 0.05, 0.06, 'G'], ['b', 0.046, 0.04, 0.16, 0, 0.035, 0.3, 'W'], ['c', 0.012, 0.3, 0, 0.055, 0.5, 'K'], ['c', 0.016, 0.05, 0, 0.055, 0.64, 'K'],
-      ['b', 0.03, 0.13, 0.06, 0, -0.05, 0.14, 'K'], ['b', 0.008, 0.16, 0.008, 0.02, -0.03, 0.56, 'K', -0.6], ['b', 0.008, 0.16, 0.008, -0.02, -0.03, 0.56, 'K', -0.6],
-      ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'W', -0.2], ['b', 0.038, 0.08, 0.3, 0, 0.03, -0.26, 'W']] },
+    model: M.bar() },
   lewis: { name: 'LEWIS GUN', cat: 'heavy', dmg: 38, cd: 0.11, auto: true, spread: 0.035, impulse: 7, pen: 1, sever: 0.3, range: 80, sound: 'heavy', shake: 0.16, twoHanded: true, len: 0.82, burst: 7, bash: 28, weight: 1.8, ai: [5, 10],
-    model: [['b', 0.05, 0.07, 0.28, 0, 0.05, 0.04, 'G'], ['c', 0.042, 0.5, 0, 0.05, 0.42, 'K'], ['c', 0.012, 0.12, 0, 0.05, 0.74, 'K'], ['d', 0.11, 0.04, 0, 0.12, 0.06, 'K', 'y'],
-      ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'W', -0.2], ['b', 0.038, 0.08, 0.28, 0, 0.03, -0.22, 'W']] },
+    model: M.lewis() },
   mg42: { name: 'MG 42', cat: 'heavy', dmg: 34, cd: 0.05, auto: true, spread: 0.045, impulse: 6.5, pen: 1, sever: 0.3, range: 80, sound: 'heavy', shake: 0.14, twoHanded: true, len: 0.76, burst: 12, bash: 28, weight: 1.7, ai: [5, 10],
-    model: [['b', 0.05, 0.08, 0.4, 0, 0.05, 0.08, 'G'], ['c', 0.024, 0.4, 0, 0.05, 0.48, 'G'], ['c', 0.02, 0.06, 0, 0.05, 0.71, 'K'], ['b', 0.06, 0.08, 0.1, 0.06, -0.02, 0.12, 'O'],
-      ['b', 0.008, 0.16, 0.008, 0.02, -0.03, 0.62, 'K', -0.6], ['b', 0.008, 0.16, 0.008, -0.02, -0.03, 0.62, 'K', -0.6],
-      ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'K', -0.2], ['b', 0.04, 0.08, 0.28, 0, 0.035, -0.24, 'K']] },
+    model: M.beltGun({ jacket: true, len: 0.74 }) },
   m60: { name: 'M60', cat: 'heavy', dmg: 38, cd: 0.095, auto: true, spread: 0.04, impulse: 7, pen: 1, sever: 0.35, range: 80, sound: 'heavy', shake: 0.16, twoHanded: true, len: 0.86, burst: 8, bash: 28, bashImpulse: 15, weight: 1.6, ai: [5, 10],
-    model: [['b', 0.06, 0.09, 0.4, 0, 0.05, 0.08, 'G'], ['c', 0.016, 0.46, 0, 0.05, 0.62, 'K'], ['b', 0.05, 0.06, 0.12, 0, 0.05, 0.34, 'K'],
-      ['b', 0.07, 0.1, 0.1, 0.05, -0.02, 0.1, 'O'], ['b', 0.008, 0.16, 0.008, 0.02, -0.03, 0.7, 'K', -0.6], ['b', 0.008, 0.16, 0.008, -0.02, -0.03, 0.7, 'K', -0.6],
-      ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'K', -0.2], ['b', 0.04, 0.08, 0.3, 0, 0.035, -0.26, 'G']] },
+    model: M.beltGun({ len: 0.82, stock: 'G' }) },
   minigun: { name: 'MINIGUN', cat: 'heavy', dmg: 24, cd: 0.04, auto: true, spinup: 0.65, spread: 0.05, impulse: 4.5, sever: 0.3, range: 70, sound: 'minigun', shake: 0.08, twoHanded: true, len: 0.78, burst: 20, bash: 30, bashImpulse: 16, weight: 2.0, ai: [5, 10],
-    model: [['b', 0.1, 0.11, 0.26, 0, 0.04, 0.02, 'G'], ['b', 0.02, 0.07, 0.16, 0, 0.12, 0.04, 'K'], ['b', 0.1, 0.12, 0.14, 0.09, -0.04, 0.0, 'O'],
-      ['spin', [['c', 0.012, 0.6, 0.028, 0, 0.3, 'K'], ['c', 0.012, 0.6, -0.028, 0, 0.3, 'K'], ['c', 0.012, 0.6, 0.014, 0.024, 0.3, 'K'], ['c', 0.012, 0.6, -0.014, 0.024, 0.3, 'K'],
-        ['c', 0.012, 0.6, 0.014, -0.024, 0.3, 'K'], ['c', 0.012, 0.6, -0.014, -0.024, 0.3, 'K'], ['c', 0.05, 0.025, 0, 0, 0.45, 'M'], ['c', 0.05, 0.025, 0, 0, 0.15, 'M']], 0, 0.04, 0.15]] },
+    model: M.minigun() },
   railgun: { name: 'RAILGUN', cat: 'special', kind: 'beam', dmg: 150, cd: 1.5, spread: 0, impulse: 16, pen: 99, sever: 0.95, range: 120, sound: 'rail', shake: 0.45, twoHanded: true, len: 0.92, bash: 26, weight: 1.4, ai: [8, 14],
-    model: [['b', 0.05, 0.08, 0.5, 0, 0.05, 0.12, 'G'], ['b', 0.02, 0.03, 0.62, 0, 0.065, 0.6, 'K'], ['b', 0.02, 0.03, 0.62, 0, 0.025, 0.6, 'K'],
-      ['b', 0.012, 0.012, 0.5, 0, 0.045, 0.62, 'C', 0, true], ['c', 0.03, 0.02, 0, 0.045, 0.44, 'C', 0, true], ['c', 0.03, 0.02, 0, 0.045, 0.6, 'C', 0, true], ['c', 0.03, 0.02, 0, 0.045, 0.76, 'C', 0, true],
-      ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'K', -0.2], ['b', 0.04, 0.08, 0.26, 0, 0.04, -0.22, 'G']] },
+    model: M.railgun() },
   flamegun: { name: 'FLAMEGUN', cat: 'heavy', kind: 'flame', dmg: 2, cd: 0.03, auto: true, spread: 0.12, impulse: 0.5, range: 12, sound: 'flame', shake: 0.02, twoHanded: true, len: 0.62, burst: 30, bash: 20, weight: 1.3, ai: [3, 7], maxFire: 9,
-    model: [['b', 0.05, 0.07, 0.3, 0, 0.05, 0.08, 'O'], ['c', 0.016, 0.3, 0, 0.05, 0.38, 'K'], ['c', 0.026, 0.06, 0, 0.05, 0.56, 'M', 0.03],
-      ['c', 0.055, 0.22, 0, -0.06, 0.14, 'R'], ['s', 0.008, 0, 0.03, 0.6, 'F', true], ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'K', -0.2], ['b', 0.034, 0.06, 0.22, 0, 0.04, -0.18, 'O']] },
+    model: M.flamegun() },
 
   // ---------------------------------------------------------------- explosives
   rpg: { name: 'RPG', cat: 'explosives', kind: 'rocket', dmg: 0, cd: 1.8, spread: 0.01, impulse: 0, range: 60, sound: 'rocket', shake: 0.3, twoHanded: true, len: 0.72, bash: 24, weight: 1.4, ai: [7, 12], minFire: 3.2,
-    model: [['c', 0.045, 1.0, 0, 0.08, 0.2, 'O'], ['c', 0.05, 0.08, 0, 0.08, -0.26, 'K', 0.07], ['c', 0.075, 0.16, 0, 0.08, 0.78, 'O', 0.012, 'warhead'],
-      ['b', 0.028, 0.09, 0.04, 0, 0.0, 0.0, 'K', -0.2], ['b', 0.028, 0.08, 0.04, 0, 0.0, 0.28, 'K', 0.2], ['b', 0.02, 0.05, 0.05, 0.05, 0.13, 0.12, 'K']] },
+    model: M.rpg() },
   gl: { name: 'GRENADE LAUNCHER', cat: 'explosives', kind: 'grenade', dmg: 0, cd: 0.7, spread: 0.02, impulse: 0, range: 24, sound: 'gl', shake: 0.2, twoHanded: true, len: 0.46, bash: 20, weight: 1.2, ai: [3, 5.5], minFire: 2,
-    model: [['c', 0.03, 0.3, 0, 0.06, 0.3, 'K'], ['c', 0.065, 0.13, 0, 0.04, 0.1, 'G'], ['b', 0.02, 0.03, 0.4, 0, 0.11, 0.2, 'K'],
-      ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'K', -0.2], ['b', 0.026, 0.08, 0.04, 0, 0.0, 0.3, 'K', 0.2], ['b', 0.034, 0.07, 0.24, 0, 0.04, -0.18, 'K']] },
+    model: M.gl() },
   m79: { name: 'M79 THUMPER', cat: 'explosives', kind: 'grenade', dmg: 0, cd: 1.4, spread: 0.02, impulse: 0, range: 24, sound: 'gl', shake: 0.22, twoHanded: true, len: 0.42, bash: 20, weight: 1.1, ai: [3, 6], minFire: 2,
-    model: [['c', 0.035, 0.34, 0, 0.06, 0.24, 'Q'], ['b', 0.044, 0.06, 0.1, 0, 0.05, 0.02, 'G'], ['b', 0.03, 0.03, 0.05, 0, 0.11, 0.08, 'K'],
-      ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'W', -0.2], ['b', 0.042, 0.085, 0.3, 0, 0.025, -0.2, 'W', 0.1]] },
+    model: M.m79() },
   bomb: { name: 'SUICIDE BOMB', cat: 'explosives', kind: 'bomb', dmg: 0, cd: 2, impulse: 0, sound: 'beep', len: 0.12, noAI: true,
-    model: [['b', 0.04, 0.07, 0.1, 0, 0.02, 0.04, 'K'], ['s', 0.014, 0, 0.06, 0.06, 'R', true], ['c', 0.004, 0.25, 0.01, -0.02, -0.12, 'R']] },
+    model: M.bomb() },
 
   // ---------------------------------------------------------------- melee
   bat: { name: 'BASEBALL BAT', cat: 'melee', melee: true, blunt: true, dmg: 26, cd: 0.9, impulse: 13, sever: 0, len: 0.86, weight: 1.15,
-    model: [['c', 0.019, 0.86, 0, 0, 0.36, 'W', 0.036], ['c', 0.02, 0.2, 0, 0, 0.0, 'K'], ['c', 0.026, 0.02, 0, 0, -0.1, 'W']] },
+    model: M.bat() },
   knife: { name: 'KNIFE', cat: 'melee', melee: true, dmg: 24, cd: 0.55, impulse: 3, sever: 0.18, len: 0.3, weight: 0.5,
-    model: [['b', 0.022, 0.03, 0.12, 0, 0, 0.0, 'B'], ['b', 0.018, 0.045, 0.02, 0, 0, 0.065, 'M'], ['b', 0.006, 0.036, 0.18, 0, 0.004, 0.16, 'S'], ['b', 0.006, 0.02, 0.05, 0, 0.014, 0.265, 'S', 0.35]] },
+    model: M.knife() },
   baton: { name: 'BATON', cat: 'melee', melee: true, blunt: true, dmg: 18, cd: 0.6, impulse: 9, sever: 0, len: 0.62, weight: 0.8,
-    model: [['c', 0.018, 0.62, 0, 0, 0.24, 'K', 0.016], ['c', 0.013, 0.13, 0, -0.065, 0.06, 'K'], ['c', 0.02, 0.15, 0, 0, -0.02, 'G']] },
+    model: M.baton() },
   axe: { name: 'AXE', cat: 'melee', melee: true, dmg: 42, cd: 1.2, impulse: 9, sever: 0.7, len: 0.8, weight: 1.6,
-    model: [['c', 0.017, 0.8, 0, 0, 0.32, 'W'], ['b', 0.022, 0.07, 0.07, 0, -0.01, 0.66, 'M'], ['b', 0.008, 0.16, 0.13, 0, 0.09, 0.66, 'S'], ['b', 0.02, 0.05, 0.05, 0, -0.06, 0.66, 'M']] },
+    model: M.axe() },
   // the urinal breaks twice on hard contact, then stays as a jagged chunk of porcelain
   urinal: { name: 'URINAL', cat: 'melee', melee: true, blunt: true, dmg: 36, cd: 1.5, impulse: 24, sever: 0, len: 0.56, weight: 2.4, shatter: 'urinal2',
     model: [['b', 0.24, 0.3, 0.46, 0, 0, 0.27, 'P'], ['b', 0.2, 0.12, 0.2, 0, 0.18, 0.12, 'P'], ['b', 0.18, 0.2, 0.06, 0, -0.06, 0.5, 'P'],
@@ -402,10 +383,11 @@ function buildParts(g, parts) {
       m = new THREE.Mesh(profileGeo(pts, thick, soft ?? 1, holes), partMat(col));
       m.position.x = x || 0;
     } else if (pt[0] === 'l') {
-      // ['l', [[r, z], ...], x, y, col, segs]: a turned part along the bore
-      const [, pts, x, y, col, segs] = pt;
+      // ['l', [[r, z], ...], x, y, col, segs, name]: a turned part along the bore
+      const [, pts, x, y, col, segs, name] = pt;
       m = new THREE.Mesh(latheGeo(pts, segs || 20), partMat(col));
       m.position.set(x || 0, y || 0, 0);
+      if (name) m.name = name;
     } else if (pt[0] === 'c') {
       const [, r, l, x, y, z, col, r2, tag] = pt;
       // CylinderGeometry runs along +y with radiusTop at +y; rotating +90° about x sends +y to +z
@@ -705,7 +687,9 @@ export class Gunfire {
   // Fire a bullet weapon from shooter along `dir` (in the screen plane) from `origin`
   fire(shooter, origin, dir, wpn) {
     const game = this.game;
-    game.audio.play(wpn.sound, shooter.isPlayer ? 1 : 0.55, origin);
+    // (your own shot is always yours: never placed out in the world, however far the muzzle sits
+    // from your ear, or a long gun at the hip flips between the two from shot to shot)
+    game.audio.play(wpn.sound, shooter.isPlayer ? 1 : 0.55, shooter.isPlayer ? null : origin);
     // (your own, right in front of the camera in first person, is drawn smaller)
     const fk = wpn.silenced ? 0.15 : wpn.pellets > 1 ? 1.7 : wpn.dmg > 45 ? 1.6 : wpn.weight > 1.5 ? 1.35 : 1.1;
     const own = shooter.isPlayer && game.fp;
