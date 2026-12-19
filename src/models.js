@@ -319,7 +319,13 @@ export function ar(o = {}) {
   else {
     parts.push(L([[0.016, 0.2], [hw, 0.205], [hw, e - 0.012], [hw - 0.004, e - 0.002], [0.012, e]], by, o.hgCol || c, 0, 24),
       L([[0.017, 0.198], [hw + 0.004, 0.2], [hw + 0.004, 0.212], [0.017, 0.214]], by, 'K'));   // delta ring
-    for (let i = 0; i < 6; i++) parts.push(['bs', hw * 2 + 0.002, 0.004, 0.004, 0, by - 0.016 + (i % 3) * 0.016, 0.23 + (hg - 0.06) * (i / 5), 'K']);
+    // its ribs run lengthwise, round the sides and the belly (the top is left smooth, where the vents are)
+    const rl = hg - 0.04;
+    for (const deg of [-35, -10, 15, 165, 190, 215, 245, 270, 295]) {
+      const a = deg * Math.PI / 180;
+      parts.push(['bs', 0.0035, 0.0035, rl, Math.cos(a) * hw, by + Math.sin(a) * hw, 0.2 + hg / 2 + 0.002, c === 'A' ? 'K' : c]);
+    }
+
   }
   if (o.handle) {
     // the carry handle, with its window, and the A-frame front sight on the barrel
@@ -552,17 +558,29 @@ export function bar() {
   ];
 }
 export function lewis() {
+  const by = 0.05;
   const parts = [
     P([[-0.08, 0.02], [0.14, 0.02], [0.14, 0.08, 0.006], [-0.07, 0.084, 0.008], [-0.08, 0.072]], 0.05, 'G'),
-    // the fat cooling shroud, its mouth narrowing to the muzzle
-    L([[0.02, 0.12], [0.04, 0.125], [0.042, 0.14], [0.042, 0.62], [0.03, 0.68], [0.016, 0.7]], 0.05, 'K', 0, 24),
-    tube(0.009, 0.69, 0.79, 0.05, 'K'), ...post(0.76, 0.056),
-    // the pan on top, its centre boss
-    ['d', 0.1, 0.035, 0, 0.12, 0.05, 'K', 'y'], ['d', 0.03, 0.05, 0, 0.12, 0.05, 'G', 'y'], ['d', 0.103, 0.008, 0, 0.11, 0.05, 'G', 'y'],
+    // the fat cooling shroud: a smooth tube from the receiver, a clamp ring at each end, and the long
+    // cone at the front drawing it down round the muzzle (the barrel just pokes out of its mouth)
+    L([[0.02, 0.12], [0.036, 0.122], [0.042, 0.135], [0.042, 0.5], [0.04, 0.52], [0.024, 0.66], [0.018, 0.67], [0.012, 0.672]], by, 'K', 0, 28),
+    L([[0.042, 0.135], [0.046, 0.138], [0.046, 0.16], [0.042, 0.163]], by, 'G', 0, 28),
+    L([[0.042, 0.47], [0.0455, 0.472], [0.0455, 0.49], [0.042, 0.492]], by, 'G', 0, 28),
+    tube(0.0085, 0.66, 0.72, by, 'K'),
+    // the sights stand tall, to see over the pan (see WEAPONS.lewis.sightY): a blade on the cone's mouth, a leaf at the back
+    ['b', 0.004, 0.066, 0.008, 0, 0.107, 0.664, 'K'], ['b', 0.014, 0.012, 0.01, 0, 0.08, 0.664, 'K'],
+    // the pan: a wide flat drum, stepped, its centre boss and the latch on top
+    ['d', 0.124, 0.026, 0, 0.104, 0.03, 'K', 'y'], ['d', 0.128, 0.006, 0, 0.092, 0.03, 'G', 'y'],
+    ['d', 0.1, 0.006, 0, 0.119, 0.03, 'G', 'y'], ['d', 0.028, 0.016, 0, 0.122, 0.03, 'G', 'y'], ['d', 0.011, 0.01, 0, 0.132, 0.03, 'S', 'y'],
+    ['b', 0.05, 0.005, 0.012, 0, 0.124, 0.03, 'K'],
+    // the rear sight leaf on the receiver, the cocking handle (left), a folded bipod under the shroud
+    ['b', 0.016, 0.058, 0.006, 0, 0.112, -0.066, 'G'], ['b', 0.024, 0.006, 0.03, 0, 0.087, -0.06, 'G'],
+    ['b', 0.024, 0.012, 0.016, 0.035, 0.05, 0.08, 'K'],
+    L([[0.042, 0.4], [0.047, 0.402], [0.047, 0.418], [0.042, 0.42]], by, 'K', 0, 24),
+    ['c', 0.0045, 0.22, 0.024, by - 0.044, 0.3, 'K', 0.004], ['c', 0.0045, 0.22, -0.024, by - 0.044, 0.3, 'K', 0.004],
     ...grip({ y: 0.022, z: 0.016, col: 'W' }), ...guard({ y: 0.022, z: 0.01, col: 'G' }),
     P([[-0.08, 0.078], [-0.36, 0.05, 0.01], [-0.36, -0.04, 0.006], [-0.34, -0.046, 0.01], [-0.14, 0.0, 0.03], [-0.08, 0.026]], 0.036, 'W'),
   ];
-  for (let i = 0; i < 9; i++) parts.push(L([[0.042, 0.17 + i * 0.05], [0.045, 0.175 + i * 0.05], [0.045, 0.185 + i * 0.05], [0.042, 0.19 + i * 0.05]], 0.05, 'K', 0, 24));   // (the shroud's bands)
   return parts;
 }
 // a belt-fed gun: o: col, jacket (MG 42's holed barrel jacket), len, box colour, stock colour

@@ -150,7 +150,7 @@ export const WEAPONS = {
   // ---------------------------------------------------------------- heavy
   bar: { name: 'BAR', cat: 'heavy', dmg: 44, cd: 0.13, auto: true, spread: 0.03, impulse: 7.5, pen: 1, sever: 0.35, range: 85, sound: 'heavy', shake: 0.18, twoHanded: true, len: 0.66, burst: 5, bash: 27, weight: 1.6, ai: [5, 11],
     model: M.bar() },
-  lewis: { name: 'LEWIS GUN', cat: 'heavy', dmg: 38, cd: 0.11, auto: true, spread: 0.035, impulse: 7, pen: 1, sever: 0.3, range: 80, sound: 'heavy', shake: 0.16, twoHanded: true, len: 0.82, burst: 7, bash: 28, weight: 1.8, ai: [5, 10],
+  lewis: { sightY: 0.14, name: 'LEWIS GUN', cat: 'heavy', dmg: 38, cd: 0.11, auto: true, spread: 0.035, impulse: 7, pen: 1, sever: 0.3, range: 80, sound: 'heavy', shake: 0.16, twoHanded: true, len: 0.82, burst: 7, bash: 28, weight: 1.8, ai: [5, 10],
     model: M.lewis() },
   mg42: { name: 'MG 42', cat: 'heavy', dmg: 34, cd: 0.05, auto: true, spread: 0.045, impulse: 6.5, pen: 1, sever: 0.3, range: 80, sound: 'heavy', shake: 0.14, twoHanded: true, len: 0.76, burst: 12, bash: 28, weight: 1.7, ai: [5, 10],
     model: M.beltGun({ jacket: true, len: 0.74 }) },

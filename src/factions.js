@@ -11,6 +11,7 @@ export const CAMO = {
   multi: ['#a08c68', '#6f6a48', '#857552', '#4a4632', '#c2ae88'],     // a mixed tan-and-green
   digital: ['#55603c', '#3c4430', '#78785a', '#262a1e'],
   erdl: ['#5c6a3a', '#3a4426', '#7a6a44', '#1c2014'],
+  chip: ['#b09872', '#6a4a2e', '#d2c4a4', '#5c5a44'],   // the six-colour desert: tan, brown, pale, with black and white chips (see camoTex)
 };
 
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -91,10 +92,21 @@ export const FACTIONS = {
       id: 'coalition-early', name: 'COALITION (EARLY)', blurb: 'woodland camo in the sand, M16s, an M60', vs: 'insurgents',
       start: ['pistol', 'm16', 'shotgun'],
       arms: { drone: ['m16', 'm16', 'pistol', 'm4', 'm1911'], enforcer: ['m16', 'm14', 'shotgun', 'm4', 'm16'], brute: ['m60', 'm60', 'shotgun'] },
+      // (and, with a gas attack expected any day, about two in five of them buttoned up in MOPP gear:
+      // a charcoal-lined woodland oversuit, rubber gloves and overboots, the mask and its hood)
       dress(o, kind, player) {
         o.camo = CAMO.woodland; o.shirt = 'camo'; o.pants = 'camo'; o.gloves = 0x3a3424; o.vest = pick([0x4a5030, 0x8a7656]);
+        const mopp = Math.random() < 0.4;
+        if (mopp) { o.baggy = true; o.gloves = 0x141416; o.boots = 0x161618; if (Math.random() < 0.2) { o.shirt = o.pants = 0x4a5038; } }   // (a few in the plain olive suit)
         if (player) return;
-        bareHead(o); o.helmet = 'camo'; if (Math.random() < 0.5) o.goggles = 0x2a2d30; else if (Math.random() < 0.5) o.shades = true;
+        bareHead(o); o.helmet = 'camo'; o.helmetCamo = Math.random() < 0.5 ? CAMO.chip : CAMO.woodland;
+        if (mopp) {
+          o.gasmask = true; o.mopphood = pick(['camo', 0x26282a, 0x3a3e34]); o.maskbag = 0x4a4c3a;
+          if (Math.random() < 0.15) { delete o.helmet; delete o.helmetCamo; }   // (the hood alone)
+          return;
+        }
+        if (Math.random() < 0.6) o.maskbag = 0x4a4c3a;   // (the mask's never far)
+        if (Math.random() < 0.5) o.goggles = 0x2a2d30; else if (Math.random() < 0.5) o.shades = true;
         if (kind === 'drone' && Math.random() < 0.25) { delete o.helmet; delete o.goggles; o.boonie = 'camo'; }
       },
     },

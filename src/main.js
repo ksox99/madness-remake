@@ -1463,7 +1463,7 @@ class Game {
     if (opt) { const relief = opt.type === 'scope' ? 0.075 : 0.17; hd = THREE.MathUtils.lerp(hd, relief - opt.z, ads); hr = THREE.MathUtils.lerp(hr, 0, ads); hu = THREE.MathUtils.lerp(hu, -opt.y, ads); }
     // open sights: the gun comes up the middle, straight along the aim, at the height that puts its
     // sights on the middle of the view (the bore's 5 cm over the grip, the sights a few above that)
-    else { hd = THREE.MathUtils.lerp(hd, twoH ? 0.34 : 0.6, ads); hr = THREE.MathUtils.lerp(hr, 0, ads); hu = THREE.MathUtils.lerp(hu, twoH ? -0.095 : -0.045, ads); }
+    else { hd = THREE.MathUtils.lerp(hd, twoH ? 0.34 : 0.6, ads); hr = THREE.MathUtils.lerp(hr, 0, ads); hu = THREE.MathUtils.lerp(hu, -(pl.weapon?.sightY ?? (twoH ? 0.095 : 0.045)), ads); }   // (a gun with tall sights says how high: sightY)
     hand.copy(this.fpEye).addScaledVector(d, hd).addScaledVector(r, hr).addScaledVector(u, hu);
     // walking bob
     const bob = Math.min(1, pl.rootVel.length() / 4) * (pl.airborne ? 0 : 1) * (1 - AK.bob * ads);

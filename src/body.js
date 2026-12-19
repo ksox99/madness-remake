@@ -177,13 +177,13 @@ export class Character {
         this.dressHead(m, mat);
       } else if (bone.kind === 'torso') {
         const len = bone.a.p.distanceTo(bone.b.p);
-        geo = new THREE.CapsuleGeometry(0.15 * sc, Math.max(0.05, len - 0.2 * sc), 6, 14);
+        geo = new THREE.CapsuleGeometry(0.15 * sc * (this.outfit.baggy ? 1.08 : 1), Math.max(0.05, len - 0.2 * sc), 6, 14);
         m = new THREE.Mesh(geo, cloth(this.outfit.shirt, st.body));
         m.userData.len = len;
       } else {
         const len = bone.a.p.distanceTo(bone.b.p);
-        geo = new THREE.CapsuleGeometry(bone.r * 0.92, len, 5, 10);
         const o = this.outfit, rg = bone.region;
+        geo = new THREE.CapsuleGeometry(bone.r * 0.92 * (o.baggy ? 1.16 : 1), len, 5, 10);   // (an oversuit hangs loose on the arms and legs)
         m = new THREE.Mesh(geo, rg === 'larm' || rg === 'rarm' ? cloth(o.sleeve ?? o.shirt, st.limb) : rg === 'lleg' || rg === 'rleg' ? cloth(o.pants, st.limb)
           : cloth(o.hazmat ? o.shirt : undefined, st.limb));
       }
@@ -191,7 +191,7 @@ export class Character {
       bone.mesh = m;
     }
     // hips block
-    const hips = new THREE.Mesh(new THREE.SphereGeometry(0.15 * sc, 14, 10), cloth(this.outfit.pants, st.limb));
+    const hips = new THREE.Mesh(new THREE.SphereGeometry(0.15 * sc * (this.outfit.baggy ? 1.08 : 1), 14, 10), cloth(this.outfit.pants, st.limb));
     hips.scale.set(1.2, 0.75, 0.85);
     add(hips, null, (m, f) => { m.position.copy(this.particles[P.PELV].p).addScaledVector(f.up, -0.03 * sc); setBasis(m, f.left, f.up, f.fwd); });
     hips.userData.parts = [this.particles[P.PELV], this.particles[P.LHIP], this.particles[P.RHIP]];
@@ -211,7 +211,8 @@ export class Character {
       hm.userData.pi = hi;
     }
     for (const [fi, ki] of [[P.LFT, P.LKN], [P.RFT, P.RKN]]) {
-      const sm = new THREE.Mesh(new THREE.BoxGeometry(0.1 * sc, 0.075 * sc, 0.25 * sc), mat(0x2b2a28));
+      const ob = this.outfit.boots;   // (rubber overboots: a size up, black, a little shiny)
+      const sm = new THREE.Mesh(ob ? new THREE.BoxGeometry(0.12 * sc, 0.09 * sc, 0.27 * sc) : new THREE.BoxGeometry(0.1 * sc, 0.075 * sc, 0.25 * sc), mat(ob || 0x2b2a28, ob ? { roughness: 0.45 } : {}));
       add(sm, null, (m, f) => {
         const ft = this.particles[fi], kn = this.particles[ki];
         const up = _v.subVectors(kn.p, ft.p).normalize();
@@ -234,6 +235,11 @@ export class Character {
         add(pouch, null, (m, f) => { setBasis(m, f.left, f.up, f.fwd); m.position.copy(this.particles[P.PELV].p).lerp(this.particles[P.NECK].p, 0.5).addScaledVector(f.fwd, 0.15 * sc).addScaledVector(f.left, 0.09 * sg * sc); });
         pouch.userData.parts = [this.particles[P.PELV]]; pouch.userData.upper = true;
       }
+    }
+    if (o.maskbag) {   // the gas mask's carrier, slung on the left hip
+      const bag = new THREE.Mesh(new THREE.BoxGeometry(0.07 * sc, 0.17 * sc, 0.2 * sc), mat(o.maskbag, { roughness: 1 }));
+      add(bag, null, (m, f) => { setBasis(m, f.left, f.up, f.fwd); m.position.copy(this.particles[P.PELV].p).addScaledVector(f.left, 0.2 * sc).addScaledVector(f.up, -0.06 * sc).addScaledVector(f.fwd, 0.02 * sc); });
+      bag.userData.parts = [this.particles[P.PELV], this.particles[P.LHIP]];
     }
     if (o.gloves) {
       for (const [ei, hi] of [[P.LEL, P.LHA], [P.REL, P.RHA]]) {
@@ -331,7 +337,7 @@ export class Character {
       loose(g, 'hat');
     }
     if (o.helmet) {   // a steel pot: a dome sitting low, with a lip
-      const g = new THREE.Group(), hm = o.helmet === 'camo' ? mat(0xffffff, { map: camoTex(o.camo), roughness: 0.9 }) : mat(o.helmet, { roughness: 0.75, metalness: 0.15 });
+      const g = new THREE.Group(), hm = o.helmet === 'camo' ? mat(0xffffff, { map: camoTex(o.helmetCamo || o.camo), roughness: 0.9 }) : mat(o.helmet, { roughness: 0.75, metalness: 0.15 });
       const dome = new THREE.Mesh(new THREE.SphereGeometry(r * 1.2, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), hm);
       dome.position.y = r * 0.12; dome.scale.set(1, 0.92, 1.08); g.add(dome);
       const lip = new THREE.Mesh(new THREE.TorusGeometry(r * 1.2, 0.012 * this.sc, 5, 24), hm);
@@ -400,6 +406,41 @@ export class Character {
       const point = new THREE.Mesh(new THREE.ConeGeometry(0.05 * this.sc, 0.08 * this.sc, 4), mat(o.bandana, { roughness: 1 }));
       point.position.set(0, -r * 0.92, r * 0.55); point.rotation.x = Math.PI;
       head.add(point);
+    }
+    if (o.mopphood) {   // the protective hood: over the head under the helmet, sealed round the mask, a cape over the shoulders
+      const hm = o.mopphood === 'camo' ? mat(0xffffff, { map: camoTex(o.camo), roughness: 0.95, side: THREE.DoubleSide }) : mat(o.mopphood, { roughness: 0.55, side: THREE.DoubleSide });
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(r * 1.1, 18, 12, Math.PI * 0.78, Math.PI * 1.44, 0, Math.PI * 0.75), hm);
+      cap.position.set(0, r * 0.03, -r * 0.03); head.add(cap);
+      const cape = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.02, r * 1.75, r * 1.15, 18, 1, true), hm);
+      cape.position.set(0, -r * 1.05, -r * 0.08); cape.scale.set(1.05, 1, 0.92); head.add(cape);
+    }
+    if (o.gasmask) {   // a full-face mask: a black rubber face, two big round eyepieces, a filter on the cheek
+      const g = new THREE.Group(), rub = mat(0x17181a, { roughness: 0.5, metalness: 0.05 });
+      const face = new THREE.Mesh(new THREE.SphereGeometry(r * 1.07, 18, 12, Math.PI * 0.12, Math.PI * 0.76, Math.PI * 0.18, Math.PI * 0.62), rub);
+      face.rotation.y = 0; g.add(face);   // (theta from +x round through +z: the front of the head)
+      const glass = new THREE.MeshStandardMaterial({ color: 0x4a5a5e, roughness: 0.05, metalness: 0.7 });
+      for (const sg of [1, -1]) {
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(r * 0.27, r * 0.05, 6, 18), rub);
+        rim.position.set(sg * r * 0.36, r * 0.13, r * 1.02); rim.rotation.y = sg * 0.32; g.add(rim);
+        const lens = new THREE.Mesh(new THREE.CircleGeometry(r * 0.26, 18), glass);
+        lens.position.set(sg * r * 0.355, r * 0.13, r * 1.015); lens.rotation.y = sg * 0.32; g.add(lens);
+      }
+      // the snout: the voicemitter in front, the outlet valve under it
+      const snout = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.2, r * 0.26, r * 0.3, 14), rub);
+      snout.rotation.x = Math.PI / 2; snout.position.set(0, -r * 0.42, r * 1.06); g.add(snout);
+      const vm = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.15, r * 0.15, r * 0.05, 14), mat(0x2a2c2e, { roughness: 0.4, metalness: 0.4 }));
+      vm.rotation.x = Math.PI / 2; vm.position.set(0, -r * 0.42, r * 1.22); g.add(vm);
+      const valve = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.1, r * 0.13, r * 0.18, 10), rub);
+      valve.position.set(0, -r * 0.74, r * 0.94); valve.rotation.x = 0.5; g.add(valve);
+      // the filter canister screwed on the left cheek
+      const can = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.32, r * 0.32, r * 0.3, 18), mat(0x1c1d1f, { roughness: 0.45, metalness: 0.2 }));
+      can.position.set(r * 0.62, -r * 0.42, r * 0.8);
+      can.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(0.75, -0.1, 0.65).normalize()); g.add(can);
+      // the head harness round the back
+      const strap = new THREE.Mesh(new THREE.TorusGeometry(r * 1.03, 0.009 * this.sc, 4, 24), rub);
+      strap.rotation.x = Math.PI / 2 + 0.4; strap.position.y = r * 0.12; g.add(strap);
+      if (this.visor) this.visor.visible = false;
+      loose(g, 'mask');
     }
     if (o.respirator) {
       const g = new THREE.Group();
@@ -2642,6 +2683,19 @@ function camoTex(pal) {
   const x = c.getContext('2d');
   x.fillStyle = pal[0]; x.fillRect(0, 0, 128, 128);
   const tiger = pal === CAMO.tiger;
+  if (pal === CAMO.chip) {   // chocolate chip: soft brown and pale blobs, then a scatter of black chips each with a white one beside it
+    for (const [cl, n, s0] of [[pal[1], 12, 16], [pal[2], 10, 12], [pal[3], 6, 9]]) for (let i = 0; i < n; i++) {
+      x.fillStyle = cl; const cx = Math.random() * 128, cy = Math.random() * 128, rr = s0 * (0.6 + Math.random() * 0.6);
+      for (const ox of [-128, 0, 128]) for (const oy of [-128, 0, 128]) { x.beginPath(); x.ellipse(cx + ox, cy + oy, rr, rr * 0.7, Math.random() * 3, 0, 6.29); x.fill(); }
+    }
+    for (let i = 0; i < 40; i++) {
+      const cx = Math.random() * 124, cy = Math.random() * 124, w = 2 + Math.random() * 3;
+      x.fillStyle = '#f2eee4'; x.fillRect(cx + 1.5, cy + 1.5, w, w * 0.8);
+      x.fillStyle = '#16130f'; x.fillRect(cx, cy, w, w * 0.8);
+    }
+    const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.repeat.set(2, 2);
+    camoCache.set(k, t); return t;
+  }
   if (pal === CAMO.digital) {   // pixels: clusters of little squares
     for (let L = 1; L < pal.length; L++) for (let i = 0; i < 60; i++) {
       x.fillStyle = pal[L]; let cx = Math.floor(Math.random() * 32) * 4, cy = Math.floor(Math.random() * 32) * 4;
