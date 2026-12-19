@@ -12,41 +12,6 @@ const C = {
 // (r2 = radius at the far end, for tapers; tag true = glowing, or a name), ['s', r, x,y,z, col, glow] spheres,
 // ['spin', parts, x,y,z] a rotating sub-group. Units: metres; hand at the origin, +z is the muzzle/tip
 // direction and +y is the top of the weapon.
-const pistolBody = (col = 'K', slide = 0.19, h = 0.034) => [
-  ['b', 0.03, h, slide, 0, 0.046, slide / 2 - 0.03, col],
-  ['b', 0.027, 0.022, slide * 0.66, 0, 0.02, slide * 0.3, 'K'],
-  ['b', 0.028, 0.1, 0.04, 0, -0.02, -0.004, 'K', -0.25],
-  ['b', 0.006, 0.02, 0.035, 0, 0.004, 0.035, 'K'],
-];
-
-// ---- classic long rifles: one-piece wooden stock from butt to fore-end, the barrel running out of it
-const longRifle = (o = {}) => {
-  const w = o.wood || 'W', bl = o.barrel ?? 0.3, fe = o.fore ?? 0.42;
-  const parts = [
-    ['b', 0.038, 0.05, 0.28, 0, 0.058, 0.06, o.rec || 'G'],                      // receiver
-    ['b', 0.044, 0.05, fe, 0, 0.035, fe / 2, w],                                 // fore-end
-    ['b', 0.026, 0.02, fe * 0.65, 0, 0.071, fe * 0.6, w],                        // upper handguard
-    ['c', 0.009, bl, 0, 0.058, fe - 0.04 + bl / 2, 'K'],                         // barrel
-    ['b', 0.04, 0.085, 0.32, 0, 0.018, -0.22, w, 0.12],                          // butt
-    ['b', 0.032, 0.06, 0.06, 0, 0.0, -0.03, w, -0.35],                           // wrist
-    ['b', 0.008, 0.026, 0.01, 0, 0.08, fe - 0.04 + bl - 0.02, 'K'],              // front sight
-  ];
-  if (o.mag) parts.push(['b', 0.026, o.mag, 0.05, 0, 0.01 - o.mag / 2, 0.1, o.magCol || 'K', 0.15]);
-  if (o.scope) parts.push(['c', 0.021, 0.2, 0, 0.125, 0.06, 'K'], ['c', 0.024, 0.04, 0, 0.125, 0.17, 'K'], ['b', 0.012, 0.04, 0.03, 0, 0.095, 0.03, 'K'], ['b', 0.012, 0.04, 0.03, 0, 0.095, 0.11, 'K']);
-  if (o.bayonet) parts.push(['b', 0.008, 0.016, 0.2, 0, 0.03, fe + 0.02, 'S']);
-  if (o.brake) parts.push(['c', 0.013, 0.05, 0, 0.058, fe - 0.04 + bl, 'K']);
-  return parts;
-};
-// a bolt action: the long rifle with its bolt handle out to the right
-const boltRifle = (o) => [...longRifle(o), ['b', 0.05, 0.008, 0.008, 0.035, 0.062, -0.01, 'S'], ['s', 0.01, 0.06, 0.052, -0.01, 'S']];
-const revolver = (col = 'S') => [
-  ['b', 0.03, 0.046, 0.1, 0, 0.044, 0.02, col],                                  // frame
-  ['c', 0.022, 0.05, 0, 0.044, 0.045, col],                                      // cylinder
-  ['c', 0.01, 0.16, 0, 0.058, 0.15, col], ['b', 0.012, 0.016, 0.16, 0, 0.046, 0.15, col],   // barrel & underlug
-  ['b', 0.03, 0.1, 0.042, 0, -0.03, -0.035, 'H', -0.35],                          // wooden grip
-  ['b', 0.006, 0.014, 0.01, 0, 0.07, 0.225, col],
-];
-
 export const WEAPONS = {
   // ---------------------------------------------------------------- pistols
   pistol: { name: 'PISTOL', cat: 'pistols', dmg: 34, cd: 0.18, spread: 0.012, impulse: 5, sever: 0.12, range: 60, sound: 'pistol', shake: 0.12, len: 0.17,
@@ -110,37 +75,36 @@ export const WEAPONS = {
 
   // ---------------------------------------------------------------- bolt actions: one big round, then work the bolt
   mosin: { name: 'MOSIN-NAGANT', cat: 'bolt', bolt: true, dmg: 115, cd: 1.15, spread: 0.004, impulse: 12, pen: 2, sever: 0.6, range: 130, sound: 'magnum', shake: 0.34, twoHanded: true, len: 0.94, bash: 28, weight: 1.3, ai: [8, 16],
-    model: boltRifle({ wood: 'W', barrel: 0.5, fore: 0.48 }) },
+    model: M.rifle({ bolt: true,  wood: 'W', barrel: 0.5, fore: 0.48 }) },
   kar98k: { name: 'KAR98K', cat: 'bolt', bolt: true, dmg: 110, cd: 1.05, spread: 0.004, impulse: 11.5, pen: 2, sever: 0.6, range: 125, sound: 'magnum', shake: 0.33, twoHanded: true, len: 0.84, bash: 27, weight: 1.25, ai: [8, 16],
-    model: boltRifle({ wood: 'E', barrel: 0.42, fore: 0.46 }) },
+    model: M.rifle({ bolt: true,  wood: 'E', barrel: 0.42, fore: 0.46 }) },
   smle: { name: 'LEE-ENFIELD', cat: 'bolt', bolt: true, dmg: 100, cd: 0.8, spread: 0.005, impulse: 11, pen: 2, sever: 0.55, range: 120, sound: 'magnum', shake: 0.31, twoHanded: true, len: 0.78, bash: 27, weight: 1.25, ai: [8, 15],
-    model: boltRifle({ wood: 'W', barrel: 0.32, fore: 0.5, mag: 0.07 }) },
+    model: M.rifle({ bolt: true,  wood: 'W', barrel: 0.32, fore: 0.5, mag: 0.07 }) },
   m1903: { name: 'SPRINGFIELD M1903', cat: 'bolt', bolt: true, dmg: 112, cd: 1.1, spread: 0.004, impulse: 11.5, pen: 2, sever: 0.6, range: 125, sound: 'magnum', shake: 0.33, twoHanded: true, len: 0.84, bash: 27, weight: 1.25, ai: [8, 16],
-    model: boltRifle({ wood: 'H', barrel: 0.42, fore: 0.46 }) },
+    model: M.rifle({ bolt: true,  wood: 'H', barrel: 0.42, fore: 0.46 }) },
   arisaka: { name: 'ARISAKA TYPE 99', cat: 'bolt', bolt: true, dmg: 108, cd: 1.1, spread: 0.004, impulse: 11.5, pen: 2, sever: 0.6, range: 125, sound: 'magnum', shake: 0.33, twoHanded: true, len: 0.86, bash: 27, weight: 1.25, ai: [8, 16],
-    model: boltRifle({ wood: 'T', barrel: 0.44, fore: 0.46 }) },
+    model: M.rifle({ bolt: true,  wood: 'T', barrel: 0.44, fore: 0.46 }) },
   obrez: { name: 'OBREZ', cat: 'bolt', bolt: true, dmg: 105, cd: 1.2, spread: 0.03, impulse: 12, pen: 1, sever: 0.55, range: 50, sound: 'magnum', shake: 0.45, len: 0.34, bash: 18,
-    model: [['b', 0.038, 0.05, 0.24, 0, 0.058, 0.06, 'G'], ['b', 0.044, 0.05, 0.16, 0, 0.035, 0.12, 'W'], ['c', 0.011, 0.14, 0, 0.058, 0.26, 'K'],
-      ['b', 0.034, 0.1, 0.045, 0, -0.02, -0.04, 'W', -0.35], ['b', 0.05, 0.008, 0.008, 0.035, 0.062, -0.01, 'S'], ['s', 0.01, 0.06, 0.052, -0.01, 'S']] },
+    model: M.obrez() },
 
   // ---------------------------------------------------------------- semi-automatic rifles: one round a click, hard-hitting
   sks: { name: 'SKS', cat: 'semi', dmg: 52, cd: 0.22, spread: 0.01, impulse: 7, pen: 1, sever: 0.3, range: 85, sound: 'rifle', shake: 0.16, twoHanded: true, len: 0.74, bash: 24,
-    model: longRifle({ wood: 'H', barrel: 0.36, fore: 0.42, mag: 0.05, bayonet: true }) },
+    model: M.rifle({ wood: 'H', barrel: 0.36, fore: 0.42, mag: 0.05, bayonet: true }) },
   m14: { name: 'M14', cat: 'semi', dmg: 64, cd: 0.24, spread: 0.008, impulse: 8.5, pen: 2, sever: 0.4, range: 95, sound: 'rifle', shake: 0.2, twoHanded: true, len: 0.82, bash: 26,
-    model: longRifle({ wood: 'W', barrel: 0.42, fore: 0.44, mag: 0.1, brake: true }) },
+    model: M.rifle({ wood: 'W', barrel: 0.42, fore: 0.44, mag: 0.1, brake: true }) },
   mini14: { name: 'MINI-14', cat: 'semi', dmg: 40, cd: 0.17, spread: 0.01, impulse: 5.5, pen: 1, sever: 0.2, range: 85, sound: 'rifle', shake: 0.12, twoHanded: true, len: 0.66, bash: 22,
-    model: longRifle({ wood: 'W', rec: 'S', barrel: 0.3, fore: 0.4, mag: 0.08 }) },
+    model: M.rifle({ wood: 'W', rec: 'S', barrel: 0.3, fore: 0.4, mag: 0.08 }) },
   svd: { name: 'SVD DRAGUNOV', cat: 'semi', dmg: 90, cd: 0.4, spread: 0.004, impulse: 11, pen: 2, sever: 0.55, range: 120, sound: 'magnum', shake: 0.3, twoHanded: true, len: 0.98, bash: 26, weight: 1.3, ai: [9, 16],
-    model: longRifle({ wood: 'H', barrel: 0.56, fore: 0.46, mag: 0.1, magCol: 'G', scope: true, brake: true }) },
+    model: M.rifle({ wood: 'H', barrel: 0.56, fore: 0.46, mag: 0.1, magCol: 'G', scope: true, thumb: true, brake: true }) },
   garand: { name: 'M1 GARAND', cat: 'semi', dmg: 66, cd: 0.26, spread: 0.008, impulse: 8.5, pen: 2, sever: 0.4, range: 95, sound: 'rifle', shake: 0.2, twoHanded: true, len: 0.84, bash: 26, weight: 1.2,
-    model: longRifle({ wood: 'E', barrel: 0.44, fore: 0.44 }) },
+    model: M.rifle({ wood: 'E', barrel: 0.44, fore: 0.44 }) },
 
   m1carbine: { name: 'M1 CARBINE', cat: 'semi', dmg: 34, cd: 0.14, spread: 0.012, impulse: 4.8, sever: 0.15, range: 70, sound: 'rifle', shake: 0.1, twoHanded: true, len: 0.54, bash: 20,
-    model: longRifle({ wood: 'W', barrel: 0.22, fore: 0.36, mag: 0.07 }) },
+    model: M.rifle({ wood: 'W', barrel: 0.22, fore: 0.36, mag: 0.07 }) },
   svt40: { name: 'SVT-40', cat: 'semi', dmg: 60, cd: 0.25, spread: 0.009, impulse: 8, pen: 2, sever: 0.4, range: 95, sound: 'rifle', shake: 0.2, twoHanded: true, len: 0.76, bash: 25,
-    model: longRifle({ wood: 'H', barrel: 0.4, fore: 0.4, mag: 0.09, brake: true }) },
+    model: M.rifle({ wood: 'H', barrel: 0.4, fore: 0.4, mag: 0.09, brake: true }) },
   g43: { name: 'GEWEHR 43', cat: 'semi', dmg: 62, cd: 0.26, spread: 0.009, impulse: 8.2, pen: 2, sever: 0.4, range: 95, sound: 'rifle', shake: 0.2, twoHanded: true, len: 0.68, bash: 25,
-    model: longRifle({ wood: 'E', barrel: 0.34, fore: 0.38, mag: 0.08 }) },
+    model: M.rifle({ wood: 'E', barrel: 0.34, fore: 0.38, mag: 0.08 }) },
 
   // ---------------------------------------------------------------- the AR family
   ar15: { name: 'AR-15', cat: 'ars', dmg: 34, cd: 0.13, spread: 0.01, impulse: 5.5, pen: 1, sever: 0.2, range: 85, sound: 'rifle', shake: 0.11, twoHanded: true, len: 0.68, bash: 22,

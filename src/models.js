@@ -452,3 +452,50 @@ export function stg44() {
     P([[-0.366, 0.046], [-0.373, 0.046, 0.002], [-0.373, -0.054, 0.002], [-0.366, -0.054]], 0.038, 'G'),
   ];
 }
+
+// ---------------------------------------------------------------- long rifles
+// one-piece wooden stock from butt to fore-end, a round receiver, the barrel running out of it.
+// o: wood, rec, barrel, fore, mag (how far it hangs), magCol, scope, bayonet, brake, bolt, thumb
+// (the SVD's skeleton stock), bands
+export function rifle(o = {}) {
+  const w = o.wood || 'W', rc = o.rec || 'G', bl = o.barrel ?? 0.3, fe = o.fore ?? 0.42, by = 0.058, mz = fe - 0.04 + bl;
+  const parts = [
+    // the stock: butt, wrist under the hand, the long fore-end
+    P([[fe, 0.062, 0.006], [0.0, 0.062], [-0.05, 0.05, 0.02], [-0.38, 0.06, 0.01], [-0.43, 0.058, 0.004], [-0.43, -0.082, 0.006], [-0.41, -0.088, 0.01],
+      [-0.07, -0.022, 0.03], [-0.012, 0.004, 0.012], [0.15, 0.004, 0.01], [fe - 0.012, 0.022, 0.006], [fe, 0.034, 0.006]], 0.042, w, 0, 1,
+      o.thumb ? [[[-0.1, 0.024], [-0.3, 0.032, 0.012], [-0.32, -0.04, 0.012], [-0.12, -0.012, 0.012]]] : null),
+    P([[-0.432, 0.06], [-0.44, 0.06, 0.002], [-0.44, -0.086, 0.002], [-0.432, -0.086]], 0.044, rc),   // butt plate
+    // the upper handguard over the barrel
+    P([[0.2, by], [fe * 0.92, by], [fe * 0.92 - 0.006, by + 0.019, 0.006], [0.21, by + 0.021, 0.006]], 0.03, w),
+    // the round receiver and bolt sleeve, the barrel
+    L([[0.006, -0.07], [0.012, -0.068], [0.0155, -0.05], [0.0155, 0.17], [0.012, 0.18]], by, rc, 0, 20),
+    tube(0.011, 0.17, mz, by, 'K', 0.008),
+    ...grip0(o),
+    ...guard({ y: 0.012, z: -0.008, col: rc, len: 0.05 }),
+    // sights: a leaf ahead of the receiver, a post at the muzzle
+    P([[0.19, by + 0.006], [0.23, by + 0.006], [0.228, by + 0.022, 0.003], [0.196, by + 0.016]], 0.02, rc), ...notch(0.215, by + 0.018, rc),
+    P([[mz - 0.03, by + 0.004], [mz - 0.004, by + 0.004], [mz - 0.006, by + 0.02, 0.002], [mz - 0.022, by + 0.012]], 0.012, rc), ...post(mz - 0.012, by + 0.018, 'K', o.wings),
+  ];
+  // barrel bands
+  for (const z of o.bands || [fe * 0.6, fe - 0.012]) parts.push(L([[0.012, z - 0.008], [0.024, z - 0.006], [0.024, z + 0.006], [0.012, z + 0.008]], 0.05, rc));
+  if (o.mag) parts.push(...mag(0.09, 0.012, o.mag, 0.06, o.magCol || 'K', 0.008, 0.028));
+  if (o.bolt) parts.push(['b', 0.04, 0.007, 0.008, -0.03, by, -0.01, 'S'], ['s', 0.0095, -0.052, by - 0.008, -0.012, 'S']);   // the bolt handle (right)
+  else parts.push(['b', 0.008, 0.012, 0.022, -0.02, by + 0.004, 0.1, rc]);                                                  // operating handle (right)
+  if (o.scope) parts.push(...scope(-0.04, 0.16, 0.125, 0.02, 'K'), ['b', 0.014, 0.05, 0.028, 0, 0.096, 0.0, 'K'], ['b', 0.014, 0.05, 0.028, 0, 0.096, 0.12, 'K']);
+  if (o.bayonet) parts.push(P([[fe - 0.02, by - 0.02], [fe + 0.2, by - 0.018], [fe + 0.18, by - 0.026, 0.004], [fe - 0.02, by - 0.03]], 0.006, 'S'));
+  if (o.brake) parts.push(L([[0.008, mz], [0.0135, mz + 0.003], [0.0135, mz + 0.05], [0.011, mz + 0.054]], by, 'K'), ['bs', 0.03, 0.005, 0.01, 0, by, mz + 0.03, 'K']);
+  return parts;
+}
+// (the wrist of a stock needs no separate grip: the stock profile covers it)
+const grip0 = () => [];
+export function obrez() {
+  return [
+    // the sawn-off: the action and a stub of fore-end, the stock cut back to a rough pistol grip
+    P([[0.16, 0.062, 0.006], [0.0, 0.062], [-0.03, 0.05, 0.01], [-0.075, -0.05, 0.012], [-0.06, -0.075, 0.008], [-0.03, -0.07, 0.006], [-0.012, 0.004, 0.012], [0.16, 0.012, 0.01]], 0.042, 'W'),
+    L([[0.006, -0.07], [0.012, -0.068], [0.0155, -0.05], [0.0155, 0.17], [0.012, 0.18]], 0.058, 'G', 0, 20),
+    tube(0.012, 0.17, 0.33, 0.058, 'K', 0.011), ['c', 0.006, 0.004, 0, 0.058, 0.331, 'B'],
+    ...guard({ y: 0.012, z: -0.008, col: 'G', len: 0.05 }),
+    ...mag(0.09, 0.012, 0.02, 0.06, 'G', 0, 0.028),
+    ['b', 0.04, 0.007, 0.008, -0.03, 0.058, -0.01, 'S'], ['s', 0.0095, -0.052, 0.05, -0.012, 'S'],
+  ];
+}
