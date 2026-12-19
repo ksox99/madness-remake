@@ -754,9 +754,9 @@ export class VehicleCam {
     let tp = 0, tr = 0;
     if (veh.kind === 'heli') {
       const f = veh.axis(2, _v), l = veh.axis(0, _v2), w = this.follow * this.follow;
-      tp = Math.min(0, Math.asin(clamp(f.y, -1, 1))) * w; tr = Math.asin(clamp(l.y, -1, 1)) * w;
+      tp = Math.max(-0.16, Math.min(0, Math.asin(clamp(f.y, -1, 1))) * 0.3) * w; tr = clamp(Math.asin(clamp(l.y, -1, 1)) * 0.4, -0.19, 0.19) * w;   // (a share of it only, and hard limits: the horizon stays near level and the view out ahead)   // (a share of it only: the view stays out ahead)
     }
-    const kt = 1 - Math.exp(-real * (veh.kind === 'heli' ? 1.6 : 5));   // (the heli's lean comes in slowly)
+    const kt = 1 - Math.exp(-real * (veh.kind === 'heli' ? 0.7 : 5));   // (the heli's lean comes in slowly)
     this.tP = (this.tP || 0) + (tp - (this.tP || 0)) * kt; this.tR = (this.tR || 0) + (tr - (this.tR || 0)) * kt;
     const P = clamp(this.pitch + this.tP, -1.4, 0.9);
     // third person: on a boom behind a point over the vehicle, pulled in short of anything in the way

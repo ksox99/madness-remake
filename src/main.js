@@ -382,6 +382,7 @@ class Game {
     // vehicles: F gets on (or rights one that's over) and off; V changes the camera
     if (pl.seat) { if (k === 'f') this.leaveVehicle(pl); else if (k === 'v') this.vcam.cycle(); return; }
     if (k === 'f') { const v = this.nearestVehicle(); if (v) { if (v.upright() < 0.5) this.flipVehicle(v); else this.enterVehicle(v); return; } }
+    if (k === 'v' && pl.chute) { this.chuteCam = this.chuteCam ? 0 : 1; return; }   // (the parachute's camera: first or third person)
     if (k === 'r') { this.startReload(pl); return; }
     if (k.length === 1 && k >= '1' && k <= '9') this.switchWeapon(+k - 1);
     if (k === ' ') pl.jump();
@@ -1789,6 +1790,15 @@ class Game {
       if (ads > 0.01) { const s = 1 - Math.exp(-dt * 18 * ads); L.yaw += wrapA(L.aimYaw - L.yaw) * s; L.pitch += (L.aimPitch - L.pitch) * s; }
       L.pitch = clampN(L.pitch, -1.3, 1.3);
     }
+    // hanging under a canopy: it carries the view round as it turns (easing it back toward the way
+    // it's flying when the mouse is left alone); you can look out to the sides and up and down, never behind
+    if (pl.chute) {
+      const C = pl.chute, dd = this.chuteDir == null ? 0 : wrapA(C.dir - this.chuteDir);
+      this.chuteDir = C.dir;
+      L.yaw += dd; L.aimYaw += dd;
+      const ease = Math.abs(this.lookDX) > 0.5 ? 0 : 1 - Math.exp(-dt * 0.5);
+      for (const key of ['aimYaw', 'yaw']) { let rel = wrapA(L[key] - C.dir); rel = clampN(rel * (1 - ease), -1.45, 1.45); L[key] = C.dir + rel; }
+    } else this.chuteDir = null;
     this.lookDX = this.lookDY = 0;
     if (!pl.alive) { pl.moveIntent.set(0, 0, 0); this.sprinting = false; this.sprintAmt = 0; return; }
     // sprint (shift, any direction): faster, but no sights, and the camera's thrown about
@@ -2239,7 +2249,14 @@ class Game {
       const sp3 = pl ? Math.hypot(pl.rootVel.x, pl.vy || 0, pl.rootVel.z) : 0;
       const chuteW = live && pl.chute ? clampN(0.35 + sp3 / 16, 0, 1) : 0;
       const fallW = live && pl.airborne && !pl.chute && (pl.vy || 0) < -7 ? clampN((-pl.vy - 7) / 18, 0, 1) : 0;
-      const amb = live && this.env?.open && !pl.seat ? 0.12 : 0;
+      // (the breeze: now and then a gust picks up for a few seconds and dies away, and between them
+      // there can be a minute or more of nothing)
+      const G = this.gustS || (this.gustS = { next: 10 + Math.random() * 25, t: -1, dur: 0, pk: 0 });
+      let amb = 0;
+      if (live && this.env?.open && !pl.seat) {
+        if (G.t < 0) { G.next -= real; if (G.next <= 0) { G.t = 0; G.dur = 3 + Math.random() * 6; G.pk = 0.02 + Math.random() * 0.035; } }
+        else { G.t += real; const u = Math.min(1, G.t / G.dur); amb = G.pk * Math.sin(Math.PI * u) ** 2; if (u >= 1) { G.t = -1; G.next = 12 + Math.random() * 70; } }
+      }
       this.audio.setWind?.(Math.max(x * x * (3 - 2 * x), chuteW, fallW, amb));
       this.audio.chute?.(!!(live && pl.chute), sp3 / 14);
     }
@@ -2595,6 +2612,16 @@ class Game {
         // mantling: the view dips toward the edge and tilts with the effort
         { const me = this.mantleA?.e || 0; if (me > 0.001) { cam.rotation.x -= 0.6 * me; cam.rotation.z += 0.06 * me; } }
       }
+      // under a canopy: the view swings out and rolls into a turn, tips forward in a dive; V puts
+      // the camera out behind (first person by default)
+      if (pl.chute) {
+        const C = pl.chute; cam.rotation.z -= C.bank * 0.75; cam.rotation.x += (C.tilt || 0) * 0.4;
+        if (this.chuteCam) {
+          _v.set(0, 0.25, 1).applyQuaternion(cam.quaternion);
+          cam.position.addScaledVector(_v, 7.5); cam.position.y += 1.2;
+          this.thirdPerson = true;
+        }
+      } else this.chuteCam = 0;
       this.shake = Math.max(0, this.shake - real * 2.5);
       // crosshair: where the rounds go (the gun's aim, not the camera's), its brackets opening with
       // the spread when it's dynamic
@@ -3159,7 +3186,7 @@ class Game {
     const nv = !np && pl.alive && pl.state === 'active' ? this.nearestVehicle() : null;
     const chuteHint = pl.alive && pl.state === 'active' && pl.airborne && !pl.seat && !pl.jetpack && (pl.chute || pl.chuteHeight() > 6);
     $('prompt').style.display = np || nv || pl.seat || chuteHint ? 'block' : 'none';
-    if (chuteHint && !pl.seat) { const el = $('prompt'), h = `<div>SPACE · ${pl.chute ? 'CUT AWAY' : 'PARACHUTE'}${pl.chute ? ' · A/D · TURN · W · DIVE · S · FLARE' : ''}</div>`; if (el._h !== h) { el._h = h; el.innerHTML = h; } }
+    if (chuteHint && !pl.seat) { const el = $('prompt'), h = `<div>SPACE · ${pl.chute ? 'CUT AWAY' : 'PARACHUTE'}${pl.chute ? ' · A/D · TURN · W · DIVE · S · FLARE · V · CAMERA' : ''}</div>`; if (el._h !== h) { el._h = h; el.innerHTML = h; } }
     else if (pl.seat || nv) {
       const v = pl.seat || nv, el = $('prompt');
       const h = pl.seat ? `<div>F · GET OFF · V · CAMERA · M · MAP${pl.seat.kind === 'heli' ? ' · RMB · LOOK' : ''}</div>` : `<div>F · ${v.upright() < 0.5 ? 'TURN OVER' : v.kind === 'heli' ? 'FLY' : 'DRIVE'} ${v.name}</div>`;

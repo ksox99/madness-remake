@@ -1019,6 +1019,7 @@ export class Character {
         C.dir -= In.t * 0.95 * dt * k;
         C.bank += (In.t * 0.38 - C.bank) * Math.min(1, dt * 3);
         C.flare += ((In.f < 0 ? 1 : 0) - C.flare) * Math.min(1, dt * 2.5);
+        C.tilt = (C.tilt || 0) + ((In.f > 0 ? -0.22 : 0) + C.flare * 0.26 - (C.tilt || 0)) * Math.min(1, dt * 2.2);   // (W pitches it down into a dive, S rocks it back)
         const sink = -(4.2 + Math.max(0, In.f) * 1.6 - C.flare * 2.1 + Math.abs(In.t) * 0.8);
         this.vy += 9.81 * dt * k; this.vy += (sink - this.vy) * Math.min(1, dt * 2.5 * k);
         if (k >= 1 && this.vy > -5) this.peakY = this.rootY;
@@ -1156,7 +1157,7 @@ export class Character {
     const sc = this.sc, fx = -Math.sin(C.dir), fz = -Math.cos(C.dir);
     // (it flies a little ahead of you, and leans into a turn; flaring rocks it back)
     m.position.set(this.root.x + fx * 0.9, this.rootY + 1.5 * sc + 4.6 * e, this.root.z + fz * 0.9);
-    m.rotation.set(-0.08 + C.flare * 0.22, C.dir, C.bank, 'YXZ');
+    m.rotation.set(-0.08 + (C.tilt || 0), C.dir, -C.bank, 'YXZ');   // (it banks into the turn)
     m.updateMatrixWorld(true);
     const L = m.userData.lines, pos = L.geometry.attributes.position, rim = m.userData.rim, inv = _m.copy(m.matrixWorld).invert();
     const ls = this.particles[P.LSH].p, rs = this.particles[P.RSH].p;
