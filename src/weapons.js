@@ -19,57 +19,6 @@ const pistolBody = (col = 'K', slide = 0.19, h = 0.034) => [
   ['b', 0.006, 0.02, 0.035, 0, 0.004, 0.035, 'K'],
 ];
 
-// ---- the AR-15 family: flat-top or carry-handle upper, handguard, gas-tube barrel, straight-ish mag
-const arModel = (o = {}) => {
-  const c = o.col || 'K', hg = o.hg ?? 0.2, bl = o.barrel ?? 0.24, e = 0.2 + hg;
-  const parts = [
-    ['b', 0.04, 0.065, 0.3, 0, 0.05, 0.05, c],                                  // receiver
-    ['b', o.hgW || 0.048, 0.05, hg, 0, 0.05, 0.2 + hg / 2, o.hgCol || c],         // handguard
-    ['c', 0.009, bl, 0, 0.05, e + bl / 2, 'K'],                                  // barrel
-    ['c', 0.012, 0.035, 0, 0.05, e + bl, 'K'],                                   // flash hider
-    ['b', 0.026, o.magH || 0.14, 0.04, 0, -0.04, 0.1, o.magCol || 'K', 0.25],    // magazine
-    ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'K', -0.2],                        // grip
-  ];
-  if (o.handle) parts.push(['b', 0.014, 0.012, 0.11, 0, 0.0885, 0.04, c], ['b', 0.008, 0.03, 0.012, 0, 0.08, e + 0.06, 'K']);
-  else parts.push(['b', 0.022, 0.012, 0.22 + hg, 0, 0.088, (0.22 + hg) / 2 - 0.06, 'K']);   // top rail
-  if (o.dot) parts.push(['b', 0.03, 0.008, 0.06, 0, 0.098, 0.02, 'K'], ['b', 0.004, 0.03, 0.05, 0.014, 0.115, 0.02, 'K'], ['b', 0.004, 0.03, 0.05, -0.014, 0.115, 0.02, 'K'], ['b', 0.032, 0.005, 0.05, 0, 0.1325, 0.02, 'K']);
-  if (o.stock === 'fixed') parts.push(['b', 0.036, 0.075, 0.3, 0, 0.035, -0.25, o.stockCol || c]);
-  else parts.push(['c', 0.012, 0.16, 0, 0.055, -0.1, 'K'], ['b', 0.034, 0.065, 0.15, 0, 0.04, -0.24, o.stockCol || c]);   // buffer tube + collapsible stock
-  return parts;
-};
-// the Kalashnikov's curved mag: nearly upright where it goes into the gun, sweeping forward (toward the
-// muzzle) as it goes down; three straight pieces make the curve
-const akMag = (H, col) => {
-  const parts = [];
-  let y = 0.022, z = 0.15;   // (the top of it, at the mag well)
-  for (const [f, a] of [[0.36, 0.12], [0.34, 0.38], [0.36, 0.66]]) {
-    const L = H * f, dy = -Math.cos(a), dz = Math.sin(a);
-    parts.push(['b', 0.03, L + 0.006, 0.045, 0, y + dy * L / 2, z + dz * L / 2, col, -a]);
-    y += dy * L; z += dz * L;
-  }
-  return parts;
-};
-// ---- the Kalashnikov family: stamped receiver, wood or polymer furniture, gas tube over the barrel, curved mag
-const akModel = (o = {}) => {
-  const r = o.rec || 'G', w = o.wood || 'W', bl = o.barrel ?? 0.3, hz = o.short ? 0.6 : 1, e = 0.32 + bl;
-  const parts = [
-    ['b', 0.042, 0.06, 0.3, 0, 0.05, 0.06, r],                                   // receiver
-    ['b', 0.048, 0.05, 0.16 * hz, 0, 0.042, 0.21 + 0.08 * hz, w],                // lower handguard
-    ['c', 0.012, 0.2 * hz, 0, 0.072, 0.21 + 0.1 * hz, o.gas || w],               // gas tube & upper handguard
-    ['c', 0.009, bl, 0, 0.044, 0.32 + bl / 2, 'K'],                              // barrel
-    ...akMag(o.magH || 0.17, o.mag || 'R'),
-    ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.01, o.grip || 'D', -0.2],
-    ['b', 0.008, 0.025, 0.01, 0, 0.068, e - 0.03, 'K'],                          // front sight post
-  ];
-  if (o.brake) parts.push(['c', 0.014, 0.05, 0, 0.044, e, 'K']);
-  if (o.rail) parts.push(['b', 0.02, 0.012, 0.36, 0, 0.088, 0.12, 'K']);
-  if (o.dot) parts.push(['b', 0.03, 0.008, 0.06, 0, 0.098, 0.02, 'K'], ['b', 0.004, 0.03, 0.05, 0.014, 0.115, 0.02, 'K'], ['b', 0.004, 0.03, 0.05, -0.014, 0.115, 0.02, 'K'], ['b', 0.032, 0.005, 0.05, 0, 0.1325, 0.02, 'K']);
-  if (o.bipod) parts.push(['b', 0.008, 0.15, 0.008, 0.02, -0.03, e - 0.08, 'K', -0.6], ['b', 0.008, 0.15, 0.008, -0.02, -0.03, e - 0.08, 'K', -0.6]);
-  if (o.stock === 'fold') parts.push(['b', 0.012, 0.012, 0.26, 0, 0.055, -0.19, 'K'], ['b', 0.012, 0.012, 0.26, 0, 0.0, -0.19, 'K'], ['b', 0.014, 0.075, 0.016, 0, 0.027, -0.32, 'K']);
-  else if (o.stock === 'tube') parts.push(['c', 0.013, 0.2, 0, 0.05, -0.1, 'K'], ['b', 0.034, 0.065, 0.14, 0, 0.04, -0.24, 'K']);
-  else parts.push(['b', 0.036, 0.07, 0.3, 0, 0.025, -0.24, o.stockCol || w]);
-  return parts;
-};
 // ---- classic long rifles: one-piece wooden stock from butt to fore-end, the barrel running out of it
 const longRifle = (o = {}) => {
   const w = o.wood || 'W', bl = o.barrel ?? 0.3, fe = o.fore ?? 0.42;
@@ -134,25 +83,17 @@ export const WEAPONS = {
   ump: { name: 'UMP', cat: 'smgs', dmg: 20, cd: 0.1, auto: true, spread: 0.035, impulse: 3.2, range: 50, sound: 'smg', shake: 0.06, twoHanded: true, len: 0.29, burst: 5, bash: 17,
     model: M.ump() },
   cqb: { name: 'CQB', cat: 'smgs', dmg: 26, cd: 0.09, auto: true, spread: 0.03, impulse: 4, range: 55, sound: 'rifle', shake: 0.08, twoHanded: true, len: 0.38, burst: 4, bash: 18,
-    model: [['b', 0.04, 0.06, 0.22, 0, 0.05, 0.04, 'K'], ['b', 0.05, 0.05, 0.16, 0, 0.05, 0.23, 'G'], ['c', 0.011, 0.08, 0, 0.05, 0.35, 'K'],
-      ['b', 0.026, 0.12, 0.04, 0, -0.03, 0.08, 'K', 0.2], ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.01, 'K', -0.2], ['b', 0.034, 0.06, 0.15, 0, 0.04, -0.14, 'K'],
-      ['b', 0.024, 0.03, 0.05, 0, 0.098, 0.06, 'K'], ['s', 0.006, 0, 0.1, 0.06, 'R', true]] },
+    model: M.ar({ hg: 0.15, barrel: 0.04, rail: true, hgW: 0.052, stockCol: 'G' }) },
 
   // ---------------------------------------------------------------- rifles
   m16: { name: 'M16', cat: 'rifles', dmg: 32, cd: 0.32, roundBurst: 3, burstGap: 0.06, spread: 0.012, impulse: 5.5, pen: 1, sever: 0.2, range: 80, sound: 'rifle', shake: 0.12, twoHanded: true, len: 0.64, bash: 22,
-    model: [['b', 0.04, 0.065, 0.3, 0, 0.05, 0.05, 'K'], ['b', 0.014, 0.012, 0.11, 0, 0.0885, 0.04, 'K'], ['b', 0.046, 0.046, 0.2, 0, 0.05, 0.3, 'K'],
-      ['c', 0.009, 0.24, 0, 0.05, 0.52, 'K'], ['b', 0.008, 0.03, 0.012, 0, 0.08, 0.5, 'K'], ['b', 0.026, 0.14, 0.04, 0, -0.04, 0.1, 'K', 0.3],
-      ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'K', -0.2], ['b', 0.036, 0.075, 0.3, 0, 0.035, -0.25, 'K']] },
+    model: M.ar({ hg: 0.2, barrel: 0.24, handle: true, stock: 'fixed' }) },
   ak47: { name: 'AK-47', cat: 'rifles', dmg: 35, cd: 0.11, auto: true, spread: 0.028, impulse: 6, pen: 1, sever: 0.25, range: 75, sound: 'rifle', shake: 0.14, twoHanded: true, len: 0.62, burst: 4, bash: 24,
-    model: [['b', 0.042, 0.06, 0.3, 0, 0.05, 0.06, 'G'], ['b', 0.048, 0.05, 0.16, 0, 0.042, 0.29, 'W'], ['c', 0.012, 0.2, 0, 0.072, 0.31, 'G'],
-      ['c', 0.009, 0.3, 0, 0.044, 0.47, 'K'], ...akMag(0.17, 'R'), ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.01, 'D', -0.2],
-      ['b', 0.036, 0.07, 0.3, 0, 0.025, -0.24, 'W']] },
+    model: M.ak({ wood: 'W', mag: 'R', rec: 'G' }) },
   aug: { name: 'STEYR AUG', cat: 'rifles', dmg: 30, cd: 0.09, auto: true, spread: 0.02, impulse: 5, pen: 1, sever: 0.2, range: 80, sound: 'rifle', shake: 0.1, twoHanded: true, len: 0.48, burst: 4, bash: 22,
-    model: [['b', 0.055, 0.085, 0.5, 0, 0.04, 0.0, 'O'], ['c', 0.011, 0.2, 0, 0.05, 0.36, 'K'], ['c', 0.018, 0.16, 0, 0.13, 0.08, 'K'],
-      ['b', 0.012, 0.04, 0.1, 0, 0.1, 0.08, 'O'], ['b', 0.026, 0.12, 0.04, 0, -0.06, -0.12, 'K', 0.15], ['b', 0.026, 0.08, 0.03, 0, -0.04, 0.16, 'O']] },
+    model: M.aug() },
   l85: { name: 'L85', cat: 'rifles', dmg: 32, cd: 0.1, auto: true, spread: 0.016, impulse: 5.2, pen: 1, sever: 0.2, range: 85, sound: 'rifle', shake: 0.1, twoHanded: true, len: 0.52, burst: 4, bash: 22,
-    model: [['b', 0.044, 0.07, 0.5, 0, 0.05, 0.02, 'K'], ['b', 0.05, 0.05, 0.14, 0, 0.045, 0.3, 'K'], ['c', 0.01, 0.14, 0, 0.05, 0.43, 'K'],
-      ['c', 0.02, 0.14, 0, 0.12, 0.06, 'K'], ['b', 0.026, 0.13, 0.04, 0, -0.055, -0.14, 'K', 0.2], ['b', 0.028, 0.09, 0.04, 0, -0.02, 0.0, 'K', -0.2]] },
+    model: M.l85() },
 
   thompson: { name: 'THOMPSON', cat: 'smgs', dmg: 22, cd: 0.075, auto: true, spread: 0.045, impulse: 3.6, range: 45, sound: 'smg', shake: 0.07, twoHanded: true, len: 0.44, burst: 6, bash: 20, weight: 1.2,
     model: M.thompson() },
@@ -165,8 +106,7 @@ export const WEAPONS = {
   sten: { name: 'STEN', cat: 'smgs', dmg: 17, cd: 0.11, auto: true, spread: 0.05, impulse: 2.9, range: 40, sound: 'smg', shake: 0.06, twoHanded: true, len: 0.3, burst: 5, bash: 15,
     model: M.sten() },
   stg44: { name: 'STG 44', cat: 'rifles', dmg: 33, cd: 0.11, auto: true, spread: 0.028, impulse: 5.6, pen: 1, sever: 0.22, range: 70, sound: 'rifle', shake: 0.14, twoHanded: true, len: 0.58, burst: 4, bash: 24, weight: 1.2,
-    model: [['b', 0.044, 0.065, 0.32, 0, 0.05, 0.06, 'G'], ['c', 0.016, 0.16, 0, 0.062, 0.3, 'G'], ['c', 0.009, 0.2, 0, 0.045, 0.47, 'K'], ['b', 0.03, 0.2, 0.04, 0, -0.07, 0.12, 'G', 0.35],
-      ['b', 0.028, 0.09, 0.04, 0, -0.02, -0.02, 'B', -0.2], ['b', 0.036, 0.075, 0.28, 0, 0.03, -0.24, 'W']] },
+    model: M.stg44() },
 
   // ---------------------------------------------------------------- bolt actions: one big round, then work the bolt
   mosin: { name: 'MOSIN-NAGANT', cat: 'bolt', bolt: true, dmg: 115, cd: 1.15, spread: 0.004, impulse: 12, pen: 2, sever: 0.6, range: 130, sound: 'magnum', shake: 0.34, twoHanded: true, len: 0.94, bash: 28, weight: 1.3, ai: [8, 16],
@@ -204,33 +144,33 @@ export const WEAPONS = {
 
   // ---------------------------------------------------------------- the AR family
   ar15: { name: 'AR-15', cat: 'ars', dmg: 34, cd: 0.13, spread: 0.01, impulse: 5.5, pen: 1, sever: 0.2, range: 85, sound: 'rifle', shake: 0.11, twoHanded: true, len: 0.68, bash: 22,
-    model: arModel({ hg: 0.22, barrel: 0.24, dot: true }) },
+    model: M.ar({ hg: 0.22, barrel: 0.24, dot: true }) },
   m4: { name: 'M4A1', cat: 'ars', dmg: 30, cd: 0.075, auto: true, spread: 0.02, impulse: 5, pen: 1, sever: 0.2, range: 80, sound: 'rifle', shake: 0.11, twoHanded: true, len: 0.56, burst: 5, bash: 22,
-    model: arModel({ hg: 0.18, barrel: 0.18, dot: true }) },
+    model: M.ar({ hg: 0.18, barrel: 0.18, dot: true }) },
   hk416: { name: 'HK416', cat: 'ars', dmg: 31, cd: 0.08, auto: true, spread: 0.016, impulse: 5.2, pen: 1, sever: 0.2, range: 85, sound: 'rifle', shake: 0.1, twoHanded: true, len: 0.58, burst: 5, bash: 22,
-    model: arModel({ hg: 0.24, barrel: 0.14, hgW: 0.054, dot: true }) },
+    model: M.ar({ hg: 0.24, barrel: 0.14, hgW: 0.054, rail: true, dot: true }) },
   mk18: { name: 'MK18', cat: 'ars', dmg: 28, cd: 0.07, auto: true, spread: 0.026, impulse: 4.6, pen: 1, sever: 0.18, range: 65, sound: 'rifle', shake: 0.1, twoHanded: true, len: 0.44, burst: 6, bash: 20,
-    model: arModel({ hg: 0.17, barrel: 0.07, hgW: 0.054, dot: true }) },
+    model: M.ar({ hg: 0.17, barrel: 0.07, hgW: 0.054, rail: true, dot: true }) },
   scarl: { name: 'SCAR-L', cat: 'ars', dmg: 32, cd: 0.085, auto: true, spread: 0.017, impulse: 5.3, pen: 1, sever: 0.2, range: 85, sound: 'rifle', shake: 0.11, twoHanded: true, len: 0.58, burst: 5, bash: 22,
-    model: arModel({ col: 'A', hg: 0.22, barrel: 0.16, hgW: 0.056, magCol: 'K', dot: true }) },
+    model: M.ar({ col: 'A', hg: 0.22, barrel: 0.16, hgW: 0.056, magCol: 'K', rail: true, dot: true }) },
 
   // ---------------------------------------------------------------- the Kalashnikov family
   akm: { name: 'AKM', cat: 'aks', dmg: 36, cd: 0.105, auto: true, spread: 0.026, impulse: 6.2, pen: 1, sever: 0.25, range: 75, sound: 'rifle', shake: 0.15, twoHanded: true, len: 0.64, burst: 4, bash: 24,
-    model: akModel({ wood: 'H', brake: true, mag: 'N' }) },
+    model: M.ak({ wood: 'H', brake: true, mag: 'N' }) },
   ak74: { name: 'AK-74', cat: 'aks', dmg: 30, cd: 0.095, auto: true, spread: 0.02, impulse: 5, pen: 1, sever: 0.2, range: 80, sound: 'rifle', shake: 0.11, twoHanded: true, len: 0.67, burst: 5, bash: 24,
-    model: akModel({ wood: 'H', brake: true, mag: 'N', barrel: 0.32 }) },
+    model: M.ak({ wood: 'H', brake: true, mag: 'N', barrel: 0.32 }) },
   aks74u: { name: 'AKS-74U', cat: 'aks', dmg: 27, cd: 0.08, auto: true, spread: 0.034, impulse: 4.4, sever: 0.18, range: 50, sound: 'rifle', shake: 0.12, twoHanded: true, len: 0.42, burst: 5, bash: 20,
-    model: akModel({ wood: 'H', short: true, barrel: 0.07, brake: true, mag: 'N', stock: 'fold' }) },
+    model: M.ak({ wood: 'H', short: true, barrel: 0.07, brake: true, mag: 'N', stock: 'fold' }) },
   ak12: { name: 'AK-12', cat: 'aks', dmg: 31, cd: 0.09, auto: true, spread: 0.018, impulse: 5.2, pen: 1, sever: 0.2, range: 85, sound: 'rifle', shake: 0.11, twoHanded: true, len: 0.67, burst: 5, bash: 24,
-    model: akModel({ rec: 'K', wood: 'K', gas: 'K', grip: 'K', mag: 'K', brake: true, rail: true, dot: true, barrel: 0.32, stock: 'tube' }) },
+    model: M.ak({ rec: 'K', wood: 'K', gas: 'K', grip: 'K', mag: 'K', brake: true, rail: true, dot: true, barrel: 0.32, stock: 'tube' }) },
   ak103: { name: 'AK-103', cat: 'aks', dmg: 37, cd: 0.1, auto: true, spread: 0.024, impulse: 6.3, pen: 1, sever: 0.25, range: 80, sound: 'rifle', shake: 0.15, twoHanded: true, len: 0.67, burst: 4, bash: 24,
-    model: akModel({ rec: 'K', wood: 'K', gas: 'K', grip: 'K', mag: 'K', brake: true, barrel: 0.32, stock: 'fold' }) },
+    model: M.ak({ rec: 'K', wood: 'K', gas: 'K', grip: 'K', mag: 'K', brake: true, barrel: 0.32, stock: 'fold' }) },
   type56: { name: 'TYPE 56', cat: 'aks', dmg: 35, cd: 0.115, auto: true, spread: 0.03, impulse: 6, pen: 1, sever: 0.25, range: 72, sound: 'rifle', shake: 0.15, twoHanded: true, len: 0.62, burst: 4, bash: 24,
-    model: [...akModel({ wood: 'W', mag: 'G' }), ['b', 0.006, 0.012, 0.2, 0, 0.02, 0.48, 'S']] },
+    model: [...M.ak({ wood: 'W', mag: 'G' }), ['c', 0.0035, 0.2, 0, 0.031, 0.51, 'S', 0.002]] },
   m70: { name: 'ZASTAVA M70', cat: 'aks', dmg: 36, cd: 0.11, auto: true, spread: 0.027, impulse: 6.1, pen: 1, sever: 0.25, range: 75, sound: 'rifle', shake: 0.15, twoHanded: true, len: 0.62, burst: 4, bash: 24,
-    model: akModel({ wood: 'E', mag: 'G', stockCol: 'E' }) },
+    model: M.ak({ wood: 'E', mag: 'G', stockCol: 'E' }) },
   rpk: { name: 'RPK', cat: 'aks', dmg: 36, cd: 0.1, auto: true, spread: 0.022, impulse: 6.2, pen: 1, sever: 0.25, range: 85, sound: 'heavy', shake: 0.15, twoHanded: true, len: 0.82, burst: 8, bash: 26, weight: 1.4, ai: [5, 11],
-    model: akModel({ wood: 'H', barrel: 0.48, mag: 'N', magH: 0.24, bipod: true }) },
+    model: M.ak({ wood: 'H', barrel: 0.48, mag: 'N', magH: 0.24, bipod: true }) },
 
   // ---------------------------------------------------------------- shotguns
   shotgun: { name: 'SHOTGUN', cat: 'shotguns', dmg: 14, pellets: 9, cd: 0.75, spread: 0.075, impulse: 3.2, sever: 0.55, range: 30, sound: 'shotgun', shake: 0.35, twoHanded: true, len: 0.72, bash: 24, bashImpulse: 13, ai: [3, 6],
