@@ -1477,7 +1477,10 @@ export class Character {
     const staggering = this.staggerTime > 0 || (this.stumble && this.stumble.str > 0.6 && !this.isPlayer);
 
     // right arm: the weapon hand chases the aim point (the mouse, for the player) within arm's reach
-    if (staggering && !this.isPlayer) windmill(1);
+    // (on physics legs the gun arm stays on target through ordinary catch-steps: only a real
+    // loss of balance throws it out; the free arm does the flailing)
+    const severe = !this.isPlayer && (this.physActive ? (this.bal?.urgency || 0) > 0.75 || (this.stumble && this.stumble.str > 1.3) : staggering);
+    if (severe) windmill(1);
     else if (this.hasGun && w && this.aiming && armOk(1)) {
       const sh = p[P.RSH].t;
       // focus (held right click): tucked in tighter and steadier, like shouldering it

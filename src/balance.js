@@ -92,7 +92,7 @@ export class Balance {
 
     // hunch from a hit (upper body only; the legs react through physics)
     const st = c.stumble;
-    if (st) { st.t -= dt; st.phase += dt; st.hunch = Math.max(0, st.hunch - dt * 0.2); if (st.t <= 0) c.stumble = null; }
+    if (st) { st.t -= dt; st.phase += dt; st.hunch = Math.max(0, st.hunch - dt * 0.2); st.str *= Math.exp(-dt * 1.6); if (st.t <= 0 || st.str < 0.15) c.stumble = null; }   // (the legs do the recovering: the shock to the aim wears off fast)
     // lean into the walk (toward the direction of travel; sign relative to the facing)
     const travel = (this.vd.x * this.fwd.x + this.vd.z * this.fwd.z) / 2.5;
     this.lean = 0.05 + clamp(travel, -1, 1) * 0.12 + (st ? st.hunch * 0.32 : 0);
@@ -121,7 +121,7 @@ export class Balance {
     if (!c.airborne) c.rootY += (this.ground - c.rootY) * Math.min(1, dt * 10);
     c.rootVel.set(v.x, 0, v.z); c.gaitVel.copy(c.rootVel); c.rootPrev.copy(c.root);
     c.vy = 0; c.crouchAmt = 0;
-    c.staggerTime = Math.max(c.staggerTime, this.urgency > 0.35 ? 0.25 : 0);   // arms out when it's going badly
+    c.staggerTime = Math.max(c.staggerTime, this.urgency > 0.5 ? 0.25 : 0);   // the free arm out when it's going badly
 
     // upper body targets: the arms and head keep their muscles, relative to where the chest really is
     for (const i of TRUNK) { p[i].t.copy(p[i].p); p[i].k = 0; }
