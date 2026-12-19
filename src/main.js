@@ -947,18 +947,21 @@ class Game {
 
   // ---- ammunition
   ammoOf(key) {
-    const m = WEAPONS[key]?.magSize || 0;
-    return this.ammo[key] || (this.ammo[key] = { mag: m, res: m * 3 });
+    const w = WEAPONS[key], m = w?.magSize || 0;
+    const A = this.ammo[key] || (this.ammo[key] = { mag: m, res: w?.noReload ? 0 : m * 3 });
+    // (a tank, not magazines: anything found goes straight in, up to what it holds)
+    if (w?.noReload && A.res > 0) { A.mag = Math.min(m, A.mag + A.res); A.res = 0; }
+    return A;
   }
   ammoFor(c) {
     if (c.isPlayer) return this.ammoOf(c.weapon.key);
-    if (c.mag == null) c.mag = c.weapon.magSize || 0;
+    if (c.mag == null) c.mag = c.weapon.noReload ? Infinity : c.weapon.magSize || 0;
     if (c.res == null) c.res = Infinity;
     return c;
   }
   startReload(c) {
     const w = c.weapon;
-    if (!c.alive || !c.hasGun || !w?.magSize || c.reload) return false;
+    if (!c.alive || !c.hasGun || !w?.magSize || w.noReload || c.reload) return false;
     const A = this.ammoFor(c);
     if (A.mag >= w.magSize || A.res <= 0) return false;
     const empty = A.mag <= 0 || !!c.boltNeeded;   // (a spent case to clear: the action's worked at the end)
@@ -1260,7 +1263,7 @@ class Game {
     if (w.magSize) {
       const A = this.ammoFor(c);
       if (A.mag <= 0) {   // click: empty. Reload if there's anything to reload with
-        if (c.isPlayer) { this.audio.play('dry', 1, c.root); if (A.res <= 0) this.msg('OUT OF AMMO'); }
+        if (c.isPlayer) { this.audio.play('dry', 1, c.root); if (A.res <= 0) this.msg(w.noReload ? 'OUT OF FUEL' : 'OUT OF AMMO'); }
         c.cooldown = 0.25;
         this.startReload(c);
         return;
@@ -1276,8 +1279,8 @@ class Game {
     if (w.bolt) { if (c.isPlayer && this.view.manualBolt) { c.boltNeeded = true; c.cooldown = 0.3; } else c.boltT = 0.32; }
     const pos = _v.set(0, 0, 0), dir = _dir.set(0, 0, 1);
     c.muzzle(pos, dir);
-    if (c.isPlayer) this.audio.duck(0.95, 0.1, 0.5);   // (your shot: everything else all but drops out under it, and swells back)
-    this.ejectCasing(c, w, pos, dir);
+    if (c.isPlayer && w.kind !== 'flame') this.audio.duck(0.95, 0.1, 0.5);   // (your shot: everything else all but drops out under it, and swells back)
+    if (w.kind !== 'flame') this.ejectCasing(c, w, pos, dir);
     const arena = true;
     if (c.isPlayer && this.fpAimDir) {
       // first person: the round goes from the muzzle to where the crosshair says, however the view
@@ -1307,7 +1310,7 @@ class Game {
         break;
       case 'grenade': this.audio.play('gl', 1, c.isPlayer ? null : pos); this.fx.fireGrenade(c, pos.clone(), dir.clone()); k = 2.2; break;
       case 'flame':
-        if (Math.random() < 0.35) this.audio.play('flame', c.isPlayer ? 0.7 : 0.4, c.isPlayer ? null : pos);
+        if (c.isPlayer) this.flameT = 0.1; else if (Math.random() < 0.35) this.audio.play('flame', 0.4, pos);   // (yours roars on while the trigger's held: see flameLoop)
         this.fx.spitFlame(c, pos.clone(), dir.clone(), c.rootVel); k = 0.15; break;
       case 'taser': this.audio.play('zap', 1, pos); this.fx.taser(c, pos.clone(), dir.clone(), w); k = 0.6; break;
       case 'bomb':
@@ -1463,7 +1466,7 @@ class Game {
     pr.release?.();
     this.props.splice(this.props.indexOf(pr), 1);
     this.scene.remove(pr.mesh);
-    if (rounds > 0) { this.ammoOf(key).res += rounds; this.msg(`+${rounds} ${w.name} ROUNDS`); }
+    if (rounds > 0) { this.ammoOf(key).res += rounds; this.msg(w.noReload ? `${w.name} FUEL TOPPED UP` : `+${rounds} ${w.name} ROUNDS`); }
     this.audio.play('magin', 0.6, this.player.root);
     this.updateWeaponHud();
   }
@@ -1513,12 +1516,12 @@ class Game {
     if (i >= 0 && w.magSize) {   // one you already carry: take the ammo, keep what's in your hands
       this.ammoOf(key).res += rounds;
       this.audio.play('magin', 0.6, pl.root);
-      this.msg(`+${rounds} ${w.name} ROUNDS`);
+      this.msg(w.noReload ? `${w.name} FUEL TOPPED UP` : `+${rounds} ${w.name} ROUNDS`);
       this.updateWeaponHud();
       return true;
     }
     if (i < 0) { this.inventory.push(key); i = this.inventory.length - 1; }
-    if (w.magSize) this.ammo[key] = { mag: Math.min(rounds, w.magSize), res: Math.max(0, rounds - w.magSize) };
+    if (w.magSize) { this.ammo[key] = { mag: Math.min(rounds, w.magSize), res: Math.max(0, rounds - w.magSize) }; if (w.noReload) this.ammo[key] = { mag: w.magSize, res: 0 }; }
     this.weaponIdx = -2; // force the switch
     this.switchWeapon(i);
     this.msg(`PICKED UP ${w.name}`);
@@ -2229,7 +2232,7 @@ class Game {
         if (now - F.t > 500) { $('fpsc').textContent = `${Math.round(F.n * 1000 / (now - F.t))} FPS  ${(1000 * (now - F.t) / F.n / 1000).toFixed(1)} ms  worst ${F.worst.toFixed(0)}`; F.t = now; F.n = 0; F.worst = 0; } } }
     const real = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
-    if (!this.running || this.paused) { this.windBuild = 0; if (!this.sfxOpen) this.audio.setWind?.(0); this.audio.chute?.(false); this.audio.bleedTick?.(); this.audio.moveTick?.(); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
+    if (!this.running || this.paused) { this.windBuild = 0; if (!this.sfxOpen) this.audio.setWind?.(0); this.audio.chute?.(false); this.audio.flameLoop?.(false); this.audio.bleedTick?.(); this.audio.moveTick?.(); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
     // slow motion
     const pl = this.player;
     const target = 1;   // (no slow motion: you die at full speed)
@@ -2259,6 +2262,7 @@ class Game {
       }
       this.audio.setWind?.(Math.max(x * x * (3 - 2 * x), chuteW, fallW, amb));
       this.audio.chute?.(!!(live && pl.chute), sp3 / 14);
+      this.flameT = Math.max(0, (this.flameT || 0) - real); this.audio.flameLoop?.(!!live && this.flameT > 0);
     }
     this.music.setRate(0.6 + 0.4 * this.timeScale);
     // music swells on an envelope with the fighting: full in combat, settling back after it
@@ -3202,7 +3206,8 @@ class Game {
       if (pl.alive && pl.hasGun && w?.magSize) {
         const A = this.ammoOf(w.key), low = A.mag <= Math.max(1, Math.floor(w.magSize * 0.25));
         const note = pl.reload ? 'RELOADING' : A.mag === 0 ? (A.res > 0 ? 'R · RELOAD' : 'EMPTY') : low && A.res > 0 ? 'R · RELOAD' : '';
-        const html = `<span style="color:${A.mag === 0 ? '#ff5a4a' : low ? '#ffcf4a' : '#e6e1d5'}">${A.mag}</span><small> / ${A.res}</small>${note ? `<div class="lbl">${note}</div>` : ''}`;
+        const html = w.noReload ? `<span style="color:${A.mag === 0 ? '#ff5a4a' : low ? '#ffcf4a' : '#e6e1d5'}">${Math.ceil(A.mag / w.magSize * 100)}%</span><div class="lbl">${A.mag === 0 ? 'EMPTY' : 'FUEL'}</div>`
+          : `<span style="color:${A.mag === 0 ? '#ff5a4a' : low ? '#ffcf4a' : '#e6e1d5'}">${A.mag}</span><small> / ${A.res}</small>${note ? `<div class="lbl">${note}</div>` : ''}`;
         if (el._h !== html) { el._h = html; el.innerHTML = html; }
         el.style.display = 'block';
       } else el.style.display = 'none';

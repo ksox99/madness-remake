@@ -75,7 +75,7 @@ const SFX_SEGS = {
 // -20, handling -22, casings and gear quieter still, running steps -24
 const TRIM = { pistol: -0.8, silenced: 7.5, magnum: -2.2, smg: 0.7, minigun: 2.1, shotgun: -2.5, gl: 2.5, flame: 6.7, ignite: -0.5, zap: 2.8, bolt: 17.4, magout: 10.2, magin: 8.3, rack: 11.4, dry: 14.7, switch: 8.5, spin: 19.3, aim: 3.4, unaim: 9.7, gear: 6.3, chip: -5.0, swing: 0.8, slash: 3.0, stab: -0.9, thud: -8.4, smack: -6.7, bone: -7.0, flesh: -0.7, gib: -4.9, grind: -6.3, ric: -11.3, footrun: 7.6, jet: 2.2, slam: -7.2, explode: -0.5, shatter: -0.7, beep: 10.0, heart: -2.8, shell: 11.8, shellfirst: 17.8, shellnext: 21.5, ping: 7.4, splat: 15.1, squirt: 26.6, gush: 21.0, drip: 9.9, footwalk: 4.6, splash: 13.8, spurt: 13.3, pool: 9.3, groan: 7.4 };
 const SOFT = new Set(['bodyfall', 'groan', 'splash', 'drip', 'spurt', 'pool', 'footrun', 'footwalk', 'gear', 'aim', 'unaim', 'magout', 'magin', 'rack', 'shell', 'dry', 'switch', 'spin', 'bolt', 'heart', 'beep', 'shellfirst', 'shellnext', 'ping']);
-const GUN_SET = new Set(['pistol', 'silenced', 'magnum', 'heavy', 'rifle', 'smg', 'minigun', 'shotgun', 'rail', 'rocket', 'gl', 'flame', 'zap']);   // (gunfire: never re-pitched)
+const GUN_SET = new Set(['pistol', 'silenced', 'magnum', 'heavy', 'rifle', 'smg', 'minigun', 'shotgun', 'rail', 'rocket', 'gl', 'zap']);   // (gunfire: never re-pitched)
 // the mixer's channels (the options menu's volume sliders): which one each sound belongs to
 const CAT_OF = {};
 for (const [cat, names] of Object.entries({
@@ -708,6 +708,27 @@ export class Audio {
       this.burst(tt, 0.012 + R() * 0.012, f, 6 + R() * 6, (0.16 + R() * 0.12) * mg * (i ? 0.7 : 1), 'bandpass');
     }
     this.burst(t + 0.02 + R() * 0.03, 0.035, 650 + R() * 350, 4, 0.22 * mg, 'bandpass');   // (the hollow clack of the shell)
+  }
+  // your own flamethrower, held on: a roar of burning fuel (a deep rumble under a hiss, gusting and
+  // crackling), up in a moment when the trigger goes down and gone just after it's let go
+  flameLoop(on) {
+    const c = this.ctx; if (!c || !this.noise) return;
+    const t = c.currentTime;
+    if (!this.flameS) {
+      if (!on) return;
+      const src = c.createBufferSource(); src.buffer = this.noise; src.loop = true;
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420; lp.Q.value = 0.9;
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2600; bp.Q.value = 0.7;
+      const lo = c.createGain(), hi = c.createGain(), g = c.createGain(); lo.gain.value = 1.2; hi.gain.value = 0.22; g.gain.value = 0;
+      src.connect(lp); lp.connect(lo); src.connect(bp); bp.connect(hi); lo.connect(g); hi.connect(g); g.connect(this.master);
+      const l1 = c.createOscillator(), l1g = c.createGain(); l1.frequency.value = 5.3; l1g.gain.value = 160; l1.connect(l1g); l1g.connect(lp.frequency);
+      const l2 = c.createOscillator(), l2g = c.createGain(); l2.frequency.value = 11.7; l2g.gain.value = 0.25; l2.connect(l2g); l2g.connect(lo.gain);
+      src.start(); l1.start(); l2.start();
+      this.flameS = { g, srcs: [src, l1, l2], on: false };
+    }
+    const F = this.flameS, mg = this.mixGain('gun');
+    if (on !== F.on) { F.on = on; F.g.gain.setTargetAtTime(on ? 0.55 * mg : 0, t, on ? 0.04 : 0.09); if (on) this.burst(t, 0.25, 900, 0.6, 0.5 * mg, 'lowpass', this.master, 250); }   // (the whoomp as it lights)
+    if (on && Math.random() < 0.3) this.burst(t, 0.02, 1800 + Math.random() * 2500, 4, 0.06 * mg, 'bandpass');   // (crackle)
   }
   footstep(t, k, ground, run = true) {
     // sprinting: the wind dips under each footfall and swells back up between them

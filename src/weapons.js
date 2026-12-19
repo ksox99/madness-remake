@@ -208,7 +208,7 @@ const MAGS = {
   sks: 10, m14: 20, mini14: 20, svd: 10, garand: 8, m1carbine: 15, svt40: 10, g43: 10,
   mosin: 5, kar98k: 5, smle: 10, m1903: 5, arisaka: 5, obrez: 5,
   shotgun: 6, saiga: 8, ithaca: 5, trench97: 5,
-  m60: 100, minigun: 300, flamegun: 120, bar: 20, lewis: 47, mg42: 50,
+  m60: 100, minigun: 300, flamegun: 500, bar: 20, lewis: 47, mg42: 50,
   rpg: 1, gl: 6, m79: 1, railgun: 4,
 };
 const SINGLE = new Set(['shotgun', 'ithaca', 'trench97', 'mosin', 'kar98k', 'm1903', 'arisaka', 'obrez', 'm79', 'sks']);
@@ -223,6 +223,7 @@ for (const [k, w] of Object.entries(WEAPONS)) {
     w.reloadT = k === 'minigun' || k === 'm60' || k === 'mg42' ? 5.2 : k === 'revolver' || k === 'webley' ? 2.2 : k === 'ppsh' || k === 'thompson' ? 2.8 : RELOAD_T[w.cat] || 2.2;
     w.singleT = w.cat === 'bolt' || k === 'sks' ? 0.42 : k === 'm79' ? 1.4 : 0.5;   // a round in (single loaders)
   }
+  if (k === 'flamegun') w.noReload = true;   // (one fuel tank: it burns until it's dry, nothing to reload; fuel you find tops it up)
   w.key = k;
   w.kind ??= w.melee ? 'melee' : 'bullet';
   w.pellets ??= 1; w.pen ??= 0; w.sever ??= 0; w.spread ??= 0.02; w.range ??= 60; w.shake ??= 0.1; w.auto ??= false;
