@@ -770,7 +770,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
     geo.setAttribute('uv', new THREE.BufferAttribute(U, 2)); geo.setAttribute('color', new THREE.BufferAttribute(Cl, 3));
     geo.setIndex(nx * nz > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
     geo.computeBoundingSphere();
-    const m = new THREE.Mesh(geo, groundMat); m.receiveShadow = true; group.add(m);
+    const m = new THREE.Mesh(geo, groundMat); m.receiveShadow = true; m.userData.deform = true; group.add(m);
   }
   // past the edge: the ground carried on, coarse (and tucked under the real ground inside), so the
   // world doesn't stop at a cliff
@@ -836,6 +836,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
   env.start = start; env.startFace = face;
   env.pois = pois; env.roads = roads; env.loot = loot;
   env.seed = seed;
+  env.softGround = 1;   // (sand: it takes footprints and ruts, see deform.js)
   // the sun's shadow box goes with the camera, stepped a texel at a time so shadow edges don't crawl
   const texel = 96 / 2048;
   env.follow = (p) => {

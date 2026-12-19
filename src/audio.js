@@ -585,6 +585,72 @@ export class Audio {
     const target = Math.min(1, lvl) * 0.28 * mg;
     if (Math.abs(target - (this.wind.lv ?? -1)) > 0.01 || (target === 0 && this.wind.lv !== 0)) { this.wind.lv = target; this.wind.g.gain.setTargetAtTime(target, t, target > this.wind.g.gain.value ? 0.25 : 0.12); }
   }
+  // a vehicle's engine, kept running and updated every frame: s = { kind: 'quad' | 'heli', on, rpm
+  // (0..1), load (0..1), rotor (0..1, the minicopter's blades), pos, inside (you're on it) }
+  engine(id, s) {
+    if (!this.ctx || !this.noise) return;
+    const c = this.ctx, t = c.currentTime, E = this.engines || (this.engines = new Map());
+    let e = E.get(id);
+    if (!e) {
+      if (!s.on && !(s.rotor > 0.01)) return;
+      const out = c.createGain(); out.gain.value = 0;
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.8;
+      const pn = c.createStereoPanner ? c.createStereoPanner() : null;
+      out.connect(lp); if (pn) { lp.connect(pn); pn.connect(this.world || this.master); } else lp.connect(this.world || this.master);
+      // the motor: a sawtooth at the firing rate and a square an octave under, roughed up and filtered
+      const o1 = c.createOscillator(); o1.type = 'sawtooth';
+      const o2 = c.createOscillator(); o2.type = 'square';
+      const g1 = c.createGain(), g2 = c.createGain(); g1.gain.value = 0.5; g2.gain.value = 0.28;
+      const sh = c.createWaveShaper(); sh.curve = this.satCurve(5);
+      const mlp = c.createBiquadFilter(); mlp.type = 'lowpass'; mlp.Q.value = 2.5;
+      const mg = c.createGain(); mg.gain.value = 0;
+      o1.connect(g1); o2.connect(g2); g1.connect(sh); g2.connect(sh); sh.connect(mlp); mlp.connect(mg); mg.connect(out);
+      // exhaust hiss / rotor wash: noise, band-passed
+      const ns = c.createBufferSource(); ns.buffer = this.noise; ns.loop = true;
+      const nb = c.createBiquadFilter(); nb.type = s.kind === 'heli' ? 'lowpass' : 'bandpass'; nb.frequency.value = s.kind === 'heli' ? 520 : 900; nb.Q.value = 0.9;
+      const ng = c.createGain(); ng.gain.value = 0;
+      // the blades: the wash chopped by each blade going past (a gain swung by a low oscillator)
+      const chop = c.createGain(); chop.gain.value = 0.5;
+      const lfo = c.createOscillator(); lfo.type = 'triangle'; lfo.frequency.value = 0.1;
+      const lg = c.createGain(); lg.gain.value = s.kind === 'heli' ? 0.5 : 0.15; lfo.connect(lg); lg.connect(chop.gain);
+      ns.connect(nb); nb.connect(chop); chop.connect(ng); ng.connect(out);
+      o1.keep = o2.keep = ns.keep = lfo.keep = true;
+      o1.start(); o2.start(); ns.start(); lfo.start();
+      e = { out, lp, pn, o1, o2, mlp, mg, ng, lfo, nb, kind: s.kind };
+      E.set(id, e);
+    }
+    const r = Math.max(0, Math.min(1, s.rpm || 0)), on = s.on ? 1 : 0, load = s.load || 0;
+    // where it is: fades with distance, loses its top, sits on its side
+    let k = 1, side = 0, d = 0;
+    const Ear = this.ear;
+    if (s.pos && Ear && !s.inside) {
+      const dx = s.pos.x - Ear.x, dy = s.pos.y - Ear.y, dz = s.pos.z - Ear.z; d = Math.hypot(dx, dy, dz);
+      k = falloff(d, 14); const hx = Math.hypot(dx, dz) || 1; side = (dx * Math.cos(Ear.yaw) - dz * Math.sin(Ear.yaw)) / hx;
+    }
+    const W = this.mixGain('world');
+    const T = (p, v, tc = 0.06) => p.setTargetAtTime(v, t, tc);
+    if (e.kind === 'quad') {
+      const f = 14 + r * 62;   // (firing rate: idle to the top of the revs)
+      T(e.o1.frequency, f); T(e.o2.frequency, f * 0.5);
+      T(e.mlp.frequency, 260 + r * 1500 + load * 500);
+      T(e.mg.gain, on * (0.16 + 0.1 * load + 0.08 * r));
+      T(e.ng.gain, on * (0.02 + 0.05 * r * load));
+      T(e.lfo.frequency, f * 0.5);
+    } else {
+      const ro = Math.max(0, Math.min(1, s.rotor || 0));
+      const f = 30 + r * 55;
+      T(e.o1.frequency, f); T(e.o2.frequency, f * 0.5);
+      T(e.mlp.frequency, 380 + r * 1300);
+      T(e.mg.gain, on * (0.07 + 0.06 * r));
+      T(e.ng.gain, ro * ro * (0.5 + 0.35 * load));
+      T(e.lfo.frequency, 1 + ro * 11);   // (two blades: the chop speeds up as they wind up)
+      T(e.nb.frequency, 300 + ro * 500 + load * 300);
+    }
+    T(e.out.gain, k * W * (s.inside ? 0.8 : 1.1), 0.08);
+    T(e.lp.frequency, Math.max(900, 16000 / (1 + d * 0.1)));
+    if (e.pn) T(e.pn.pan, Math.max(-0.8, Math.min(0.8, side * 0.8)));
+  }
+  engineStop(id) { const e = this.engines?.get(id); if (!e) return; e.out.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1); }
   // a running footfall: a deep thud with a scuff of whatever's underfoot
   // a footfall on this ground (concrete, grass, carpet, wood, snow, sand): one of the recorded steps
   // (the synthesized thud only until they've loaded); a running one lands harder and a shade lower

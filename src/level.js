@@ -376,7 +376,7 @@ export function generateArena(scene, wave = 1, theme = null) {
     ft = theme === 'facility' ? mk() : mk().clone(); ft.repeat.set(hx * 2 / m, hz * 2 / m); ft.needsUpdate = true; ftTile = m;
   }
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(hx * 2, hz * 2), std({ map: ft, roughness: theme === 'street' ? 0.85 : 0.95 }));
-  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; group.add(floor);
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; floor.userData.deform = theme === 'desert'; group.add(floor);
   const wt = concreteTexture(256, '#454c53', false, 6);
   // the wall material for a stretch of wall this long: per theme, sized so the texture isn't stretched
   const wallMat = (len, k = 0) => {
@@ -846,7 +846,7 @@ export function generateArena(scene, wave = 1, theme = null) {
 
   const env = new Env(hx, hz, height, boxes);
   env.arena = true;
-  env.theme = theme; env.outdoor = outdoor; env.floorTex = ft; env.floorTile = ftTile;
+  env.theme = theme; env.softGround = theme === 'desert' ? 1 : 0; env.outdoor = outdoor; env.floorTex = ft; env.floorTile = ftTile;
   env.spawns = spawns;
   env.lamps = lamps; env.group = group;
   env.spots = spots;

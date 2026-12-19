@@ -776,6 +776,7 @@ export class Gunfire {
       this.addTracer(o, _end, shooter.isPlayer);
       if (envHit) {
         game.blood.bulletHole(envHit, _end);
+        if (envHit.kind === 'floor' && game.deform?.on) game.deform.dent(_end.x, _end.z, 0.055, 0.035, 0.7);   // (a little hole kicked in the sand)
         this.spark(_end, envHit.normal);
         // every hit chips the surface; only some rounds glance off and go whining away: the
         // shallower the angle, the likelier (straight on, hardly ever; the ground's soft-ish), and

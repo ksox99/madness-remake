@@ -269,6 +269,7 @@ export class Effects {
     for (let i = 0; i < 26 * power; i++) this.smokeAt(pos, _v.set(rand(-2.5, 2.5), rand(0.5, 3), rand(-0.5, 0.5)), rand(1.8, 3.2), rand(0.5, 0.9) * Math.sqrt(power), rand(0.08, 0.2));
     game.gunfire.spark(pos, _v.set(0, 1, 0), 30, 2);
     game.blood.scorch(pos, 0.7 * R * 0.5);
+    if (game.deform?.on && game.deform.onGround(pos.x, pos.y - 0.8, pos.z, 1.4)) game.deform.dent(pos.x, pos.z, 1.1 * Math.sqrt(power), 0.11, 0.25);   // (a crater in soft ground)
     // camera shake by distance to the player
     if (game.player) game.shake = Math.max(game.shake, Math.min(1.2, 1.4 * power / (1 + game.player.pelvis.distanceTo(pos) * 0.35)));
     // bodies: blast damage on the bones nearest the centre, a radial shove on everything, gibs up close

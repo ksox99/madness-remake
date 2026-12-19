@@ -646,7 +646,8 @@ export class Character {
     this.fallSounds(dt);
     // dead on their feet (the headshot stagger) only as long as the stagger lasts
     if (!this.alive && this.standing && !this.stumble?.dying) this.fall(this.fallDir, 'dead');
-    switch (this.state) {
+    if (this.seat) { /* (riding: the vehicle holds the body in its seat, see Vehicle.seatRider) */ }
+    else switch (this.state) {
       case 'active': this.updateActive(dt); break;
       case 'getup': this.updateGetup(dt); break;
       case 'falling': this.updateFalling(dt); break;
@@ -802,6 +803,7 @@ export class Character {
 
   kill(cause) {
     if (!this.alive) return;
+    if (this.seat) this.game.leaveVehicle?.(this, true);   // (thrown off it, limp)
     // shot through the head on their feet: more often than not the legs don't get the news at
     // once: a few blind, stumbling steps, then down
     const stagger = !this.isPlayer && cause === 'head' && this.state === 'active' && !this.airborne && !this.mantle && !this.rappel && Math.random() < 0.6;
@@ -1614,6 +1616,7 @@ export class Character {
   // ------------------------------------------------------------------ physics substep
   substep(env) {
     const p = this.particles;
+    if (this.seat) { this.seat.seatRider(this); return; }
     const tone = this.state === 'active' || this.state === 'getup'
       ? this.bloodFactor() * (1 - 0.72 * clamp(this.hitStun / 0.25, 0, 1))
       : this.alive ? 1 : 0;
@@ -1649,6 +1652,8 @@ export class Character {
   // ------------------------------------------------------------------ after physics
   postPhysics(dt) {
     const p = this.particles, blood = this.game.blood, env = this.game.env;
+    if (this.seat) return;
+    const dfm = this.game.deform?.on ? this.game.deform : null;
     if (this.staggerTime > 0) this.staggerTime -= dt;
     if (this.hasGun && this.weapon) this.meleeSweep(dt);
     if (this.embed) this.checkPullOut(dt);
@@ -1675,6 +1680,8 @@ export class Character {
         if (ft.detached) continue;
         const down = ft.p.y < ft.r + 0.025 + (env.terrain ? env.groundAt(ft.p.x, ft.p.z, ft.p.y + 0.1) : 0);
         if (down && !this.footDown[s]) {
+          // a print in soft ground (sand, snow)
+          if (dfm && dfm.onGround(ft.p.x, ft.p.y - ft.r, ft.p.z)) dfm.foot(ft.p.x + Math.sin(this.heading) * 0.04, ft.p.z + Math.cos(this.heading) * 0.04, Math.atan2(Math.cos(this.heading), Math.sin(this.heading)), this.rootVel.lengthSq() > 16 ? 0.042 : 0.032);
           const wet = blood.wetAt(ft.p.x, ft.p.z);
           if (wet > 0.05) { this.footWet[s] = Math.min(12, this.footWet[s] + 3 + wet * 4); blood.takeWet(ft.p.x, ft.p.z, 0.02); }
           if (this.footWet[s] > 0.5) {
@@ -1700,9 +1707,11 @@ export class Character {
       if (pt.p.y > pt.r + 0.04 + (env.terrain ? env.groundAt(pt.p.x, pt.p.z, pt.p.y + 0.1) : 0)) { pt.lastSmear = null; continue; }
       const wet = blood.wetAt(pt.p.x, pt.p.z);
       if (wet > 0.02) { pt.blood = Math.min(1, pt.blood + dt * wet * 0.8); }
-      if (!pt.lastSmear) { pt.lastSmear = new THREE.Vector2(pt.p.x, pt.p.z); continue; }
+      if (!pt.lastSmear) { pt.lastSmear = new THREE.Vector2(pt.p.x, pt.p.z); if (dfm && !this.standing && dfm.onGround(pt.p.x, pt.p.y - pt.r, pt.p.z, 0.06)) dfm.dent(pt.p.x, pt.p.z, pt.r * 1.1, Math.min(0.05, 0.012 + pt.mass * 0.003)); continue; }
       const dx = pt.p.x - pt.lastSmear.x, dz = pt.p.z - pt.lastSmear.y;
       if (dx * dx + dz * dz > 0.0016) {
+        // a body down in soft ground leaves its shape, and a furrow where it's dragged or slides
+        if (dfm && !(this.standing && (pt.idx === P.LFT || pt.idx === P.RFT)) && dfm.onGround(pt.p.x, pt.p.y - pt.r, pt.p.z, 0.06)) dfm.rut(pt.lastSmear.x, pt.lastSmear.y, pt.p.x, pt.p.z, pt.r * 1.5, Math.min(0.05, 0.012 + pt.mass * 0.003));
         if (pt.blood > 0.12 && !(this.standing && (pt.idx === P.LFT || pt.idx === P.RFT))) {
           blood.smear(pt.lastSmear.x, pt.lastSmear.y, pt.p.x, pt.p.z, pt.r * 1.5, 0.22 * pt.blood, pt.p.y);
           pt.blood = Math.max(0, pt.blood - 0.008);
@@ -2354,8 +2363,9 @@ export class Character {
       if (e.base) { m.material.color.copy(e.base).lerp(BLOOD_COL, Math.min(0.88, bl * 1.1)); if (this.charred > 0) m.material.color.lerp(CHAR_COL, this.charred * 0.88); }
     }
     if (this.visor && !this.alive) this.visor.material.emissiveIntensity = Math.max(0, this.visor.material.emissiveIntensity - 0.02);
-    // weapon
-    if (this.gunMesh) {
+    // weapon (put away while riding)
+    if (this.gunMesh) this.gunMesh.visible = !this.seat;
+    if (this.gunMesh && !this.seat) {
       {
         const ha = p[P.RHA], el = p[P.REL], arena = this.game.env.arena;
         if (this.isPlayer && this.game.fp && this.alive && !this.game.thirdPerson && this.fpAim && this.state === 'active' && this.hasGun && !ha.detached) {

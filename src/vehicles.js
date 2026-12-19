@@ -1,0 +1,565 @@
+// Vehicles: a four-wheeler and a home-built minicopter. Each is one rigid body (position, velocity,
+// orientation, spin) stepped at 240 Hz inside the game's physics: wheels are rays down from the
+// suspension mounts with soft springs (the quad leans, squats and bobs the way GTA IV's cars do),
+// tyres grip up to a friction circle and slide past it, and points round the frame bump off the
+// ground and the level's boxes (so it can roll, land on its side, slide on its roof). The rider is
+// the player's own ragdoll, held in a seated pose on the frame.
+//
+// Frames: a vehicle's own axes are x left, y up, z forward (the same way round as a body's rest
+// pose), so the rider's pose can be written in them directly.
+import * as THREE from 'three';
+import { H } from './physics.js';
+import { P } from './body.js';
+
+const G = 9.81, SUB = 2, h = H / SUB;   // two steps per physics step: 240 a second
+const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3(), _v5 = new THREE.Vector3();
+const _vi = new THREE.Vector3();
+const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m3 = new THREE.Matrix3(), _m4 = new THREE.Matrix4(), _e = new THREE.Euler();
+const UP = new THREE.Vector3(0, 1, 0);
+const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+// ------------------------------------------------------------------ building the models
+// parts are gathered per material and merged into one mesh each (a frame of fifty tubes is one draw)
+class Kit {
+  constructor(mats) { this.mats = mats; this.parts = {}; }
+  add(geo, mat, pos, rot, scale) {
+    const m = _m4.compose(pos || _v.set(0, 0, 0), rot ? _q.setFromEuler(rot.isEuler ? rot : _e.set(rot[0], rot[1], rot[2])) : _q.identity(), scale || _v2.set(1, 1, 1));
+    const g = geo.index ? geo.toNonIndexed() : geo.clone();
+    g.applyMatrix4(m); g.deleteAttribute('uv');
+    (this.parts[mat] || (this.parts[mat] = [])).push(g);
+    return this;
+  }
+  box(w, hh, d, mat, x, y, z, rot) { return this.add(new THREE.BoxGeometry(w, hh, d), mat, _v3.set(x, y, z), rot); }
+  // a tube from a to b ([x, y, z] arrays), radius r
+  tube(a, b, r, mat, seg = 7) {
+    const A = _v3.set(...a), B = _v4.set(...b), L = A.distanceTo(B);
+    const g = new THREE.CylinderGeometry(r, r, L, seg, 1, false);
+    _q2.setFromUnitVectors(UP, _v5.subVectors(B, A).normalize());
+    const m = _m4.compose(A.clone().add(B).multiplyScalar(0.5), _q2, _v2.set(1, 1, 1));
+    const gg = g.toNonIndexed(); gg.applyMatrix4(m); gg.deleteAttribute('uv');
+    (this.parts[mat] || (this.parts[mat] = [])).push(gg);
+    return this;
+  }
+  // a run of tubes through the points
+  path(pts, r, mat, closed = false) { for (let i = 0; i < pts.length - (closed ? 0 : 1); i++) this.tube(pts[i], pts[(i + 1) % pts.length], r, mat); for (const p of pts) this.add(new THREE.SphereGeometry(r * 1.05, 6, 4), mat, _v3.set(...p)); return this; }
+  build(group) {
+    for (const [k, list] of Object.entries(this.parts)) {
+      let n = 0; for (const g of list) n += g.attributes.position.count;
+      const P = new Float32Array(n * 3), N = new Float32Array(n * 3); let o = 0;
+      for (const g of list) { P.set(g.attributes.position.array, o * 3); N.set(g.attributes.normal.array, o * 3); o += g.attributes.position.count; g.dispose(); }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(N, 3));
+      geo.computeBoundingSphere();
+      const m = new THREE.Mesh(geo, this.mats[k]); m.castShadow = true; m.receiveShadow = true; group.add(m);
+    }
+    return group;
+  }
+}
+// a side profile ([z, y] points) pushed out w wide across x, edges rounded (fenders, seats, tanks)
+function slab(pts, w, bevel = 0.02) {
+  const s = new THREE.Shape(); pts.forEach(([z, y], i) => i ? s.lineTo(z, y) : s.moveTo(z, y));
+  const g = new THREE.ExtrudeGeometry(s, { depth: Math.max(0.001, w - bevel * 2), bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 6 });
+  g.translate(0, 0, -(w - bevel * 2) / 2);
+  g.rotateY(-Math.PI / 2);   // (the shape's x becomes forward z, its depth runs across x)
+  return g;
+}
+const std = (c, o = {}) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.7, metalness: 0.05, ...o });
+let MATS = null;
+function mats() {
+  return MATS || (MATS = {
+    plastic: std(0x8c2a1e, { roughness: 0.55 }), plasticD: std(0x5a1a14, { roughness: 0.6 }),
+    frame: std(0x1d1e20, { roughness: 0.5, metalness: 0.4 }), steel: std(0x8a8d90, { roughness: 0.35, metalness: 0.7 }),
+    rubber: std(0x151515, { roughness: 0.95 }), seat: std(0x262422, { roughness: 0.8 }), rim: std(0x6f6a5c, { roughness: 0.4, metalness: 0.6 }),
+    lamp: std(0xfff4d0, { emissive: 0x302810, roughness: 0.2 }), red: std(0x9a1010, { emissive: 0x200000 }),
+    tube: std(0x9a5a2a, { roughness: 0.55, metalness: 0.35 }), olive: std(0x5c5a3a, { roughness: 0.65, metalness: 0.2 }),
+    blade: std(0x2a2a2a, { roughness: 0.5, metalness: 0.3 }), stripe: std(0xd8b018, { roughness: 0.5 }), glass: new THREE.MeshStandardMaterial({ color: 0x9fb4b8, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.35 }),
+    disc: new THREE.MeshBasicMaterial({ color: 0x202020, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }),
+    gauge: std(0xe8e2d0, { roughness: 0.4 }), engine: std(0x3a3b3d, { roughness: 0.45, metalness: 0.6 }),
+  });
+}
+// a chunky tyre on a rim: radius r, width w (axle along x)
+function wheelMesh(r, w, M, knobs = true) {
+  const g = new THREE.Group();
+  const tyre = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 22, 1), M.rubber); tyre.rotation.z = Math.PI / 2; g.add(tyre);
+  if (knobs) {   // tread blocks round the tyre
+    const k = new THREE.BoxGeometry(w * 0.42, 0.035, 0.05), n = 16;
+    const im = new THREE.InstancedMesh(k, M.rubber, n * 2), o = new THREE.Object3D();
+    for (let i = 0; i < n * 2; i++) { const a = (i % n) / n * Math.PI * 2 + (i >= n ? Math.PI / n : 0), sx = i >= n ? -1 : 1; o.position.set(sx * w * 0.24, Math.cos(a) * r, Math.sin(a) * r); o.rotation.set(a, 0, 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix); }
+    im.castShadow = true; g.add(im);
+  }
+  const rim = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.58, r * 0.58, w * 1.02, 14, 1), M.rim); rim.rotation.z = Math.PI / 2; g.add(rim);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.2, r * 0.2, w * 1.1, 8, 1), M.steel); hub.rotation.z = Math.PI / 2; g.add(hub);
+  for (let i = 0; i < 5; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(w * 1.05, r * 0.08, r * 0.08), M.frame); const a = i / 5 * Math.PI * 2; b.position.set(0, Math.cos(a) * r * 0.36, Math.sin(a) * r * 0.36); g.add(b); }
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return g;
+}
+
+function buildQuad() {
+  const M = mats(), K = new Kit(M), root = new THREE.Group();
+  // frame rails and the cradle
+  for (const s of [-1, 1]) {
+    K.path([[s * 0.2, -0.22, -0.72], [s * 0.22, -0.24, 0.55], [s * 0.18, -0.02, 0.78], [s * 0.18, 0.18, 0.55]], 0.025, 'frame');
+    K.path([[s * 0.2, -0.22, -0.3], [s * 0.2, 0.15, -0.45], [s * 0.2, 0.2, -0.8]], 0.022, 'frame');
+    // A-arms out to the wheels (front) and the swingarm (back)
+    K.tube([s * 0.2, -0.2, 0.52], [s * 0.4, -0.22, 0.62], 0.018, 'frame').tube([s * 0.2, -0.05, 0.6], [s * 0.4, -0.1, 0.62], 0.018, 'frame');
+    K.tube([s * 0.2, -0.2, -0.3], [s * 0.38, -0.2, -0.63], 0.026, 'frame');
+    // shocks
+    K.tube([s * 0.38, -0.16, 0.62], [s * 0.24, 0.16, 0.5], 0.03, 'steel').tube([s * 0.36, -0.16, -0.6], [s * 0.2, 0.14, -0.42], 0.03, 'steel');
+    // footrests
+    K.box(0.18, 0.025, 0.36, 'frame', s * 0.32, -0.2, 0.08);
+  }
+  K.tube([0, -0.22, -0.63], [0, -0.22, -0.63], 0.01, 'frame');
+  K.add(new THREE.CylinderGeometry(0.03, 0.03, 0.8, 8), 'steel', _v.set(0, -0.2, -0.63), [0, 0, Math.PI / 2]);   // rear axle
+  // engine block and exhaust
+  K.box(0.3, 0.3, 0.36, 'engine', 0, -0.06, 0.02).box(0.22, 0.12, 0.2, 'engine', 0, 0.12, 0.08);
+  for (let i = 0; i < 4; i++) K.box(0.34, 0.012, 0.3, 'steel', 0, 0.02 + i * 0.05, 0.02);
+  K.path([[0.1, 0.05, 0.22], [0.18, -0.1, 0.0], [0.2, 0.0, -0.5], [0.2, 0.08, -0.75]], 0.03, 'steel');
+  K.add(new THREE.CylinderGeometry(0.055, 0.055, 0.32, 10), 'steel', _v.set(0.22, 0.1, -0.68), [Math.PI / 2, 0, 0]);
+  // fenders: front and back, a long arch over each pair of wheels, with the floorboards under the rider
+  const fF = slab([[0.95, 0.05], [0.95, 0.14], [0.8, 0.22], [0.5, 0.26], [0.28, 0.2], [0.18, 0.08], [0.25, 0.04], [0.45, 0.12], [0.7, 0.12], [0.85, 0.05]], 1.05, 0.03);
+  K.add(fF, 'plastic');
+  const fR = slab([[-0.22, 0.12], [-0.3, 0.22], [-0.5, 0.27], [-0.82, 0.26], [-0.98, 0.18], [-0.98, 0.08], [-0.88, 0.1], [-0.7, 0.16], [-0.45, 0.17], [-0.3, 0.06]], 1.08, 0.03);
+  K.add(fR, 'plastic');
+  K.box(0.95, 0.03, 0.22, 'plasticD', 0, -0.1, 0.1);
+  // the tank and the seat
+  K.add(slab([[0.42, 0.18], [0.38, 0.32], [0.2, 0.36], [0.02, 0.32], [0.0, 0.2]], 0.34, 0.04), 'plastic');
+  K.add(slab([[0.05, 0.28], [0.02, 0.36], [-0.25, 0.37], [-0.6, 0.36], [-0.72, 0.3], [-0.72, 0.24], [0.05, 0.24]], 0.32, 0.04), 'seat');
+  // racks front and back
+  for (const [z0, z1, y] of [[0.6, 0.9, 0.3], [-0.55, -0.95, 0.33]]) {
+    K.path([[-0.4, y, z0], [-0.4, y, z1], [0.4, y, z1], [0.4, y, z0]], 0.014, 'frame', true);
+    for (let i = 1; i < 5; i++) K.tube([-0.4 + i * 0.16, y, z0], [-0.4 + i * 0.16, y, z1], 0.01, 'frame');
+  }
+  // headlights and the pod
+  for (const s of [-1, 1]) K.add(new THREE.CylinderGeometry(0.05, 0.06, 0.05, 10), 'lamp', _v.set(s * 0.17, 0.16, 0.95), [Math.PI / 2, 0, 0]);
+  K.add(new THREE.CylinderGeometry(0.04, 0.04, 0.03, 8), 'red', _v.set(0, 0.24, -0.97), [Math.PI / 2, 0, 0]);
+  K.build(root);
+  // the handlebar turns with the steering: its own group, pivoting on the steering column
+  const bars = new THREE.Group(); bars.position.set(0, 0.42, 0.42); bars.rotation.x = -0.35;
+  const BK = new Kit(M);
+  BK.tube([0, -0.1, 0], [0, 0.14, 0], 0.022, 'frame').path([[-0.34, 0.2, -0.04], [-0.18, 0.18, 0], [0.18, 0.18, 0], [0.34, 0.2, -0.04]], 0.014, 'steel');
+  BK.box(0.16, 0.06, 0.08, 'plasticD', 0, 0.16, 0.02);
+  for (const s of [-1, 1]) BK.add(new THREE.CylinderGeometry(0.02, 0.02, 0.12, 8), 'rubber', _v.set(s * 0.29, 0.195, -0.03), [0, 0, Math.PI / 2]);
+  BK.build(bars); root.add(bars);
+  return { root, bars };
+}
+
+function buildCopter() {
+  const M = mats(), K = new Kit(M), root = new THREE.Group();
+  const t = 'tube';
+  // the main frame: a welded keel under the seat, up to the mast, forward to the nose wheel
+  for (const s of [-1, 1]) {
+    K.path([[s * 0.28, -0.32, 0.95], [s * 0.32, -0.34, 0.2], [s * 0.3, -0.34, -0.5], [s * 0.16, -0.12, -0.9]], 0.026, t);
+    K.path([[s * 0.28, -0.32, 0.95], [s * 0.2, 0.1, 0.72], [s * 0.18, 0.32, 0.45]], 0.022, t);
+    K.tube([s * 0.32, -0.34, 0.2], [s * 0.26, 0.28, 0.1], 0.022, t).tube([s * 0.3, -0.34, -0.5], [s * 0.12, 0.5, -0.32], 0.026, t);
+    // the main gear legs out to the wheels
+    K.tube([s * 0.3, -0.34, -0.2], [s * 0.72, -0.48, -0.22], 0.03, t).tube([s * 0.3, -0.12, -0.35], [s * 0.7, -0.46, -0.24], 0.022, t);
+    // the tail boom: two tubes back to the tail
+    K.tube([s * 0.14, -0.12, -0.9], [s * 0.04, 0.05, -2.6], 0.024, t).tube([s * 0.12, 0.45, -0.38], [s * 0.04, 0.1, -2.6], 0.02, t);
+  }
+  for (const z of [0.95, 0.2, -0.5]) K.tube([-0.3, -0.34, z], [0.3, -0.34, z], 0.022, t);
+  for (let i = 0; i < 6; i++) { const z = -1.05 - i * 0.26, w = 0.13 - i * 0.016; K.tube([-w, -0.08 + i * 0.022, z], [w, 0.4 - i * 0.05, z - 0.13], 0.012, t).tube([w, -0.08 + i * 0.022, z], [-w, 0.4 - i * 0.05, z - 0.13], 0.012, t); }
+  // the mast up to the rotor head
+  K.path([[0, -0.3, -0.42], [0, 0.6, -0.38], [0, 1.22, -0.32]], 0.04, 'steel');
+  K.tube([-0.12, 0.5, -0.32], [0, 1.0, -0.33], 0.02, t).tube([0.12, 0.5, -0.32], [0, 1.0, -0.33], 0.02, t);
+  // the engine behind the seat, a fuel tank on its back, a belt up the mast
+  K.box(0.36, 0.32, 0.34, 'engine', 0, -0.05, -0.62).box(0.42, 0.04, 0.38, 'steel', 0, 0.13, -0.62);
+  for (let i = 0; i < 4; i++) K.box(0.44, 0.012, 0.3, 'steel', 0, -0.12 + i * 0.06, -0.62);
+  K.add(new THREE.CylinderGeometry(0.14, 0.14, 0.42, 14), 'red', _v.set(0, 0.36, -0.68), [0, 0, Math.PI / 2]);
+  K.box(0.07, 0.6, 0.03, 'rubber', 0.1, 0.5, -0.45);
+  K.path([[-0.2, -0.05, -0.8], [-0.24, 0.05, -1.0], [-0.24, 0.12, -1.2]], 0.035, 'steel');
+  // the seat: a proper bucket on a frame, a harness bar
+  K.add(slab([[0.25, -0.12], [0.3, -0.04], [0.05, 0.0], [-0.2, -0.02], [-0.26, -0.1], [0.25, -0.1]], 0.46, 0.04), 'seat');
+  K.add(slab([[-0.2, -0.02], [-0.3, 0.55], [-0.24, 0.6], [-0.14, 0.05]], 0.44, 0.04), 'seat');
+  K.path([[-0.26, 0.55, -0.32], [-0.26, 0.7, -0.3], [0.26, 0.7, -0.3], [0.26, 0.55, -0.32]], 0.02, t);
+  // controls: the cyclic between the knees, a collective lever at the left, pedals
+  K.tube([0, -0.32, 0.25], [0, 0.12, 0.34], 0.015, 'steel').add(new THREE.SphereGeometry(0.035, 8, 6), 'rubber', _v.set(0, 0.14, 0.35));
+  K.tube([0.28, -0.25, -0.1], [0.3, 0.06, 0.08], 0.015, 'steel').add(new THREE.CylinderGeometry(0.02, 0.02, 0.1, 6), 'rubber', _v.set(0.3, 0.08, 0.1), [0.6, 0, 0]);
+  for (const s of [-1, 1]) K.box(0.08, 0.02, 0.14, 'steel', s * 0.14, -0.3, 0.68, [0.5, 0, 0]);
+  // a little instrument pod and a scrap of windscreen
+  K.box(0.26, 0.14, 0.08, 'olive', 0, 0.28, 0.6, [-0.3, 0, 0]);
+  for (const s of [-1, 1]) K.add(new THREE.CylinderGeometry(0.04, 0.04, 0.012, 12), 'gauge', _v.set(s * 0.06, 0.3, 0.645), [Math.PI / 2 - 0.3, 0, 0]);
+  K.add(slab([[0.62, 0.32], [0.58, 0.62], [0.52, 0.66], [0.56, 0.32]], 0.5, 0.005), 'glass');
+  // the tail: a fin, and the tail rotor's gearbox
+  K.add(slab([[-2.45, 0.05], [-2.62, 0.62], [-2.78, 0.66], [-2.72, 0.05]], 0.03, 0.006), 'olive');
+  K.box(0.36, 0.03, 0.18, 'olive', 0, 0.06, -2.55);
+  K.add(new THREE.CylinderGeometry(0.05, 0.05, 0.12, 8), 'engine', _v.set(-0.06, 0.32, -2.65), [0, 0, Math.PI / 2]);
+  K.build(root);
+  // the rotor head and blades (spin), the blur disc, the tail rotor
+  const rotor = new THREE.Group(); rotor.position.set(0, 1.25, -0.32);
+  const RK = new Kit(M);
+  RK.add(new THREE.CylinderGeometry(0.08, 0.1, 0.12, 10), 'engine').box(0.5, 0.05, 0.1, 'steel', 0, 0.04, 0);
+  for (const s of [-1, 1]) { RK.box(3.0, 0.03, 0.2, 'blade', s * 1.75, 0.06, 0, [s * 0.05, 0, 0]); RK.box(0.5, 0.032, 0.205, 'stripe', s * 2.95, 0.061, 0, [s * 0.05, 0, 0]); RK.box(0.3, 0.032, 0.205, 'stripe', s * 2.3, 0.061, 0, [s * 0.05, 0, 0]); }
+  RK.build(rotor); root.add(rotor);
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(3.25, 40), M.disc); disc.rotation.x = -Math.PI / 2; disc.position.set(0, 1.31, -0.32); disc.renderOrder = 2; root.add(disc);
+  const tail = new THREE.Group(); tail.position.set(-0.13, 0.32, -2.65);
+  const TK = new Kit(M); TK.box(0.02, 0.85, 0.08, 'blade', 0, 0, 0).box(0.022, 0.15, 0.081, 'stripe', 0, 0.36, 0).box(0.022, 0.15, 0.081, 'stripe', 0, -0.36, 0); TK.build(tail); root.add(tail);
+  return { root, rotor, disc, tail };
+}
+
+// ------------------------------------------------------------------ the rider's seated pose
+// limb lengths (rest pose) for the two-bone reach
+const LIM = { ua: 0.283, fa: 0.266, th: 0.432, sh: 0.437 };
+const TORSO = { [P.HEAD]: [0, 0.70, 0.02], [P.NECK]: [0, 0.47, 0], [P.LSH]: [0.19, 0.43, 0], [P.RSH]: [-0.19, 0.43, 0], [P.LHIP]: [0.1, -0.07, 0], [P.RHIP]: [-0.1, -0.07, 0], [P.PELV]: [0, 0, 0] };
+// the middle joint of a limb from a to c, bending toward pole
+function reach(a, c, l1, l2, pole, out) {
+  const d0 = _v.subVectors(c, a), d = Math.min(d0.length(), l1 + l2 - 1e-3), dir = d0.normalize();
+  const along = (l1 * l1 - l2 * l2 + d * d) / (2 * d), hh = Math.sqrt(Math.max(0, l1 * l1 - along * along));
+  const perp = _v2.copy(pole).addScaledVector(dir, -pole.dot(dir)).normalize();
+  return out.copy(a).addScaledVector(dir, along).addScaledVector(perp, hh);
+}
+
+// ------------------------------------------------------------------ the rigid body
+export class Vehicle {
+  constructor(game, kind, x, y, z, yaw) {
+    this.game = game; this.kind = kind; this.id = `veh${Vehicle.n = (Vehicle.n || 0) + 1}`;
+    const D = this.def = kind === 'heli' ? HELI : QUAD;
+    this.mass = D.mass;
+    this.Ib = new THREE.Vector3(...D.inertia);
+    this.pos = new THREE.Vector3(x, y + D.spawnH, z); this.vel = new THREE.Vector3(); this.w = new THREE.Vector3();
+    this.q = new THREE.Quaternion().setFromAxisAngle(UP, yaw);
+    this.pp = this.pos.clone(); this.pq = this.q.clone();   // (last step's: drawing blends between)
+    this.wheels = D.wheels.map(w => ({ ...w, m: new THREE.Vector3(...w.at), comp: 0, prevComp: 0, contact: false, spin: 0, steerA: 0, n: new THREE.Vector3(0, 1, 0), cp: new THREE.Vector3(), load: 0, slip: 0, last: null }));
+    this.hull = D.hull.map(a => new THREE.Vector3(...a));
+    this.input = { thr: 0, brake: 0, steer: 0, hand: 0, pitch: 0, roll: 0, yaw: 0, lift: 0 };
+    this.steer = 0; this.rider = null; this.rotor = 0; this.col = 0; this.airT = 0; this.rpm = 0; this.upsideT = 0;
+    this.impact = 0;
+    const built = kind === 'heli' ? buildCopter() : buildQuad();
+    this.mesh = built.root; this.parts = built;
+    this.wheelMeshes = this.wheels.map(w => { const m = wheelMesh(w.r, w.w, mats(), kind !== 'heli'); this.mesh.add(m); return m; });
+    game.scene.add(this.mesh);
+    this.Iinv = new THREE.Matrix3();
+    this.updateInertia();
+    this.sync(1);
+  }
+  dispose() { this.game.scene.remove(this.mesh); this.game.audio.engineStop?.(this.id); }
+  get name() { return this.def.name; }
+  // axes of the body, in the world
+  axis(i, out) { return out.set(i === 0 ? 1 : 0, i === 1 ? 1 : 0, i === 2 ? 1 : 0).applyQuaternion(this.q); }
+  toWorld(l, out) { return out.copy(l).applyQuaternion(this.q).add(this.pos); }
+  yaw() { const f = this.axis(2, _v5); return Math.atan2(f.x, f.z); }
+  upright() { return this.axis(1, _v5).y; }
+  updateInertia() {
+    const R = _m3.setFromMatrix4(_m4.makeRotationFromQuaternion(this.q)), I = this.Ib;
+    const D = (this._D || (this._D = new THREE.Matrix3())).set(1 / I.x, 0, 0, 0, 1 / I.y, 0, 0, 0, 1 / I.z);
+    const Rt = (this._Rt || (this._Rt = new THREE.Matrix3())).copy(R).transpose();
+    this.Iinv.copy(R).multiply(D).multiply(Rt);
+  }
+  // a push F (N) at world point p over dt: changes velocity and spin
+  impulse(J, p) {
+    this.vel.addScaledVector(J, 1 / this.mass);
+    const r = _vi.subVectors(p, this.pos), tq = r.cross(J);
+    this.w.add(tq.applyMatrix3(this.Iinv));
+  }
+  pointVel(p, out) { return out.subVectors(p, this.pos).crossVectors(this.w, out).add(this.vel); }
+
+  // ---- one physics step (H), in SUB smaller ones
+  step() {
+    this.pp.copy(this.pos); this.pq.copy(this.q);
+    for (let s = 0; s < SUB; s++) this.sub();
+  }
+  sub() {
+    const env = this.game.env, D = this.def, m = this.mass, I = this.input;
+    this.updateInertia();
+    // gravity and air
+    this.vel.y -= G * h;
+    const sp = this.vel.length();
+    if (sp > 0.01) this.vel.multiplyScalar(Math.max(0, 1 - D.drag * sp * h / m));
+    this.w.multiplyScalar(Math.max(0, 1 - D.angDamp * h));
+    const up = this.axis(1, new THREE.Vector3()), fwd = this.axis(2, new THREE.Vector3()), left = this.axis(0, new THREE.Vector3());
+    // ---- wheels
+    let onGround = 0;
+    const steerMax = D.steer * (1 - 0.72 * clamp(sp / 20, 0, 1));
+    this.steer += (I.steer * steerMax - this.steer) * Math.min(1, h * 5);
+    for (const w of this.wheels) {
+      const mount = this.toWorld(w.m, _v3.clone()), down = _v.copy(up).negate();
+      const L = w.rest + w.r;
+      const hit = env.raycast(mount, down.clone(), L + 0.02);
+      w.prevComp = w.comp;
+      if (!hit || hit.t > L) { w.contact = false; w.comp = Math.max(0, w.comp - h * 3); w.spin += (w.drive ? I.thr * 30 : -w.spin * 0.5) * h; continue; }
+      w.contact = true; onGround++;
+      const x = L - hit.t; w.comp = x;
+      const n = w.n.copy(hit.normal || UP); if (n.y < 0.3) n.set(0, 1, 0);
+      const cp = w.cp.copy(mount).addScaledVector(down, hit.t);
+      let Fs = w.k * x + w.c * (x - w.prevComp) / h;
+      if (x > w.travel) Fs += w.k * 10 * (x - w.travel);   // (the bump stop)
+      Fs = Math.max(0, Fs) * Math.max(0, up.dot(n));
+      w.load = Fs;
+      // the tyre: the way it's pointing, across it, both in the ground's plane
+      const wa = w.steer ? this.steer : 0; w.steerA = wa;
+      const wf = _v2.copy(fwd).multiplyScalar(Math.cos(wa)).addScaledVector(left, Math.sin(wa));
+      wf.addScaledVector(n, -wf.dot(n)).normalize();
+      const ws = _v4.crossVectors(n, wf).normalize();   // (points left)
+      const vp = this.pointVel(cp, _v5);
+      const vL = vp.dot(wf), vS = vp.dot(ws);
+      const mu = w.grip * (env.terrain ? 0.95 : 1.05);
+      // drive and brakes along the tyre
+      let Fl = 0;
+      const dir = Math.sign(I.thr);
+      if (w.drive && I.thr !== 0 && !(I.hand && w.hand)) {
+        const P = D.power * Math.abs(I.thr), f = Math.min(D.maxForce, P / Math.max(2, Math.abs(vL)));
+        const vmax = dir > 0 ? D.vmax : D.vrev;
+        Fl += dir * f * w.drive * (vL * dir > vmax ? 0 : 1);
+      }
+      if (I.brake > 0) Fl += -clamp(vL * m * 0.25 / h / this.wheels.length, -1, 1) * D.brakeF * I.brake / this.wheels.length * 4;
+      if (I.hand && w.hand) Fl = -clamp(vL * 4, -1, 1) * mu * Fs * 0.9;
+      Fl += -clamp(vL * 3, -1, 1) * Fs * D.roll;   // (rolling resistance)
+      // grip across the tyre: whatever stops the slide, up to what the tyre can take
+      const mS = m / this.wheels.length;
+      let Fsd = -vS * mS / h * 0.35;
+      const latMu = mu * (I.hand && w.hand ? 0.45 : 1);
+      // the friction circle: drive, brake and grip share what the tyre has
+      const cap = latMu * Fs, tot = Math.hypot(Fl, Fsd);
+      if (tot > cap) { const k = cap / tot; Fl *= k; Fsd *= k; w.slip = 1 - k; } else w.slip = 0;
+      w.Fl = Fl; w.Fs = Fsd;
+      // (applied a little above the ground, toward the hub: less of a tipping lever than at the
+      // contact patch, so the body leans into corners without flipping at the first one)
+      // (the weight on the spring at the contact patch; drive and grip applied part way up toward the
+      // height of the centre of mass: less of a lever than down at the ground, so it squats, dives
+      // and leans into corners without wheelieing over or flipping at the first bend)
+      const toCom = _v3.subVectors(this.pos, cp).dot(up);
+      this.impulse(_v.copy(n).multiplyScalar(Fs * h), cp);
+      this.impulse(_v.copy(wf).multiplyScalar(Fl * h), _v3.copy(cp).addScaledVector(up, toCom * D.leverL));
+      this.impulse(_v.copy(ws).multiplyScalar(Fsd * h), _v3.copy(cp).addScaledVector(up, toCom * D.leverK));
+      w.spin = vL / w.r;
+    }
+    // anti-roll bars: a wheel pressed further in than its partner across the axle lifts that side
+    // and lets the other down, so it leans in a corner but doesn't fall over
+    if (D.arb) for (const [a, b] of D.axles) {
+      const A = this.wheels[a], B = this.wheels[b];
+      if (!A.contact && !B.contact) continue;
+      const F = D.arb * ((A.contact ? A.comp : 0) - (B.contact ? B.comp : 0)) * h;
+      this.impulse(_v.copy(up).multiplyScalar(F), this.toWorld(A.m, _v3));
+      this.impulse(_v.copy(up).multiplyScalar(-F), this.toWorld(B.m, _v3));
+    }
+    this.onGround = onGround;
+    this.airT = onGround ? 0 : this.airT + h;
+    // ---- flying (the minicopter) or a touch of control in the air (the quad)
+    if (this.kind === 'heli') this.fly(up, fwd, left, onGround);
+    else if (!onGround && this.rider) {
+      const tq = _v.copy(left).multiplyScalar(I.pitch * 2.2 * this.Ib.x).addScaledVector(up, I.steer * 1.6 * this.Ib.y).multiplyScalar(h);
+      this.w.add(tq.applyMatrix3(this.Iinv));
+    }
+    // ---- integrate
+    this.pos.addScaledVector(this.vel, h);
+    const wl = this.w.length();
+    if (wl > 1e-6) { _q.setFromAxisAngle(_v.copy(this.w).multiplyScalar(1 / wl), wl * h); this.q.premultiply(_q).normalize(); }
+    // ---- the frame against the ground and the boxes
+    this.contacts(env);
+    if (!Number.isFinite(this.pos.x + this.pos.y + this.pos.z + this.vel.x + this.vel.y + this.vel.z + this.w.x + this.w.y + this.w.z)) {
+      this.pos.copy(this.pp); this.pos.y += 0.5; this.vel.set(0, 0, 0); this.w.set(0, 0, 0); this.q.set(0, 0, 0, 1);
+    }
+  }
+  fly(up, fwd, left, onGround) {
+    const I = this.input, D = this.def, m = this.mass;
+    const on = !!this.rider;
+    this.rotor = clamp(this.rotor + (on ? h / 3.5 : -h / 9), 0, 1);
+    // the collective: up and down by Space and Ctrl; let go and it holds you where you are (on the
+    // ground it settles low, so the machine sits)
+    const want = I.lift > 0 ? 1.6 : I.lift < 0 ? 0.35 : onGround && this.airT === 0 && this.col < 0.98 ? 0.55 : 1.0;
+    this.col += (want - this.col) * Math.min(1, h * 2.2);
+    const s = this.rotor * this.rotor;
+    const hold = this.col >= 0.9 && this.col <= 1.1 ? 1 / Math.max(0.65, up.y) : 1;   // (tilt and it still holds height)
+    const T = s * m * G * this.col * Math.min(1.35, hold);
+    this.vel.addScaledVector(up, T / m * h);
+    // the air: hard to climb or fall fast, and a top speed flat out
+    this.vel.y -= this.vel.y * Math.min(1, 1.15 * s * h);
+    // attitude: the stick tips the nose and rolls it, the pedals turn it; let go and it levels
+    if (this.rotor > 0.25 && !(onGround && this.col < 0.7)) {
+      const pitch = Math.asin(clamp(fwd.y, -1, 1)), roll = Math.asin(clamp(left.y, -1, 1));
+      const pT = -I.pitch * 0.4, rT = I.roll * 0.4 + I.yaw * 0.22;
+      const yawRate = -I.yaw * 1.5;
+      const wd = _v.copy(left).multiplyScalar(-(pT - pitch) * 3.2).addScaledVector(fwd, (rT - roll) * 3.2).addScaledVector(UP, yawRate);
+      // (the spin it wants, pulled toward over a fraction of a second, as hard as the rotor allows)
+      const err = wd.sub(this.w), k = Math.min(1, 7 * h) * this.rotor;
+      this.w.addScaledVector(err, k);
+    }
+    this.load = clamp((this.col - 0.5) / 1.1, 0, 1);
+  }
+  // points round the frame: pushed out of the ground and the boxes, with a bounce and friction
+  contacts(env) {
+    const D = this.def;
+    let big = 0;
+    for (const l of this.hull) {
+      const p = this.toWorld(l, _v3.clone());
+      let pen = 0; const n = _v2;
+      const gy = env.floorAt(p.x, p.z);
+      if (p.y < gy) { pen = gy - p.y; if (env.terrain) n.copy(env.terrain.normalAt(p.x, p.z)); else n.set(0, 1, 0); pen *= n.y; }
+      for (const b of env.near(p.x, p.z, 0.05)) {
+        if (p.x < b.min.x || p.x > b.max.x || p.y < b.min.y || p.y > b.max.y || p.z < b.min.z || p.z > b.max.z) continue;
+        const d = [p.x - b.min.x, b.max.x - p.x, p.y - b.min.y, b.max.y - p.y, p.z - b.min.z, b.max.z - p.z];
+        let mi = 0; for (let i = 1; i < 6; i++) if (d[i] < d[mi]) mi = i;
+        if (d[mi] > pen) { pen = d[mi]; n.set(mi === 0 ? -1 : mi === 1 ? 1 : 0, mi === 2 ? -1 : mi === 3 ? 1 : 0, mi === 4 ? -1 : mi === 5 ? 1 : 0); }
+      }
+      const lx = env.hx - 0.05, lz = env.hz - 0.05;
+      if (Math.abs(p.x) > lx && Math.abs(p.x) - lx > pen) { pen = Math.abs(p.x) - lx; n.set(-Math.sign(p.x), 0, 0); }
+      if (Math.abs(p.z) > lz && Math.abs(p.z) - lz > pen) { pen = Math.abs(p.z) - lz; n.set(0, 0, -Math.sign(p.z)); }
+      if (pen <= 0) continue;
+      const r = _v.subVectors(p, this.pos), vp = this.pointVel(p, _v4.clone()), vn = vp.dot(n);
+      // push it back out (part of the way each step: no jolt)
+      this.pos.addScaledVector(n, Math.min(pen, 0.2) * 0.35);
+      if (vn >= 0) continue;
+      const rn = _v5.crossVectors(r, n).applyMatrix3(this.Iinv).cross(r);
+      const kN = 1 / this.mass + n.dot(rn);
+      const j = -(1 + D.bounce) * vn / kN;
+      big = Math.max(big, j / this.mass);
+      const J = n.clone().multiplyScalar(j);
+      // sliding: friction against it, no more than stops it
+      const vt = vp.addScaledVector(n, -vn), vtl = vt.length();
+      if (vtl > 1e-4) {
+        const t = vt.multiplyScalar(1 / vtl);
+        const rt = _v5.crossVectors(r, t).applyMatrix3(this.Iinv).cross(r), kT = 1 / this.mass + t.dot(rt);
+        J.addScaledVector(t, -Math.min(D.scrape * j, vtl / kT));
+      }
+      this.impulse(J, p); this.nHull = (this.nHull || 0) + 1;
+    }
+    this.impact = Math.max(this.impact, big);
+  }
+  // ---- the rider: where each part of the body goes, sitting on it (world, from this transform)
+  riderPose(c, out) {
+    const S = this.def.seat, sc = c.sc;
+    const loc = (a, o) => o.set(a[0], a[1], a[2]);
+    const lean = S.lean, cl = Math.cos(lean), sl = Math.sin(lean);
+    const pel = loc(S.pelvis, new THREE.Vector3());
+    // (the torso: the rest pose's, tipped forward by lean)
+    for (const [k, a] of Object.entries(TORSO)) {
+      const y = a[1] * sc, z = a[2] * sc;
+      out[k].set(pel.x + a[0] * sc, pel.y + y * cl - z * sl, pel.z + y * sl + z * cl);
+    }
+    // hands on the grips (the handlebar turns with the steering), feet on the pegs
+    const st = this.kind === 'heli' ? 0 : this.steer;
+    for (const s of [0, 1]) {
+      const g = S.hands[s], f = S.feet[s];
+      const hp = new THREE.Vector3(g[0], g[1], g[2]);
+      if (S.bar) { hp.sub(_v.set(...S.bar)); hp.applyAxisAngle(_v2.set(0, Math.cos(0.35), -Math.sin(0.35)), st); hp.add(_v.set(...S.bar)); }
+      if (this.kind === 'heli' && s === 1) { hp.z += this.input.pitch * 0.05; hp.x -= this.input.roll * 0.05; }
+      const sh = out[s ? P.RSH : P.LSH], el = out[s ? P.REL : P.LEL], ha = out[s ? P.RHA : P.LHA];
+      ha.copy(hp);
+      reach(sh, ha, LIM.ua * sc, LIM.fa * sc, _v3.set(s ? -0.7 : 0.7, -0.6, -0.2), el);
+      const hip = out[s ? P.RHIP : P.LHIP], kn = out[s ? P.RKN : P.LKN], ft = out[s ? P.RFT : P.LFT];
+      ft.set(f[0], f[1], f[2]);
+      reach(hip, ft, LIM.th * sc, LIM.sh * sc, _v3.set(s ? -0.35 : 0.35, 0.5, 1), kn);
+    }
+    for (const o of out) this.toWorld(o, o);
+    return out;
+  }
+  // sets the rider's body to the seat (for a physics step: last place kept as where it was, so the
+  // body carries the speed if it comes off)
+  seatRider(c) {
+    const out = this._pose || (this._pose = c.particles.map(() => new THREE.Vector3()));
+    this.riderPose(c, out);
+    c.particles.forEach((pt, i) => { if (pt.detached) return; pt.o.copy(pt.p); pt.p.copy(out[i]); pt.t.copy(out[i]); });
+    const pv = c.particles[P.PELV].p;
+    c.root.set(pv.x, 0, pv.z); c.rootPrev.copy(c.root); c.rootY = pv.y - 1.0 * c.sc; c.rootVel.copy(this.vel);
+    c.heading = this.yaw();
+  }
+  // ---- drawing: blended between the last two physics steps (a: how far into the next one)
+  sync(a) {
+    const M = this.mesh;
+    M.position.lerpVectors(this.pp, this.pos, a); M.quaternion.slerpQuaternions(this.pq, this.q, a);
+    this.wheels.forEach((w, i) => {
+      const wm = this.wheelMeshes[i];
+      const ext = w.contact ? w.rest - w.comp : w.rest;
+      wm.position.set(w.m.x, w.m.y - Math.min(w.rest, Math.max(w.rest - w.travel, ext)), w.m.z);
+      w.rot = ((w.rot || 0) + w.spin * (this.game._realDt || 0.016)) % (Math.PI * 2);
+      wm.rotation.set(w.rot, w.steer ? this.steer : 0, 0, 'YXZ');
+    });
+    if (this.parts.bars) this.parts.bars.rotation.set(-0.35, 0, 0), this.parts.bars.rotateOnAxis(UP, this.steer);
+    if (this.parts.rotor) {
+      const dt = this.game._realDt || 0.016;
+      this.rotA = ((this.rotA || 0) + this.rotor * 42 * dt) % (Math.PI * 2);
+      this.parts.rotor.rotation.y = this.rotA;
+      this.parts.tail.rotation.x = (this.parts.tail.rotation.x + this.rotor * 90 * dt) % (Math.PI * 2);
+      this.parts.disc.material.opacity = clamp((this.rotor - 0.45) * 0.5, 0, 0.22);
+    }
+  }
+}
+
+// ---- the two machines
+const QUAD = {
+  name: 'QUAD', mass: 320, inertia: [95, 120, 62], spawnH: 0.62, drag: 0.55, angDamp: 0.6, bounce: 0.1, scrape: 0.55,
+  power: 16000, maxForce: 2600, vmax: 24, vrev: 6, brakeF: 3600, roll: 0.012, steer: 0.62, leverK: 0.72, leverL: 0.75, arb: 9000, axles: [[0, 1], [2, 3]],
+  // (soft, lightly damped springs: it leans and bobs)
+  wheels: [
+    { at: [0.46, -0.08, 0.62], r: 0.29, w: 0.22, rest: 0.34, travel: 0.25, k: 6200, c: 330, grip: 1.0, steer: true, drive: 0.2, hand: false },
+    { at: [-0.46, -0.08, 0.62], r: 0.29, w: 0.22, rest: 0.34, travel: 0.25, k: 6200, c: 330, grip: 1.0, steer: true, drive: 0.2, hand: false },
+    { at: [0.47, -0.08, -0.63], r: 0.3, w: 0.26, rest: 0.34, travel: 0.25, k: 6600, c: 350, grip: 1.05, steer: false, drive: 0.3, hand: true },
+    { at: [-0.47, -0.08, -0.63], r: 0.3, w: 0.26, rest: 0.34, travel: 0.25, k: 6600, c: 350, grip: 1.05, steer: false, drive: 0.3, hand: true },
+  ],
+  hull: [[0.55, -0.25, 0.95], [-0.55, -0.25, 0.95], [0.55, -0.25, -0.98], [-0.55, -0.25, -0.98], [0.55, 0.3, 0.9], [-0.55, 0.3, 0.9], [0.55, 0.3, -0.95], [-0.55, 0.3, -0.95], [0, 0.62, 0.42], [0.35, 0.62, 0.38], [-0.35, 0.62, 0.38], [0, -0.28, 0]],
+  seat: { pelvis: [0, 0.47, -0.24], lean: 0.32, hands: [[0.29, 0.62, 0.4], [-0.29, 0.62, 0.4]], feet: [[0.3, -0.16, 0.1], [-0.3, -0.16, 0.1]], bar: [0, 0.42, 0.42] },
+  eye: [0, 1.13, 0.06], exit: [1.25, 0, -0.1], pivot: 0.9,
+};
+const HELI = {
+  name: 'MINICOPTER', mass: 280, inertia: [160, 150, 110], spawnH: 0.72, drag: 0.9, angDamp: 1.6, bounce: 0.12, scrape: 0.6,
+  power: 0, maxForce: 0, vmax: 0, vrev: 0, brakeF: 600, roll: 0.05, steer: 0, leverK: 0.3, leverL: 0.5, arb: 0, axles: [],
+  wheels: [
+    { at: [0, -0.28, 0.95], r: 0.15, w: 0.08, rest: 0.18, travel: 0.12, k: 9000, c: 700, grip: 0.8, steer: false, drive: 0, hand: false },
+    { at: [0.72, -0.3, -0.23], r: 0.2, w: 0.1, rest: 0.2, travel: 0.13, k: 11000, c: 900, grip: 0.8, steer: false, drive: 0, hand: false },
+    { at: [-0.72, -0.3, -0.23], r: 0.2, w: 0.1, rest: 0.2, travel: 0.13, k: 11000, c: 900, grip: 0.8, steer: false, drive: 0, hand: false },
+  ],
+  hull: [[0.3, -0.38, 1.0], [-0.3, -0.38, 1.0], [0.34, -0.38, -0.5], [-0.34, -0.38, -0.5], [0, -0.15, -2.65], [0, 0.66, -2.75], [0.2, 0.55, 0.6], [-0.2, 0.55, 0.6], [0, 1.3, -0.32], [3.2, 1.31, -0.32], [-3.2, 1.31, -0.32], [0, 1.31, 2.88], [0, 1.31, -3.52], [0.3, 0.7, -0.3], [-0.3, 0.7, -0.3]],
+  seat: { pelvis: [0, 0.1, -0.08], lean: -0.08, hands: [[0.29, 0.1, 0.12], [-0.02, 0.16, 0.33]], feet: [[0.14, -0.28, 0.66], [-0.14, -0.28, 0.66]] },
+  eye: [0, 0.84, -0.04], exit: [0.95, 0, 0.1], pivot: 1.1,
+};
+
+// ------------------------------------------------------------------ the camera on a vehicle
+// Third person far / middle / close, and first person (V goes round them, starting in the middle).
+// The mouse looks round freely; leave it alone three seconds and the camera eases round behind the
+// way the vehicle's facing until you touch it again. Everything moves smoothly: changing distance,
+// following, going into and out of first person.
+const MODES = [{ d: 9, h: 2.4 }, { d: 6, h: 1.8 }, { d: 3.6, h: 1.3 }, { d: 0, h: 0 }];
+export class VehicleCam {
+  constructor() { this.mode = 1; this.d = 6; this.hgt = 1.8; this.fp = 0; this.yaw = 0; this.pitch = -0.18; this.idle = 9; this.follow = 0; this.dEff = 6; this.lastVY = null; }
+  start(veh, camYaw) {
+    this.yaw = Number.isFinite(camYaw) ? camYaw : Math.atan2(-Math.sin(veh.yaw()), -Math.cos(veh.yaw()));
+    this.pitch = -0.18; this.idle = 9; this.follow = 1; this.lastVY = veh.yaw();
+    const M = MODES[this.mode]; this.d = this.dEff = M.d || 0.01; this.hgt = M.h; this.fp = this.mode === 3 ? 1 : 0;
+  }
+  cycle() { this.mode = (this.mode + 1) % 4; }   // (middle, close, first person, far, middle...)
+  // dx, dy: mouse motion this frame; cam: the camera to place; real: seconds
+  update(real, veh, dx, dy, cam, env, sens) {
+    const M = MODES[this.mode];
+    const kD = 1 - Math.exp(-real * 3.2);
+    this.fp += ((this.mode === 3 ? 1 : 0) - this.fp) * (1 - Math.exp(-real * 4.5));
+    if (this.mode !== 3) { this.d += (M.d - this.d) * kD; this.hgt += (M.h - this.hgt) * kD; }
+    // the vehicle's heading as a camera yaw (the camera looks along -z of its own yaw)
+    const vy = veh.yaw(), camVY = Math.atan2(-Math.sin(vy), -Math.cos(vy));
+    // first person: the head turns with the machine (the look is kept relative to it)
+    if (this.lastVY != null) this.yaw += wrapA(vy - this.lastVY) * this.fp;
+    this.lastVY = vy;
+    const moved = Math.abs(dx) + Math.abs(dy) > 0.01;
+    if (moved) { this.yaw -= dx * sens; this.pitch = clamp(this.pitch - dy * sens, -1.2, 0.9); this.idle = 0; this.follow = 0; }
+    else this.idle += real;
+    // left alone: after three seconds it starts easing round behind (gently at first)
+    if (this.idle > 3) {
+      this.follow = Math.min(1, this.follow + real * 0.6);
+      const k = (1 - Math.exp(-real * 2.2)) * this.follow * this.follow;
+      // (going backwards fast: look the way it's going)
+      const back = veh.vel.dot(veh.axis(2, _v)) < -4 && this.fp < 0.5;
+      this.yaw += wrapA((back ? camVY + Math.PI : camVY) - this.yaw) * k;
+      const pWant = this.fp > 0.5 ? -0.05 : veh.kind === 'heli' ? -0.22 : -0.16;
+      this.pitch += (pWant - this.pitch) * k;
+    }
+    // third person: on a boom behind a point over the vehicle, pulled in short of anything in the way
+    const pv = veh.mesh.position;
+    const pivot = _v.set(pv.x, pv.y + veh.def.pivot + (this.hgt - 1.8) * 0.4, pv.z);
+    const cp = Math.cos(this.pitch), dir = _v2.set(-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp);
+    let want = this.d;
+    const hit = env.raycast(pivot, _v3.copy(dir).negate(), want + 0.3);
+    if (hit) want = Math.max(0.5, hit.t - 0.3);
+    this.dEff = want < this.dEff ? want : this.dEff + (want - this.dEff) * (1 - Math.exp(-real * 2.5));
+    const p3 = _v4.copy(pivot).addScaledVector(dir, -this.dEff);
+    // (and never under the ground)
+    const gy = env.floorAt(p3.x, p3.z) + 0.35; if (p3.y < gy) p3.y = gy;
+    _e.set(this.pitch, this.yaw, 0, 'YXZ'); const q3 = _q.setFromEuler(_e);
+    // first person: at the rider's eyes, turning and tipping with the machine
+    const eyeL = _v5.set(...veh.def.eye), eye = eyeL.applyQuaternion(veh.mesh.quaternion).add(pv);
+    const rel = wrapA(this.yaw - camVY);
+    _e.set(this.pitch, rel + Math.PI, 0, 'YXZ');
+    const qF = _q2.copy(veh.mesh.quaternion).multiply(new THREE.Quaternion().setFromEuler(_e));
+    const f = this.fp * this.fp * (3 - 2 * this.fp);
+    cam.position.lerpVectors(p3, eye, f);
+    cam.quaternion.slerpQuaternions(q3, qF, f);
+    return f;
+  }
+}

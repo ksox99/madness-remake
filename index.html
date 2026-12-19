@@ -41,13 +41,13 @@
   #title h1{font-size:clamp(34px,9vh,72px);letter-spacing:clamp(10px,2.8vh,22px);margin:0 0 6px;color:#e6e1d5}
   #title h1 span{color:#9b0b14}
   #title .sub{letter-spacing:6px;color:#9a958a;margin-bottom:clamp(10px,4vh,34px);font-size:clamp(10px,1.9vh,15px)}
-  .keys{display:grid;grid-template-columns:auto auto;gap:clamp(2px,0.8vh,6px) 22px;font-size:clamp(10px,1.95vh,14px);margin-bottom:clamp(10px,4vh,34px)}
+  .keys{display:grid;grid-template-columns:auto minmax(0,max(240px,31vw)) auto minmax(0,max(240px,31vw));gap:clamp(2px,0.7vh,6px) 16px;font-size:clamp(10px,1.8vh,13px);margin-bottom:clamp(8px,3vh,28px);text-align:left}
   .keys b{color:#d4a017;text-align:right}
   button{font:inherit;font-size:18px;letter-spacing:6px;padding:12px 34px;background:#9b0b14;color:#fff;border:0;cursor:pointer}
   button:hover{background:#c0141f}
   .lbl2{letter-spacing:6px;color:#d4a017;font-size:12px;margin-bottom:8px}
-  #maps{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-bottom:12px;max-width:max(560px,calc(100vw - 700px))}
-  .mapt{box-sizing:border-box;width:clamp(96px,calc((100vw - 790px) / 7),190px);cursor:pointer;border:2px solid #2b2f35;background:#0d0e10;transition:border-color .1s}
+  #maps{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-bottom:12px;max-width:max(560px,calc(100vw - 640px))}
+  .mapt{box-sizing:border-box;width:clamp(90px,calc((100vw - 820px) / 8),180px);cursor:pointer;border:2px solid #2b2f35;background:#0d0e10;transition:border-color .1s}
   .mapt img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;filter:saturate(.75) brightness(.8)}
   .mapt span{display:block;font-size:11px;letter-spacing:3px;padding:5px 0;text-align:center;color:#9a958a}
   .mapt:hover{border-color:#6a6050} .mapt:hover img{filter:none}
@@ -166,19 +166,23 @@
   <div id="buildid" style="position:fixed;right:12px;bottom:8px;font-size:10px;letter-spacing:2px;opacity:.35"></div>
   <div class="keys">
     <b>WASD · SPACE · CTRL</b><span>move · jump · crouch</span>
-    <b>MOUSE</b><span>the gun moves first; the view follows once it leaves the middle · click to fire</span>
+    <b>MOUSE</b><span>the gun moves first, the view follows · click to fire</span>
     <b>HOLD RIGHT CLICK</b><span>raise the sights</span>
     <b>MELEE</b><span>click to swing (blades stab, blunt weapons cut across)</span>
-    <b>MIDDLE CLICK</b><span>let go with your off hand, or take hold again (guns are held in both hands)</span>
+    <b>MIDDLE CLICK</b><span>let go with your off hand, or take hold again</span>
     <b>1–9 / SCROLL</b><span>switch weapons</span>
-    <b>R</b><span>reload (an empty gun reloads by itself; a gun you put away is topped up)</span>
+    <b>R</b><span>reload (empty guns reload by themselves)</span>
     <b>G</b><span>pick up a weapon, or its ammo</span>
     <b>MEDKITS</b><span>walk over one to heal</span>
-    <b>HOLD SHIFT</b><span>sprint (no sights, and the camera's thrown about): ten seconds of it from full stamina, five to get it back</span>
+    <b>HOLD SHIFT</b><span>sprint: ten seconds of it, five to get it back</span>
     <b>Q / E</b><span>lean left / right</span>
-    <b>F</b><span>hit them with your gun (the stock, or a handgun's butt)</span>
-    <b>K / J</b><span>crosshair · screen shake (on/off; everything else under OPTIONS)</span>
-    <b>M</b><span>next music track (pick a music folder under OPTIONS · MUSIC)</span>
+    <b>F</b><span>hit them with your gun · get on or off a vehicle</span>
+    <b>K / J</b><span>crosshair · screen shake on/off</span>
+    <b>N</b><span>next music track (folder under OPTIONS · MUSIC)</span>
+    <b>M</b><span>the map (on a PDA: scroll to zoom)</span>
+        <b>QUAD</b><span>W/S gas, brake, reverse · A/D steer · SPACE handbrake</span>
+    <b>MINICOPTER</b><span>SPACE/CTRL up, down · W/S nose · A/D turn · Q/E roll</span>
+    <b>V</b><span>vehicle camera: far, middle, close, first person</span>
     <b>P / ESC</b><span>pause</span>
   </div>
   <div class="lbl2">MAP</div>

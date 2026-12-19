@@ -1,0 +1,153 @@
+// The map (M): a rugged field PDA held up in front of you, its screen a north-up map of the area:
+// the lie of the land shaded with contour lines, the roads, the buildings, the places by name, any
+// vehicles about, and you (an arrow, the way you're facing). The scroll wheel zooms in and out.
+const $ = (id) => document.getElementById(id);
+const NAMES = { village: 'VILLAGE', compound: 'COMPOUND', oasis: 'OASIS', gas: 'GAS STATION', outpost: 'OUTPOST', crash: 'CRASH SITE', ruins: 'RUINS', camp: 'CAMP', checkpoint: 'CHECKPOINT' };
+
+export class PDA {
+  constructor(game) {
+    this.game = game; this.open = false; this.zoomK = 2.5; this.base = null; this.baseFor = null;
+    const css = document.createElement('style');
+    css.textContent = `
+#pda{position:fixed;left:50%;top:50%;transform:translate(-50%,-46%) scale(.96);opacity:0;pointer-events:none;transition:transform .22s ease-out,opacity .18s;z-index:40;
+ width:min(86vh,92vw);aspect-ratio:0.86;box-sizing:border-box;padding:3.2% 4% 11%;border-radius:4.5% / 3.8%;
+ background:linear-gradient(160deg,#4a4f3e 0%,#363a2c 45%,#2a2d22 100%);box-shadow:0 30px 80px #000c, inset 0 2px 0 #6a7058, inset 0 -3px 0 #1a1c14, inset 0 0 0 3px #2a2d21;}
+#pda.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+#pda .bar{display:flex;justify-content:space-between;align-items:center;font:600 1.7vh/1 monospace;letter-spacing:.25em;color:#c8c9a8;opacity:.85;margin:0 1% 2.2%}
+#pda .bar i{display:inline-block;width:.8vh;height:.8vh;border-radius:50%;background:#7dff7a;box-shadow:0 0 6px #7dff7a;margin-right:.8vh;vertical-align:middle}
+#pda .scr{position:relative;width:100%;aspect-ratio:1;border-radius:1.6%;overflow:hidden;background:#111;box-shadow:inset 0 0 0 2px #0c0d09,0 0 0 4px #1f2119,0 0 0 5px #545a46}
+#pda canvas{width:100%;height:100%;display:block;image-rendering:auto}
+#pda .scr:after{content:'';position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,#0000 0 2px,#0001 2px 3px),radial-gradient(ellipse at 50% 40%,#fff1 0%,#0000 55%,#0004 100%)}
+#pda .btns{position:absolute;left:0;right:0;bottom:3.2%;display:flex;justify-content:center;gap:5%}
+#pda .btns b{width:11%;aspect-ratio:2.2;border-radius:40%;background:linear-gradient(#2b2d25,#1a1b16);box-shadow:inset 0 1px 0 #555b48,0 2px 3px #0008}
+#pda .hint{position:absolute;left:0;right:0;bottom:.9%;text-align:center;font:1.25vh monospace;letter-spacing:.3em;color:#a6a888;opacity:.6}
+#pda .screw{position:absolute;width:1.4vh;height:1.4vh;border-radius:50%;background:radial-gradient(circle at 35% 35%,#8a8f78,#2a2c22);box-shadow:inset 0 0 0 1px #1b1c16}
+#pda .screw:after{content:'';position:absolute;left:20%;right:20%;top:45%;height:10%;background:#1b1c16}`;
+    document.head.appendChild(css);
+    const el = this.el = document.createElement('div'); el.id = 'pda';
+    el.innerHTML = `<div class="bar"><span><i></i>FIELD NAV</span><span id="pdat">GPS</span></div><div class="scr"><canvas id="pdac" width="1024" height="1024"></canvas></div><div class="btns"><b></b><b></b><b></b></div><div class="hint">SCROLL · ZOOM &nbsp;&nbsp; M · CLOSE</div>`
+      + ['left:2.2%;top:1.6%', 'right:2.2%;top:1.6%', 'left:2.2%;bottom:1.6%', 'right:2.2%;bottom:1.6%'].map(s => `<div class="screw" style="${s}"></div>`).join('');
+    document.body.appendChild(el);
+    this.cv = el.querySelector('canvas'); this.ctx = this.cv.getContext('2d');
+  }
+  toggle() { if (this.open) this.close(); else this.show(); }
+  show() {
+    this.open = true; this.el.classList.add('on');
+    this.game.audio.play('gear', 0.6);
+    const env = this.game.env;
+    if (this.baseFor !== env) this.makeBase(env);
+    this.draw();
+  }
+  close() { if (!this.open) return; this.open = false; this.el.classList.remove('on'); }
+  zoom(dy) { this.zoomK = Math.max(1, Math.min(14, this.zoomK * (dy > 0 ? 0.85 : 1.18))); }
+  // the land, once per map: colour by height, lit from the north-west, contours every 5 m (bold every
+  // 25), the roads, the buildings' footprints
+  makeBase(env) {
+    this.baseFor = env;
+    const N = 1024, cv = this.base || (this.base = document.createElement('canvas')); cv.width = cv.height = N;
+    const ctx = cv.getContext('2d'), T = env.terrain;
+    const half = this.half = T ? env.hx : Math.max(env.hx, env.hz);
+    const s = N / (half * 2), toPx = (x) => (x + half) * s;
+    if (T) {
+      const n = 512, step = half * 2 / n, Hh = new Float32Array(n * n);
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) Hh[j * n + i] = T.heightAt(-half + (i + 0.5) * step, -half + (j + 0.5) * step);
+      const img = ctx.createImageData(n, n), d = img.data;
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        const k = j * n + i, h = Hh[k];
+        const hx = Hh[j * n + Math.min(n - 1, i + 1)] - Hh[j * n + Math.max(0, i - 1)], hz = Hh[Math.min(n - 1, j + 1) * n + i] - Hh[Math.max(0, j - 1) * n + i];
+        const shade = Math.max(-0.5, Math.min(0.5, (-hx - hz) / (2 * step) * 0.9));
+        const t = Math.max(0, Math.min(1, (h + 15) / 55));
+        let r = 196 + t * 30, g = 172 + t * 20, b = 128 + t * 6;
+        r *= 1 + shade * 0.5; g *= 1 + shade * 0.5; b *= 1 + shade * 0.45;
+        const c5 = Math.floor(h / 5), cR = Math.floor(Hh[j * n + Math.min(n - 1, i + 1)] / 5), cD = Math.floor(Hh[Math.min(n - 1, j + 1) * n + i] / 5);
+        if (c5 !== cR || c5 !== cD) { const bold = Math.max(c5, cR, cD) % 5 === 0 ? 0.62 : 0.82; r *= bold; g *= bold; b *= bold; }
+        d[k * 4] = r; d[k * 4 + 1] = g; d[k * 4 + 2] = b; d[k * 4 + 3] = 255;
+      }
+      const tmp = document.createElement('canvas'); tmp.width = tmp.height = n; tmp.getContext('2d').putImageData(img, 0, 0);
+      ctx.imageSmoothingEnabled = true; ctx.drawImage(tmp, 0, 0, N, N);
+    } else { ctx.fillStyle = '#8f8f88'; ctx.fillRect(0, 0, N, N); ctx.fillStyle = '#b8b6aa'; ctx.fillRect(toPx(-env.hx), toPx(-env.hz), env.hx * 2 * s, env.hz * 2 * s); }
+    // roads
+    if (env.roads) {
+      ctx.lineCap = ctx.lineJoin = 'round';
+      for (const [w, col] of [[Math.max(2.5, 7 * s), '#6d5a43'], [Math.max(1.2, 4 * s), '#b49a74']]) {
+        ctx.strokeStyle = col; ctx.lineWidth = w;
+        for (const pts of env.roads) { ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(toPx(p.x), toPx(p.z)) : ctx.moveTo(toPx(p.x), toPx(p.z))); ctx.stroke(); }
+      }
+    }
+    // water at the oasis
+    for (const p of env.pois || []) if (p.kind === 'oasis') { ctx.fillStyle = '#4f7f8a'; ctx.beginPath(); ctx.arc(toPx(p.x), toPx(p.z), 13 * s, 0, 7); ctx.fill(); }
+    // buildings and walls: what stands taller than a man
+    ctx.fillStyle = '#3d3a33';
+    for (const b of env.boxes) {
+      const tall = b.max.y - b.min.y;
+      if (tall < 1.2 || b.stair) continue;
+      const w = (b.max.x - b.min.x) * s, hh = (b.max.z - b.min.z) * s;
+      ctx.globalAlpha = tall > 2.2 ? 0.85 : 0.55;
+      ctx.fillRect(toPx(b.min.x), toPx(b.min.z), Math.max(1, w), Math.max(1, hh));
+    }
+    ctx.globalAlpha = 1;
+    this.baseS = s;
+  }
+  draw() {
+    const g = this.game, env = g.env, pl = g.player, ctx = this.ctx, W = this.cv.width;
+    if (!pl || !this.base) return;
+    if (this.baseFor !== env) this.makeBase(env);
+    const half = this.half, Z = this.zoomK;
+    const span = half * 2 / Z;   // metres across the screen
+    // centred on you, but kept on the map
+    const cx = Math.max(-half + span / 2, Math.min(half - span / 2, pl.root.x)), cz = Math.max(-half + span / 2, Math.min(half - span / 2, pl.root.z));
+    const k = W / span, sx = (x) => (x - cx) * k + W / 2, sy = (z) => (z - cz) * k + W / 2;
+    ctx.fillStyle = '#20211b'; ctx.fillRect(0, 0, W, W);
+    const bs = this.baseS, srcX = (cx - span / 2 + half) * bs, srcY = (cz - span / 2 + half) * bs;
+    ctx.imageSmoothingEnabled = true;
+    ctx.drawImage(this.base, srcX, srcY, span * bs, span * bs, 0, 0, W, W);
+    // a grid every 100 m (or 200, zoomed out), with its numbers along the edges
+    const gs = span > 900 ? 200 : span > 300 ? 100 : 50;
+    ctx.strokeStyle = 'rgba(40,44,30,.22)'; ctx.lineWidth = 1; ctx.font = '600 15px monospace'; ctx.fillStyle = 'rgba(30,32,24,.65)';
+    for (let x = Math.ceil((cx - span / 2) / gs) * gs; x < cx + span / 2; x += gs) { ctx.beginPath(); ctx.moveTo(sx(x), 0); ctx.lineTo(sx(x), W); ctx.stroke(); ctx.fillText(String(Math.round((x + half) / 10)).padStart(3, '0'), sx(x) + 4, 18); }
+    for (let z = Math.ceil((cz - span / 2) / gs) * gs; z < cz + span / 2; z += gs) { ctx.beginPath(); ctx.moveTo(0, sy(z)); ctx.lineTo(W, sy(z)); ctx.stroke(); ctx.fillText(String(Math.round((half - z) / 10)).padStart(3, '0'), 4, sy(z) - 4); }
+    // the places
+    ctx.textAlign = 'center';
+    for (const p of env.pois || []) {
+      const x = sx(p.x), y = sy(p.z);
+      if (x < -60 || x > W + 60 || y < -60 || y > W + 60) continue;
+      ctx.strokeStyle = 'rgba(120,20,10,.75)'; ctx.lineWidth = 2; ctx.setLineDash([6, 5]);
+      ctx.beginPath(); ctx.arc(x, y, Math.max(7, p.r * k), 0, 7); ctx.stroke(); ctx.setLineDash([]);
+      ctx.font = `700 ${Z > 4 ? 22 : 18}px monospace`;
+      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(235,225,200,.85)'; ctx.strokeText(NAMES[p.kind] || p.kind.toUpperCase(), x, y - Math.max(10, p.r * k) - 8);
+      ctx.fillStyle = '#5a140c'; ctx.fillText(NAMES[p.kind] || p.kind.toUpperCase(), x, y - Math.max(10, p.r * k) - 8);
+    }
+    // vehicles
+    for (const v of g.vehicles) {
+      if (v.rider === pl) continue;
+      const x = sx(v.pos.x), y = sy(v.pos.z);
+      ctx.save(); ctx.translate(x, y); ctx.rotate(-v.yaw());
+      ctx.fillStyle = '#1b4f6e'; ctx.strokeStyle = '#e8e2cc'; ctx.lineWidth = 2;
+      if (v.kind === 'heli') { ctx.beginPath(); ctx.arc(0, 0, 9, 0, 7); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(-14, 0); ctx.lineTo(14, 0); ctx.moveTo(0, -14); ctx.lineTo(0, 14); ctx.stroke(); }
+      else { ctx.fillRect(-6, -9, 12, 18); ctx.strokeRect(-6, -9, 12, 18); }
+      ctx.restore();
+    }
+    // you: an arrow the way you face (on a vehicle, the way it faces)
+    {
+      const x = sx(pl.root.x), y = sy(pl.root.z);
+      let a;
+      if (pl.seat) { const yw = pl.seat.yaw(); a = Math.atan2(Math.sin(yw), -Math.cos(yw)); }
+      else { const yw = g.look.yaw; a = Math.atan2(-Math.sin(yw), Math.cos(yw)); }
+      // (a: the screen angle, clockwise from up)
+      ctx.save(); ctx.translate(x, y); ctx.rotate(a);
+      ctx.fillStyle = 'rgba(255,60,30,.18)'; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 60, -Math.PI / 2 - 0.45, -Math.PI / 2 + 0.45); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#e8321e'; ctx.strokeStyle = '#fff6e0'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(0, -17); ctx.lineTo(11, 12); ctx.lineTo(0, 6); ctx.lineTo(-11, 12); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.restore();
+    }
+    // the scale bar and north
+    ctx.textAlign = 'left';
+    const bar = gs, bw = bar * k;
+    ctx.fillStyle = 'rgba(25,26,20,.8)'; ctx.fillRect(20, W - 34, bw, 6); ctx.fillStyle = 'rgba(235,225,200,.9)'; ctx.fillRect(20, W - 34, bw / 2, 6);
+    ctx.fillStyle = '#1e2018'; ctx.font = '600 16px monospace'; ctx.fillText(`${bar} m`, 26 + bw, W - 26);
+    ctx.textAlign = 'center'; ctx.font = '700 22px monospace'; ctx.fillText('N', W - 34, 40);
+    ctx.beginPath(); ctx.moveTo(W - 34, 46); ctx.lineTo(W - 42, 66); ctx.lineTo(W - 26, 66); ctx.closePath(); ctx.fill();
+    // the header: where you are (grid reference) and the time
+    const t = $('pdat'); if (t) { const e = Math.round((pl.root.x + half) / 10), n = Math.round((half - pl.root.z) / 10), d = new Date(); t.textContent = `${String(e).padStart(3, '0')} ${String(n).padStart(3, '0')} · ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }
+  }
+}

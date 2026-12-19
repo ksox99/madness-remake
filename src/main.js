@@ -10,6 +10,9 @@ import { BUILD } from './version.js';
 import { Gunfire, WEAPONS, pickupKey, weaponTag, enemyLoadout, pickupLoadout, makeWeaponMesh, SCOPE } from './weapons.js';
 import { Effects } from './effects.js';
 import { ArenaBrain } from './ai.js';
+import { Vehicle, VehicleCam } from './vehicles.js';
+import { Deform } from './deform.js';
+import { PDA } from './pda.js';
 const _fr = new THREE.Vector3(), _ff = new THREE.Vector3(), _fd = new THREE.Vector3(), _fp = new THREE.Vector3(), _fu = new THREE.Vector3();
 const _rv1 = new THREE.Vector3(), _rv2 = new THREE.Vector3(), _rm = new THREE.Matrix4();
 import { Audio, SOUND_LIST, MIX_CHANNELS } from './audio.js';
@@ -68,6 +71,7 @@ class Game {
     this.env = generateArena(this.scene, 1); this.poolLamps(this.env); this.cheapenLevel(this.env);
     this.blood = new BloodSystem(this.scene, this.env);
     this.audio = new Audio();
+    this.pda = new PDA(this);
     this.music = new Music(this.audio);
     // display toggles (remembered): crosshair, shake, shadows, censor...
     // defaults (until changed in the menu): a white hollow crosshair at half size, an 8 px dot, and a
@@ -125,6 +129,7 @@ class Game {
     this.gunfire = new Gunfire(this);
     this.fx = new Effects(this);
     this.characters = [];
+    this.vehicles = []; this.vcam = new VehicleCam(); this.deform = new Deform(); this.freeDX = 0; this.freeDY = 0;
     this.brains = [];
     this.keys = {};
     this.mouse = new THREE.Vector2();
@@ -195,7 +200,7 @@ class Game {
   bindInput() {
     window.addEventListener('keydown', (e) => {
       const k = e.key.toLowerCase();
-      if (['w', 'a', 's', 'd', ' ', 'shift', 'e', 'g', 'f', 'tab', 'q', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
+      if (['w', 'a', 's', 'd', ' ', 'shift', 'e', 'g', 'f', 'v', 'tab', 'q', 'control', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
       if (!this.keys[k]) this.onKeyDown(k);
       this.keys[k] = true;
     });
@@ -214,7 +219,8 @@ class Game {
       if (e.movementX < 0) mv.l -= e.movementX; else mv.r += e.movementX;
       if (e.movementY < 0) mv.u -= e.movementY; else mv.d += e.movementY;
       if (this.skipMove > 0) { this.skipMove--; if (locked) return; }   // (the jump of a re-centred pointer)
-      if (locked) { const sn = (this.view.sens ?? 0.8) / 0.8; this.lookDX += e.movementX * sn; this.lookDY += e.movementY * sn; }   // (sensitivity: 80%, the default, is how it's always been)
+      if (locked) { const sn = (this.view.sens ?? 0.8) / 0.8; this.lookDX += e.movementX * sn; this.lookDY += e.movementY * sn; }
+      else if (this.running && !this.paused) { const sn = (this.view.sens ?? 0.8) / 0.8; this.freeDX += (e.movementX || 0) * sn; this.freeDY += (e.movementY || 0) * sn; }   // (sensitivity: 80%, the default, is how it's always been)
       else this.mousePx.set(e.clientX, e.clientY);
       this.mouse.set(this.mousePx.x / window.innerWidth * 2 - 1, -(this.mousePx.y / window.innerHeight) * 2 + 1);
     });
@@ -256,6 +262,8 @@ class Game {
     c.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('wheel', (e) => {
       if (!this.running) return;
+      if (this.pda.open) { this.pda.zoom(e.deltaY); return; }
+      if (this.player?.seat) return;
       const n = this.inventory.length; if (n) this.switchWeapon(((this.weaponIdx < 0 ? 0 : this.weaponIdx) + (e.deltaY > 0 ? 1 : n - 1)) % n);
     }, { passive: true });
     $('start').addEventListener('click', () => this.begin());
@@ -363,12 +371,16 @@ class Game {
     if (k === 'r' && this.over) { this.reset(); this.announce(this.startLine()); return; }
     if (k === 'k') { this.toggleView('reticle'); return; }
     if (k === 'j') { this.toggleView('shake'); return; }
-    if (k === 'm') { if (this.music.pos < 0) this.music.play(0); else this.music.next(); return; }
+    if (k === 'n') { if (this.music.pos < 0) this.music.play(0); else this.music.next(); return; }
+    if (k === 'm') { this.pda.toggle(); return; }
     if (k === 'escape' || k === 'p') {
       if (k === 'escape' && performance.now() - (this.lockLostAt || 0) < 400) return;
       this.setPaused(!this.paused); return;
     }
     if (!pl || !pl.alive) return;
+    // vehicles: F gets on (or rights one that's over) and off; V changes the camera
+    if (pl.seat) { if (k === 'f') this.leaveVehicle(pl); else if (k === 'v') this.vcam.cycle(); return; }
+    if (k === 'f') { const v = this.nearestVehicle(); if (v) { if (v.upright() < 0.5) this.flipVehicle(v); else this.enterVehicle(v); return; } }
     if (k === 'r') { this.startReload(pl); return; }
     if (k.length === 1 && k >= '1' && k <= '9') this.switchWeapon(+k - 1);
     if (k === ' ') pl.jump();
@@ -401,6 +413,8 @@ class Game {
     this.loose = [];
     for (const pr of this.props || []) this.scene.remove(pr.mesh);
     this.props = [];
+    for (const v of this.vehicles || []) v.dispose();
+    this.vehicles = []; this.pda?.close();
     this.clearMedkits();
     this.fx.reset();
     if (this.running) { const th = this.pickTheme(); this.setLevel(th === 'open' ? generateWorld(this.scene) : generateArena(this.scene, 1, th)); }
@@ -443,6 +457,9 @@ class Game {
         }
         this.garrisons.push({ poi: p, at, made: false, alert: false, chars: [] });
       }
+      // a quad or two parked about the places, a minicopter at the outposts and compounds
+      if ((p.kind === 'gas' || p.kind === 'village' || p.kind === 'camp' || p.kind === 'checkpoint') && Math.random() < 0.6) this.placeVehicle('quad', p, p.r * 0.7);
+      if ((p.kind === 'outpost' || p.kind === 'compound') && Math.random() < 0.7) this.placeVehicle('heli', p, p.r * 0.6);
       for (const s of env.loot.filter(l => Math.hypot(l.x - p.x, l.z - p.z) < p.r + 10).slice(0, 1)) {
         const key = pickupLoadout(1 + Math.floor(Math.random() * 6)), w = WEAPONS[key];
         const mesh = makeWeaponMesh(w); this.scene.add(mesh);
@@ -453,7 +470,191 @@ class Game {
         const m = env.randomSpot(2, 30, s); this.addMedkit(m.x, m.y, m.z);
       }
     }
+    // and one of each a short walk from where you start
+    this.placeVehicle('quad', { x: pl.root.x, z: pl.root.z }, 7);
+    this.placeVehicle('heli', { x: pl.root.x, z: pl.root.z }, 16);
     this.announce(this.startLine());
+  }
+  // a vehicle parked on open, fairly level ground about `from`, at least minD off
+  placeVehicle(kind, from, minD) {
+    const env = this.env;
+    for (let i = 0; i < 120; i++) {
+      const s = env.randomSpot(minD + i * 0.4, 6, from);   // (further out the longer it looks)
+      if (!s) continue;
+      const n = env.terrain ? env.terrain.normalAt(s.x, s.z) : _up;
+      if (n.y < (i < 60 ? 0.96 : 0.9) || Math.abs(s.y - env.floorAt(s.x, s.z)) > 0.05) continue;
+      const r = kind === 'heli' ? 4 : 1.6;   // (room for the blades)
+      if (env.near(s.x, s.z, r).some(b => b.max.x > s.x - r && b.min.x < s.x + r && b.max.z > s.z - r && b.min.z < s.z + r && b.max.y > s.y + 0.1 && b.min.y < s.y + 2.5)) continue;
+      if (this.vehicles.some(v => Math.hypot(v.pos.x - s.x, v.pos.z - s.z) < r + 4)) continue;
+      const v = new Vehicle(this, kind, s.x, s.y, s.z, Math.random() * Math.PI * 2);
+      this.vehicles.push(v);
+      return v;
+    }
+    return null;
+  }
+  nearestVehicle() {
+    const pl = this.player; if (!pl) return null;
+    let best = null, bd = 2.6;
+    for (const v of this.vehicles) { if (v.rider) continue; const d = Math.hypot(v.pos.x - pl.root.x, v.pos.z - pl.root.z) - (v.kind === 'heli' ? 0.3 : 0); if (d < bd && Math.abs(v.pos.y - pl.rootY - 0.7) < 1.6) { bd = d; best = v; } }
+    return best;
+  }
+  enterVehicle(v) {
+    const pl = this.player;
+    if (pl.reload) pl.reload = null;
+    pl.stumble = null; pl.mantle = null; pl.dropRope?.(); pl.setJetOn?.(false);
+    pl.seat = v; v.rider = pl; pl.state = 'ride'; pl.stateTime = 0;
+    this.ads = 0; this.adsP = 0; this.sprinting = false; this.sprintAmt = 0; this.fpSwing = null; this.fpBash = null;
+    this.vcam.start(v, this.look.yaw);
+    this.lookDX = this.lookDY = this.freeDX = this.freeDY = 0;
+    this.audio.play('gear', 0.9);
+  }
+  // off it: beside it on the left (or the right, or on top, whichever's clear); dead, just let go
+  leaveVehicle(c, dead = false) {
+    const v = c.seat; if (!v) return;
+    c.seat = null; v.rider = null;
+    v.input = { thr: 0, brake: 1, steer: 0, hand: 0, pitch: 0, roll: 0, yaw: 0, lift: 0 };
+    if (dead) return;
+    const env = this.env;
+    let spot = null;
+    for (const sx of [1, -1]) {
+      const e = v.def.exit, w = v.toWorld(_v.set(e[0] * sx, 0, e[2]), new THREE.Vector3());
+      const y = env.groundAt(w.x, w.z, v.pos.y + 1.2);
+      if (Math.abs(y - v.pos.y) > 2) continue;
+      if (env.near(w.x, w.z, 0.4).some(b => w.x > b.min.x - 0.35 && w.x < b.max.x + 0.35 && w.z > b.min.z - 0.35 && w.z < b.max.z + 0.35 && b.min.y < y + 1.7 && b.max.y > y + 0.05)) continue;
+      spot = { x: w.x, y, z: w.z }; break;
+    }
+    if (!spot) spot = { x: v.pos.x, y: env.groundAt(v.pos.x, v.pos.z, v.pos.y + 2.5), z: v.pos.z };
+    c.state = 'active'; c.stateTime = 0; c.heading = c.wantHeading = v.yaw();
+    c.teleport(spot.x, spot.y, spot.z);
+    for (const pt of c.particles) pt.t.copy(pt.p);   // (the pose targets were left where you got on)
+    c.aimPoint.set(spot.x - Math.sin(c.heading + Math.PI) * 5, spot.y + 1.3, spot.z - Math.cos(c.heading + Math.PI) * 5);
+    if (c.fpHand) c.fpHand.set(spot.x, spot.y + 1.3, spot.z); if (c.fpTip) c.fpTip.set(spot.x, spot.y + 1.3, spot.z);
+    if (c === this.player) {
+      const cy = this.camera.rotation; _v.set(0, 0, -1).applyQuaternion(this.camera.quaternion);
+      this.look.yaw = this.look.aimYaw = Math.atan2(-_v.x, -_v.z); this.look.pitch = this.look.aimPitch = 0;
+      this.fpEyeY = null; this.thirdPerson = false; this.bcView = null;
+      this.audio.play('gear', 0.8);
+    }
+  }
+  // put a vehicle that's gone over back on its wheels (you heave it over)
+  flipVehicle(v) {
+    const yaw = v.yaw();
+    v.q.setFromAxisAngle(_up, yaw); v.pq.copy(v.q);
+    v.pos.y = this.env.groundAt(v.pos.x, v.pos.z, v.pos.y + 2) + v.def.spawnH; v.pp.copy(v.pos);
+    v.vel.set(0, 0, 0); v.w.set(0, 0, 0);
+    this.audio.play('bodyfall', 0.6, v.pos); this.audio.play('gear', 1);
+  }
+  // driving: WASD (and the camera's own mouse look: see VehicleCam)
+  vehicleInput(dt) {
+    const pl = this.player, v = pl.seat, k = this.keys, I = v.input;
+    const fw = (k.w ? 1 : 0) - (k.s ? 1 : 0), st = (k.a ? 1 : 0) - (k.d ? 1 : 0);
+    if (v.kind === 'quad') {
+      const vf = v.vel.dot(v.axis(2, _v));
+      I.steer = st;
+      I.hand = k[' '] ? 1 : 0;
+      I.pitch = fw;
+      // S brakes while it's going forward, then backs up; W the same the other way
+      if (fw > 0) { I.thr = vf < -1 ? 0 : 1; I.brake = vf < -1 ? 1 : 0; }
+      else if (fw < 0) { I.thr = vf > 1 ? 0 : -1; I.brake = vf > 1 ? 1 : 0; }
+      else { I.thr = 0; I.brake = Math.abs(vf) < 0.6 ? 0.3 : 0; }
+    } else {
+      I.pitch = fw; I.yaw = -st; I.roll = (k.e ? 1 : 0) - (k.q ? 1 : 0);
+      I.lift = (k[' '] ? 1 : 0) - (k.control || k.c ? 1 : 0);
+      I.brake = v.onGround && v.col < 0.8 ? 1 : 0; I.thr = 0; I.steer = 0;
+    }
+    pl.moveIntent.set(0, 0, 0); this.sprinting = false; this.sprintAmt = 0;
+    this.stamina = Math.min(1, (this.stamina ?? 1) + dt / 5);
+  }
+  // after the physics: vehicles against bodies, crashes, thrown riders, engines, ruts in the sand
+  updateVehicles(dt) {
+    const pl = this.player, dfm = this.deform.on ? this.deform : null;
+    for (const v of this.vehicles) {
+      if (!v.rider) { const I = v.input; I.thr = 0; I.steer = 0; I.hand = 0; I.pitch = 0; I.roll = 0; I.yaw = 0; I.lift = 0; I.brake = 1; }
+      // a hard knock: it hurts whoever's on it
+      if (v.rider && v.impact > 7) {
+        const dmg = (v.impact - 7) * 9;
+        if (v.rider === pl) { pl.hurt(dmg, 'crash'); this.shake = Math.max(this.shake, Math.min(1.2, v.impact / 12)); this.hurt = Math.max(this.hurt, Math.min(1, dmg / 30)); }
+        this.audio.play('slam', Math.min(1, v.impact / 14), v.pos);
+      } else if (v.impact > 4) this.audio.play('bodyfall', Math.min(1, v.impact / 10), v.pos);
+      v.impact = 0;
+      // over on its side or its back: you come off
+      const up = v.upright();
+      v.upsideT = up < (v.kind === 'heli' ? -0.1 : 0.25) ? v.upsideT + dt : 0;
+      if (v.rider && v.upsideT > (v.kind === 'heli' ? 0.8 : 0.35)) this.leaveVehicle(v.rider);
+      // bodies in its way: knocked flying, or run down
+      const vs = v.vel.length();
+      const box = v.kind === 'heli' ? [0.75, 1.3, 1.1] : [0.6, 0.8, 1.05];
+      for (const c of this.characters) {
+        if (c.seat || c.removed) continue;
+        const pv = c.pelvis;
+        if (Math.abs(pv.x - v.pos.x) > 3 || Math.abs(pv.z - v.pos.z) > 3) continue;
+        _qf.copy(v.q).invert();
+        let hitAny = false;
+        for (const pt of c.particles) {
+          if (pt.detached) continue;
+          const l = _v.subVectors(pt.p, v.pos).applyQuaternion(_qf);
+          const ex = box[0] + pt.r, ey = box[1] + pt.r, ez = box[2] + pt.r;
+          if (Math.abs(l.x) > ex || l.y > ey || l.y < -0.6 - pt.r || Math.abs(l.z) > ez) continue;
+          hitAny = true;
+          // out the nearest side, carried along at the vehicle's speed there
+          const px = ex - Math.abs(l.x), py = ey - l.y, pz = ez - Math.abs(l.z);
+          if (py < px && py < pz) l.y = ey; else if (px < pz) l.x = Math.sign(l.x) * ex; else l.z = Math.sign(l.z) * ez;
+          const w = l.applyQuaternion(v.q).add(v.pos);
+          const pvel = v.pointVel(w, _v2);
+          pt.p.copy(w); pt.o.copy(pt.p).addScaledVector(pvel, -H * 0.85);
+        }
+        if (!hitAny) continue;
+        const rel = Math.hypot(v.vel.x - c.rootVel.x, v.vel.z - c.rootVel.z);
+        if (c.standing && rel > 3.2) {
+          if (c === pl) { if (rel > 6) { pl.hurt((rel - 6) * 6, 'vehicle'); this.hurt = Math.max(this.hurt, 0.6); this.shake = Math.max(this.shake, 0.7); } }
+          else {
+            c.fall(_v.copy(v.vel), 'hit');
+            // thrown: the whole body takes most of the vehicle's speed, and up off its feet
+            const up = Math.min(4.5, rel * 0.28);
+            for (const pt of c.particles) if (!pt.detached) pt.o.copy(pt.p).addScaledVector(v.vel, -H * 0.8).addScaledVector(_up, -H * up * (0.6 + 0.4 * Math.random()));
+            if (rel > 10 && c.alive) c.kill('vehicle');
+            else if (rel > 6) c.addStumble?.(_v, rel * 6, 'torso');
+          }
+          this.audio.play('slam', Math.min(1, rel / 14), c.pelvis); this.audio.play('bodyfall', Math.min(1, rel / 10), c.pelvis);
+          v.vel.multiplyScalar(0.96);
+        } else if (c.standing) {
+          // walking into a parked one: kept out of it
+          const l = _v.set(c.root.x - v.pos.x, 0, c.root.z - v.pos.z).applyQuaternion(_qf), ex = box[0] + 0.3, ez = box[2] + 0.3;
+          if (Math.abs(l.x) < ex && Math.abs(l.z) < ez) { if (ex - Math.abs(l.x) < ez - Math.abs(l.z)) l.x = Math.sign(l.x) * ex; else l.z = Math.sign(l.z) * ez; l.y = 0; l.applyQuaternion(v.q); c.root.x = v.pos.x + l.x; c.root.z = v.pos.z + l.z; }
+        }
+      }
+      // the minicopter's blades: anyone who walks into them
+      if (v.kind === 'heli' && v.rotor > 0.5) {
+        const hub = v.toWorld(_v3c.set(0, 1.3, -0.32), new THREE.Vector3()), upv = v.axis(1, new THREE.Vector3());
+        for (const c of this.characters) {
+          if (c.seat || c.removed || Math.hypot(c.pelvis.x - hub.x, c.pelvis.z - hub.z) > 4.5) continue;
+          for (const b of c.bones) {
+            if (c.severed.has(b.name) || b.name === 'torso') continue;
+            const d = _v.subVectors(b.b.p, hub), along = d.dot(upv);
+            if (Math.abs(along) > 0.22 || d.addScaledVector(upv, -along).length() > 3.25) continue;
+            const dir = _v2.crossVectors(upv, d).normalize();
+            c.severBone(b.name, dir);
+            if (c.alive && (b.name === 'head' || b.name === 'neck')) c.kill('decapitated');
+            this.audio.play('bone', 1, b.b.p); this.audio.play('splat', 1, b.b.p);
+            v.rotor *= 0.93;
+            break;
+          }
+        }
+      }
+      // the engine
+      {
+        const vf = Math.abs(v.vel.dot(v.axis(2, _v)));
+        const want = v.kind === 'quad' ? (v.onGround ? clampN(vf / 24, 0, 1) * 0.75 + Math.abs(v.input.thr) * 0.25 : Math.abs(v.input.thr)) : clampN(v.col / 1.4, 0, 1);
+        v.rpm += (want - v.rpm) * Math.min(1, dt * (want > v.rpm ? 4 : 2));
+        this.audio.engine?.(v.id, { kind: v.kind, on: !!v.rider, rpm: v.rpm, load: v.kind === 'quad' ? Math.abs(v.input.thr) : v.load || 0, rotor: v.rotor, pos: v.pos, inside: v.rider === pl && this.vcam.fp > 0.5 });
+      }
+      // tracks in the sand
+      if (dfm) for (const w of v.wheels) {
+        if (!w.contact || !dfm.onGround(w.cp.x, w.cp.y, w.cp.z, 0.12)) { w.last = null; continue; }
+        if (w.last) { const dx = w.cp.x - w.last.x, dz = w.cp.z - w.last.z; if (dx * dx + dz * dz < 0.01) continue; dfm.rut(w.last.x, w.last.z, w.cp.x, w.cp.z, w.w * 0.95, clampN(0.012 + w.load / 1e5 + w.slip * 0.03, 0.012, 0.06)); }
+        (w.last || (w.last = new THREE.Vector3())).copy(w.cp);
+      }
+    }
   }
   updateOpen(dt) {
     const pl = this.player; if (!pl) return;
@@ -608,6 +809,7 @@ class Game {
     this.blood.dispose();
     this.env = env;
     this.poolLamps(env); this.cheapenLevel(env);
+    this.deform.setLevel(env);
     this.blood = new BloodSystem(this.scene, env);
     this.audio.setRoom(env);
     this.camera.far = env.viewFar || 120; this.camera.updateProjectionMatrix();
@@ -1607,6 +1809,12 @@ class Game {
     // and the mix ducks under them)
     if (Math.floor(this.fpBobT / Math.PI) !== Math.floor(oldBob / Math.PI) && !pl.airborne) {
       const sp = Math.hypot(pl.rootVel.x, pl.rootVel.z);
+      // your own prints in soft ground (left, right, left...), the way you're walking
+      if (this.deform.on && sp > 0.5) {
+        const side = (Math.floor(this.fpBobT / Math.PI) & 1) ? 0.11 : -0.11, ux = pl.rootVel.x / sp, uz = pl.rootVel.z / sp;
+        const fx = pl.root.x + uz * side + ux * 0.25, fz = pl.root.z - ux * side + uz * 0.25;
+        if (this.deform.onGround(fx, pl.rootY, fz)) this.deform.foot(fx, fz, Math.atan2(uz, ux), this.sprintAmt > 0.5 ? 0.042 : 0.032);
+      }
       if (this.sprintAmt > 0.5 && sp > 3) { this.audio.play('footrun', 1, null, this.surfaceUnder(pl)); this.audio.duck(0.22, 0.05, 0.16); }
       else if (sp > 0.7) this.audio.play('footwalk', Math.min(1, 0.45 + sp * 0.14) * (this.keys.control || this.keys.c ? 0.55 : 1), null, this.surfaceUnder(pl));
     }
@@ -1874,6 +2082,7 @@ class Game {
       // the pose before this step, so drawing can blend between the last two (see smoothPose)
       for (const c of chars) for (const pt of c.particles) (pt.ip || (pt.ip = new THREE.Vector3())).copy(pt.p);
       for (const pr of this.props) for (const pt of pr.parts || []) (pt.ip || (pt.ip = new THREE.Vector3())).copy(pt.p);
+      for (const v of this.vehicles) v.step();
       for (const c of chars) c.substep(this.env);
       for (const pr of this.props) pr.substep(this.env);
       // body vs body
@@ -1964,7 +2173,7 @@ class Game {
     }
     const dt = real * this.timeScale;
 
-    this.playerInputFP(dt);
+    if (pl.seat) this.vehicleInput(dt); else this.playerInputFP(dt);
     for (const b of this.brains) b.update(dt);
     for (const c of this.characters) c.update(dt);
     // standing characters don't overlap
@@ -1977,6 +2186,7 @@ class Game {
     const tP = performance.now();
     this.physics(dt);
     for (const c of this.characters) c.postPhysics(dt);
+    if (this.vehicles.length) this.updateVehicles(dt);
     const tB = performance.now();
     this.blood.update(dt, this.camera);
     this.perfAcc.physics += tB - tP; this.perfAcc.blood += performance.now() - tB;
@@ -2168,7 +2378,10 @@ class Game {
         pr.mesh.position.sub(pr._spinC).applyQuaternion(_qf).add(pr._spinC);
       }
     }
+    this._realDt = real;
+    { const a = Math.min(1, Math.max(0, this.acc / H)); for (const v of this.vehicles) v.sync(a); }
     this.placeLamps();
+    if (this.running && pl.seat) { this.renderVehicle(real); return; }
     if (this.running) { this.renderFP(real); return; }
     // title screen: a slow look round the empty arena from the middle
     const cam = this.camera, t = (this.titleT = (this.titleT || 0) + real * 0.06);
@@ -2353,6 +2566,31 @@ class Game {
     this.laser.visible = false; this.aimDot.visible = false;
     this.gunfire.placeFP(pl);
     this.vmLayers(pl.alive && !this.thirdPerson);
+    this.bodycamTick(real);
+    this.draw();
+    this.hud(real);
+    this.smoothPose(false);
+  }
+
+  // riding: the vehicle camera (third person at three distances, or first person: see VehicleCam)
+  renderVehicle(real) {
+    const pl = this.player, cam = this.camera, v = pl.seat;
+    const baseFov = Math.min(120, (this.view.fov || FP_FOV) + (this.bodycamOn() ? 20 : 0));
+    if (Math.abs(cam.fov - baseFov) > 0.01) { cam.fov = baseFov; cam.updateProjectionMatrix(); }
+    const locked = document.pointerLockElement === $('c');
+    const dx = locked ? this.lookDX : this.freeDX, dy = locked ? this.lookDY : this.freeDY;
+    this.lookDX = this.lookDY = this.freeDX = this.freeDY = 0;
+    const f = this.pda.open ? this.vcam.update(real, v, 0, 0, cam, this.env, FP_SENS) : this.vcam.update(real, v, dx, dy, cam, this.env, FP_SENS);
+    this.thirdPerson = f < 0.5;
+    // knocks shake it
+    if (this.shake > 0.01 && this.view.shake) { const st = (this.shakeT = (this.shakeT || 0) + real * 38); cam.rotateX(Math.sin(st * 1.13) * this.shake * 0.03); cam.rotateY(Math.sin(st + 1.7) * this.shake * 0.03); }
+    this.shake = Math.max(0, this.shake - real * 2.5);
+    // (the look, for when you get off and for the sound's sense of left and right)
+    _v.set(0, 0, -1).applyQuaternion(cam.quaternion); this.look.yaw = Math.atan2(-_v.x, -_v.z);
+    document.body.classList.toggle('ingame', this.running && !this.paused && !this.over);
+    $('xhair').style.display = 'none'; $('dot').style.display = 'none';
+    this.laser.visible = false; this.aimDot.visible = false;
+    this.vmLayers(false);
     this.bodycamTick(real);
     this.draw();
     this.hud(real);
@@ -2631,6 +2869,8 @@ class Game {
   draw() {
     const r = this.renderer, gl = r.getContext(), cv = r.domElement;
     this.env.follow?.(this.camera.position);   // (the open map's sun: its shadows come with you)
+    if (this.deform.on && this.player) this.deform.follow(this.player.root.x, this.player.root.z, performance.now());
+    if (this.pda.open) this.pda.draw();
     const t0 = performance.now();
     const q = this.running && !this.paused && this.perfAcc && this.gpuTimer();
     const pr = r.getPixelRatio(), bw = gl.drawingBufferWidth || cv.width, bh = gl.drawingBufferHeight || cv.height;
@@ -2812,8 +3052,13 @@ class Game {
     $('kills').textContent = `${this.stats.kills} KILLS`;
     $('threats').textContent = `${this.threats()} HOSTILE`;
     const np = pl.alive && pl.state === 'active' ? this.nearestPickup() : null;
-    $('prompt').style.display = np ? 'block' : 'none';
-    if (np) {
+    const nv = !np && pl.alive && pl.state === 'active' ? this.nearestVehicle() : null;
+    $('prompt').style.display = np || nv || pl.seat ? 'block' : 'none';
+    if (pl.seat || nv) {
+      const v = pl.seat || nv, el = $('prompt');
+      const h = pl.seat ? `<div>F · GET OFF · V · CAMERA · M · MAP</div>` : `<div>F · ${v.upright() < 0.5 ? 'TURN OVER' : v.kind === 'heli' ? 'FLY' : 'DRIVE'} ${v.name}</div>`;
+      if (el._h !== h) { el._h = h; el.innerHTML = h; }
+    } else if (np) {
       const txt = np.weapon.magSize && this.inventory.includes(np.weapon.key) ? `G · TAKE AMMO · ${np.weapon.name}` : `G · PICK UP ${np.weapon.name}`;
       const ic = this.weaponIcon(np.weapon), el = $('prompt'), h = `${ic ? `<img src="${ic}" alt="">` : ''}<div>${txt}</div>`;
       if (el._h !== h) { el._h = h; el.innerHTML = h; }
