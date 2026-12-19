@@ -281,6 +281,7 @@ export class Effects {
       const dc = dist(c.chest);
       if (dc > R + 1) continue;
       const f = Math.max(0, 1 - dc / R);
+      c.disturb?.(1.5);
       for (const pt of c.particles) {
         const d = Math.max(0.15, dist(pt.p)), k = Math.max(0, 1 - d / (R * 1.1));
         if (k <= 0) continue;

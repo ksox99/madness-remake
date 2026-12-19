@@ -388,7 +388,9 @@ export function rayCapsule(o, d, L, a, b, r) {
 }
 
 // Particle-particle collisions between two different bodies
+// Returns the hardest closing speed among the contacts (m/s), so a bump can be felt.
 export function collideBodies(A, B) {
+  let hit = 0;
   for (const pa of A) {
     for (const pb of B) {
       const dx = pb.p.x - pa.p.x, dy = pb.p.y - pa.p.y, dz = pb.p.z - pa.p.z;
@@ -397,9 +399,12 @@ export function collideBodies(A, B) {
       if (d2 >= rr * rr || d2 < 1e-10) continue;
       const d = Math.sqrt(d2), ws = pa.w + pb.w;
       if (ws <= 0) continue;                       // two planted feet
+      const cv = ((pa.p.x - pa.o.x - pb.p.x + pb.o.x) * dx + (pa.p.y - pa.o.y - pb.p.y + pb.o.y) * dy + (pa.p.z - pa.o.z - pb.p.z + pb.o.z) * dz) / (d * H);
+      if (cv > hit) hit = cv;
       const f = (rr - d) / (d * ws) * 0.8;
       pa.p.x -= dx * f * pa.w; pa.p.y -= dy * f * pa.w; pa.p.z -= dz * f * pa.w;
       pb.p.x += dx * f * pb.w; pb.p.y += dy * f * pb.w; pb.p.z += dz * f * pb.w;
     }
   }
+  return hit;
 }

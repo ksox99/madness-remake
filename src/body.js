@@ -176,6 +176,7 @@ export class Character {
     this.rootY = 0; this.vy = 0; this.airborne = false; this.landT = 0; this.crouchWant = false; this.fastFall = false; this.crouchAmt = 0;
     this.prevTip = null; this.meleeHits = new Map();
     this.staggerTime = 0;
+    this.animBlend = 1; this.physT = 0; this.calmT = 0;
     this.burn = 0; this.burnT = 0; this.charred = 0; this.burnSpreadT = 0; // on fire / charring
     this.shockT = 0;                                   // tased: locked up and convulsing
     this.twoHand = false; this.focus = 0;
@@ -916,6 +917,12 @@ export class Character {
   // ---------------- active: locomotion, gait, aiming, balance ----------------
   // NPCs stand and walk on physics (balance.js) whenever their feet are on the ground; jumps, mantles,
   // ropes and drops hand over to the kinematic controller below
+  // NPCs walk animated, and go over to physics the moment anything disturbs them (a hit, a shove,
+  // a blast, a knock from a vehicle or another body), until the legs have steadied them again
+  disturb(t = 1.2) {
+    if (this.isPlayer || !this.physCapable || !this.alive) return;
+    this.physical = true; this.physT = Math.max(this.physT || 0, t); this.calmT = 0;
+  }
   usePhysical() {
     return this.physical && this.state === 'active' && !this.airborne && !this.mantle && !this.rappel && !this.jetpack && !this.rappelWant && !(this.kickTime >= 0) && !(this.landT > 0.04);   // (a landing is absorbed first)
   }
@@ -931,6 +938,25 @@ export class Character {
       this.wasPhys = !this.airborne;
       if (!this.airborne) {
         this.physActive = true;
+        // steady again (both feet down, no step under way, going at the pace it wants, the shock
+        // worn off) for a moment: hand back to the animation, which eases in (see animBlend)
+        if (this.physCapable && !this.isPlayer) {
+          const B = this.bal;
+          this.physT = Math.max(0, (this.physT || 0) - dt);
+          // (walking, a foot is always in the air: then it's a steady stride at the pace it wants)
+          const walking = B.vds > 0.25, err = Math.hypot(B.comV.x - B.vd.x, B.comV.z - B.vd.z);
+          const calm = this.physT <= 0 && !this.stumble && this.hitStun <= 0 && this.frame().up.y > 0.93 && (walking
+            ? (B.urgency || 0) < 0.3 && err < 0.45
+            : !B.swing && B.planted[0] && B.planted[1] && (B.urgency || 0) < 0.04 && err < 0.35);
+          this.calmT = calm ? (this.calmT || 0) + dt : 0;
+          if (this.calmT > (walking ? 0.6 : 0.35)) {
+            this.physical = false; this.physActive = false; this.wasPhys = false; this.animBlend = 0.15; this.calmT = 0;
+            this.rootVel.set(B.comV.x, 0, B.comV.z); this.root.x = B.com.x; this.root.z = B.com.z; this.rootPrev.copy(this.root);
+            for (const q of this.particles) { if (q.w === 0 && q.mass > 0 && !q.detached) q.w = 1 / q.mass; q.friction = 1; }
+            this.stumble = null; this.staggerTime = 0;
+            return this.updateActive(dt);
+          }
+        }
         // pushing into a waist-high block: vault it
         if (this.landT <= 0 && !this.isPlayer) {   // (the player vaults only on Space: see jump())
           const ledge = this.findLedge(this.rootY + 0.35, this.rootY + 1.25, 0.75);
@@ -940,6 +966,7 @@ export class Character {
       }
     }
     this.wasPhys = false;
+    if (this.animBlend < 1) this.animBlend = Math.min(1, this.animBlend + dt / 0.5);
     const env = this.game.env, sc = this.sc;
     const legPenalty = (this.legOut[0] || this.legOut[1]) ? 0.3 : 1 - 0.5 * (1 - clamp(Math.min(this.health.lleg, this.health.rleg) / (70 * this.style.hp), 0, 1));
     const spd = this.speed * legPenalty * (0.6 + 0.4 * this.bloodFactor());
@@ -1717,7 +1744,7 @@ export class Character {
     const p = this.particles;
     if (this.seat) { this.seat.seatRider(this); return; }
     const tone = this.state === 'active' || this.state === 'getup'
-      ? this.bloodFactor() * (1 - 0.72 * clamp(this.hitStun / 0.25, 0, 1))
+      ? this.bloodFactor() * (1 - 0.72 * clamp(this.hitStun / 0.25, 0, 1)) * (this.physActive ? 1 : this.animBlend * this.animBlend)
       : this.alive ? 1 : 0;
     const standing = this.state === 'active' || this.state === 'getup';
     if (this.physActive && this.state === 'active') this.bal.substep();
@@ -1770,7 +1797,7 @@ export class Character {
       // (on physics legs only a real collapse counts: a landing crouch or a deep stagger is the balance's to save)
       const lowAt = this.physActive ? 0.36 : 0.55 - 0.42 * this.crouchAmt;
       const tooLow = p[P.PELV].p.y - this.rootY < lowAt * this.sc && this.state === 'active' && !this.airborne && !this.mantle && !this.rappel;
-      if (f.up.y < (this.physActive ? 0.45 : 0.55) || tooLow || off > 0.6) {
+      if (f.up.y < (this.physActive ? 0.45 : 0.55) || tooLow || (off > 0.6 && this.animBlend >= 1)) {
         this.fall(_v.set(f.up.x, 0, f.up.z).lengthSq() > 0.01 ? _v : this.fallDir, 'balance');
       }
       // footprints
@@ -2306,6 +2333,7 @@ export class Character {
     if (region === 'head') { blood.jet(point, dir, 8, 0.3, 0.034, 0.15); blood.spray(point, dir, 18, 8.5, 0.35, 0.026); blood.spray(point, dir, 16, 12, 0.5, 0.012); }
 
     if (this.alive && !steady) {
+      this.disturb(1.0 + Math.min(1.5, dmg * 0.02));
       this.shock += dmg * (region === 'torso' || region === 'head' ? 1.0 : 0.65);
       this.hitStun = Math.max(this.hitStun, 0.12 + dmg * 0.007);
       this.fallDir.copy(dir);

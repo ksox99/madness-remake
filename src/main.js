@@ -628,6 +628,7 @@ class Game {
           pt.p.copy(w); pt.o.copy(pt.p).addScaledVector(pvel, -H * 0.85);
         }
         if (!hitAny) continue;
+        c.disturb?.(1.5);
         const rel = Math.hypot(v.vel.x - c.rootVel.x, v.vel.z - c.rootVel.z);
         if (c.standing && rel > 3.2) {
           if (c === pl) { if (rel > 6) { pl.hurt((rel - 6) * 6, 'vehicle'); this.hurt = Math.max(this.hurt, 0.6); this.shake = Math.max(this.shake, 0.7); } }
@@ -1249,7 +1250,7 @@ class Game {
     const c = new Character(this, kind, p.x, p.z, Math.atan2(pl.root.x - p.x, pl.root.z - p.z), wpn);
     if (p.y > 0 || this.env.terrain) c.teleport(p.x, p.y, p.z);
     c.speed = 2.3;
-    c.physical = true;   // they stand and walk on physics (balance.js): hits and shoves get real catch-steps
+    c.physCapable = true; c.physical = false;   // animated walking; physics (balance.js) the moment they're hit or shoved (see Character.disturb)
     c.laneZ = p.z;
     this.characters.push(c);
     this.brains.push(new ArenaBrain(c, this));
@@ -2181,7 +2182,9 @@ class Game {
       for (let i = 0; i < chars.length; i++) for (let j = i + 1; j < chars.length; j++) {
         const a = chars[i], b = chars[j];
         if (a.pelvis.distanceToSquared(b.pelvis) > 9 && !a.severed.size && !b.severed.size) continue;
-        collideBodies(a.particles, b.particles);
+        // bumped hard enough (walked or thrown into): an animated body goes over to physics
+        const bump = collideBodies(a.particles, b.particles);
+        if (bump > 1.0) { a.disturb?.(0.8); b.disturb?.(0.8); }
       }
       this.acc -= H; steps++;
     }
