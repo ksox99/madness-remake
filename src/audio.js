@@ -5,6 +5,7 @@ const BLOOD_SOUNDS = true;   // blood you can hear (all recorded: see the blood_
 // recorded foley (assets/sfx/<name>.ogg), each one long take: where each sound in it starts, how
 // long it runs, and its peak level (dB), so any one can be picked out and brought to a common level
 const SFX_SEGS = {
+  chute_open: [[0, 9, -0.5]], chute_flap: [[0, 11.9, -0.8]], wind: [[0, 11.4, -3.0]],
   handling_pistol: [[0.036,0.14,-16.0],[0.161,0.14,-19.1],[0.316,0.135,-30.5],[0.441,0.14,-31.8],[0.691,0.125,-32.7],[1.366,0.14,-16.3],[1.491,0.145,-14.1],[1.621,0.2,-17.4],[1.806,0.105,-15.9],[1.941,0.105,-24.4],[2.136,0.155,-18.1],[2.276,0.12,-8.6],[3.441,0.14,-25.5],[3.716,0.165,-31.4],[4.361,0.14,-8.9],[4.486,0.085,-8.8]],
   handling_holster: [[0.291,0.395,-16.4],[0.671,0.315,-20.2],[0.971,0.145,-23.8],[1.101,0.235,-9.9],[1.321,0.125,-8.3],[2.151,0.14,-34.7],[2.276,0.14,-29.7],[2.401,0.17,-30.4],[2.556,0.335,-12.4],[2.881,0.155,-21.0],[3.021,0.28,-8.3],[3.286,0.22,-17.7],[3.491,0.3,-28.9],[4.346,0.21,-36.2],[4.541,0.14,-8.8],[4.666,0.165,-13.0],[4.816,0.185,-18.9],[4.986,0.14,-24.6],[5.111,0.15,-21.8],[5.246,0.14,-15.8],[5.371,0.345,-15.4],[7.011,0.285,-35.3]],
   handling_stock: [[0.036,0.08,-20.4],[0.316,0.145,-25.9],[0.446,0.14,-11.8],[0.571,0.115,-25.4],[0.906,0.14,-17.7],[1.031,0.08,-17.3]],
@@ -566,27 +567,62 @@ export class Audio {
   // wind past the mic while sprinting: a busy, gusting rumble and hiss, up with the speed (0..1)
   setWind(lvl) {
     if (!this.ctx) return;
+    this.loadSamples();
     this.windRaw = lvl;
-    const c = this.ctx, t = c.currentTime;
+    const c = this.ctx, t = c.currentTime, buf = this.samples?.wind;
+    // (the recording, once it's in: the stand-in made of noise fades out for it)
+    if (this.wind?.noise && buf) { const W = this.wind; W.g.gain.setTargetAtTime(0, t, 0.2); setTimeout(() => { for (const s of W.srcs) try { s.stop(); } catch {} W.dk.disconnect(); }, 1500); this.wind = null; }
     if (!this.wind) {
       if (lvl < 0.01) return;
-      const src = c.createBufferSource(); src.buffer = this.noise; src.loop = true;
-      // a busy, gusting rumble and hiss (the footfalls duck it hard: see footstep)
-      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; lp.Q.value = 0.7;
-      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1400; bp.Q.value = 0.8;
-      const lo = c.createGain(), hi = c.createGain(), g = c.createGain(); g.gain.value = 0; hi.gain.value = 0.25;
-      src.connect(lp); lp.connect(lo); src.connect(bp); bp.connect(hi); lo.connect(g); hi.connect(g);
-      const dk = c.createGain(); g.connect(dk); dk.connect(this.bed || this.out);   // (dk: dips under each running footfall, see footstep)
-      // gusts: quick wobbles on the level and the tone
-      const l1 = c.createOscillator(), l1g = c.createGain(); l1.frequency.value = 0.37; l1g.gain.value = 260; l1.connect(l1g); l1g.connect(lp.frequency);
-      const l2 = c.createOscillator(), l2g = c.createGain(); l2.frequency.value = 1.3; l2g.gain.value = 0.35; l2.connect(l2g); l2g.connect(lo.gain);
-      src.keep = l1.keep = l2.keep = true;   // (the wind runs for good: hushAll leaves it)
-      src.start(); l1.start(); l2.start();
-      this.wind = { g, dk };
+      const g = c.createGain(), dk = c.createGain(); g.gain.value = 0;
+      g.connect(dk); dk.connect(this.bed || this.out);   // (dk: dips under each running footfall, see footstep)
+      if (buf) {
+        // a recorded wind, looped: brighter as it gets stronger, and gusting a little on its own
+        const src = c.createBufferSource(); src.buffer = buf; src.loop = true;
+        const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2500; lp.Q.value = 0.5;
+        const gst = c.createGain(); src.connect(lp); lp.connect(gst); gst.connect(g);
+        const l1 = c.createOscillator(), l1g = c.createGain(); l1.frequency.value = 0.23; l1g.gain.value = 0.25; l1.connect(l1g); l1g.connect(gst.gain);
+        src.keep = l1.keep = true;   // (the wind runs for good: hushAll leaves it)
+        src.start(t, Math.random() * buf.duration); l1.start();
+        this.wind = { g, dk, lp, srcs: [src, l1] };
+      } else {
+        const src = c.createBufferSource(); src.buffer = this.noise; src.loop = true;
+        // a busy, gusting rumble and hiss (the footfalls duck it hard: see footstep)
+        const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; lp.Q.value = 0.7;
+        const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1400; bp.Q.value = 0.8;
+        const lo = c.createGain(), hi = c.createGain(); hi.gain.value = 0.25;
+        src.connect(lp); lp.connect(lo); src.connect(bp); bp.connect(hi); lo.connect(g); hi.connect(g);
+        const l1 = c.createOscillator(), l1g = c.createGain(); l1.frequency.value = 0.37; l1g.gain.value = 260; l1.connect(l1g); l1g.connect(lp.frequency);
+        const l2 = c.createOscillator(), l2g = c.createGain(); l2.frequency.value = 1.3; l2g.gain.value = 0.35; l2.connect(l2g); l2g.connect(lo.gain);
+        src.keep = l1.keep = l2.keep = true;
+        src.start(); l1.start(); l2.start();
+        this.wind = { g, dk, noise: true, srcs: [src, l1, l2] };
+      }
     }
     const mg = this.mixGain('wind');
-    const target = Math.min(1, lvl) * 0.28 * mg;
+    const target = Math.min(1, lvl) * (this.wind.noise ? 0.28 : 0.9) * mg;
+    if (this.wind.lp) this.wind.lp.frequency.setTargetAtTime(1400 + 9000 * Math.min(1, lvl) ** 1.5, t, 0.3);
     if (Math.abs(target - (this.wind.lv ?? -1)) > 0.01 || (target === 0 && this.wind.lv !== 0)) { this.wind.lv = target; this.wind.g.gain.setTargetAtTime(target, t, target > this.wind.g.gain.value ? 0.25 : 0.12); }
+  }
+  // the parachute: the canopy cracking open, the fabric fading in under it and thrumming as long as
+  // it's up (louder the harder it's flying, amt 0..1); on = false lets it go
+  chute(on, amt = 0.5) {
+    const c = this.ctx; if (!c) return;
+    this.loadSamples();
+    const S = this.samples, t = c.currentTime, mg = this.mixGain('foley');
+    if (on && !this.chuteSnd) {
+      const out = c.createGain(); out.connect(this.master);
+      if (S?.chute_open) { const s = c.createBufferSource(); s.buffer = S.chute_open; const g = c.createGain(); g.gain.value = 0.85 * mg; s.connect(g); g.connect(out); s.start(t); }
+      const fl = c.createGain(); fl.gain.value = 0; fl.connect(out);
+      let src = null;
+      if (S?.chute_flap) { src = c.createBufferSource(); src.buffer = S.chute_flap; src.loop = true; src.connect(fl); src.start(t + 0.4, Math.random() * 8); }
+      fl.gain.setValueAtTime(0, t + 0.5); fl.gain.linearRampToValueAtTime(0.45 * mg, t + 3);
+      this.chuteSnd = { out, fl, src, t0: t };
+    } else if (!on && this.chuteSnd) {
+      const C = this.chuteSnd; this.chuteSnd = null;
+      C.out.gain.setTargetAtTime(0, t, 0.12);
+      setTimeout(() => { try { C.src?.stop(); } catch {} C.out.disconnect(); }, 1000);
+    } else if (on && t - this.chuteSnd.t0 > 3) this.chuteSnd.fl.gain.setTargetAtTime((0.3 + 0.45 * Math.min(1, amt)) * mg, t, 0.4);
   }
   // a vehicle's engine, kept running and updated every frame: s = { kind: 'quad' | 'heli', on, rpm
   // (0..1), load (0..1), rotor (0..1, the minicopter's blades), pos, inside (you're on it) }

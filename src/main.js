@@ -2219,7 +2219,7 @@ class Game {
         if (now - F.t > 500) { $('fpsc').textContent = `${Math.round(F.n * 1000 / (now - F.t))} FPS  ${(1000 * (now - F.t) / F.n / 1000).toFixed(1)} ms  worst ${F.worst.toFixed(0)}`; F.t = now; F.n = 0; F.worst = 0; } } }
     const real = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
-    if (!this.running || this.paused) { this.windBuild = 0; if (!this.sfxOpen) this.audio.setWind?.(0); this.audio.bleedTick?.(); this.audio.moveTick?.(); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
+    if (!this.running || this.paused) { this.windBuild = 0; if (!this.sfxOpen) this.audio.setWind?.(0); this.audio.chute?.(false); this.audio.bleedTick?.(); this.audio.moveTick?.(); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
     // slow motion
     const pl = this.player;
     const target = 1;   // (no slow motion: you die at full speed)
@@ -2233,7 +2233,15 @@ class Game {
         && performance.now() - (this.startedAt || 0) > 1500 && Math.hypot(pl.rootVel.x, pl.rootVel.z) > 4.3 && Math.hypot(pl.rootVel.x, pl.rootVel.z) < 12;
       this.windBuild = ok ? Math.min(0.9, (this.windBuild || 0) + real) : Math.max(0, (this.windBuild || 0) - real * 4);
       const x = Math.min(1, Math.max(0, (this.windBuild - 0.15) / 0.5));
-      this.audio.setWind?.(x * x * (3 - 2 * x));
+      // and on the wind of falling: hanging under the canopy, or a long free fall; out in the open
+      // desert a breeze all the time, low under everything
+      const live = this.running && !this.paused && !this.over && pl?.alive;
+      const sp3 = pl ? Math.hypot(pl.rootVel.x, pl.vy || 0, pl.rootVel.z) : 0;
+      const chuteW = live && pl.chute ? clampN(0.35 + sp3 / 16, 0, 1) : 0;
+      const fallW = live && pl.airborne && !pl.chute && (pl.vy || 0) < -7 ? clampN((-pl.vy - 7) / 18, 0, 1) : 0;
+      const amb = live && this.env?.open && !pl.seat ? 0.12 : 0;
+      this.audio.setWind?.(Math.max(x * x * (3 - 2 * x), chuteW, fallW, amb));
+      this.audio.chute?.(!!(live && pl.chute), sp3 / 14);
     }
     this.music.setRate(0.6 + 0.4 * this.timeScale);
     // music swells on an envelope with the fighting: full in combat, settling back after it
@@ -2699,12 +2707,18 @@ class Game {
       'FOLEY (recorded, a different piece each time)': ['foley:cloth', 'foley:metal', 'foley:pistol', 'foley:holster', 'foley:stock'],
       'CASINGS': ['casing:hard', 'casing:soft', 'casing:wood', 'casing:wall', 'casing:hull'],
       'FOOTSTEPS (walk / run)': ['concrete', 'grass', 'carpet', 'wood', 'sand', 'snow', 'water'].flatMap(k => ['walk:' + k, 'run:' + k]).concat(['walk:swim']),
-      'LOOPS': ['wind'] };
+      'LOOPS': ['wind', 'parachute'] };
     let last = null, loop = 0, windOn = false;
     const fire = (name) => {
       A.init(); A.ctx?.resume?.();
       if (name === 'wind') {
         windOn = !windOn; A.setWind(windOn ? 1 : 0); $('sfxlast').textContent = 'wind ' + (windOn ? 'on' : 'off');
+        return;
+      }
+      if (name === 'parachute') {   // open it, fly six seconds, land
+        A.chute(true, 0.6); $('sfxlast').textContent = 'parachute'; clearTimeout(this._chuteT);
+        const iv = setInterval(() => A.chute(true, 0.6), 200);
+        this._chuteT = setTimeout(() => { clearInterval(iv); A.chute(false); }, 6000);
         return;
       }
       last = name; $('sfxlast').textContent = '▶ ' + name;
