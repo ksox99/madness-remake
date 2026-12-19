@@ -114,7 +114,7 @@ class Game {
       el.addEventListener('click', () => { this.view.map = m; this.view.team = 0; saveView(); });
       $('maps').appendChild(el);
     }
-    $('sens').value = Math.round((this.view.sens ?? 1) * 100);
+    $('sens').value = Math.round((this.view.sens ?? 0.8) * 100);
     $('sens').addEventListener('input', (e) => { this.view.sens = +e.target.value / 100; saveView(); });
     $('fovcam').value = this.view.fov; $('fovvm').value = this.view.vmfov;
     $('fovcam').addEventListener('input', (e) => { this.view.fov = +e.target.value; saveView(); });
@@ -213,7 +213,7 @@ class Game {
       if (e.movementX < 0) mv.l -= e.movementX; else mv.r += e.movementX;
       if (e.movementY < 0) mv.u -= e.movementY; else mv.d += e.movementY;
       if (this.skipMove > 0) { this.skipMove--; if (locked) return; }   // (the jump of a re-centred pointer)
-      if (locked) { const sn = this.view.sens ?? 1; this.lookDX += e.movementX * sn; this.lookDY += e.movementY * sn; }   // (sensitivity: 100% is how it's always been)
+      if (locked) { const sn = (this.view.sens ?? 0.8) / 0.8; this.lookDX += e.movementX * sn; this.lookDY += e.movementY * sn; }   // (sensitivity: 80%, the default, is how it's always been)
       else this.mousePx.set(e.clientX, e.clientY);
       this.mouse.set(this.mousePx.x / window.innerWidth * 2 - 1, -(this.mousePx.y / window.innerHeight) * 2 + 1);
     });
@@ -1246,7 +1246,7 @@ class Game {
     $('censor').textContent = `CENSOR BODIES: ${this.view.censor ? 'ON' : 'OFF'}`;
     $('vsync').textContent = `VSYNC: ${this.view.vsync !== false ? 'ON' : 'OFF'}`;
     $('vsyncnote').textContent = this.vsyncChanged ? 'RESTART' : '';
-    $('sensval').textContent = `${Math.round((this.view.sens ?? 1) * 100)}%`;
+    $('sensval').textContent = `${Math.round((this.view.sens ?? 0.8) * 100)}%`;
     $('vfps').textContent = `FPS COUNTER: ${this.view.fpsShow ? 'ON' : 'OFF'}`;
     $('fpsc').style.display = this.view.fpsShow ? 'block' : 'none';
     $('manualbolt').textContent = `MANUAL BOLT: ${this.view.manualBolt ? 'ON' : 'OFF'}`;
