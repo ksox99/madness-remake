@@ -446,9 +446,9 @@ function mergeParts(g) {
 // frame: see Game.renderScope), with its reticle, and goes dark at the edge and if your eye's off-axis.
 // y, z: the middle of the glass (z: the eyepiece, for a scope), in the gun's own units; r: its radius
 export const OPTICS = {
-  svd: { type: 'scope', mag: 4, y: 0.125, z: -0.041, r: 0.02, reticle: 1 },
-  aug: { type: 'scope', mag: 1.5, y: 0.13, z: -0.001, r: 0.018, reticle: 2 },
-  l85: { type: 'scope', mag: 4, y: 0.12, z: -0.011, r: 0.02, reticle: 3 },
+  svd: { type: 'scope', mag: 4, y: 0.125, z: -0.032, r: 0.02, reticle: 1 },
+  aug: { type: 'scope', mag: 1.5, y: 0.13, z: 0.008, r: 0.018, reticle: 2 },
+  l85: { type: 'scope', mag: 4, y: 0.12, z: -0.002, r: 0.02, reticle: 3 },
   ar15: { type: 'dot', y: 0.117, z: 0.045, w: 0.024, h: 0.026 },
   m4: { type: 'dot', y: 0.117, z: 0.045, w: 0.024, h: 0.026 },
   hk416: { type: 'dot', y: 0.117, z: 0.045, w: 0.024, h: 0.026 },
@@ -530,7 +530,7 @@ function scopeMat(o) {
         // a blue-green tint, the sky caught in it and a hot little highlight)
         // a domed lens: the normal leans out toward the rim, so the sky slides across it as you turn
         vec3 lp = vW - vC; vec2 q = vec2(dot(lp, vRt), dot(lp, vUp)) / lensR;
-        vec3 nn = normalize(-vAx + (vRt * q.x + vUp * q.y) * 0.9);
+        vec3 nn = normalize(-vAx + (vRt * q.x + vUp * q.y) * 0.3);
         vec3 rf = reflect(v, nn);
         float fr = 0.015 + 0.3 * pow(1.0 - max(0.0, dot(-v, nn)), 5.0);
         float sky = smoothstep(-0.15, 0.6, rf.y);
@@ -539,6 +539,7 @@ function scopeMat(o) {
         float hot = pow(max(0.0, dot(rf, L1)), 90.0) * 2.2 + pow(max(0.0, dot(rf, L1)), 12.0) * 0.18;
         float rim = smoothstep(0.8, 0.98, length(q)) * 0.12;
         vec3 glass = vec3(0.0, 0.002, 0.004) + fr * mix(vec3(0.03, 0.035, 0.03), vec3(0.2, 0.24, 0.28), sky) + (hot + rim * sky) * vec3(0.95, 0.97, 1.0);
+        glass *= 1.0 - 0.6 * smoothstep(0.7, 1.0, length(q));   // (in shadow toward the edge: it sits down inside the bell)
         gl_FragColor = vec4(mix(glass, col * ring, live), 1.0);
       }`,
   });
@@ -767,7 +768,7 @@ export class Gunfire {
         if (blast && now - (shooter._blastT || 0) > 40) { shooter._blastT = now; shooter._blastChips = 0; shooter._blastRic = false; }
         if (!blast || shooter._blastChips++ < 3) game.audio.play('chip', blast ? 0.5 : 0.8, _end);
         const graze = 1 - Math.abs(d.dot(envHit.normal));
-        const chance = (0.03 + 0.55 * graze * graze * graze) * (envHit.normal.y > 0.7 ? 0.5 : 1) * (blast ? 1.2 : 1);
+        const chance = 1.2 * (0.03 + 0.55 * graze * graze * graze) * (envHit.normal.y > 0.7 ? 0.5 : 1) * (blast ? 1.2 : 1);   // (x1.2: a fifth more often)
         if (!(blast && shooter._blastRic)) {
           if (blast) shooter._blastRic = true;   // (the first pellet to hit a wall rolls for the whole blast)
           if (Math.random() < chance && !(now - (game._ricT || 0) < 450)) { game._ricT = now; game.audio.play('ric', 1, _end.clone()); }

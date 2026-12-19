@@ -397,7 +397,11 @@ export function ak(o = {}) {
 export const scope = (z0, z1, y, r = 0.018, col = 'K') => [
   // (the eyepiece end is open, a rim round the lens, which sits just inside it: a cap here would
   // cover the glass)
-  L([[r + 0.002, z0 + 0.012], [r + 0.0025, z0 - 0.004], [r + 0.006, z0 - 0.004], [r + 0.006, z0 + 0.03], [r, z0 + 0.045], [r, z1 - 0.04], [r + 0.005, z1 - 0.02], [r + 0.005, z1], [r * 0.7, z1 + 0.002]], y, col, 0, 24),
+  // the eyepiece bell: wider than the tube, the glass set back inside its mouth (see OPTICS: z0 + 0.008)
+  L([[r + 0.0015, z0 + 0.02], [r + 0.0015, z0 + 0.002], [r + 0.009, z0 + 0.002], [r + 0.009, z0 + 0.034], [r + 0.003, z0 + 0.05], [r, z0 + 0.058], [r, z1 - 0.04], [r + 0.005, z1 - 0.02], [r + 0.005, z1], [r * 0.7, z1 + 0.002]], y, col, 0, 28),
+  // a gunmetal lip round the mouth and a rubber ring on the bell, so the end reads as one piece
+  L([[r + 0.0015, z0 + 0.003], [r + 0.0015, z0 - 0.001], [r + 0.0095, z0 - 0.001], [r + 0.0095, z0 + 0.003]], y, 'G', 0, 28),
+  L([[r + 0.0092, z0 + 0.012], [r + 0.0102, z0 + 0.014], [r + 0.0102, z0 + 0.024], [r + 0.0092, z0 + 0.026]], y, 'G', 0, 28),
   L([[0.009, (z0 + z1) / 2 - 0.012], [0.009, (z0 + z1) / 2 + 0.012]], y + r, col),   // (turret)
   ['d', 0.008, 0.012, 0, y + r + 0.004, (z0 + z1) / 2, col, 'y'],
 ];

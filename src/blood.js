@@ -167,7 +167,7 @@ export class BloodSystem {
       m.receiveShadow = true;
       // soaked into a soft floor it's a dull stain, not a wet sheen: carpet drinks it in, earth and
       // sand nearly as much, snow less (hard floors and walls keep the shine)
-      const soak = { backrooms: [0.92, 0.8], forest: [0.78, 0.85], jungle: [0.78, 0.85], desert: [0.86, 0.85], snow: [0.5, 1], winter: [0.5, 1], arctic: [0.5, 1] }[env.theme];
+      const soak = { backrooms: [0.92, 0.8], forest: [0.78, 0.85], jungle: [0.78, 0.85], desert: [0.74, 0.85], snow: [0.5, 1], winter: [0.5, 1], arctic: [0.5, 1] }[env.theme];
       if (soak) { m.material.roughness = soak[0]; m.material.metalness = 0; m.material.color.setScalar(soak[1]); if (env.floorTex && env.floorTile) soakInto(m.material, env.floorTex, env.floorTile, hx, hz); }
       m.renderOrder = 1;
       this.group.add(m);

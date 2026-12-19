@@ -433,6 +433,66 @@ export class Character {
     }
   }
 
+  // the head bursts: it's gone, and in its place a spray of skull (skin outside, bone and blood
+  // inside) and grey matter, flung along the shot, bouncing and sliding to rest where they land
+  shatterHead(dir, piece) {
+    const hb = this.boneByName.head, nb = this.boneByName.neck, at = _v.copy(this.particles[P.HEAD].p);
+    for (const item of [...(this.headwear || [])]) this.detachHeadwear(item, dir, 14);
+    hb.gone = true; if (nb) nb.gone = true;
+    for (const q of piece) q.gone = true;
+    // (whatever was on it goes with it: its wounds, the blood running down it)
+    this.wounds = this.wounds.filter(w => { const g = piece.has(w.pt) || w.bone === hb || w.bone === nb; if (g && w.mesh) this.game.scene.remove(w.mesh); return !g; });
+    this.bloodRuns = this.bloodRuns.filter(r => r.bone !== hb && r.bone !== nb);
+    const G = Character.gib || (Character.gib = {
+      shell: new THREE.IcosahedronGeometry(1, 0),
+      // grey matter: knobbly lumps, grey with blood smeared through them in blotches (a flat grey
+      // just vanishes into a bright floor)
+      lumps: [0, 1, 2].map(() => { const g = new THREE.IcosahedronGeometry(1, 1).toNonIndexed(); const a = g.attributes.position, col = new Float32Array(a.count * 3);
+        const key = new Map();
+        for (let i = 0; i < a.count; i++) {
+          const id = `${a.getX(i).toFixed(3)},${a.getY(i).toFixed(3)},${a.getZ(i).toFixed(3)}`;
+          if (!key.has(id)) key.set(id, [0.75 + Math.random() * 0.5, Math.random() < 0.45]);
+          const [k, red] = key.get(id); a.setXYZ(i, a.getX(i) * k, a.getY(i) * k, a.getZ(i) * k);
+          if (red) col.set([0.32, 0.02, 0.03], i * 3); else { const gq = 0.4 + Math.random() * 0.1; col.set([gq, gq * 0.84, gq * 0.86], i * 3); }
+        }
+        g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); return g; }),
+      bone: new THREE.MeshStandardMaterial({ color: 0xd8cfbb, roughness: 0.6 }), raw: new THREE.MeshStandardMaterial({ color: 0x6e0a0c, roughness: 0.3 }),
+      grey: [0xffffff, 0xf0e6e6, 0xe2dcdc].map(c => new THREE.MeshStandardMaterial({ color: c, vertexColors: true, roughness: 0.22, metalness: 0.05 })),
+      gore: new THREE.MeshStandardMaterial({ color: 0x7a2e30, roughness: 0.25 }),
+    });
+    const skin = this.boneByName.head.mesh.material, scene = this.game.scene, base = this.particles[P.NECK].vel(new THREE.Vector3());
+    const fling = (m, r, sp, up) => {
+      m.position.copy(at).add(_v2.set(rand(-0.06, 0.06), rand(-0.05, 0.08), rand(-0.06, 0.06)));
+      m.rotation.set(rand(0, 6.3), rand(0, 6.3), rand(0, 6.3)); m.castShadow = true; scene.add(m);
+      const v = base.clone().addScaledVector(dir, rand(0.3, 1) * sp).add(_v3.set(rand(-1, 1) * sp * 0.4, rand(0.5, 1) * up, rand(-1, 1) * sp * 0.4));
+      return [m, v, r];
+    };
+    const out = [];
+    // skull: curved plates, skin on the outside, and bone or raw flesh showing on the broken side
+    // (few and big: anything small is lost in the bodycam's compression)
+    for (let i = 0; i < 8; i++) {
+      const r = rand(0.045, 0.075) * this.sc, m = new THREE.Mesh(G.shell, skin);
+      m.scale.set(r, r * rand(0.35, 0.5), r * rand(0.8, 1.2));
+      const inner = new THREE.Mesh(G.shell, Math.random() < 0.6 ? G.bone : G.raw); inner.scale.set(0.92, 0.75, 0.92); inner.position.y = -0.32; m.add(inner);
+      out.push(fling(m, r * 0.4, rand(1, 3.5), rand(0.8, 2.4)));
+    }
+    for (let i = 0; i < 5; i++) { const r = rand(0.025, 0.04) * this.sc, m = new THREE.Mesh(G.shell, G.bone); m.scale.set(r, r * 0.4, r); out.push(fling(m, r * 0.4, rand(1.2, 4), rand(0.8, 2.6))); }
+    // grey matter: soft wet lumps, slower, heavier, that slap down and stay
+    for (let i = 0; i < 10; i++) {
+      const r = rand(0.05, 0.085) * this.sc, m = new THREE.Mesh(G.lumps[i % 3], i % 5 === 0 ? G.gore : G.grey[i % 3]);
+      m.scale.set(r * rand(0.9, 1.4), r * rand(0.6, 0.9), r * rand(0.9, 1.3));
+      out.push(fling(m, r * 0.7, rand(0.5, 2.5), rand(0.5, 1.8)).concat([{ soft: true }]));
+    }
+    const blood0 = this.bloodOut;
+    for (const [m, v, r, o] of out) this.game.addLoose(m, v, r, o?.soft
+      ? { bounce: 0.05, fric: 0.35, land: (p) => blood0.splatFloor?.(p.x, p.z, r * rand(2.2, 3.2), 0, 0) }   // (where it slaps down it leaves a smear)
+      : { bounce: 0.3, fric: 0.7 });
+    // and the mess of it: a burst of blood and mist the way the shot went
+    const blood = this.bloodOut;
+    blood.spray(at, dir, 46, 6.5, 0.9, 0.03);
+    blood.spray(at, _v2.set(0, 1, 0), 22, 3.5, 1.2, 0.022);
+  }
+
   detachHeadwear(item, dir, J) {
     const head = this.boneByName.head.mesh;
     head.updateMatrixWorld(true);
@@ -1999,6 +2059,7 @@ export class Character {
   raycast(o, d, L, flat = false) {
     let best = null;
     for (const bone of this.bones) {
+      if (bone.gone) continue;
       let hit;
       const A = flat ? _ra.set(bone.a.p.x, bone.a.p.y, o.z) : bone.a.p, B = flat ? _rb.set(bone.b.p.x, bone.b.p.y, o.z) : bone.b.p;
       if (bone.kind === 'head') {
@@ -2159,8 +2220,9 @@ export class Character {
     // the stump gushes in pulses, riding the body as it falls; the piece throws out a gout
     blood.jet(joint.p, _v.subVectors(joint.p, p[parentIdx].p).normalize(), 5.5, 1.6, 0.04, 0.18, { pt: joint, from: p[parentIdx] }, 1);
     blood.spray(joint.p, _v, 28, 5.5, 0.6, 0.028);
-    blood.jet(np.p, dir, 3.8, 0.25, 0.03, 0.25, { pt: np, from: firstChild });
-    blood.spray(np.p, dir, 16, 4.5, 0.7, 0.024);
+    const head = bone.name === 'neck' || bone.name === 'head';
+    if (head) this.shatterHead(dir, child);   // (a head doesn't come off whole: it bursts)
+    else { blood.jet(np.p, dir, 3.8, 0.25, 0.03, 0.25, { pt: np, from: firstChild }); blood.spray(np.p, dir, 16, 4.5, 0.7, 0.024); }
     void bodyStump;
     if (bone.region === 'larm') this.armOut[0] = true;
     if (bone.region === 'rarm') { this.armOut[1] = true; this.hasGun = false; }
@@ -2215,6 +2277,7 @@ export class Character {
     // only crowd the camera. (Looking well down, even the upper arms go: they start beside the eye.)
     for (const e of this.meshes) {
       const { m, bone } = e;
+      if (bone?.gone) { m.visible = false; continue; }   // (a head that's been blown apart)
       if (fpBody) {
         const arm = bone ? bone.region === 'larm' || bone.region === 'rarm' : this.armPiece(m);
         const upper = bone ? bone.name === 'lUpperArm' || bone.name === 'rUpperArm' : this.elbowPiece(m);

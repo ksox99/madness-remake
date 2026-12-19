@@ -790,9 +790,10 @@ class Game {
     }
     if (L.some(k => k.gone)) this.casings = L.filter(k => !k.gone);
   }
-  addLoose(obj, v, r) {
-    this.loose.push({ obj, v, w: new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(rand(6, 16)), r, rest: 0 });
-    if (this.loose.length > 50) this.scene.remove(this.loose.shift().obj);
+  // o: bounce (of what's left of the speed coming down), fric (what's kept along the ground per hit)
+  addLoose(obj, v, r, o = {}) {
+    this.loose.push({ obj, v, w: new THREE.Vector3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(rand(6, 16)), r, rest: 0, b: o.bounce ?? 0.3, f: o.fric ?? 0.75, land: o.land });
+    if (this.loose.length > 240) this.scene.remove(this.loose.shift().obj);
   }
   updateLoose(dt) {
     const env = this.env, q = new THREE.Quaternion(), ax = new THREE.Vector3();
@@ -803,11 +804,12 @@ class Game {
       const sp = l.w.length();
       if (sp > 1e-3) { q.setFromAxisAngle(ax.copy(l.w).multiplyScalar(1 / sp), sp * dt); l.obj.quaternion.premultiply(q); }
       const p = l.obj.position;
-      const fl = this.env.floorY(p.x) + l.r;
+      const fl = (env.groundAt ? env.groundAt(p.x, p.z, p.y + 0.3) : env.floorY(p.x)) + l.r;
       if (p.y < fl) {
         p.y = fl;
-        if (l.v.y < 0) l.v.y *= -0.3;
-        l.v.x *= 0.75; l.v.z *= 0.75; l.w.multiplyScalar(0.6);
+        if (l.land && l.v.y < -0.8) l.land(p);
+        if (l.v.y < 0) l.v.y *= -l.b;
+        l.v.x *= l.f; l.v.z *= l.f; l.w.multiplyScalar(l.b > 0.1 ? 0.6 : 0.2);
         // settle flat-ish: ease toward upright (or upside down) when slow
         if (l.v.lengthSq() < 0.3) {
           const up = ax.set(0, 1, 0).applyQuaternion(l.obj.quaternion);
@@ -2362,7 +2364,7 @@ class Game {
       if (c.removed) continue;
       if (!c.alive) box(c.particles.filter(p => !p.detached).map(p => p.p));
       // severed pieces lie apart from the body: each clump gets its own box
-      const loose = c.particles.filter(p => p.detached).map(p => p.p);
+      const loose = c.particles.filter(p => p.detached && !p.gone).map(p => p.p);
       while (loose.length) {
         const seed = loose.pop(), clump = [seed];
         for (let i = loose.length - 1; i >= 0; i--) if (loose[i].distanceTo(seed) < 0.7) clump.push(loose.splice(i, 1)[0]);
@@ -2399,7 +2401,7 @@ class Game {
       for (const c of this.characters) {
         if (c.removed) continue;
         if (!c.alive) sbox(c.particles.filter(p => !p.detached).map(p => p.p));
-        const loose = c.particles.filter(p => p.detached).map(p => p.p);
+        const loose = c.particles.filter(p => p.detached && !p.gone).map(p => p.p);
         while (loose.length) {
           const seed = loose.pop(), clump = [seed];
           for (let i = loose.length - 1; i >= 0; i--) if (loose[i].distanceTo(seed) < 0.7) clump.push(loose.splice(i, 1)[0]);
