@@ -1652,7 +1652,7 @@ class Game {
       SW.ox += (clampN(SW.vy * 0.012, -0.05, 0.05) * calm - SW.ox) * kr;
       SW.oy += (clampN(-SW.vp * 0.01, -0.04, 0.04) * calm - SW.oy) * kr;
       if (!Number.isFinite(SW.roll + SW.ox + SW.oy + SW.vy + SW.vp)) Object.assign(SW, { vy: 0, vp: 0, roll: 0, ox: 0, oy: 0 });
-      pl.fpRoll = (pl.fpRoll || 0) + (twoH && !w.melee ? 0 : SW.roll);   // (a long gun doesn't roll from the hip)
+      pl.fpRoll = (pl.fpRoll || 0) + SW.roll;
       hand.addScaledVector(r, SW.ox).addScaledVector(u, SW.oy);
       va.addScaledVector(r, SW.ox * 0.6).addScaledVector(u, SW.oy * 0.6);
       // held up to the eye, nothing's perfectly still: a slow drift with the breathing, more on the move
