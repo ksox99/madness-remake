@@ -660,14 +660,18 @@ export class BloodSystem {
       if (e && e.t < e.T) {
         // emit: ~200 nodes a second while the jet runs
         e.t += dt; e.acc += dt * 200;
+        let flying = false;
         if (e.anchor) {
           const a = e.anchor;
+          // (a stump on a limb or body flying through the air: nothing let go while it's moving that
+          // fast, or the stream's left hanging along where it flew, streaked across the sky)
+          flying = a.pt.p.distanceTo(a.pt.o) > 0.05;   // (6 m/s at the solver's step)
           e.p.copy(a.pt.p); _sv.subVectors(a.pt.p, a.from.p);
           if (_sv.lengthSq() > 1e-8) e.dir.copy(_sv.normalize());
         }
         // the nodes due this frame, spaced out along the frame as if each left the wound on time
         // (oldest furthest along), so the stream is a smooth line however long the frame was
-        const m = Math.floor(e.acc); e.acc -= m;
+        let m = Math.floor(e.acc); e.acc -= m; if (flying) m = 0;
         for (let j = 0; j < m; j++) {
           const lag = dt * (m - j) / m;              // how long ago, within this frame, it left
           const tt = e.t - lag, f = Math.min(1, Math.max(0, tt / e.T));

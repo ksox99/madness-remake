@@ -1902,13 +1902,18 @@ export class Character {
         w.sph += dt * (this.alive ? 7.5 : 5.5);
         const beat = Math.max(0, Math.sin(w.sph)) ** 2;
         const sp = (0.9 + 4.4 * beat) * (0.3 + 0.7 * f);
-        (w.pt || w.bone.a).vel(pv); clampV(pv);
-        w.sacc += dt * 150 * (0.25 + 0.75 * beat);
+        (w.pt || w.bone.a).vel(pv);
+        // (flung through the air: nothing let go until it's come down, or the drops hang where it
+        // passed, in streaks across the sky)
+        const flung = pv.length() > 6;
+        clampV(pv);
+        w.sacc = flung ? 0 : w.sacc + dt * 150 * (0.25 + 0.75 * beat);
+        if (flung) w.sjet = null;
         while (w.sacc >= 1) {
           w.sacc -= 1;
           w.sjet = blood.feed(w.sjet, pos.x, pos.y, pos.z, n.x * sp + pv.x * 0.8, n.y * sp + pv.y * 0.8 + 0.15, n.z * sp + pv.z * 0.8, 0.024 * (0.55 + 0.45 * f));
         }
-        if (Math.random() < dt * 6 * beat) blood.emit(pos.x, pos.y, pos.z, n.x * sp + rand(-0.5, 0.5), n.y * sp + rand(-0.1, 0.4), n.z * sp + rand(-0.5, 0.5), rand(0.014, 0.024));
+        if (pv.length() < 4.9 && Math.random() < dt * 6 * beat) blood.emit(pos.x, pos.y, pos.z, n.x * sp + rand(-0.5, 0.5), n.y * sp + rand(-0.1, 0.4), n.z * sp + rand(-0.5, 0.5), rand(0.014, 0.024));
       }
       // blood welling out runs down the skin: a fresh run every few seconds while it bleeds
       if (w.runT !== undefined && blood !== NO_BLOOD && w.rate > 0.0008 && w.nRuns < 3 && (w.runT -= dt) <= 0) {
@@ -1939,7 +1944,9 @@ export class Character {
       // body velocity at the wound
       (w.pt || w.bone.a).vel(pv);
       // (a jolt in the ragdoll's solver reads as a huge speed for a step: blood isn't flung off by it)
-      { const l = pv.length(); if (l > 5) pv.multiplyScalar(5 / l); }
+      // (and a body flying through the air lets go of nothing till it's down: drops left behind at
+      // five metres a second hung where it passed, in streaks high over the ground)
+      { const l = pv.length(); if (l > 6) { w.acc = 0; w.jet = null; continue; } if (l > 5) pv.multiplyScalar(5 / l); }
       const nearFloor = pos.y < 0.45 + (env.terrain ? env.groundAt(pos.x, pos.z, pos.y + 0.1) : 0);
       if (nearFloor && speed < 1.2) {
         // pours onto the floor: most of it goes straight into a pool
