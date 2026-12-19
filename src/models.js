@@ -395,7 +395,9 @@ export function ak(o = {}) {
 // ---------------------------------------------------------------- bullpups and the odd ones out
 // a scope tube along the bore: eyepiece at z0, objective at z1, centred at height y
 export const scope = (z0, z1, y, r = 0.018, col = 'K') => [
-  L([[0.008, z0 - 0.002], [r + 0.004, z0], [r + 0.004, z0 + 0.03, 0.0], [r, z0 + 0.045], [r, z1 - 0.04], [r + 0.005, z1 - 0.02], [r + 0.005, z1], [r * 0.7, z1 + 0.002]], y, col, 0, 24),
+  // (the eyepiece end is open, a rim round the lens, which sits just inside it: a cap here would
+  // cover the glass)
+  L([[r + 0.002, z0 + 0.012], [r + 0.0025, z0 - 0.004], [r + 0.006, z0 - 0.004], [r + 0.006, z0 + 0.03], [r, z0 + 0.045], [r, z1 - 0.04], [r + 0.005, z1 - 0.02], [r + 0.005, z1], [r * 0.7, z1 + 0.002]], y, col, 0, 24),
   L([[0.009, (z0 + z1) / 2 - 0.012], [0.009, (z0 + z1) / 2 + 0.012]], y + r, col),   // (turret)
   ['d', 0.008, 0.012, 0, y + r + 0.004, (z0 + z1) / 2, col, 'y'],
 ];
