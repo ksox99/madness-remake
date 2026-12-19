@@ -713,7 +713,7 @@ export class VehicleCam {
   constructor() { this.mode = 1; this.d = 6; this.hgt = 1.8; this.fp = 0; this.yaw = 0; this.pitch = -0.18; this.idle = 9; this.follow = 0; this.dEff = 6; this.lastVY = null; }
   start(veh, camYaw) {
     this.yaw = Number.isFinite(camYaw) ? camYaw : Math.atan2(-Math.sin(veh.yaw()), -Math.cos(veh.yaw()));
-    this.pitch = -0.18; this.idle = 9; this.follow = 1; this.lastVY = veh.yaw(); this.yawV = 0; this.tP = this.tR = 0; this.pvS = veh.mesh.position.clone();
+    this.pitch = -0.18; this.idle = 9; this.follow = 1; this.lastVY = veh.yaw(); this.yawV = 0; this.tP = this.tR = 0; this.pvS = veh.mesh.position.clone(); this.pvL = veh.mesh.position.clone();
     const M = MODES[this.mode]; this.d = this.dEff = M.d || 0.01; this.hgt = M.h; this.fp = this.mode === 3 ? 1 : 0;
   }
   cycle() { this.mode = (this.mode + 1) % 4; }   // (middle, close, first person, far, middle...)
@@ -765,8 +765,14 @@ export class VehicleCam {
     let pv = veh.mesh.position;
     if (veh.kind === 'heli') {
       const S = this.pvS || (this.pvS = pv.clone());
-      S.addScaledVector(veh.vel, real * 0.9).lerp(pv, 1 - Math.exp(-real * 2.4));   // (all of the speed led: it only trails while the speed changes)
-      const off = _v3.subVectors(S, pv), ol = off.length(); if (ol > 2.5) S.copy(pv).addScaledVector(off, 2.5 / ol);
+      // (led by how far the machine actually moved, nearly all of it, so it only trails while the
+      // speed changes; and only ever along the view, never off to a side or up and down, so the
+      // machine stays in the middle of the picture)
+      const L = this.pvL || (this.pvL = pv.clone());
+      S.addScaledVector(_v3.subVectors(pv, L), 0.9).lerp(pv, 1 - Math.exp(-real * 2.4)); L.copy(pv);
+      const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), off = _v3.subVectors(S, pv);
+      const along = clamp(off.x * fx + off.z * fz, -2.5, 2.5);
+      S.set(pv.x + fx * along, pv.y, pv.z + fz * along);
       pv = _v6.copy(S).lerp(veh.mesh.position, this.fp);
     }
     const pivot = _v.set(pv.x, pv.y + veh.def.pivot + (this.hgt - 1.8) * 0.4, pv.z);
