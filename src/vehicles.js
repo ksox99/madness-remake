@@ -18,6 +18,48 @@ const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m3 = new THREE
 const UP = new THREE.Vector3(0, 1, 0);
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const DEAD_IN = { thr: 0, brake: 0.4, steer: 0, hand: 0, pitch: 0, roll: 0, yaw: 0, lift: 0 };
+let CHAR = null;
+const charMat = () => CHAR || (CHAR = new THREE.MeshStandardMaterial({ color: 0x1c1915, roughness: 0.92, metalness: 0.15 }));
+
+// two machines against each other: the points round each (its hull and its box's corners) pushed out
+// of the other's box, with an impulse shared between them by mass and lever
+export function collideVehicles(A, B) {
+  if (A.pos.distanceTo(B.pos) > A.radius + B.radius) return;
+  pushPts(A, B); pushPts(B, A);
+}
+const _cq = new THREE.Quaternion(), _cn = new THREE.Vector3(), _cp = new THREE.Vector3(), _cl = new THREE.Vector3(), _ca = new THREE.Vector3(), _cb = new THREE.Vector3(), _cr = new THREE.Vector3();
+function pushPts(A, B) {
+  const qi = _cq.copy(B.q).invert(), H3 = B.boxH;
+  for (let i = 0; i < A.colPts.length; i++) {
+    if (i < A.hull.length && A.hullOff.has(i)) continue;
+    const p = A.toWorld(A.colPts[i], _cp);
+    const l = _cl.subVectors(p, B.pos).applyQuaternion(qi).sub(B.boxC);
+    const px = H3.x - Math.abs(l.x), py = H3.y - Math.abs(l.y), pz = H3.z - Math.abs(l.z);
+    if (px <= 0 || py <= 0 || pz <= 0) continue;
+    let pen;
+    if (px < py && px < pz) { pen = px; _cn.set(Math.sign(l.x), 0, 0); } else if (py < pz) { pen = py; _cn.set(0, Math.sign(l.y), 0); } else { pen = pz; _cn.set(0, 0, Math.sign(l.z)); }
+    const n = _cn.applyQuaternion(B.q);
+    // apart, by mass
+    const mt = A.mass + B.mass, sep = Math.min(pen, 0.15) * 0.5;
+    A.pos.addScaledVector(n, sep * B.mass / mt); B.pos.addScaledVector(n, -sep * A.mass / mt);
+    const va = A.pointVel(p, _ca), vb = B.pointVel(p, _cb), vr = va.sub(vb), vn = vr.dot(n);
+    if (vn >= 0) continue;
+    const ra = _cr.subVectors(p, A.pos), ka = _v.crossVectors(ra, n).applyMatrix3(A.Iinv).cross(ra).dot(n);
+    const rb = _v2.subVectors(p, B.pos), kb = _v3.crossVectors(rb, n).applyMatrix3(B.Iinv).cross(rb).dot(n);
+    const j = -(1.15) * vn / (1 / A.mass + 1 / B.mass + ka + kb);
+    const J = _v4.copy(n).multiplyScalar(j);
+    // (and a scrape along the faces)
+    const vt = vr.addScaledVector(n, -vn), vtl = vt.length();
+    if (vtl > 1e-3) J.addScaledVector(vt, -Math.min(0.45 * j, vtl * A.mass * B.mass / mt) / vtl);
+    const pc = p.clone();
+    A.impulse(J, pc); B.impulse(J.negate(), pc);
+    // (how hard it hit: the closing speed there, the lighter machine taking more of it)
+    const cs = -vn * 2 / mt;
+    A.knock(i < A.hull.length ? i : -1, pc, n, cs * B.mass); B.knock(-1, pc, n.clone().negate(), cs * A.mass);
+    A.impact = Math.max(A.impact, j / A.mass); B.impact = Math.max(B.impact, j / B.mass);
+  }
+}
 
 // ------------------------------------------------------------------ building the models
 // parts are gathered per material and merged into one mesh each (a frame of fifty tubes is one draw)
@@ -159,8 +201,8 @@ function buildCopter() {
   for (const z of [0.95, 0.2, -0.5]) K.tube([-0.3, -0.34, z], [0.3, -0.34, z], 0.022, t);
   for (let i = 0; i < 6; i++) { const z = -1.05 - i * 0.26, w = 0.13 - i * 0.016; K.tube([-w, -0.08 + i * 0.022, z], [w, 0.4 - i * 0.05, z - 0.13], 0.012, t).tube([w, -0.08 + i * 0.022, z], [-w, 0.4 - i * 0.05, z - 0.13], 0.012, t); }
   // the mast up to the rotor head
-  K.path([[0, -0.3, -0.42], [0, 0.6, -0.38], [0, 1.22, -0.32]], 0.04, 'steel');
-  K.tube([-0.12, 0.5, -0.32], [0, 1.0, -0.33], 0.02, t).tube([0.12, 0.5, -0.32], [0, 1.0, -0.33], 0.02, t);
+  K.path([[0, -0.3, -0.42], [0, 0.6, -0.38], [0, 1.57, -0.32]], 0.04, 'steel');
+  K.tube([-0.12, 0.5, -0.32], [0, 1.25, -0.33], 0.02, t).tube([0.12, 0.5, -0.32], [0, 1.25, -0.33], 0.02, t);
   // the engine behind the seat, a fuel tank on its back, a belt up the mast
   K.box(0.36, 0.32, 0.34, 'engine', 0, -0.05, -0.62).box(0.42, 0.04, 0.38, 'steel', 0, 0.13, -0.62);
   for (let i = 0; i < 4; i++) K.box(0.44, 0.012, 0.3, 'steel', 0, -0.12 + i * 0.06, -0.62);
@@ -185,12 +227,12 @@ function buildCopter() {
   K.add(new THREE.CylinderGeometry(0.05, 0.05, 0.12, 8), 'engine', _v.set(-0.06, 0.32, -2.65), [0, 0, Math.PI / 2]);
   K.build(root);
   // the rotor head and blades (spin), the blur disc, the tail rotor
-  const rotor = new THREE.Group(); rotor.position.set(0, 1.25, -0.32);
+  const rotor = new THREE.Group(); rotor.position.set(0, 1.6, -0.32);   // (tall enough that a man walks under the blades)
   const RK = new Kit(M);
   RK.add(new THREE.CylinderGeometry(0.08, 0.1, 0.12, 10), 'engine').box(0.5, 0.05, 0.1, 'steel', 0, 0.04, 0);
   for (const s of [-1, 1]) { RK.box(3.0, 0.03, 0.2, 'blade', s * 1.75, 0.06, 0, [s * 0.05, 0, 0]); RK.box(0.5, 0.032, 0.205, 'stripe', s * 2.95, 0.061, 0, [s * 0.05, 0, 0]); RK.box(0.3, 0.032, 0.205, 'stripe', s * 2.3, 0.061, 0, [s * 0.05, 0, 0]); }
   RK.build(rotor); root.add(rotor);
-  const disc = new THREE.Mesh(new THREE.CircleGeometry(3.25, 40), M.disc); disc.rotation.x = -Math.PI / 2; disc.position.set(0, 1.31, -0.32); disc.renderOrder = 2; root.add(disc);
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(3.25, 40), M.disc); disc.rotation.x = -Math.PI / 2; disc.position.set(0, 1.66, -0.32); disc.renderOrder = 2; root.add(disc);
   const tail = new THREE.Group(); tail.position.set(-0.13, 0.32, -2.65);
   const TK = new Kit(M); TK.box(0.02, 0.85, 0.08, 'blade', 0, 0, 0).box(0.022, 0.15, 0.081, 'stripe', 0, 0.36, 0).box(0.022, 0.15, 0.081, 'stripe', 0, -0.36, 0); TK.build(tail); root.add(tail);
   return { root, rotor, disc, tail };
@@ -223,10 +265,20 @@ export class Vehicle {
     this.input = { thr: 0, brake: 0, steer: 0, hand: 0, pitch: 0, roll: 0, yaw: 0, lift: 0 };
     this.steer = 0; this.rider = null; this.rotor = 0; this.col = 0; this.airT = 0; this.rpm = 0; this.upsideT = 0;
     this.impact = 0;
+    // damage: hit points, the knocks to be worked off this frame (dents, damage), burning, wrecked
+    this.hp = D.hp; this.hits = []; this.burnT = 0; this.dead = false; this.rotorBroken = false; this.hullOff = new Set();
+    this.boxC = new THREE.Vector3(...D.box.c); this.boxH = new THREE.Vector3(...D.box.h);
+    this.colPts = this.hull.slice();
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) this.colPts.push(new THREE.Vector3(sx * this.boxH.x, sy * this.boxH.y, sz * this.boxH.z).add(this.boxC));
+    this.radius = this.boxH.length() + this.boxC.length();
     const built = kind === 'heli' ? buildCopter() : buildQuad();
     this.mesh = built.root; this.parts = built;
     this.wheelMeshes = this.wheels.map(w => { const m = wheelMesh(w.r, w.w, mats(), kind !== 'heli'); this.mesh.add(m); return m; });
     game.scene.add(this.mesh);
+    // the panels that crumple: the merged meshes of the body itself (each keeps where its points
+    // started, so no dent goes deeper than dentMax)
+    this.skin = this.mesh.children.filter(o => o.isMesh && o !== built.disc);
+    for (const m of this.skin) m.userData.p0 = m.geometry.attributes.position.array.slice();
     this.Iinv = new THREE.Matrix3();
     this.updateInertia();
     this.sync(1);
@@ -258,19 +310,28 @@ export class Vehicle {
     for (let s = 0; s < SUB; s++) this.sub();
   }
   sub() {
-    const env = this.game.env, D = this.def, m = this.mass, I = this.input;
+    const env = this.game.env, D = this.def, m = this.mass, I = this.dead ? DEAD_IN : this.input;
     this.updateInertia();
     // gravity and air
     this.vel.y -= G * h;
     const sp = this.vel.length();
     if (sp > 0.01) this.vel.multiplyScalar(Math.max(0, 1 - D.drag * sp * h / m));
     this.w.multiplyScalar(Math.max(0, 1 - D.angDamp * h));
+    // in the water: dragged, half held up, and an engine under it drowns
+    const wat = env.waterAt?.(this.pos.x, this.pos.z);
+    if (wat && this.pos.y < wat.y + 0.3) {
+      const k = clamp((wat.y + 0.3 - this.pos.y) / 0.8, 0, 1);
+      this.vel.multiplyScalar(1 - Math.min(1, 1.8 * k * h)); this.w.multiplyScalar(1 - Math.min(1, 2 * k * h));
+      this.vel.y += G * 0.55 * k * h;
+      if (k > 0.75 && this.kind === 'quad') this.drowned = true;
+    }
     const up = this.axis(1, new THREE.Vector3()), fwd = this.axis(2, new THREE.Vector3()), left = this.axis(0, new THREE.Vector3());
     // ---- wheels
     let onGround = 0;
     const steerMax = D.steer * (1 - 0.72 * clamp(sp / 20, 0, 1));
     this.steer += (I.steer * steerMax - this.steer) * Math.min(1, h * 5);
     for (const w of this.wheels) {
+      if (w.gone) { w.contact = false; continue; }
       const mount = this.toWorld(w.m, _v3.clone()), down = _v.copy(up).negate();
       const L = w.rest + w.r;
       const hit = env.raycast(mount, down.clone(), L + 0.02);
@@ -285,7 +346,7 @@ export class Vehicle {
       Fs = Math.max(0, Fs) * Math.max(0, up.dot(n));
       w.load = Fs;
       // the tyre: the way it's pointing, across it, both in the ground's plane
-      const wa = w.steer ? this.steer : 0; w.steerA = wa;
+      const wa = (w.steer ? this.steer : 0) + (w.bent || 0) * 0.5; w.steerA = wa;
       const wf = _v2.copy(fwd).multiplyScalar(Math.cos(wa)).addScaledVector(left, Math.sin(wa));
       wf.addScaledVector(n, -wf.dot(n)).normalize();
       const ws = _v4.crossVectors(n, wf).normalize();   // (points left)
@@ -296,7 +357,7 @@ export class Vehicle {
       let Fl = 0;
       const dir = Math.sign(I.thr);
       if (w.drive && I.thr !== 0 && !(I.hand && w.hand)) {
-        const P = D.power * Math.abs(I.thr), f = Math.min(D.maxForce, P / Math.max(2, Math.abs(vL)));
+        const P = D.power * Math.abs(I.thr) * (this.hp < D.hp * 0.25 ? 0.55 : 1) * (this.drowned ? 0 : 1), f = Math.min(D.maxForce, P / Math.max(2, Math.abs(vL)));
         const vmax = dir > 0 ? D.vmax : D.vrev;
         Fl += dir * f * w.drive * (vL * dir > vmax ? 0 : 1);
       }
@@ -334,7 +395,7 @@ export class Vehicle {
     this.onGround = onGround;
     this.airT = onGround ? 0 : this.airT + h;
     // ---- flying (the minicopter) or a touch of control in the air (the quad)
-    if (this.kind === 'heli') this.fly(up, fwd, left, onGround);
+    if (this.kind === 'heli') this.fly(up, fwd, left, onGround, I);
     else if (!onGround && this.rider) {
       const tq = _v.copy(left).multiplyScalar(I.pitch * 2.2 * this.Ib.x).addScaledVector(up, I.steer * 1.6 * this.Ib.y).multiplyScalar(h);
       this.w.add(tq.applyMatrix3(this.Iinv));
@@ -349,10 +410,11 @@ export class Vehicle {
       this.pos.copy(this.pp); this.pos.y += 0.5; this.vel.set(0, 0, 0); this.w.set(0, 0, 0); this.q.set(0, 0, 0, 1);
     }
   }
-  fly(up, fwd, left, onGround) {
-    const I = this.input, D = this.def, m = this.mass;
-    const on = !!this.rider;
-    this.rotor = clamp(this.rotor + (on ? h / 3.5 : -h / 9), 0, 1);
+  fly(up, fwd, left, onGround, I) {
+    const D = this.def, m = this.mass;
+    const on = !!this.rider && !this.dead && !this.rotorBroken;
+    this.rotor = this.rotorBroken ? 0 : clamp(this.rotor + (on ? h / 3.5 : -h / 9), 0, 1);
+    if (this.rotorBroken || this.dead) { this.col = 0; this.load = 0; return; }
     // the collective: up and down by Space and Ctrl; let go and it holds you where you are (on the
     // ground it settles low, so the machine sits)
     const want = I.lift > 0 ? 1.6 : I.lift < 0 ? 0.35 : onGround && this.airT === 0 && this.col < 0.98 ? 0.55 : 1.0;
@@ -366,7 +428,7 @@ export class Vehicle {
     // attitude: the stick tips the nose and rolls it, the pedals turn it; let go and it levels
     if (this.rotor > 0.25 && !(onGround && this.col < 0.7)) {
       const pitch = Math.asin(clamp(fwd.y, -1, 1)), roll = Math.asin(clamp(left.y, -1, 1));
-      const pT = -I.pitch * 0.4, rT = I.roll * 0.4 + I.yaw * 0.22;
+      const pT = -I.pitch * 0.5, rT = I.roll * 0.5 + I.yaw * 0.18;
       const yawRate = -I.yaw * 1.5;
       const wd = _v.copy(left).multiplyScalar(-(pT - pitch) * 3.2).addScaledVector(fwd, (rT - roll) * 3.2).addScaledVector(UP, yawRate);
       // (the spin it wants, pulled toward over a fraction of a second, as hard as the rotor allows)
@@ -379,8 +441,9 @@ export class Vehicle {
   contacts(env) {
     const D = this.def;
     let big = 0;
-    for (const l of this.hull) {
-      const p = this.toWorld(l, _v3.clone());
+    for (let hi = 0; hi < this.hull.length; hi++) {
+      if (this.hullOff.has(hi)) continue;
+      const l = this.hull[hi], p = this.toWorld(l, _v3.clone());
       let pen = 0; const n = _v2;
       const gy = env.floorAt(p.x, p.z);
       if (p.y < gy) { pen = gy - p.y; if (env.terrain) n.copy(env.terrain.normalAt(p.x, p.z)); else n.set(0, 1, 0); pen *= n.y; }
@@ -394,6 +457,8 @@ export class Vehicle {
       if (Math.abs(p.x) > lx && Math.abs(p.x) - lx > pen) { pen = Math.abs(p.x) - lx; n.set(-Math.sign(p.x), 0, 0); }
       if (Math.abs(p.z) > lz && Math.abs(p.z) - lz > pen) { pen = Math.abs(p.z) - lz; n.set(0, 0, -Math.sign(p.z)); }
       if (pen <= 0) continue;
+      // (a blade tip into anything at all, spinning: that's the rotor gone)
+      if (this.def.tips != null && hi >= this.def.tips && this.rotor > 0.35 && !this.rotorBroken) this.rotorStrike = p.clone();
       const r = _v.subVectors(p, this.pos), vp = this.pointVel(p, _v4.clone()), vn = vp.dot(n);
       // push it back out (part of the way each step: no jolt)
       this.pos.addScaledVector(n, Math.min(pen, 0.2) * 0.35);
@@ -402,6 +467,7 @@ export class Vehicle {
       const kN = 1 / this.mass + n.dot(rn);
       const j = -(1 + D.bounce) * vn / kN;
       big = Math.max(big, j / this.mass);
+      this.knock(hi, p, n, j / this.mass);
       const J = n.clone().multiplyScalar(j);
       // sliding: friction against it, no more than stops it
       const vt = vp.addScaledVector(n, -vn), vtl = vt.length();
@@ -413,6 +479,118 @@ export class Vehicle {
       this.impulse(J, p); this.nHull = (this.nHull || 0) + 1;
     }
     this.impact = Math.max(this.impact, big);
+  }
+  // a knock at world point p, pushing along n (out of whatever it hit), changing the speed there by dv:
+  // kept to be turned into damage and a dent (see takeHits); the blades hitting anything snap
+  knock(hi, p, n, dv) {
+    if (this.def.tips != null && hi >= this.def.tips && this.rotor > 0.35 && !this.rotorBroken) this.rotorStrike = p.clone();
+    if (dv > 4 && this.hits.length < 12) this.hits.push({ p: p.clone(), n: n.clone(), dv });
+  }
+  // damage to the machine: smoke at half, a fire at nothing, and then it goes up (see main)
+  hurt(amount) {
+    if (this.dead || !(amount > 0)) return;
+    this.hp -= amount;
+    if (this.hp <= 0 && !this.burnT) { this.hp = 0; this.burnT = 0.001; }
+  }
+  // crumple the panels round world point p, pushed along dir (into the machine), up to depth
+  dent(p, dir, depth, R = 0.45) {
+    const L = _v.subVectors(p, this.pos).applyQuaternion(_q.copy(this.q).invert()), Ld = _v2.copy(dir).applyQuaternion(_q).normalize();
+    // (pulled in toward the middle a little, so a knock on a wheel still finds the body above it)
+    L.lerp(_v3.copy(this.boxC), 0.15);
+    const R2 = R * R, mx = this.def.dentMax;
+    for (const m of this.skin) {
+      const A = m.geometry.attributes.position, a = A.array, p0 = m.userData.p0;
+      let any = false;
+      for (let i = 0; i < a.length; i += 3) {
+        const dx = a[i] - L.x, dy = a[i + 1] - L.y, dz = a[i + 2] - L.z, d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 > R2) continue;
+        const k = (1 - Math.sqrt(d2) / R) ** 2 * depth;
+        let x = a[i] + Ld.x * k, y = a[i + 1] + Ld.y * k, z = a[i + 2] + Ld.z * k;
+        const ox = x - p0[i], oy = y - p0[i + 1], oz = z - p0[i + 2], ol = Math.hypot(ox, oy, oz);
+        if (ol > mx) { const f = mx / ol; x = p0[i] + ox * f; y = p0[i + 1] + oy * f; z = p0[i + 2] + oz * f; }
+        a[i] = x; a[i + 1] = y; a[i + 2] = z; any = true;
+      }
+      if (any) { A.needsUpdate = true; m.geometry.computeVertexNormals(); m.geometry.computeBoundingSphere(); }
+    }
+    // a hard knock by a wheel bends it (the machine pulls that way) or, harder still, tears it off
+    for (const w of this.wheels) {
+      if (w.gone) continue;
+      const d = _v3.copy(w.m).sub(L).length();
+      if (d < 0.5 && depth > 0.06) { w.bent = (w.bent || 0) + depth * (Math.random() < 0.5 ? -0.8 : 0.8); if (depth > 0.16 && Math.random() < 0.35) this.loseWheel(w, Ld); }
+    }
+  }
+  // the knocks since last frame: damage (and the rider feels it) and dents
+  takeHits() {
+    let worst = 0;
+    for (const k of this.hits) {
+      worst = Math.max(worst, k.dv);
+      this.hurt((k.dv - 4.5) * 7);
+      this.dent(k.p, k.n, clamp((k.dv - 4) * 0.022, 0, 0.2), 0.35 + clamp(k.dv * 0.02, 0, 0.3));
+    }
+    this.hits.length = 0;
+    return worst;
+  }
+  // a wheel torn off: it bounces away on its own
+  loseWheel(w, dir) {
+    if (w.gone) return;
+    w.gone = true; w.contact = false;
+    const i = this.wheels.indexOf(w), wm = this.wheelMeshes[i];
+    wm.updateWorldMatrix(true, false);
+    const pos = new THREE.Vector3().setFromMatrixPosition(wm.matrixWorld), q = new THREE.Quaternion().setFromRotationMatrix(wm.matrixWorld);
+    this.mesh.remove(wm); this.game.scene.add(wm); wm.position.copy(pos); wm.quaternion.copy(q);
+    const v = this.pointVel(pos, new THREE.Vector3()).addScaledVector(dir || UP, -3).add(new THREE.Vector3((Math.random() - 0.5) * 3, 2.5, (Math.random() - 0.5) * 3));
+    this.game.addLoose?.(wm, v, w.r, { bounce: 0.35, fric: 0.8 });
+    (this.debris || (this.debris = [])).push(wm);
+  }
+  // the blades hit something: they're gone, and it drops
+  breakRotor() {
+    if (this.rotorBroken || !this.parts.rotor) return;
+    this.rotorBroken = true; this.rotor = 0;
+    for (let i = this.def.tips; i < this.hull.length && i < this.def.tips + 4; i++) this.hullOff.add(i);
+    const R = this.parts.rotor; R.updateWorldMatrix(true, false);
+    const hub = new THREE.Vector3().setFromMatrixPosition(R.matrixWorld), M = mats();
+    for (const s of [-1, 1]) {
+      const b = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.03, 0.2), M.blade); b.castShadow = true;
+      const a = (this.rotA || 0) + (s > 0 ? 0 : Math.PI), dir = new THREE.Vector3(Math.cos(a), 0, -Math.sin(a)).applyQuaternion(this.q);
+      b.position.copy(hub).addScaledVector(dir, 1.2); b.quaternion.copy(this.q); this.game.scene.add(b);
+      this.game.addLoose?.(b, dir.multiplyScalar(14).add(new THREE.Vector3(0, 4, 0)), 0.1, { bounce: 0.3, fric: 0.6 });
+      (this.debris || (this.debris = [])).push(b);
+    }
+    // (stubs left on the head)
+    R.clear(); const RK = new Kit(M); RK.add(new THREE.CylinderGeometry(0.08, 0.1, 0.12, 10), 'engine').box(0.9, 0.05, 0.12, 'steel', 0, 0.04, 0); RK.build(R);
+    this.parts.disc.visible = false;
+  }
+  // gone up: blackened, burnt out, wheels and blades off
+  wreck() {
+    if (this.dead) return;
+    this.dead = true; this.hp = 0;
+    const C = charMat();
+    this.mesh.traverse(o => { if (o.isMesh && o !== this.parts.disc) o.material = C; if (o.isInstancedMesh) o.material = C; });
+    if (this.parts.disc) this.parts.disc.visible = false;
+    if (this.parts.rotor && !this.rotorBroken) this.breakRotor();
+    const up = this.axis(1, new THREE.Vector3());
+    for (const w of this.wheels) if (Math.random() < 0.5) this.loseWheel(w, up.clone().negate());
+    // a heave up and a twist
+    this.vel.addScaledVector(UP, 4.5 + Math.random() * 2); this.w.add(new THREE.Vector3((Math.random() - 0.5) * 4, (Math.random() - 0.5) * 3, (Math.random() - 0.5) * 4));
+    this.dent(this.toWorld(new THREE.Vector3((Math.random() - 0.5) * 0.8, 0.5, (Math.random() - 0.5) * 1.2), new THREE.Vector3()), up.clone().negate(), 0.12, 0.6);
+  }
+  // a ray against the frame's box: { t, point, normal } or null
+  rayHit(o, d, maxT) {
+    const qi = _q.copy(this.q).invert();
+    const lo = _v.subVectors(o, this.pos).applyQuaternion(qi).sub(this.boxC), ld = _v2.copy(d).applyQuaternion(qi), H3 = this.boxH;
+    let t0 = 0, t1 = maxT, ax = -1, sg = 0;
+    for (let i = 0; i < 3; i++) {
+      const oi = lo.getComponent(i), di = ld.getComponent(i), hi = H3.getComponent(i);
+      if (Math.abs(di) < 1e-9) { if (Math.abs(oi) > hi) return null; continue; }
+      let a = (-hi - oi) / di, b = (hi - oi) / di, s = -1;
+      if (a > b) { const t = a; a = b; b = t; s = 1; }
+      if (a > t0) { t0 = a; ax = i; sg = s; }
+      if (b < t1) t1 = b;
+      if (t0 > t1) return null;
+    }
+    if (ax < 0) return null;   // (starts inside it)
+    const n = new THREE.Vector3(); n.setComponent(ax, sg); n.applyQuaternion(this.q);
+    return { t: t0, point: o.clone().addScaledVector(d, t0), normal: n, veh: this };
   }
   // ---- the rider: where each part of the body goes, sitting on it (world, from this transform)
   riderPose(c, out) {
@@ -461,7 +639,7 @@ export class Vehicle {
       const ext = w.contact ? w.rest - w.comp : w.rest;
       wm.position.set(w.m.x, w.m.y - Math.min(w.rest, Math.max(w.rest - w.travel, ext)), w.m.z);
       w.rot = ((w.rot || 0) + w.spin * (this.game._realDt || 0.016)) % (Math.PI * 2);
-      wm.rotation.set(w.rot, w.steer ? this.steer : 0, 0, 'YXZ');
+      wm.rotation.set(w.rot, (w.steer ? this.steer : 0) + (w.bent || 0) * 0.5, 0, 'YXZ');
     });
     if (this.parts.bars) this.parts.bars.rotation.set(-0.35, 0, 0), this.parts.bars.rotateOnAxis(UP, this.steer);
     if (this.parts.rotor) {
@@ -488,6 +666,7 @@ const QUAD = {
   hull: [[0.55, -0.25, 0.95], [-0.55, -0.25, 0.95], [0.55, -0.25, -0.98], [-0.55, -0.25, -0.98], [0.55, 0.3, 0.9], [-0.55, 0.3, 0.9], [0.55, 0.3, -0.95], [-0.55, 0.3, -0.95], [0, 0.62, 0.42], [0.35, 0.62, 0.38], [-0.35, 0.62, 0.38], [0, -0.28, 0]],
   seat: { pelvis: [0, 0.47, -0.24], lean: 0.32, hands: [[0.29, 0.62, 0.4], [-0.29, 0.62, 0.4]], feet: [[0.3, -0.16, 0.1], [-0.3, -0.16, 0.1]], bar: [0, 0.42, 0.42] },
   eye: [0, 1.13, 0.06], exit: [1.25, 0, -0.1], pivot: 0.9,
+  box: { c: [0, -0.12, 0], h: [0.6, 0.45, 1.0] }, hp: 150, engine: [0, 0.1, 0.05], dentMax: 0.2,
 };
 const HELI = {
   name: 'MINICOPTER', mass: 280, inertia: [160, 150, 110], spawnH: 0.72, drag: 0.9, angDamp: 1.6, bounce: 0.12, scrape: 0.6,
@@ -497,9 +676,10 @@ const HELI = {
     { at: [0.72, -0.3, -0.23], r: 0.2, w: 0.1, rest: 0.2, travel: 0.13, k: 11000, c: 900, grip: 0.8, steer: false, drive: 0, hand: false },
     { at: [-0.72, -0.3, -0.23], r: 0.2, w: 0.1, rest: 0.2, travel: 0.13, k: 11000, c: 900, grip: 0.8, steer: false, drive: 0, hand: false },
   ],
-  hull: [[0.3, -0.38, 1.0], [-0.3, -0.38, 1.0], [0.34, -0.38, -0.5], [-0.34, -0.38, -0.5], [0, -0.15, -2.65], [0, 0.66, -2.75], [0.2, 0.55, 0.6], [-0.2, 0.55, 0.6], [0, 1.3, -0.32], [3.2, 1.31, -0.32], [-3.2, 1.31, -0.32], [0, 1.31, 2.88], [0, 1.31, -3.52], [0.3, 0.7, -0.3], [-0.3, 0.7, -0.3]],
+  hull: [[0.3, -0.38, 1.0], [-0.3, -0.38, 1.0], [0.34, -0.38, -0.5], [-0.34, -0.38, -0.5], [0, -0.15, -2.65], [0, 0.66, -2.75], [0.2, 0.55, 0.6], [-0.2, 0.55, 0.6], [0, 1.65, -0.32], [3.2, 1.66, -0.32], [-3.2, 1.66, -0.32], [0, 1.66, 2.88], [0, 1.66, -3.52], [0.3, 0.7, -0.3], [-0.3, 0.7, -0.3]],
   seat: { pelvis: [0, 0.1, -0.08], lean: -0.08, hands: [[0.29, 0.1, 0.12], [-0.02, 0.16, 0.33]], feet: [[0.14, -0.28, 0.66], [-0.14, -0.28, 0.66]] },
   eye: [0, 0.84, -0.04], exit: [0.95, 0, 0.1], pivot: 1.1,
+  box: { c: [0, 0.12, -0.85], h: [0.42, 0.52, 1.9] }, hp: 120, engine: [0, 0.05, -0.62], dentMax: 0.16, tips: 9,
 };
 
 // ------------------------------------------------------------------ the camera on a vehicle
@@ -517,7 +697,8 @@ export class VehicleCam {
   }
   cycle() { this.mode = (this.mode + 1) % 4; }   // (middle, close, first person, far, middle...)
   // dx, dy: mouse motion this frame; cam: the camera to place; real: seconds
-  update(real, veh, dx, dy, cam, env, sens) {
+  // chase: the mouse is flying the machine, so the camera stays behind it (no waiting)
+  update(real, veh, dx, dy, cam, env, sens, chase = false) {
     const M = MODES[this.mode];
     const kD = 1 - Math.exp(-real * 3.2);
     this.fp += ((this.mode === 3 ? 1 : 0) - this.fp) * (1 - Math.exp(-real * 4.5));
@@ -530,9 +711,10 @@ export class VehicleCam {
     const moved = Math.abs(dx) + Math.abs(dy) > 0.01;
     if (moved) { this.yaw -= dx * sens; this.pitch = clamp(this.pitch - dy * sens, -1.2, 0.9); this.idle = 0; this.follow = 0; }
     else this.idle += real;
+    if (chase) this.idle = Math.max(this.idle, 3.01);
     // left alone: after three seconds it starts easing round behind (gently at first)
     if (this.idle > 3) {
-      this.follow = Math.min(1, this.follow + real * 0.6);
+      this.follow = Math.min(1, this.follow + real * (chase ? 1.5 : 0.6));
       const k = (1 - Math.exp(-real * 2.2)) * this.follow * this.follow;
       // (going backwards fast: look the way it's going)
       const back = veh.vel.dot(veh.axis(2, _v)) < -4 && this.fp < 0.5;

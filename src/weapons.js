@@ -753,8 +753,20 @@ export class Gunfire {
     const ignore = new Set([shooter]);
     for (let hop = 0; hop < 4; hop++) {
       const envHit = game.env.raycast(o, d, remaining);
-      const maxT = envHit ? envHit.t : remaining;
+      let maxT = envHit ? envHit.t : remaining;
+      // a vehicle in the way: the round goes into the metal and plastic (sparks, a ping, a dent)
+      const vh = game.vehicles?.length ? game.hitVehicle(o, d, maxT, shooter) : null;
+      if (vh) maxT = vh.t;
       const best = this.hitChar(o, d, maxT, ignore);
+      if (vh && !best) {
+        this.addTracer(o, vh.point, shooter.isPlayer);
+        this.spark(vh.point, vh.normal);
+        game.audio.play('chip', 0.8, vh.point);
+        if (Math.random() < 0.25) game.audio.play('ric', 0.8, vh.point.clone());
+        vh.veh.hurt(wpn.dmg * (wpn.pellets > 1 ? 0.1 : 0.15) * (shooter.isPlayer ? 1 : 0.5));
+        vh.veh.dent(vh.point, d, 0.012 + Math.min(0.03, wpn.dmg * 0.0004), 0.12);
+        return null;
+      }
       if (best) {
         this.addTracer(o, best.point, shooter.isPlayer);
         // close range shotgun pellets hit harder

@@ -215,6 +215,16 @@ export class Env {
 
   // Height of the walkable surface under (x,z): the floor, a block top or a catwalk deck, whichever
   // is highest without being above `maxY` (so you only land on things you're above).
+  // open water at (x, z): its surface and how deep it is there, or null
+  waterAt(x, z) {
+    const W = this.water; if (!W || !W.length) return null;
+    for (const w of W) {
+      const dx = x - w.x, dz = z - w.z; if (dx * dx + dz * dz > w.r * w.r) continue;
+      const d = w.y - this.floorAt(x, z);
+      if (d > 0.02) { (this._wat || (this._wat = { y: 0, depth: 0 })).y = w.y; this._wat.depth = d; return this._wat; }
+    }
+    return null;
+  }
   groundAt(x, z, maxY = Infinity, skipOneWay = false, r = 0.12) {
     let g = this.terrain ? this.terrain.heightAt(x, z) : this.holes.length ? this.floorY(x) : 0;
     for (const b of this.near(x, z, r)) {

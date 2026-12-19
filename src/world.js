@@ -548,7 +548,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
         B.frame(px, pz, rot);
       }
       const [wx, wz] = B.tx(0, 0);
-      B.ghostW(wx - 0.9, py, wz - 0.9, wx + 0.9, py + 0.9, wz + 0.9, { deck: true });
+      B.ghostW(wx - 0.9, py, wz - 0.9, wx + 0.9, py + 0.9, wz + 0.9);
       B.addGeo(new THREE.CylinderGeometry(0.9, 0.95, 0.9, 16, 1, true), 'stone', wx, py + 0.45, wz);
       B.addGeo(new THREE.CircleGeometry(0.85, 16), 'dark', wx, py + 0.6, wz, 0, 1, 1, 1, -Math.PI / 2);
       for (let i = 0; i < 3; i++) {   // market stalls: a counter under a cloth awning
@@ -836,6 +836,8 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
   env.start = start; env.startFace = face;
   env.pois = pois; env.roads = roads; env.loot = loot;
   env.seed = seed;
+  // the oasis pool: wade in the shallows, swim in the middle (see Env.waterAt)
+  env.water = pois.filter(p => p.kind === 'oasis').map(p => ({ x: p.x, z: p.z, y: p.y - 1.2, r: 19 }));
   env.softGround = 1;   // (sand: it takes footprints and ruts, see deform.js)
   // the sun's shadow box goes with the camera, stepped a texel at a time so shadow edges don't crawl
   const texel = 96 / 2048;

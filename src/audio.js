@@ -42,6 +42,9 @@ const SFX_SEGS = {
   step_wood: [[0.86,0.17,-7.1],[1.58,0.16,-14.8],[3.06,0.25,-13.7],[3.35,0.14,-18.1],[4.29,0.19,-17.0],[4.62,0.15,-14.0],[7.76,0.12,-15.7],[8.74,0.12,-10.1],[9.45,0.15,-17.9],[11.65,0.11,-4.5],[15.23,0.15,-13.1],[16.71,0.15,-17.8],[17.93,0.15,-7.3],[19.2,0.14,-14.6],[20.46,0.14,-11.3],[21.77,0.15,-12.2],[23.42,0.13,-5.0],[24.07,0.14,-7.4],[24.74,0.14,-9.4],[25.4,0.13,-5.4],[26.05,0.11,-6.4],[26.72,0.12,-4.6],[27.07,0.18,-10.5],[28.08,0.12,-4.9],[28.73,0.13,-9.6],[35.56,0.23,-17.7],[37.94,0.14,-1.0]],
   step_snow: [[1.5,0.23,-6.6],[1.72,0.22,-7.8],[2.99,0.23,-7.8],[4.16,0.35,-6.4],[5.55,0.25,-6.4],[11.34,0.23,-4.2],[12.95,0.17,-7.2],[14.18,0.25,-6.6],[16.54,0.28,-5.7],[17.75,0.23,-5.0],[19.06,0.23,-8.6],[19.56,0.2,-6.7],[19.81,0.13,-4.7],[21.08,0.11,-1.0],[21.92,0.23,-7.7],[22.3,0.11,-7.7],[24.26,0.13,-2.7],[25.44,0.13,-4.6],[29.86,0.12,-1.0],[30.81,0.17,-6.5],[32.02,0.21,-8.4],[32.53,0.11,-4.5],[34.0,0.14,-4.4],[34.99,0.13,-3.8],[36.5,0.36,-8.5],[38.16,0.21,-6.3],[39.12,0.1,-3.8],[40.1,0.16,-6.1]],
   step_sand: [[0.83,0.23,-5.2],[1.05,0.23,-10.3],[1.27,0.36,-5.5],[1.62,0.19,-16.2],[2.47,0.32,-5.7],[2.78,0.24,-5.4],[3.01,0.47,-10.0],[3.54,0.47,-5.9],[4.59,0.47,-8.6],[5.13,0.27,-1.0],[5.39,0.25,-12.2],[5.63,0.38,-4.6],[6.0,0.47,-7.0],[6.51,0.47,-10.7],[7.0,0.47,-10.5],[7.51,0.23,-14.4],[7.73,0.47,-12.1],[8.44,0.34,-12.3],[8.77,0.47,-13.2],[10.14,0.47,-14.8],[10.64,0.47,-13.4],[11.97,0.47,-14.0]],          // an M1 Garand throwing out its empty clip (whole)
+  // wading through shallow water (each a slosh cut out of the take), and swimming strokes
+  step_water: [[0.24,0.36,-13.2],[0.94,0.34,-11.5],[1.12,0.36,-11.5],[1.46,0.34,-20.0],[2.56,0.34,-16.1],[2.88,0.34,-17.8]],
+  swim: [[0.62,0.62,-6.0],[1.4,0.52,-17.2],[2.3,0.58,-12.4]],
   // groans (each file whole): someone down for good. (Levelled like the blood: loudest tenth of a
   // second plus 12 dB, but never under the peak less 10)
   groan1: [[0, 9.86, -10.0]],
@@ -92,8 +95,8 @@ const falloff = (d, reach) => 1 / (1 + Math.pow(Math.max(0, d - 1) / reach, 1.7)
 const BLOOD_REACH = 2;   // blood is quiet: it's gone within a few metres (see falloff)
 const BLOOD_SET = new Set(['splash', 'drip', 'spurt', 'pool']);
 const gr = (g) => g === 'cloth' ? 'cloth' : 'hard';   // (a blood sound's ground)
-const STEP_GROUNDS = new Set(['concrete', 'grass', 'carpet', 'wood', 'snow', 'sand']);
-const STEP_GAIN = { concrete: 0.51, grass: 0.51, wood: 1.57, snow: 0.42, sand: 0.3 };   // (every ground as loud as carpet to the ear: measured through an A-weighting, since the bright crunch of sand and grass sounds far louder than the same energy in a thud)
+const STEP_GROUNDS = new Set(['concrete', 'grass', 'carpet', 'wood', 'snow', 'sand', 'water']);
+const STEP_GAIN = { water: 0.7, concrete: 0.51, grass: 0.51, wood: 1.57, snow: 0.42, sand: 0.3 };   // (every ground as loud as carpet to the ear: measured through an A-weighting, since the bright crunch of sand and grass sounds far louder than the same energy in a thud)
 const RIC_COUNT = 14;
 const GROAN_COUNT = 21;   // assets/sfx/groan1.ogg .. groan21.ogg   // assets/sfx/ric01.ogg .. ric14.ogg
 export const SOUND_LIST = {
@@ -657,6 +660,7 @@ export class Audio {
   footstep(t, k, ground, run = true) {
     // sprinting: the wind dips under each footfall and swells back up between them
     const W = run && this.wind?.dk; if (W) { const g = W.gain; g.cancelScheduledValues(t); g.setValueAtTime(g.value, t); g.setTargetAtTime(0.25, t, 0.015); g.setTargetAtTime(1, t + 0.08, 0.1); }
+    if (ground === 'swim') { this.seg('swim', t, 0.55 * k, { rate: 0.95 + Math.random() * 0.1, fadeIn: 0.01 }); return; }
     const g = STEP_GROUNDS.has(ground) ? ground : ({ forest: 'grass', jungle: 'grass', desert: 'sand', backrooms: 'carpet' })[ground] || 'concrete';
     if (this.seg('step_' + g, t, (run ? 0.5 : 0.36) * k * (STEP_GAIN[g] || 1), { rate: (run ? 0.94 : 1) + Math.random() * 0.08, fadeIn: 0.003 })) return;
     const soft = g !== 'concrete' && g !== 'wood';

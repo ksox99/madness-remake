@@ -320,6 +320,16 @@ export class Effects {
       const d = Math.max(0.3, l.obj.position.distanceTo(pos));
       if (d < R) { _d.subVectors(l.obj.position, pos).normalize(); l.v.addScaledVector(_d, 10 * (1 - d / R)); l.v.y += 3; l.rest = 0; }
     }
+    // machines: shoved, damaged, crumpled on the side facing it
+    for (const v of game.vehicles || []) {
+      const d = v.pos.distanceTo(pos);
+      if (d > R * 1.4) continue;
+      const k = Math.max(0, 1 - d / (R * 1.4));
+      _d.subVectors(v.pos, pos); if (_d.lengthSq() < 1e-4) _d.set(0, 1, 0); _d.normalize();
+      v.impulse(_v.copy(_d).multiplyScalar(2600 * k * power).addScaledVector(_v2.set(0, 1, 0), 1600 * k * power), _v2.copy(v.pos).addScaledVector(_d, -0.3));
+      v.hurt(130 * k * k * power);
+      v.dent(_v.copy(v.pos).addScaledVector(_d, -0.6), _d, 0.14 * k * power, 0.7);
+    }
     // chain reaction on grenades and rockets in the radius
     for (const pj of this.projectiles) if (!pj.dead && pj.p.distanceTo(pos) < R * 0.5) pj.fuse = 0.05;
   }

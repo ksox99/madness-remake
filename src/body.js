@@ -30,6 +30,8 @@ const PAR_ACTIVE = [1, -1, -1, 2, 2, -1, 5, 5, -1, -1, -1, -1, -1, -1, -1];
 const PAR_LIMP = [1, 8, 1, 2, 2, 1, 5, 5, -1, 8, 9, 10, 8, 12, 13];
 const K_ACTIVE = [0.1, 0.2, 0.15, 0.07, 0.08, 0.15, 0.07, 0.08, 0.26, 0.2, 0.15, 0.35, 0.2, 0.15, 0.35];
 
+// (a jolt in the ragdoll's solver reads as a huge speed for a step: blood isn't flung off by it)
+const clampV = (v) => { const l = v.length(); if (l > 5) v.multiplyScalar(5 / l); return v; };
 export const STYLES = {
   player:   { body: 0xe6e1d5, limb: 0xd9d3c5, head: 0xefebe2, visor: 0x101010, scale: 1.0, hp: 1.0 },   // (plain: no gold scarf or joints, the old look)
   drone:    { body: 0xaaa69c, limb: 0x9d998f, head: 0xc4c0b6, visor: 0x18181a, scale: 1.0, hp: 1.0 },
@@ -926,6 +928,12 @@ export class Character {
     // horizontal: full control on the ground, less in the air (none right after a wall jump)
     _v.copy(this.moveIntent).multiplyScalar(spd);
     if (this.stumble) this.updateStumble(dt, _v);
+    // water: it drags at you the deeper you wade; out of your depth you swim, head above it
+    const wat = env.waterAt?.(this.root.x, this.root.z), SW = 1.3 * sc;
+    this.swim = !!wat && wat.depth > SW;
+    this.wade = wat && !this.swim ? clamp(wat.y - this.rootY, 0, SW) : 0;
+    const floatY = this.swim ? wat.y - SW : -Infinity;
+    if (wat) { const slow = this.swim ? 0.5 : 1 - 0.4 * clamp(this.wade / 1.1, 0, 1); _v.x *= slow; _v.z *= slow; }
     const ctl = !this.airborne ? 9 : this.airLock > 0 ? 0.5 : this.jetOn ? 7 : 4;
     this.rootVel.lerp(_v, Math.min(1, dt * ctl));
     const prevX = this.root.x;
@@ -938,7 +946,7 @@ export class Character {
 
     // what's underfoot
     if (!this.airborne) {
-      const g = env.groundAt(this.root.x, this.root.z, this.rootY + 0.45, this.dropT > 0);
+      const g = Math.max(floatY, env.groundAt(this.root.x, this.root.z, this.rootY + 0.45, this.dropT > 0));
       if (g < this.rootY - (env.stairAt(this.root.x, this.rootY, this.root.z) ? 0.36 : 0.12)) {
         // walked off an edge: on the rope you swing down under the lip, otherwise you fall
         if (this.rappelWant && !this.legOut[0] && !this.legOut[1]) this.startRappel(prevX);
@@ -996,7 +1004,9 @@ export class Character {
       if (this.leftAt && (this.leftAt.t -= dt) <= 0) this.leftAt = null;
       if (this.rappelWant && this.leftAt && this.vy < 0 && this.rootY < this.leftAt.y - 0.1 && this.catchRope()) return;
       // land on whatever we were above
-      const g = env.groundAt(this.root.x, this.root.z, prevY + 0.06, this.dropT > 0);
+      let g = env.groundAt(this.root.x, this.root.z, prevY + 0.06, this.dropT > 0);
+      // (into deep water: it breaks the fall, however far)
+      if (floatY > g) { g = floatY; if (this.rootY <= g) { this.peakY = g; if (this.vy < -3) this.game.audio.play('footwalk', 1.4, this.root, 'swim'); } }
       if (this.vy < 0 && this.rootY <= g) this.land(g);
     }
     if (this.landT > 0) this.landT -= dt;
@@ -1806,7 +1816,7 @@ export class Character {
         w.sph += dt * (this.alive ? 7.5 : 5.5);
         const beat = Math.max(0, Math.sin(w.sph)) ** 2;
         const sp = (0.9 + 4.4 * beat) * (0.3 + 0.7 * f);
-        (w.pt || w.bone.a).vel(pv);
+        (w.pt || w.bone.a).vel(pv); clampV(pv);
         w.sacc += dt * 150 * (0.25 + 0.75 * beat);
         while (w.sacc >= 1) {
           w.sacc -= 1;
@@ -1842,15 +1852,17 @@ export class Character {
       if (w.bone && w.bone.b) w.bone.b.blood = Math.min(1, w.bone.b.blood + vol * 10);
       // body velocity at the wound
       (w.pt || w.bone.a).vel(pv);
+      // (a jolt in the ragdoll's solver reads as a huge speed for a step: blood isn't flung off by it)
+      { const l = pv.length(); if (l > 5) pv.multiplyScalar(5 / l); }
       const nearFloor = pos.y < 0.45 + (env.terrain ? env.groundAt(pos.x, pos.z, pos.y + 0.1) : 0);
       if (nearFloor && speed < 1.2) {
         // pours onto the floor: most of it goes straight into a pool
-        blood.deposit(pos.x + n.x * 0.05, pos.z + n.z * 0.05, vol * 1.3, pos.y);
-        w.acc += vol * 0.25;
+        // (all of it: drops let go a hand's width over their own pool hung there as specks)
+        blood.deposit(pos.x + n.x * 0.05, pos.z + n.z * 0.05, vol * 1.5, pos.y);
       } else w.acc += vol;
       const per = 0.0012;
       // no wound goes quiet while it's open: at least a droplet every few hundredths of a second
-      if (this.alive && (w.spurtT = (w.spurtT ?? 0) - dt) <= 0) { w.spurtT = rand(0.03, 0.07); w.acc = Math.max(w.acc, per * 1.01); }
+      if (this.alive && !nearFloor && (w.spurtT = (w.spurtT ?? 0) - dt) <= 0) { w.spurtT = rand(0.03, 0.07); w.acc = Math.max(w.acc, per * 1.01); }
       // an artery squirts audibly with each beat
       // (now and then a beat is heard, not every one)
       if (w.arterial && this.pulse > 0.6 && !w.squirted) { w.squirted = true; if (!(this.isPlayer && this.alive) && !blood?.hushed(this) && Math.random() < 0.35) this.game.audio.play('spurt', 0.5 + 0.5 * this.pulse, pos, this.game.bloodGround?.(pos)); } else if (this.pulse < 0.3) w.squirted = false;
