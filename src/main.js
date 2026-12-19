@@ -72,8 +72,28 @@ class Game {
     // defaults (until changed in the menu): a white hollow crosshair at half size, an 8 px dot, and a
     // field of view to suit the screen: 65° on an ultrawide, 80° on anything narrower (16:9 and so on)
     const ultra = (screen.width || innerWidth) / (screen.height || innerHeight) > 2.1;
-    this.view = Object.assign({ laser: true, reticle: true, shake: true, shadows: true, quality: 1, dot: 8, xcolor: 1, xsize: 0.5, xdyn: true, xhollow: true, censor: false, manualBolt: false, mblur: true, fov: ultra ? 65 : 80, vmfov: 75 }, JSON.parse(localStorage.getItem('bleedout.view') || '{}'));
+    this.view = Object.assign({ laser: true, reticle: true, shake: true, shadows: true, quality: 1, dot: 8, xcolor: 1, xsize: 0.5, xdyn: true, xhollow: true, censor: true, res: 1080, manualBolt: false, mblur: true, fov: ultra ? 65 : 80, vmfov: 75 }, JSON.parse(localStorage.getItem('bleedout.view') || '{}'));
+    // (the censor is on out of the box: settings saved before that changed get it switched on once)
+    if (!this.view.censorV2) { this.view.censor = true; this.view.censorV2 = true; }
     for (const key of ['reticle', 'shake', 'shadows', 'mblur']) $('view' + key).addEventListener('click', () => this.toggleView(key));
+    // resolution (what's rendered, scaled to fill the window), frame limiter, vsync, fps counter
+    {
+      const opt = (sel, list) => { sel.innerHTML = ''; for (const [v, t] of list) { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); } };
+      this.fillRes = () => {
+        const asp = innerWidth / innerHeight, nat = Math.round(innerHeight * Math.min(2, devicePixelRatio));
+        opt($('vres'), [[0, `NATIVE (${Math.round(nat * asp)}x${nat})`], ...[2160, 1440, 1080, 900, 720, 540].filter(hh => hh < nat * 0.99 || hh === this.view.res).map(hh => [hh, `${Math.round(hh * asp / 2) * 2}x${hh}`])]);
+        $('vres').value = String(this.view.res || 0);
+      };
+      this.fillRes();
+      $('vres').addEventListener('change', (e) => { this.view.res = +e.target.value; saveView(); this._size = null; });
+      opt($('vcap'), [[0, 'OFF'], [30, '30 FPS'], [60, '60 FPS'], [75, '75 FPS'], [90, '90 FPS'], [120, '120 FPS'], [144, '144 FPS'], [165, '165 FPS'], [240, '240 FPS']]);
+      $('vcap').value = String(this.view.fpsCap || 0);
+      $('vcap').addEventListener('change', (e) => { this.view.fpsCap = +e.target.value; this._capT = null; saveView(); });
+      if (this.view.vsync == null) this.view.vsync = true;
+      if (!window.bleedoutWindow?.setVsync) $('vsync').style.display = 'none';   // (in a browser the page can't turn it off)
+      $('vsync').addEventListener('click', () => { this.view.vsync = !this.view.vsync; window.bleedoutWindow?.setVsync?.(this.view.vsync); this.vsyncChanged = true; saveView(); });
+      $('vfps').addEventListener('click', () => { this.view.fpsShow = !this.view.fpsShow; saveView(); });
+    }
     $('dotsize').value = this.view.dot;
     $('buildid').textContent = `BUILD ${BUILD}`;
     $('rscale').value = Math.round((this.view.quality ?? 1) * 100);
@@ -94,6 +114,8 @@ class Game {
       el.addEventListener('click', () => { this.view.map = m; this.view.team = 0; saveView(); });
       $('maps').appendChild(el);
     }
+    $('sens').value = Math.round((this.view.sens ?? 1) * 100);
+    $('sens').addEventListener('input', (e) => { this.view.sens = +e.target.value / 100; saveView(); });
     $('fovcam').value = this.view.fov; $('fovvm').value = this.view.vmfov;
     $('fovcam').addEventListener('input', (e) => { this.view.fov = +e.target.value; saveView(); });
     $('fovvm').addEventListener('input', (e) => { this.view.vmfov = +e.target.value; saveView(); });
@@ -145,7 +167,9 @@ class Game {
   resize() {
     const w = window.innerWidth, h = window.innerHeight;
     // render resolution: device pixels, but at most ~4K worth (an ultrawide at 150% scaling is far more)
-    let pr = Math.min(2, window.devicePixelRatio) * (this.view?.quality ?? 1);
+    // (a resolution picked in the menu is the height drawn, whatever the window's size; the render
+    // scale then applies on top of either)
+    let pr = (this.view?.res > 0 ? this.view.res / h : Math.min(2, window.devicePixelRatio)) * (this.view?.quality ?? 1);
     pr = Math.min(pr, Math.sqrt(8.3e6 / (w * h)));
     // the browser silently clamps a drawing buffer that's too big for the GPU, and three.js would
     // then draw at the requested size into the smaller buffer: only the bottom-left corner shows.
@@ -156,6 +180,7 @@ class Game {
       if (vp && rb && tx) pr = Math.min(pr, Math.min(rb, tx, vp[0]) / w, Math.min(rb, tx, vp[1]) / h);
     }
     const size = `${w}x${h}@${window.devicePixelRatio}`;
+    if (this._size !== size) this.fillRes?.();
     this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
     this.renderPR = pr;
@@ -188,7 +213,7 @@ class Game {
       if (e.movementX < 0) mv.l -= e.movementX; else mv.r += e.movementX;
       if (e.movementY < 0) mv.u -= e.movementY; else mv.d += e.movementY;
       if (this.skipMove > 0) { this.skipMove--; if (locked) return; }   // (the jump of a re-centred pointer)
-      if (locked) { this.lookDX += e.movementX; this.lookDY += e.movementY; }
+      if (locked) { const sn = this.view.sens ?? 1; this.lookDX += e.movementX * sn; this.lookDY += e.movementY * sn; }   // (sensitivity: 100% is how it's always been)
       else this.mousePx.set(e.clientX, e.clientY);
       this.mouse.set(this.mousePx.x / window.innerWidth * 2 - 1, -(this.mousePx.y / window.innerHeight) * 2 + 1);
     });
@@ -449,12 +474,39 @@ class Game {
     for (const l of dyn) if (l.intensity > 0) { this._dynT = now; break; }
     const on = now - (this._dynT ?? -1e9) < 2500;
     if (this._warmLights) {
+      // compile every shader the level can need now, while it loads, with the flash lights both off and
+      // on: the level, and a kit of everything that only turns up later (gibs, wound decals, scopes and
+      // dots, camo and two-sided cloth, glass...). One compiled mid-fight is a stutter, worst on Windows
       this._warmLights = false;
-      for (const l of dyn) l.visible = !on;
-      try { this.renderer.compile(this.scene, this.camera); } catch {}
+      // (and for both places the scene's drawn to: the screen, and the bodycam's half-float buffer,
+      // which needs its own versions of every shader)
+      const kit = this.warmKit(); this.scene.add(kit);
+      const r = this.renderer, prev = r.getRenderTarget(), wrt = this._warmRT || (this._warmRT = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: true }));
+      for (const target of [null, wrt]) for (const st of [!on, on]) { for (const l of dyn) l.visible = st; r.setRenderTarget(target); try { r.compile(this.scene, this.camera); } catch {} }
+      r.setRenderTarget(prev);
+      this.scene.remove(kit);
       this._dynOn = undefined;
     }
     if (on !== this._dynOn) { this._dynOn = on; for (const l of dyn) l.visible = on; }
+  }
+  warmKit() {
+    if (this._warmKit) return this._warmKit;
+    const g = new THREE.Group(), box = new THREE.BoxGeometry(0.1, 0.1, 0.1), tex = new THREE.DataTexture(new Uint8Array([200, 200, 200, 255]), 1, 1); tex.needsUpdate = true;
+    const mats = [];
+    for (const side of [THREE.FrontSide, THREE.DoubleSide]) for (const map of [null, tex]) for (const tr of [false, true]) {
+      mats.push(new THREE.MeshStandardMaterial({ side, map, transparent: tr, opacity: tr ? 0.85 : 1, depthWrite: !tr }));
+      mats.push(new THREE.MeshLambertMaterial({ side, map, transparent: tr }));
+      mats.push(new THREE.MeshBasicMaterial({ side, map, transparent: tr }));
+    }
+    mats.push(new THREE.MeshStandardMaterial({ flatShading: true }), new THREE.MeshStandardMaterial({ vertexColors: true }), new THREE.MeshBasicMaterial({ transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const G = Character.gibKit(); mats.push(G.bone, G.raw, G.gore, ...G.grey);
+    if (Character.holeMat) mats.push(Character.holeMat);
+    for (const m of mats) for (const rs of [false, true]) { const ms = new THREE.Mesh(m.vertexColors ? G.lumps[0] : box, m); ms.receiveShadow = rs; ms.castShadow = rs; g.add(ms); }
+    // the guns with glass (their lens shaders), and one plain one
+    for (const k of ['svd', 'aug', 'l85', 'm4', 'glock']) if (WEAPONS[k]) g.add(makeWeaponMesh(WEAPONS[k]));
+    { const M = this.medkitKit(); g.add(new THREE.Sprite(M.glow)); g.add(new THREE.Mesh(M.disc, M.pool)); for (const m of [M.white, M.red, M.dark]) g.add(new THREE.Mesh(M.box, m)); }
+    g.position.set(0, -500, 0);
+    return (this._warmKit = g);
   }
   poolLamps(env) {
     if (env.lampsPooled) return;
@@ -513,15 +565,25 @@ class Game {
   }
 
   // ---- medkits: walk over one to heal (only picked up when you're hurt)
-  addMedkit(x, y, z) {
+  medkitKit() {
     if (!this.medkitGeo) {
+      // the glow: a soft green halo, drawn additive (no light: a lamp would cost every pixel)
+      const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
+      const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.3, 'rgba(255,255,255,0.55)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+      x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+      const gt = new THREE.CanvasTexture(c);
       this.medkitGeo = {
+        glow: new THREE.SpriteMaterial({ map: gt, color: 0x30ff50, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.8 }),
+        pool: new THREE.MeshBasicMaterial({ map: gt, color: 0x22e044, transparent: true, depthWrite: false, opacity: 0.55, polygonOffset: true, polygonOffsetFactor: -2 }),   // (a plain green wash: additive would vanish into a bright floor) disc: new THREE.PlaneGeometry(1, 1),
         box: new THREE.BoxGeometry(0.36, 0.24, 0.2), bar: new THREE.BoxGeometry(0.16, 0.05, 0.01), handle: new THREE.BoxGeometry(0.12, 0.04, 0.04),
         white: new THREE.MeshStandardMaterial({ color: 0xe8e4da, roughness: 0.6 }), red: new THREE.MeshBasicMaterial({ color: 0xc8101c }),
         dark: new THREE.MeshStandardMaterial({ color: 0x2a2a2c, roughness: 0.8 }),
       };
     }
-    const G = this.medkitGeo, g = new THREE.Group();
+    return this.medkitGeo;
+  }
+  addMedkit(x, y, z) {
+    const G = this.medkitKit(), g = new THREE.Group();
     g.add(new THREE.Mesh(G.box, G.white));
     for (const side of [1, -1]) {
       const h = new THREE.Mesh(G.bar, G.red); h.position.z = 0.101 * side; g.add(h);
@@ -530,22 +592,27 @@ class Game {
     const hd = new THREE.Mesh(G.handle, G.dark); hd.position.y = 0.14; g.add(hd);
     g.position.set(x, y + 0.14, z);
     this.scene.add(g);
-    this.medkits.push({ mesh: g, x, y, z, t: Math.random() * 6 });
+    // a green glow round it, and a pool of it on the ground under it
+    const glow = new THREE.Sprite(G.glow.clone()); glow.scale.set(1.3, 1.3, 1); glow.renderOrder = 3; this.scene.add(glow);
+    const pool = new THREE.Mesh(G.disc, G.pool.clone()); pool.rotation.x = -Math.PI / 2; pool.scale.set(1.5, 1.5, 1); pool.position.set(x, y + 0.02, z); pool.renderOrder = 2; this.scene.add(pool);
+    this.medkits.push({ mesh: g, glow, pool, x, y, z, t: Math.random() * 6 });
   }
-  clearMedkits() { for (const m of this.medkits || []) this.scene.remove(m.mesh); this.medkits = []; }
+  clearMedkits() { for (const m of this.medkits || []) this.dropMedkit(m); this.medkits = []; }
+  dropMedkit(m) { this.scene.remove(m.mesh); if (m.glow) { this.scene.remove(m.glow); m.glow.material.dispose(); } if (m.pool) { this.scene.remove(m.pool); m.pool.material.dispose(); } }
   updateMedkits(dt) {
     const pl = this.player;
     for (const m of this.medkits) {
       m.t += dt;
       m.mesh.position.y = m.y + 0.16 + Math.sin(m.t * 2.6) * 0.04;
       m.mesh.rotation.y = Math.sin(m.t * 0.9) * 0.5;
+      if (m.glow) { const pu = 0.75 + 0.25 * Math.sin(m.t * 3.1); m.glow.position.copy(m.mesh.position); m.glow.material.opacity = 0.85 * pu; m.pool.material.opacity = 0.5 * pu; }
       if (!pl || !pl.alive || !pl.standing || (pl.hp >= pl.hpMax && !pl.wounds.some(w => w.rate > 0))) continue;
       if (Math.abs(pl.root.x - m.x) < 0.5 && Math.abs(pl.rootY - m.y) < 1.0 && (!this.env.arena || Math.abs(pl.root.z - m.z) < 0.6)) {
         const before = pl.hp;
         pl.heal(pl.hpMax * MEDKIT_HEAL); pl.healWounds();
         this.msg(`MEDKIT +${Math.round((pl.hp - before) / pl.hpMax * 100)}%`);
         this.audio.play('switch', 1, pl.root);
-        this.scene.remove(m.mesh); m.used = true;
+        this.dropMedkit(m); m.used = true;
       }
     }
     if (this.medkits.some(m => m.used)) this.medkits = this.medkits.filter(m => !m.used);
@@ -1177,6 +1244,11 @@ class Game {
     $('xfill').textContent = `FILL: ${this.view.xhollow ? 'HOLLOW' : 'SOLID'}`;
     $('xsizeval').textContent = `${Math.round(this.view.xsize * 100)}%`;
     $('censor').textContent = `CENSOR BODIES: ${this.view.censor ? 'ON' : 'OFF'}`;
+    $('vsync').textContent = `VSYNC: ${this.view.vsync !== false ? 'ON' : 'OFF'}`;
+    $('vsyncnote').textContent = this.vsyncChanged ? 'RESTART' : '';
+    $('sensval').textContent = `${Math.round((this.view.sens ?? 1) * 100)}%`;
+    $('vfps').textContent = `FPS COUNTER: ${this.view.fpsShow ? 'ON' : 'OFF'}`;
+    $('fpsc').style.display = this.view.fpsShow ? 'block' : 'none';
     $('manualbolt').textContent = `MANUAL BOLT: ${this.view.manualBolt ? 'ON' : 'OFF'}`;
     const map = THEMES.includes(this.view.map) ? this.view.map : 'random';
     for (const el of $('maps').children) el.classList.toggle('sel', el.dataset.map === map);
@@ -1779,9 +1851,26 @@ class Game {
     // fullscreen / monitor switches don't always fire 'resize' (ultrawide alt+enter): check every frame
     if (this._size !== `${window.innerWidth}x${window.innerHeight}@${window.devicePixelRatio}`) this.resize();
     if (this.contextLost) return;
+    // the frame limiter: skip a refresh until a frame's due (paced off when the last one was due, so
+    // the frames come out even)
+    { const cap = this.view.fpsCap | 0;
+      if (cap > 0) { const iv = 1000 / cap; if (this._capT == null || now - this._capT > iv * 2) this._capT = now - iv; if (now - this._capT < iv - 1) return; this._capT += iv; } }
     const tF = performance.now();
     if (!this.perfAcc) this.perfReset(tF);
-    { const g = now - this.last, A = this.perfAcc; A.gap += g; if (g > A.worst) A.worst = g; if (g > 1000 / 45) A.spikes++; }
+    { const g = now - this.last, A = this.perfAcc; A.gap += g; if (g > A.worst) A.worst = g; if (g > 1000 / 45) A.spikes++;
+      // a hitch: say in the log what happened in that frame (new shaders compiled, textures or meshes
+      // made, the heap dropping: a garbage collection), so a stutter can be traced
+      const inf = this.renderer.info, H0 = this._hPrev, hp = performance.memory?.usedJSHeapSize || 0;
+      this._hPrev = { pg: inf.programs?.length || 0, tx: inf.memory.textures, ge: inf.memory.geometries, hp };
+      const avg = this._gapAvg ?? g; this._gapAvg = avg + (Math.min(g, 100) - avg) * 0.05;
+      if (H0 && g > Math.max(50, avg * 2.5) && this.running && !this.paused && this.last) {
+        const d = this._hPrev, mb = (d.hp - H0.hp) / 1048576;
+        this.logEvent(`hitch ${g.toFixed(0)} ms: shaders +${d.pg - H0.pg}, textures ${d.tx - H0.tx >= 0 ? '+' : ''}${d.tx - H0.tx}, meshes ${d.ge - H0.ge >= 0 ? '+' : ''}${d.ge - H0.ge}, heap ${mb >= 0 ? '+' : ''}${mb.toFixed(1)} MB${mb < -4 ? ' (gc)' : ''}${this._hitchNote ? ', ' + this._hitchNote : ''}`);
+      }
+      this._hitchNote = '';
+      // the fps counter (twice a second)
+      if (this.view.fpsShow) { const F = this._fpsC || (this._fpsC = { t: now, n: 0, worst: 0 }); F.n++; F.worst = Math.max(F.worst, g);
+        if (now - F.t > 500) { $('fpsc').textContent = `${Math.round(F.n * 1000 / (now - F.t))} FPS  ${(1000 * (now - F.t) / F.n / 1000).toFixed(1)} ms  worst ${F.worst.toFixed(0)}`; F.t = now; F.n = 0; F.worst = 0; } } }
     const real = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
     if (!this.running || this.paused) { this.windBuild = 0; if (!this.sfxOpen) this.audio.setWind?.(0); this.audio.bleedTick?.(); this.audio.moveTick?.(); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }

@@ -64,6 +64,9 @@ const AUDIO_EXT = new Set(['.mp3', '.wav', '.ogg', '.flac', '.m4a', '.aac', '.op
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 const loadSettings = () => { try { return JSON.parse(fs.readFileSync(settingsFile(), 'utf8')); } catch { return {}; } };
 const saveSettings = (s) => { try { fs.mkdirSync(path.dirname(settingsFile()), { recursive: true }); fs.writeFileSync(settingsFile(), JSON.stringify(s, null, 2)); } catch {} };
+// vsync off (the options menu; takes effect on the next launch): no frame-rate cap from the compositor
+if (loadSettings().vsync === false) { app.commandLine.appendSwitch('disable-gpu-vsync'); app.commandLine.appendSwitch('disable-frame-rate-limit'); }
+ipcMain.on('app:vsync', (e, on) => saveSettings({ ...loadSettings(), vsync: !!on }));
 let tracks = [];   // absolute paths from the last scan; music://track/<i> serves tracks[i]
 
 function scanFolder(dir) {

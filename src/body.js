@@ -49,6 +49,24 @@ const NO_BLOOD = { spray() {}, jet() {}, emit() {}, feed() { return null; }, dep
 const _ra = new THREE.Vector3(), _rb = new THREE.Vector3();
 
 export class Character {
+  // the bits a head bursts into (shared, built once: see shatterHead; also shown to the shader warm-up)
+  static gibKit() { return Character.gib || (Character.gib = {
+      shell: new THREE.IcosahedronGeometry(1, 0),
+      // grey matter: knobbly lumps, grey with blood smeared through them in blotches (a flat grey
+      // just vanishes into a bright floor)
+      lumps: [0, 1, 2].map(() => { const g = new THREE.IcosahedronGeometry(1, 1).toNonIndexed(); const a = g.attributes.position, col = new Float32Array(a.count * 3);
+        const key = new Map();
+        for (let i = 0; i < a.count; i++) {
+          const id = `${a.getX(i).toFixed(3)},${a.getY(i).toFixed(3)},${a.getZ(i).toFixed(3)}`;
+          if (!key.has(id)) key.set(id, [0.75 + Math.random() * 0.5, Math.random() < 0.45]);
+          const [k, red] = key.get(id); a.setXYZ(i, a.getX(i) * k, a.getY(i) * k, a.getZ(i) * k);
+          if (red) col.set([0.32, 0.02, 0.03], i * 3); else { const gq = 0.4 + Math.random() * 0.1; col.set([gq, gq * 0.84, gq * 0.86], i * 3); }
+        }
+        g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); return g; }),
+      bone: new THREE.MeshStandardMaterial({ color: 0xd8cfbb, roughness: 0.6 }), raw: new THREE.MeshStandardMaterial({ color: 0x6e0a0c, roughness: 0.3 }),
+      grey: [0xffffff, 0xf0e6e6, 0xe2dcdc].map(c => new THREE.MeshStandardMaterial({ color: c, vertexColors: true, roughness: 0.22, metalness: 0.05 })),
+      gore: new THREE.MeshStandardMaterial({ color: 0x7a2e30, roughness: 0.25 }),
+    }); }
   constructor(game, kind, x, z, heading, weapon) {
     this.game = game; this.kind = kind; this.id = uid++;
     const st = this.style = STYLES[kind];
@@ -484,23 +502,7 @@ export class Character {
     // (whatever was on it goes with it: its wounds, the blood running down it)
     this.wounds = this.wounds.filter(w => { const g = piece.has(w.pt) || w.bone === hb || w.bone === nb; if (g && w.mesh) this.game.scene.remove(w.mesh); return !g; });
     this.bloodRuns = this.bloodRuns.filter(r => r.bone !== hb && r.bone !== nb);
-    const G = Character.gib || (Character.gib = {
-      shell: new THREE.IcosahedronGeometry(1, 0),
-      // grey matter: knobbly lumps, grey with blood smeared through them in blotches (a flat grey
-      // just vanishes into a bright floor)
-      lumps: [0, 1, 2].map(() => { const g = new THREE.IcosahedronGeometry(1, 1).toNonIndexed(); const a = g.attributes.position, col = new Float32Array(a.count * 3);
-        const key = new Map();
-        for (let i = 0; i < a.count; i++) {
-          const id = `${a.getX(i).toFixed(3)},${a.getY(i).toFixed(3)},${a.getZ(i).toFixed(3)}`;
-          if (!key.has(id)) key.set(id, [0.75 + Math.random() * 0.5, Math.random() < 0.45]);
-          const [k, red] = key.get(id); a.setXYZ(i, a.getX(i) * k, a.getY(i) * k, a.getZ(i) * k);
-          if (red) col.set([0.32, 0.02, 0.03], i * 3); else { const gq = 0.4 + Math.random() * 0.1; col.set([gq, gq * 0.84, gq * 0.86], i * 3); }
-        }
-        g.setAttribute('color', new THREE.BufferAttribute(col, 3)); g.computeVertexNormals(); return g; }),
-      bone: new THREE.MeshStandardMaterial({ color: 0xd8cfbb, roughness: 0.6 }), raw: new THREE.MeshStandardMaterial({ color: 0x6e0a0c, roughness: 0.3 }),
-      grey: [0xffffff, 0xf0e6e6, 0xe2dcdc].map(c => new THREE.MeshStandardMaterial({ color: c, vertexColors: true, roughness: 0.22, metalness: 0.05 })),
-      gore: new THREE.MeshStandardMaterial({ color: 0x7a2e30, roughness: 0.25 }),
-    });
+    const G = Character.gibKit();
     const skin = this.boneByName.head.mesh.material, scene = this.game.scene, base = this.particles[P.NECK].vel(new THREE.Vector3());
     const fling = (m, r, sp, up) => {
       m.position.copy(at).add(_v2.set(rand(-0.06, 0.06), rand(-0.05, 0.08), rand(-0.06, 0.06)));

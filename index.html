@@ -81,6 +81,7 @@
   #options .orow .btns{display:flex;flex-wrap:wrap;gap:6px}
   #options .orow button{font-size:11px;letter-spacing:2px;padding:7px 11px}
   #options .orow button.on{background:#6b0a10}
+  #options .orow select{font:inherit;font-size:11px;letter-spacing:2px;padding:6px 8px;background:#14161a;color:#e6e1d5;border:1px solid #4a4c52;max-width:260px}
   #options input[type=range]{width:100%;accent-color:#9b0b14}
   #options .note{margin-top:16px;color:#6e6a62;font-size:11px;letter-spacing:1px}
   #musicfolder{color:#e6e1d5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:rtl;text-align:left}
@@ -97,6 +98,7 @@
 </head>
 <body>
 <canvas id="c"></canvas>
+<div id="fpsc" style="position:fixed;left:50%;top:8px;transform:translateX(-50%);font:12px monospace;color:#9fe0a0;text-shadow:0 0 3px #000;display:none;pointer-events:none;z-index:50"></div>
 <pre id="perf" style="position:fixed;left:12px;top:110px;margin:0;padding:8px 10px;background:rgba(0,0,0,.6);color:#9fe0a0;font:11px/1.45 monospace;display:none;pointer-events:none;z-index:50"></pre>
 <div id="vignette"></div>
 
@@ -131,6 +133,9 @@
     </section>
     <section data-tab="video">
       <div class="orow"><span>DISPLAY</span><div class="btns"><button id="viewfull" class="alt">FULLSCREEN</button><button id="viewshadows" class="alt">SHADOWS</button><button id="viewmblur" class="alt">MOTION BLUR</button><button id="viewshake" class="alt">SHAKE</button></div></div>
+      <div class="orow"><span>RESOLUTION</span><select id="vres"></select><b></b></div>
+      <div class="orow"><span>FRAME LIMIT</span><select id="vcap"></select><b></b></div>
+      <div class="orow"><span>SYNC</span><div class="btns"><button id="vsync" class="alt">VSYNC</button><button id="vfps" class="alt">FPS COUNTER</button></div><b id="vsyncnote"></b></div>
       <div class="orow"><span>RENDER SCALE</span><input id="rscale" type="range" min="40" max="100" step="5"><b id="rscaleval"></b></div>
       <div class="orow"><span>FIELD OF VIEW</span><input id="fovcam" type="range" min="60" max="110" step="1"><b id="fovcamval"></b></div>
       <div class="orow"><span>VIEWMODEL FOV</span><input id="fovvm" type="range" min="40" max="100" step="1"><b id="fovvmval"></b></div>
@@ -142,6 +147,7 @@
       <div class="orow"><span>SIZE</span><input id="xsize" type="range" min="50" max="250" step="10"><b id="xsizeval"></b></div>
     </section>
     <section data-tab="game">
+      <div class="orow"><span>MOUSE SENSITIVITY</span><input id="sens" type="range" min="10" max="300" step="5"><b id="sensval"></b></div>
       <div class="orow"><span>BODIES</span><div class="btns"><button id="censor" class="alt">CENSOR BODIES</button></div></div>
       <div class="orow"><span>BOLT ACTIONS</span><div class="btns"><button id="manualbolt" class="alt">MANUAL BOLT</button></div></div>
     </section>
