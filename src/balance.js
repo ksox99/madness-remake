@@ -80,19 +80,22 @@ export class Balance {
     const w = Math.sqrt(G / h);
     // where the body would come to rest if a foot were put there now
     this.cp.set(com.x + v.x / w, 0, com.z + v.z / w);
-    // desired velocity: along the hall from the brain, and back toward the lane in depth
+    // desired velocity: where the brain wants to go, at a pace the legs can manage
     const lame = 1 - 0.55 * (1 - Math.min(this.strength[0], this.strength[1]) / Math.max(0.05, this.tone));
-    this.vd.set(c.moveIntent.x * Math.min(spd, 1.8) * lame, 0, clamp((c.laneZ - com.z) * 1.2, -0.6, 0.6));
+    const mi = c.moveIntent, ml = Math.hypot(mi.x, mi.z);
+    this.vd.set(mi.x, 0, mi.z).multiplyScalar(ml > 1 ? Math.min(spd, 1.8) * lame / ml : Math.min(spd, 1.8) * lame);
+    this.vds = Math.hypot(this.vd.x, this.vd.z);
+    this.dir = this.vds > 1e-3 ? (this.dir || new THREE.Vector3()).set(this.vd.x / this.vds, 0, this.vd.z / this.vds) : (this.dir || new THREE.Vector3()).copy(this.fwd);
     // carried along faster than it wants for a while (a shove it is running out): the hips and ankles
     // get properly into braking, not just the gentle standing sway
-    this.runT = Math.abs(v.x - this.vd.x) > 0.7 ? (this.runT || 0) + dt : Math.max(0, (this.runT || 0) - dt * 2);
+    this.runT = Math.hypot(v.x - this.vd.x, v.z - this.vd.z) > 0.7 ? (this.runT || 0) + dt : Math.max(0, (this.runT || 0) - dt * 2);
 
     // hunch from a hit (upper body only; the legs react through physics)
     const st = c.stumble;
     if (st) { st.t -= dt; st.phase += dt; st.hunch = Math.max(0, st.hunch - dt * 0.2); if (st.t <= 0) c.stumble = null; }
     // lean into the walk (toward the direction of travel; sign relative to the facing)
-    const travel = Math.sign(this.vd.x) * Math.sign(this.fwd.x || 1);
-    this.lean = 0.05 + travel * Math.min(1, Math.abs(this.vd.x) / 2.5) * 0.12 + (st ? st.hunch * 0.32 : 0);
+    const travel = (this.vd.x * this.fwd.x + this.vd.z * this.fwd.z) / 2.5;
+    this.lean = 0.05 + clamp(travel, -1, 1) * 0.12 + (st ? st.hunch * 0.32 : 0);
     this.side = st ? st.side * st.hunch * 0.15 : 0;
 
     this.planSteps(dt, h);
@@ -109,7 +112,7 @@ export class Balance {
     if ((this.noSupportT > 0.15 && com.y - below > 1.35) || (!ns && com.y - below > 1.2 * sc && this.ground - below > 0.35) || this.dropOff) {
       this.dropOff = false;
       c.rootY = com.y - 0.95 * sc; c.airborne = true; c.vy = v.y; c.peakY = c.rootY; c.airJumps = 1;
-      c.rootVel.set(v.x, 0, v.z); c.leftAt = { x: com.x - Math.sign(v.x || 1) * 0.3, y: this.ground, t: 0.8 };
+      c.rootVel.set(v.x, 0, v.z); c.leftAt = { x: com.x - Math.sign(v.x || 1) * 0.3, z: com.z, y: this.ground, t: 0.8 };
       this.swing = null;
     }
 
@@ -135,29 +138,28 @@ export class Balance {
 
   // a walk starts with the body tipping forward over the feet; only then is a step worth taking
   urgeAhead(fL, fR) {
-    const dir = Math.sign(this.vd.x), lead = dir > 0 ? Math.max(fL.x, fR.x) : Math.min(fL.x, fR.x);
-    return dir * (this.cp.x - lead) > -0.03 || dir * this.comV.x > 0.5;
+    const d = this.dir, lead = Math.max(fL.x * d.x + fL.z * d.z, fR.x * d.x + fR.z * d.z);
+    return this.cp.x * d.x + this.cp.z * d.z - lead > -0.03 || this.comV.x * d.x + this.comV.z * d.z > 0.5;
   }
   planSteps(dt, h) {
     const c = this.c, p = c.particles, env = c.game.env, sc = c.sc;
     const cp = this.cp, vd = this.vd;
     const fL = p[FT[0]].p, fR = p[FT[1]].p;
-    // how far the capture point is from what the feet can hold
-    const lo = Math.min(fL.x, fR.x) - 0.09, hi = Math.max(fL.x, fR.x) + 0.09;
-    const outX = cp.x < lo ? lo - cp.x : cp.x > hi ? cp.x - hi : 0;
-    const outZ = Math.max(0, Math.abs(cp.z - (fL.z + fR.z) / 2) - 0.2);
-    this.urgency = outX + outZ;
-    const offLane = Math.abs(c.laneZ - this.com.z) > 0.18;
-    const walking = Math.abs(vd.x) > 0.25;
+    // how far the capture point is from what the feet can hold (the strip between them, a foot wide)
+    const sx = fR.x - fL.x, sz = fR.z - fL.z, sl2 = sx * sx + sz * sz;
+    const tt = sl2 > 1e-6 ? clamp(((cp.x - fL.x) * sx + (cp.z - fL.z) * sz) / sl2, 0, 1) : 0;
+    this.urgency = Math.max(0, Math.hypot(cp.x - fL.x - sx * tt, cp.z - fL.z - sz * tt) - 0.1);
+    const offLane = false;
+    const walking = this.vds > 0.25;
     if (!this.swing) {
       const anyUp = !this.planted[0] || !this.planted[1];
       // feet on top of each other, or on the wrong sides after turning round: re-set the stance
       const crossed = (Math.abs(fL.z - fR.z) < 0.04 && Math.abs(fL.x - fR.x) < 0.06) ||
         ((fL.x - fR.x) * this.left.x + (fL.z - fR.z) * this.left.z) < 0.05 * sc;
       // caught, but in a lunge: bring the back foot in under the body
-      const wide = !walking && this.urgency < 0.02 && Math.abs(fL.x - fR.x) > 0.34 * sc && Math.hypot(this.comV.x, this.comV.z) < 0.35;
+      const wide = !walking && this.urgency < 0.02 && Math.sqrt(sl2) > 0.4 * sc && Math.hypot(this.comV.x, this.comV.z) < 0.35;
       if (wide && !anyUp) {
-        const i = Math.abs(fL.x - this.com.x) > Math.abs(fR.x - this.com.x) ? 0 : 1;
+        const i = fL.distanceToSquared(this.com) > fR.distanceToSquared(this.com) ? 0 : 1;
         this.swing = { i, t: 0, T: 0.42, from: p[FT[i]].p.clone(), to: new THREE.Vector3(), tidy: true };
         this.lastSwing = i; this.planted[i] = false;
       } else if ((walking && this.urgeAhead(fL, fR)) || this.urgency > 0.03 || anyUp || crossed || offLane) {
@@ -169,7 +171,7 @@ export class Balance {
         if (this.strength[1 - i] < 0.05 && this.strength[i] > 0.05 && this.planted[i]) i = 1 - i; // can't stand on a dead leg
         // off a weak leg quickly: a short, hurried step (that's the limp)
         const weakStance = this.strength[1 - i] < 0.9 * this.tone;
-        const T = walking && this.urgency < 0.15 ? clamp(0.42 - Math.abs(vd.x) * 0.05, 0.3, 0.4) * (weakStance ? 0.75 : 1)
+        const T = walking && this.urgency < 0.15 ? clamp(0.42 - this.vds * 0.05, 0.3, 0.4) * (weakStance ? 0.75 : 1)
           : clamp(0.38 - this.urgency * 0.4, 0.26, 0.4) * (weakStance ? 0.72 : 1);
         this.swing = { i, t: 0, T, from: p[FT[i]].p.clone(), to: new THREE.Vector3() };
         this.lastSwing = i;
@@ -188,26 +190,28 @@ export class Balance {
       // aim at where it will be at touchdown
       const grow = this.planted[1 - i] ? Math.min(2, Math.exp(Math.sqrt(G / h) * Math.max(0, s.T - s.t))) : 1;
       const cpx = stance.x + (cp.x - stance.x) * grow, cpz = stance.z + (cp.z - stance.z) * grow;
-      const lat = (i === 0 ? 1 : -1) * 0.1 * sc;
-      // in depth: to drift back to the lane the foot goes down on the far side of the capture point
-      // (the body falls away from a foot), a little at a time
-      const zt = cpz - clamp(vd.z * 0.3, -0.12, 0.12);
+      // (the step goes down to the stepping leg's side of the body's line of travel)
+      const d = this.dir, latx = d.z, latz = -d.x, lat = (i === 0 ? 1 : -1) * 0.1 * sc;   // (lat: to the leg's own side of the body)
       // walking is controlled falling: land a little short of the capture point so the body keeps
       // going at the wanted speed (offset from the linear inverted pendulum), and further out when
       // it's going too fast / shorter when too slow
-      let fx = cpx;
+      let fx = cpx, fz = cpz;
       if (walking && !s.tidy) {
         const w = Math.sqrt(G / h), T = s.T;
         // (the offset is small and bounded: when it's already going too fast the step lands past the
         // capture point to brake)
-        const off = clamp(vd.x * T / (Math.exp(w * T) - 1), -0.14 * sc, 0.14 * sc);
-        const over = (this.comV.x - vd.x) * Math.sign(vd.x);
-        fx = cpx - off + (this.comV.x - vd.x) * (over > 0 ? 0.45 : 0.3);
+        const off = clamp(this.vds * T / (Math.exp(w * T) - 1), -0.14 * sc, 0.14 * sc);
+        const va = this.comV.x * d.x + this.comV.z * d.z, over = va - this.vds;
+        const da = -off + over * (over > 0 ? 0.45 : 0.3);
+        fx += d.x * da; fz += d.z * da;
+        // the sideways drift is caught too
+        const vl = this.comV.x * latx + this.comV.z * latz;
+        fx += latx * vl * 0.3; fz += latz * vl * 0.3;
         // never behind the body in the direction of travel (that's how a walk starts from standing)
-        const dir = Math.sign(vd.x);
-        if (dir * this.comV.x > 0) fx = dir > 0 ? Math.max(fx, this.com.x + 0.04 * sc) : Math.min(fx, this.com.x - 0.04 * sc);
+        if (va > 0) { const ahead = (fx - this.com.x) * d.x + (fz - this.com.z) * d.z, need = 0.04 * sc - ahead; if (need > 0) { fx += d.x * need; fz += d.z * need; } }
       }
-      s.to.set(s.tidy ? this.com.x : fx, 0, zt).addScaledVector(this.left, lat);
+      if (s.tidy) { fx = this.com.x; fz = this.com.z; }
+      s.to.set(fx, 0, fz).addScaledVector(this.left, lat);
       // a leg only reaches so far
       _b.subVectors(s.to, stance); _b.y = 0;
       const maxStep = 0.62 * sc;
@@ -254,7 +258,7 @@ export class Balance {
       const d = _a.subVectors(hip.p, ft.p), L = d.length();
       if (L < 1e-4) continue;
       d.multiplyScalar(1 / L);
-      const walkish = this.swing || Math.abs(this.vd.x) > 0.25;
+      const walkish = this.swing || this.vds > 0.25;
       // hold the hip at a height over the foot (not a leg length: a long stride would then let the
       // hips sink); a leg can't push past nearly straight
       // a hurt leg gives under the weight: the hips dip each time it takes the load (the limp)
@@ -277,7 +281,7 @@ export class Balance {
     if (anyPlanted && !dbg.noAnkle) {
       const pv = p[PELV];
       const vx = (pv.p.x - pv.o.x) / H, vz = (pv.p.z - pv.o.z) / H;
-      const standing = Math.abs(this.vd.x) < 0.25;
+      const standing = this.vds < 0.25;
       // along the hall and in depth have their own budgets (depth/lane is mostly fixed by foot placement)
       let ax = ANKLE_V * (this.vd.x - vx), az = ANKLE_V * (this.vd.z - vz) + (standing ? ANKLE_K * (this.support.z - this.com.z) : 0);
       if (standing) ax += ANKLE_K * (this.support.x - this.com.x);

@@ -1249,7 +1249,7 @@ class Game {
     const c = new Character(this, kind, p.x, p.z, Math.atan2(pl.root.x - p.x, pl.root.z - p.z), wpn);
     if (p.y > 0 || this.env.terrain) c.teleport(p.x, p.y, p.z);
     c.speed = 2.3;
-    c.physical = false;   // the balance walker only knows side-on; in the round they walk kinematically
+    c.physical = true;   // they stand and walk on physics (balance.js): hits and shoves get real catch-steps
     c.laneZ = p.z;
     this.characters.push(c);
     this.brains.push(new ArenaBrain(c, this));
