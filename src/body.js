@@ -1593,6 +1593,28 @@ export class Character {
       else if (staggering) windmill(0);
       else hang(0);
     }
+    // NPCs: when an arm changes what it's doing (thrown out for balance -> back on the gun, hanging ->
+    // up to aim...) it doesn't snap to the new pose: it starts from where the arm really is and eases
+    // over, the muscle firming up as it goes
+    if (!this.isPlayer) {
+      const leftMode = ks.some(k => k[0] === P.LHA) ? (ks.find(k => k[0] === P.LHA)[1] === 0.12 ? 'w' : 'g') : 'h';
+      const modes = [leftMode, severe ? 'w' : this.hasGun && w && this.aiming && armOk(1) ? 'g' : 'h'];
+      const AB = this.armB || (this.armB = [0, 1].map(() => ({ m: null, b: 1, s: [new THREE.Vector3(), new THREE.Vector3()] })));
+      for (let side = 0; side < 2; side++) {
+        const A = AB[side], idx = side ? [P.RHA, P.REL] : [P.LHA, P.LEL], sh = p[side ? P.RSH : P.LSH];
+        if (A.m !== null && A.m !== modes[side]) { A.b = 0; for (let i = 0; i < 2; i++) A.s[i].subVectors(p[idx[i]].p, sh.p); }
+        A.m = modes[side];
+        if (A.b >= 1) continue;
+        A.b = Math.min(1, A.b + dt / 0.45);
+        const e = A.b * A.b * (3 - 2 * A.b);
+        for (let i = 0; i < 2; i++) {
+          const t = p[idx[i]].t;
+          _v.subVectors(t, sh.t); t.copy(sh.t).add(_v.lerp(A.s[i], 1 - e));
+          const kk = ks.find(k => k[0] === idx[i]);
+          if (kk) kk[1] *= 0.3 + 0.7 * e;
+        }
+      }
+    }
     this.armTargetsK = ks;
     // which hands are pulled straight to a world target this frame (see substep)
     if (this.isPlayer) {
@@ -2429,7 +2451,7 @@ export class Character {
     return outPos.copy(ha.p).addScaledVector(outDir, (this.weapon?.mesh[2] || 0.2) * 0.85);
   }
 
-  canFire() { return !this.reload && !(this.stumble && this.stumble.str > 0.8 && !this.isPlayer) && this.hasGun && this.cooldown <= 0 && this.alive && this.conscious && this.shockT <= 0 && !this.armOut[1] && (this.standing || this.downPlan === 'shoot') && (!this.weapon.spinup || this.spin >= 1); }
+  canFire() { return !this.reload && !(this.armB && this.armB[1].b < 0.75) && !(this.stumble && this.stumble.str > 0.8 && !this.isPlayer) && this.hasGun && this.cooldown <= 0 && this.alive && this.conscious && this.shockT <= 0 && !this.armOut[1] && (this.standing || this.downPlan === 'shoot') && (!this.weapon.spinup || this.spin >= 1); }
 
   // ------------------------------------------------------------------ rendering
   // worn on the neck or shoulders (or flagged as chest gear): hidden with the trunk in first person
