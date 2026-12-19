@@ -23,6 +23,8 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const LAMP_POOL = 4;   // real lights kept for the hall's lamps (see poolLamps)
 const MEDKIT_HEAL = 0.45, MEDKIT_DROP = 0.15;   // a medkit gives back 45% of your health; 15% of kills drop one
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _dir = new THREE.Vector3();
+const _dUp = new THREE.Vector3(), _dRt = new THREE.Vector3(), _dFw = new THREE.Vector3(), _dBk = new THREE.Vector3(), _dM = new THREE.Matrix4(), _dQ = new THREE.Quaternion();
+const DEATH_T = 6;   // (seconds from your death to the cut to black)
 const _qFlip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
 const _qf = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
 const _ar = new THREE.Vector3(), _au = new THREE.Vector3(), _ad = new THREE.Vector3();
@@ -381,7 +383,8 @@ class Game {
     this.inventory = [...(this.factions?.player.start.filter(k => WEAPONS[k]) || ARENA_ARSENAL)];
     this.ammo = {};   // the player's rounds, per weapon: { mag: in the gun, res: spare }
     this.blood.reset();
-    this.over = false; this.overTime = 0;
+    this.over = false; this.overTime = 0; this.deathCut = false;
+    this.audio.deathReset?.(); $('blackout').style.display = 'none';
     this.wave = 1; this.spawnQueue = []; this.spawnTimer = 0; this.waveClearT = 0;
     this.stats = { kills: 0, headshots: 0, severed: 0 };
     this.weaponIdx = 0;
@@ -720,7 +723,7 @@ class Game {
     if (E) {
       const near = [];
       for (const c of this.characters) {
-        if (c.removed || c.isPlayer || !c.totalBleedRate || (!c.alive && (c.deadT || 0) > 5)) continue;   // (a corpse's loops stop 5 s after death)
+        if (c.removed || !c.totalBleedRate || (c.isPlayer ? c.alive : !c.alive && (c.deadT || 0) > 5)) continue;   // (a corpse's loops stop 5 s after death; yours only sound once you're dead)
         const r = c.totalBleedRate(), jet = c.jetSnd || 0;
         const stump = c.wounds.some(w => w.stump && !w.chunk && w.rate > 0.002);
         const kind = jet > 0.15 ? 'spurt' : stump || r > BLEED_BAD ? 'pour' : null;
@@ -1125,11 +1128,14 @@ class Game {
   }
   onSever(c, name) {
     if (!c.isPlayer) { this.stats.severed++; this.msg(name === 'neck' || name === 'head' ? 'DECAPITATED' : 'DISMEMBERED'); }
-    if (!c.isPlayer && !this.blood?.hushed(c)) this.audio.play('splash', 1, c.pelvis, this.bloodGround(c.pelvis));   // (the player's body makes no blood sounds)
+    if (!this.blood?.hushed(c)) this.audio.play('splash', 1, c.isPlayer ? null : c.pelvis, this.bloodGround(c.pelvis));   // (the living player's body makes no blood sounds)
   }
   onDeath(c, cause) {
     if (c.isPlayer) {
-      this.over = true; this.overTime = 0;
+      this.over = true; this.overTime = 0; this.deathCut = false; this.deathSlam = false;
+      // your last moments: a groan, the ringing rising, the picture coming apart, then black
+      this.audio.play('groan', 1);
+      this.audio.deathStart(DEATH_T);
       $('cause').textContent = { fall: 'FELL TO YOUR DEATH', head: 'HEADSHOT', burned: 'BURNED ALIVE', blast: 'BLOWN APART', decapitated: 'DECAPITATED' }[cause] || 'YOU DIED';
       return;
     }
@@ -1747,8 +1753,7 @@ class Game {
     if (!this.running || this.paused) { this.windBuild = 0; if (!this.sfxOpen) this.audio.setWind?.(0); this.audio.bleedTick?.(); this.audio.moveTick?.(); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
     // slow motion
     const pl = this.player;
-    const wantSlow = this.over && this.overTime < 2.5;
-    const target = wantSlow ? 0.28 : 1;
+    const target = 1;   // (no slow motion: you die at full speed)
     this.timeScale += (target - this.timeScale) * Math.min(1, real * 8);
     this.audio.setRate(0.6 + 0.4 * this.timeScale);
     // wind past the mic: only after a moment of flat-out running, gone quickly once you stop (set
@@ -1813,7 +1818,7 @@ class Game {
       if (this.waveClearT > 1 && !this.clearSaid) { this.clearSaid = true; this.announce('CLEAR'); }
       if (this.waveClearT > 4.5) { this.waveClearT = 0; this.clearSaid = false; this.nextMap(); }
     }
-    if (this.over) { this.overTime += real; if (this.overTime > 2.2) { $('gameover').style.display = 'flex'; $('final').textContent = `wave ${this.wave} · ${this.stats.kills} kills · ${this.stats.headshots} headshots · ${this.stats.severed} limbs`; } }
+    if (this.over) { this.overTime += real; if (this.overTime > DEATH_T && !this.deathCut) { this.deathCut = true; $('blackout').style.display = 'block'; this.audio.deathCut(); } if (this.overTime > DEATH_T + 1.2) { $('gameover').style.display = 'flex'; $('final').textContent = `wave ${this.wave} · ${this.stats.kills} kills · ${this.stats.headshots} headshots · ${this.stats.severed} limbs`; } }
 
     // heartbeat audio when the player is losing blood
     if (pl.alive) {
@@ -2142,14 +2147,23 @@ class Game {
       x.style.display = show ? 'block' : 'none';
       d.style.display = 'none';
     } else {
-      // dead: the camera pulls out of the body and circles it
-      this.thirdPerson = true;
+      // dead: still first person, the camera strapped to the chest going down with the body,
+      // looking wherever the chest faces
+      this.thirdPerson = false;
       this.deathCamT = (this.deathCamT || 0) + real;
-      const c = pl.pelvis, a = L.yaw + this.deathCamT * 0.25, rr = Math.min(3.2, 0.6 + this.deathCamT * 2);
-      _v.set(c.x + Math.sin(a) * rr, Math.min(this.env.height - 0.5, c.y + 0.6 + this.deathCamT * 0.5), c.z + Math.cos(a) * rr);
-      this.env.collideCircle(_v, 0.2, 0, 3);
-      cam.position.lerp(_v, Math.min(1, real * 4));
-      cam.lookAt(c);
+      const q = pl.particles, nk = q[P.NECK].p, pv = q[P.PELV].p, ls = q[P.LSH].p, rs = q[P.RSH].p;
+      const up = _dUp.subVectors(nk, pv).normalize(), rt = _dRt.subVectors(rs, ls);
+      rt.addScaledVector(up, -rt.dot(up)).normalize();
+      const fw = _dFw.crossVectors(up, rt).normalize();
+      _v.copy(nk).lerp(pv, 0.3).addScaledVector(fw, 0.13).addScaledVector(up, 0.02);
+      _dM.makeBasis(rt, up, _dBk.copy(fw).negate());
+      _dQ.setFromRotationMatrix(_dM);
+      // (eased in from where the living view left off, then held tight to the body)
+      const ke = Math.min(1, this.deathCamT * 3);
+      cam.position.lerp(_v, Math.min(1, real * (6 + 24 * ke))); cam.quaternion.slerp(_dQ, Math.min(1, real * (5 + 15 * ke)));
+      // (the jolt as you hit the ground)
+      if (this.shake > 0.01 && this.view.shake) { const st = (this.shakeT = (this.shakeT || 0) + real * 38); cam.rotateX(Math.sin(st * 1.13) * this.shake * 0.05); cam.rotateY(Math.sin(st + 1.7) * this.shake * 0.05); }
+      this.shake = Math.max(0, this.shake - real * 2.5);
       d.style.display = 'none'; $('xhair').style.display = 'none';
       document.body.classList.toggle('ingame', false);
     }
@@ -2281,11 +2295,12 @@ class Game {
             vec3 bm = (b0 + b1 + b2 + b3) * 0.25;
             float lb = luma(bm), lp = luma(col);
             float busy = clamp((abs(luma(b0) - luma(b3)) + abs(luma(b1) - luma(b2))) / max(0.02, lb) * 1.5, 0.0, 1.0);
-            float l = mix(lb + (lp - lb) * 0.35 * (1.0 - 0.7 * hurt), lp, busy * (1.0 - 0.5 * hurt));
+            float h1 = min(hurt, 1.0);
+            float l = mix(lb + (lp - lb) * 0.35 * max(0.0, 1.0 - 0.45 * hurt), lp, busy * max(0.0, 1.0 - 0.4 * hurt));
             float st = max(0.004, lb * (0.09 + 0.16 * hurt)); l = floor(l / st + 0.5) * st;
             // (half the colour is the pixel's own: all of it from the block turns a thin red line grey
             // and smears its red into squares round it)
-            vec3 ch = mix(bm - vec3(lb), col - vec3(lp), 0.5 - 0.35 * hurt) * 0.95;
+            vec3 ch = mix(bm - vec3(lb), col - vec3(lp), max(0.0, 0.5 - 0.2 * hurt)) * 0.95;
             // (kept in proportion to the brightness: a block holding a light would otherwise push its
             // darker pixels' colour below zero and they'd come out navy)
             col = max(vec3(l) + clamp(ch, vec3(-0.8 * l), vec3(1.5 * l + 0.02)), vec3(0.0));
@@ -2293,7 +2308,7 @@ class Game {
             col = linearToOutputTexel(vec4(col, 1.0)).rgb;
             // grade: drained, lifted blacks, a little green, a little contrast
             float gl = luma(col);
-            col = mix(vec3(gl), col, 0.7 + 0.45 * hurt) * vec3(0.95, 1.03, 0.93);
+            col = mix(vec3(gl), col, 0.7 + 0.45 * h1) * vec3(0.95, 1.03, 0.93);
             col = (col - 0.5) * 1.1 + 0.5;
             col = col * 0.95 + 0.06;
             // scanlines and grain
@@ -2310,7 +2325,8 @@ class Game {
       P = this.postFx = { mat, scene, cam: new THREE.Camera(), rt: null };
     }
     // a cheap camera: about 720 lines, whatever the screen (down to 360 as your health runs out)
-    const lines = 720 - 90 * Math.round((this.hurtFx || 0) * 4);
+    // (and dying, on down toward 180)
+    const lines = 720 - 90 * Math.round((this.hurtFx || 0) * 4) - 60 * Math.round((this.deathFx || 0) * 3);
     const k = Math.min(1, lines / bh), rw = Math.max(64, Math.round(bw * k)), rh = Math.max(64, Math.round(bh * k));
     if (!P.rt || P.rt.width !== rw || P.rt.height !== rh) {
       P.rt?.dispose();
@@ -2466,7 +2482,7 @@ class Game {
     if (post) {
       r.setRenderTarget(null);
       const u = post.mat.uniforms;
-      u.res.value.set(bw, bh); u.time.value = performance.now() / 1000 % 1000; u.hurt.value = this.hurtFx || 0; u.src.value.set(post.rt.width, post.rt.height);
+      u.res.value.set(bw, bh); u.time.value = performance.now() / 1000 % 1000; u.hurt.value = (this.hurtFx || 0) + 1.6 * Math.pow(this.deathFx || 0, 1.4); u.src.value.set(post.rt.width, post.rt.height);
       u.nBox.value = this.view.censor ? this.censorBoxes(u.boxes.value) : 0;
       // motion blur from how fast the camera's turning (an exposure of about a fiftieth of a second)
       {
@@ -2650,6 +2666,8 @@ class Game {
     const loss = (1 - frac) * 0.85;
     $('vignette').style.opacity = Math.min(1, this.hurt * 0.8 + Math.max(0, loss - 0.2) * 1.4);
     this.hurtFx = THREE.MathUtils.clamp((loss - 0.25) / 0.6, 0, 1);
+    // dying: it gets worse and worse until the cut to black
+    this.deathFx = this.over ? Math.min(1, this.overTime / DEATH_T) : 0;
     // messages
     for (const m of this.messages) m.t -= real;
     this.messages = this.messages.filter(m => m.t > 0);

@@ -367,7 +367,8 @@ export class BloodSystem {
   }
 
   // the player's blood, and a body's once it's been dead 5 s, lands without a sound (its pools still sound)
-  hushed(src) { return !!src && (src.isPlayer || (!src.alive && (src.deadT || 0) > 5)); }
+  // (your own blood is silent while you live, and heard as you die, right to the cut to black)
+  hushed(src) { return !!src && (src.isPlayer ? src.alive : !src.alive && (src.deadT || 0) > 5); }
   splatFloor(x, z, size, vx, vz) {
     // (for the sound of it, see main: every drop that lands, and the hard, heavy ones that splash)
     const L = this.landed || (this.landed = { n: 0, x: 0, z: 0, size: 0, big: 0, bx: 0, bz: 0 });

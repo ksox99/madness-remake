@@ -199,6 +199,33 @@ export class Audio {
     } catch { this.ctx = null; }
   }
   setRate(r) { this.rate = r; }
+  // your death: a thin ringing in the ears rises slowly as the world sinks away under it (the
+  // ringing goes in past everything else, so nothing ducks or squashes it); then it all cuts dead
+  deathStart(T = 6) {
+    if (!this.ctx) return;
+    this.deathReset();
+    const c = this.ctx, t = c.currentTime, g = c.createGain();
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.012, t + T * 0.3); g.gain.linearRampToValueAtTime(0.06, t + T);
+    const oscs = [6150, 6172, 3075].map((f, i) => {
+      const o = c.createOscillator(); o.frequency.value = f;
+      const k = c.createGain(); k.gain.value = i === 2 ? 0.25 : 0.5; o.connect(k); k.connect(g); o.start(t); return o;
+    });
+    g.connect(this.mvol);
+    this.final.gain.cancelScheduledValues(t); this.final.gain.setValueAtTime(1, t); this.final.gain.linearRampToValueAtTime(0.4, t + T);
+    this.ring = { g, oscs };
+  }
+  deathCut() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.final.gain.cancelScheduledValues(t); this.final.gain.setValueAtTime(0, t);
+    if (this.ring) { this.ring.g.gain.cancelScheduledValues(t); this.ring.g.gain.setValueAtTime(0, t); }
+  }
+  deathReset() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (this.ring) { for (const o of this.ring.oscs) try { o.stop(); } catch {} this.ring.g.disconnect(); this.ring = null; }
+    this.final.gain.cancelScheduledValues(t); this.final.gain.setValueAtTime(1, t);
+  }
   // bodycam sound on/off: a quick crossfade between the clean mix and the body mic
   setBodycam(on) {
     if (!this.ctx || !this.camIn || this._cam === on) return;

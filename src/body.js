@@ -522,7 +522,13 @@ export class Character {
     this.fallCd = Math.max(0, (this.fallCd || 0) - dt);
     if (at && this.fallCd <= 0) {
       this.fallCd = 0.12;
-      this.game.audio.play('bodyfall', Math.min(1, 0.45 + (best - 1.6) / 4), at);   // (even a slump is a full-grown man landing)
+      // your own body hitting the ground, the camera on your chest: the whole weight of it, right
+      // in the mic, once
+      if (this.isPlayer && !this.alive && !this.game.deathSlam) {
+        this.game.deathSlam = true;
+        this.game.audio.play('bodyfall', 1); this.game.audio.play('slam', 1);
+        this.game.shake = Math.max(this.game.shake, 0.9);
+      } else this.game.audio.play('bodyfall', Math.min(1, 0.45 + (best - 1.6) / 4), this.isPlayer ? null : at);   // (even a slump is a full-grown man landing)
     }
   }
   bloodFactor() { return clamp((this.blood - 0.4 * this.bloodMax) / (0.35 * this.bloodMax), 0.12, 1); }
@@ -1657,7 +1663,7 @@ export class Character {
     w.mesh = m;
     this.wounds.push(w);
     // an artery opening (or a limb coming off): the gush of it
-    if ((arterial || w.stump) && !w.chunk && !this.isPlayer && !this.bloodOut?.hushed(this)) this.game.audio.gush?.(this.pelvis, w.stump ? 1 : 0.7, this.game.bloodGround?.(this.pelvis));
+    if ((arterial || w.stump) && !w.chunk && !(this.isPlayer && this.alive) && !this.bloodOut?.hushed(this)) this.game.audio.gush?.(this.pelvis, w.stump ? 1 : 0.7, this.game.bloodGround?.(this.pelvis));
     return w;
   }
 
@@ -1703,7 +1709,7 @@ export class Character {
         this.bloodRuns.push({ bone: w.bone, s: w.s, phi: w.phi + rand(-0.15, 0.15), pts: [[w.s, w.phi]], trav: 0, vol: rand(0.25, 0.6) * (w.arterial ? 1.5 : 1), v: rand(0.035, 0.07), w: rand(0.011, 0.017) * this.sc, drip: false, dripT: 0 });
       }
       // clotting
-      const tau = (w.chunk ? 5 : w.stump ? 70 : w.arterial ? 80 : 26) * (this.isPlayer ? 0.35 : 1);   // the player's wounds spray a while, then close (no bleed-out)
+      const tau = (w.chunk ? 5 : w.stump ? 70 : w.arterial ? 80 : 26) * (this.isPlayer && this.alive ? 0.35 : 1);   // the player's wounds spray a while, then close (no bleed-out)
       w.rate *= Math.exp(-dt / tau);
       if (w.rate < 0.0006) continue;
       let flow, speed;
@@ -1735,7 +1741,7 @@ export class Character {
       if (this.alive && (w.spurtT = (w.spurtT ?? 0) - dt) <= 0) { w.spurtT = rand(0.03, 0.07); w.acc = Math.max(w.acc, per * 1.01); }
       // an artery squirts audibly with each beat
       // (now and then a beat is heard, not every one)
-      if (w.arterial && this.pulse > 0.6 && !w.squirted) { w.squirted = true; if (!this.isPlayer && !blood?.hushed(this) && Math.random() < 0.35) this.game.audio.play('spurt', 0.5 + 0.5 * this.pulse, pos, this.game.bloodGround?.(pos)); } else if (this.pulse < 0.3) w.squirted = false;
+      if (w.arterial && this.pulse > 0.6 && !w.squirted) { w.squirted = true; if (!(this.isPlayer && this.alive) && !blood?.hushed(this) && Math.random() < 0.35) this.game.audio.play('spurt', 0.5 + 0.5 * this.pulse, pos, this.game.bloodGround?.(pos)); } else if (this.pulse < 0.3) w.squirted = false;
       let guard = 0;
       // a pumping artery shoots a stream (with the odd loose droplet), the rest drips and dribbles
       const jetting = w.arterial && this.alive && speed > 1.6 && !nearFloor;
