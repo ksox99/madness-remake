@@ -1652,7 +1652,7 @@ class Game {
       SW.ox += (clampN(SW.vy * 0.012, -0.05, 0.05) * calm - SW.ox) * kr;
       SW.oy += (clampN(-SW.vp * 0.01, -0.04, 0.04) * calm - SW.oy) * kr;
       if (!Number.isFinite(SW.roll + SW.ox + SW.oy + SW.vy + SW.vp)) Object.assign(SW, { vy: 0, vp: 0, roll: 0, ox: 0, oy: 0 });
-      pl.fpRoll = (pl.fpRoll || 0) + SW.roll;
+      pl.fpRoll = (pl.fpRoll || 0) + (twoH && !w.melee ? 0 : SW.roll);   // (a long gun doesn't roll from the hip)
       hand.addScaledVector(r, SW.ox).addScaledVector(u, SW.oy);
       va.addScaledVector(r, SW.ox * 0.6).addScaledVector(u, SW.oy * 0.6);
       // held up to the eye, nothing's perfectly still: a slow drift with the breathing, more on the move
@@ -1663,9 +1663,9 @@ class Game {
       }
       va.normalize();
     }
-    // a long gun has weight: it swings after the aim on a loose spring, overshoots and settles, and
-    // trails behind when you start, stop and strafe. (Handguns stay as they are: tight.) Half as loose
-    // up on the sights, but never quite still
+    // a long gun up on the sights has weight: it swings after the aim on a spring, overshoots and
+    // settles, rolls into a fast turn and trails behind when you start, stop and strafe. (From the hip,
+    // and with handguns, none of this.)
     if (twoH && !w.melee) {
       const LZ = this.loose || (this.loose = { y: ay, p: ap, vy: 0, vp: 0, mx: 0, mz: 0, vmx: 0, vmz: 0 });
       const n = Math.min(8, Math.ceil(dt / 0.004)), h = dt / Math.max(1, n);
@@ -1682,7 +1682,8 @@ class Game {
       if (Math.abs(wrapA(LZ.y - ay)) > lim) { LZ.y = ay + Math.sign(wrapA(LZ.y - ay)) * lim; LZ.vy *= 0.5; }
       if (Math.abs(LZ.p - ap) > lim) { LZ.p = ap + Math.sign(LZ.p - ap) * lim; LZ.vp *= 0.5; }
       if (!Number.isFinite(LZ.y + LZ.p + LZ.vy + LZ.vp + LZ.mx + LZ.mz + LZ.vmx + LZ.vmz)) Object.assign(LZ, { y: ay, p: ap, vy: 0, vp: 0, mx: rv.x, mz: rv.z, vmx: 0, vmz: 0 });
-      const loose = 1 - 0.5 * ads, ey = wrapA(LZ.y - ay) * loose, ep = (LZ.p - ap) * loose;
+      const loose = 0.25 * ads,   // (only up on the sights: from the hip it's held as before)
+        ey = wrapA(LZ.y - ay) * loose, ep = (LZ.p - ap) * loose;
       va.addScaledVector(r, -ey * Math.cos(ap)).addScaledVector(u, ep).normalize();
       // the body's lag: where the hands are, behind where the body's going
       const lx = clampN((LZ.mx - rv.x) * 0.022, -0.07, 0.07), lz = clampN((LZ.mz - rv.z) * 0.022, -0.07, 0.07);
