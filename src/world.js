@@ -598,13 +598,28 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
       loot.push({ ...xyz(B, 0, -9), y: py });
     } else if (p.kind === 'outpost') {
       // a lattice radio mast, a concrete bunker with slits, a ring of sandbags
-      const mh = 26;
-      for (const [a, b] of [[-1.2, -1.2], [1.2, -1.2], [-1.2, 1.2], [1.2, 1.2]]) {
-        const [x, z] = B.tx(a, b); B.ghostW(x - 0.1, py, z - 0.1, x + 0.1, py + 3, z + 0.1);
-        B.addGeo(new THREE.CylinderGeometry(0.05, 0.08, mh, 5), 'rust', x * 0.85 + B.tx(0, 0)[0] * 0.15, py + mh / 2, z * 0.85 + B.tx(0, 0)[1] * 0.15, 0, 1, 1, 1, Math.sign(b) * 0.04, -Math.sign(a) * 0.04);
+      // four legs leaning in from a 2.4 m square at the foot to half a metre at the top, every bay
+      // braced round with rungs and a zigzag of diagonals that meet the legs
+      const mh = 26, wAt = (y) => 1.2 - (1.2 - 0.25) * y / mh, _a = new THREE.Vector3(), _b = new THREE.Vector3(), _q = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
+      const pt = (v, sx, sz, y) => { const w = wAt(y), [x, z] = B.tx(sx * w, sz * w); return v.set(x, py + y, z); };
+      const rod = (a, b, r) => { const d = _b.copy(b).sub(a), L = d.length(), g = new THREE.CylinderGeometry(r, r, L, 5);
+        g.applyQuaternion(_q.setFromUnitVectors(_up, d.normalize())); B.addGeo(g, 'rust', (a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); g.dispose(); };
+      const C = [[-1, -1], [1, -1], [1, 1], [-1, 1]], A = new THREE.Vector3(), Bv = new THREE.Vector3();
+      for (const [sx, sz] of C) {
+        rod(pt(A, sx, sz, 0), pt(Bv, sx, sz, mh), 0.065);
+        const [x, z] = B.tx(sx * 1.2, sz * 1.2); B.ghostW(x - 0.12, py, z - 0.12, x + 0.12, py + 3, z + 0.12);
       }
-      for (let yy = 2; yy < mh; yy += 2.5) { const s = 1.2 * (1 - yy / mh * 0.85); B.addGeo(new THREE.BoxGeometry(s * 2, 0.06, 0.06), 'rust', px, py + yy, pz, rot * Math.PI / 2 + (yy % 5 < 2.5 ? 0 : Math.PI / 2)); }
-      B.addGeo(new THREE.SphereGeometry(0.25, 6, 4), 'clothR', px, py + mh + 0.2, pz);
+      const bay = 2.6;
+      for (let yy = 0.4, k = 0; yy < mh - 0.5; yy += bay, k++) {
+        const y1 = Math.min(mh, yy + bay);
+        for (let i = 0; i < 4; i++) {
+          const [s0x, s0z] = C[i], [s1x, s1z] = C[(i + 1) % 4];
+          rod(pt(A, s0x, s0z, yy), pt(Bv, s1x, s1z, yy), 0.03);                                   // the rung
+          if (k % 2) rod(pt(A, s0x, s0z, yy), pt(Bv, s1x, s1z, y1), 0.022); else rod(pt(A, s1x, s1z, yy), pt(Bv, s0x, s0z, y1), 0.022);   // the diagonal
+        }
+      }
+      rod(_a.set(px, py + mh - 0.3, pz), _b.set(px, py + mh + 2.2, pz).clone(), 0.04);   // the aerial on top
+      B.addGeo(new THREE.SphereGeometry(0.22, 6, 4), 'clothR', px, py + mh + 2.3, pz);
       const [bx, bz] = B.tx(-9, 2); house(B, bx, bz, rot, 6.5, 5.5, py, { wall: 'concrete', floorMat: 'concrete', trim: 'rust' }).posts.forEach(post); B.frame(px, pz, rot);
       for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2, b2 = a + 0.45, r = 15; const [x0, z0] = B.tx(Math.cos(a) * r, Math.sin(a) * r), [x1, z1] = B.tx(Math.cos(b2) * r, Math.sin(b2) * r); if (i !== 3) sandbags(Math.min(x0, x1) - 0.3, Math.min(z0, z1) - 0.3, Math.max(x0, x1) + 0.3, Math.max(z0, z1) + 0.3, py, 1.0); }
       { const [x, z] = B.tx(7, -6); tower(x, z, py, 4); }

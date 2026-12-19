@@ -1915,6 +1915,9 @@ class Game {
     }
     hand.addScaledVector(d, -kb).addScaledVector(u, V.u);
     const va = _v2.copy(d).multiplyScalar(Math.cos(kp)).addScaledVector(u, Math.sin(kp)).addScaledVector(r, V.s).normalize();
+    // a gun whose stock would stand up in the view on the sights (the shotguns): tipped nose-up about
+    // its front sight and let down to match, so the bead stays on the aim and the butt drops out of sight
+    if (pl.weapon?.adsTilt && !opt && ads > 0) { const t = pl.weapon.adsTilt * ads; va.addScaledVector(u, t).normalize(); hand.addScaledVector(u, -t * (pl.weapon.adsFz ?? pl.weapon.len)); }
     // jumping and landing: the gun's weight lags the body: pressed down on the way up, floating on the
     // way down, and a dip and a bounce or two when you land
     {

@@ -137,14 +137,14 @@ export const WEAPONS = {
     model: M.ak({ wood: 'H', barrel: 0.48, mag: 'N', magH: 0.24, bipod: true }) },
 
   // ---------------------------------------------------------------- shotguns
-  shotgun: { name: 'SHOTGUN', cat: 'shotguns', dmg: 14, pellets: 9, cd: 0.75, spread: 0.075, impulse: 3.2, sever: 0.55, range: 30, sound: 'shotgun', shake: 0.35, twoHanded: true, len: 0.72, bash: 24, bashImpulse: 13, ai: [3, 6],
+  shotgun: { adsTilt: 0.045, adsFz: 0.71, name: 'SHOTGUN', cat: 'shotguns', dmg: 14, pellets: 9, cd: 0.75, spread: 0.075, impulse: 3.2, sever: 0.55, range: 30, sound: 'shotgun', shake: 0.35, twoHanded: true, len: 0.72, bash: 24, bashImpulse: 13, ai: [3, 6],
     model: M.pump() },
-  saiga: { name: 'SAIGA-12', cat: 'shotguns', dmg: 12, pellets: 8, cd: 0.22, spread: 0.08, impulse: 3, sever: 0.45, range: 28, sound: 'shotgun', shake: 0.3, twoHanded: true, len: 0.6, burst: 3, bash: 22, ai: [3, 6],
+  saiga: { adsTilt: 0.05, adsFz: 0.49, name: 'SAIGA-12', cat: 'shotguns', dmg: 12, pellets: 8, cd: 0.22, spread: 0.08, impulse: 3, sever: 0.45, range: 28, sound: 'shotgun', shake: 0.3, twoHanded: true, len: 0.6, burst: 3, bash: 22, ai: [3, 6],
     model: M.ak({ rec: 'K', wood: 'K', gas: 'K', grip: 'K', mag: 'K', barrel: 0.2, stock: 'tube', box: true, bore: 0.012 }) },
 
-  ithaca: { name: 'ITHACA 37', cat: 'shotguns', dmg: 14, pellets: 9, cd: 0.65, spread: 0.08, impulse: 3.2, sever: 0.55, range: 28, sound: 'shotgun', shake: 0.35, twoHanded: true, len: 0.62, bash: 23, ai: [3, 6],
+  ithaca: { adsTilt: 0.045, adsFz: 0.61, name: 'ITHACA 37', cat: 'shotguns', dmg: 14, pellets: 9, cd: 0.65, spread: 0.08, impulse: 3.2, sever: 0.55, range: 28, sound: 'shotgun', shake: 0.35, twoHanded: true, len: 0.62, bash: 23, ai: [3, 6],
     model: M.pump({ len: 0.62, wood: 'H' }) },
-  trench97: { name: 'TRENCH GUN', cat: 'shotguns', dmg: 15, pellets: 9, cd: 0.7, spread: 0.075, impulse: 3.4, sever: 0.6, range: 30, sound: 'shotgun', shake: 0.37, twoHanded: true, len: 0.72, bash: 26, ai: [3, 6],
+  trench97: { adsTilt: 0.045, adsFz: 0.71, name: 'TRENCH GUN', cat: 'shotguns', dmg: 15, pellets: 9, cd: 0.7, spread: 0.075, impulse: 3.4, sever: 0.6, range: 30, sound: 'shotgun', shake: 0.37, twoHanded: true, len: 0.72, bash: 26, ai: [3, 6],
     model: M.pump({ rec: 'G', heat: true }) },
 
   // ---------------------------------------------------------------- heavy
