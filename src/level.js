@@ -598,10 +598,11 @@ export function generateArena(scene, wave = 1, theme = null) {
           const leg = new THREE.Mesh(new THREE.BoxGeometry(wood ? 0.22 : 0.16, y - 0.25, wood ? 0.22 : 0.16), legMat);
           leg.position.set(px + lx * (pw / 2 - 0.15), (y - 0.25) / 2, pz + lz * (pd / 2 - 0.15)); leg.castShadow = true; group.add(leg);
         }
-        // steps: 0.3 m risers, 0.38 m treads, filled down to the floor
-        const nSteps = Math.ceil(y / 0.3), rise = y / nSteps, tread = Math.min(0.38, 3.0 / nSteps);
+        // steps: 0.3 m risers filled down to the floor, built out from the deck edge so the top step
+        // butts right up against it (the last rise is onto the deck itself); treads share the 3 m run
+        const nSteps = Math.ceil(y / 0.3), rise = y / nSteps, tread = Math.min(0.5, 3.0 / (nSteps - 1));
         for (let k = 0; k < nSteps - 1; k++) {
-          const h = rise * (k + 1), off = pc + s * (pLen / 2 + 3.0 - tread * (k + 0.5));
+          const h = rise * (k + 1), off = pc + s * (pLen / 2 + tread * (nSteps - 1.5 - k));
           const [sx, sz] = P(off, 0);
           add(sx, sz, along === 'x' ? tread : wid * 0.6, h, along === 'x' ? wid * 0.6 : tread, stepMat, 0, { stair: true });
         }
