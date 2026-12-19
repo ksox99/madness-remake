@@ -1663,9 +1663,9 @@ class Game {
       }
       va.normalize();
     }
-    // a long gun up on the sights has weight: it swings after the aim on a spring, overshoots and
-    // settles, rolls into a fast turn and trails behind when you start, stop and strafe. (From the hip,
-    // and with handguns, none of this.)
+    // a long gun has weight: it swings after the aim on a spring, overshoots and settles, rolls into a
+    // fast turn and trails behind when you start, stop and strafe (a little less on the sights; none of
+    // this with handguns)
     if (twoH && !w.melee) {
       const LZ = this.loose || (this.loose = { y: ay, p: ap, vy: 0, vp: 0, mx: 0, mz: 0, vmx: 0, vmz: 0 });
       const n = Math.min(8, Math.ceil(dt / 0.004)), h = dt / Math.max(1, n);
@@ -1682,7 +1682,7 @@ class Game {
       if (Math.abs(wrapA(LZ.y - ay)) > lim) { LZ.y = ay + Math.sign(wrapA(LZ.y - ay)) * lim; LZ.vy *= 0.5; }
       if (Math.abs(LZ.p - ap) > lim) { LZ.p = ap + Math.sign(LZ.p - ap) * lim; LZ.vp *= 0.5; }
       if (!Number.isFinite(LZ.y + LZ.p + LZ.vy + LZ.vp + LZ.mx + LZ.mz + LZ.vmx + LZ.vmz)) Object.assign(LZ, { y: ay, p: ap, vy: 0, vp: 0, mx: rv.x, mz: rv.z, vmx: 0, vmz: 0 });
-      const loose = 0.25 * ads,   // (only up on the sights: from the hip it's held as before)
+      const loose = 0.25 - 0.05 * ads,   // (a fifth tighter up on the sights)
         ey = wrapA(LZ.y - ay) * loose, ep = (LZ.p - ap) * loose;
       va.addScaledVector(r, -ey * Math.cos(ap)).addScaledVector(u, ep).normalize();
       // the body's lag: where the hands are, behind where the body's going
