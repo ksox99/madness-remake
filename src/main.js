@@ -505,7 +505,7 @@ class Game {
     pl.stumble = null; pl.mantle = null; pl.dropRope?.(); pl.setJetOn?.(false);
     pl.seat = v; v.rider = pl; pl.state = 'ride'; pl.stateTime = 0;
     this.ads = 0; this.adsP = 0; this.sprinting = false; this.sprintAmt = 0; this.fpSwing = null; this.fpBash = null;
-    this.vcam.start(v, this.look.yaw); v.stick = { x: 0, y: 0 };
+    this.vcam.start(v, this.look.yaw); v.cmd = { p: 0, r: 0, idle: 9, lock: false };
     this.lookDX = this.lookDY = this.freeDX = this.freeDY = 0;
     this.audio.play('gear', 0.9);
   }
@@ -561,9 +561,9 @@ class Game {
     } else {
       // the mouse is the stick (pitch and roll: see renderVehicle); W/SPACE climb, S/CTRL let down,
       // A/D the pedals. Holding the right button locks the attitude where it is, heading and all
-      const lockA = this.focusHeld;
-      const S = v.stick || (v.stick = { x: 0, y: 0 });
-      I.pitch = S.y; I.roll = S.x; I.yaw = lockA ? 0 : -st;
+      const C = v.cmd || (v.cmd = { p: 0, r: 0, idle: 9, lock: false });
+      C.lock = !!this.focusHeld;
+      I.pitch = clampN(C.p * 4, -1, 1); I.roll = clampN(C.r * 4, -1, 1); I.yaw = C.lock ? 0 : -st;   // (the pitch and roll only move the hands on the stick: see Vehicle.fly)
       I.lift = (k[' '] || k.w ? 1 : 0) - (k.control || k.c || k.s ? 1 : 0);
       I.brake = v.onGround && v.col < 0.8 ? 1 : 0; I.thr = 0; I.steer = 0;
     }
@@ -1197,7 +1197,20 @@ class Game {
       const lx = env.hx - l.r, lz = env.hz - l.r;
       if (Math.abs(p.x) > lx) { p.x = Math.sign(p.x) * lx; l.v.x *= -0.4; }
       if (Math.abs(p.z) > lz) { p.z = Math.sign(p.z) * lz; l.v.z *= -0.4; }
-      if (env.insideBox(p.x, p.y, p.z)) { l.v.multiplyScalar(-0.3); p.addScaledVector(l.v, dt * 2); }
+      // into the side (or underside) of a box: out the nearest face, bounced off it, spin knocked out
+      // (it used to turn round in place, and sat there spinning, half in the wall, for ever)
+      for (const b of env.near ? env.near(p.x, p.z, l.r) : []) {
+        const r = l.r;
+        if (p.x <= b.min.x - r || p.x >= b.max.x + r || p.y <= b.min.y - r || p.y >= b.max.y + r || p.z <= b.min.z - r || p.z >= b.max.z + r) continue;
+        const d = [p.x - (b.min.x - r), (b.max.x + r) - p.x, p.y - (b.min.y - r), (b.max.y + r) - p.y, p.z - (b.min.z - r), (b.max.z + r) - p.z];
+        let mi = 0; for (let i = 1; i < 6; i++) if (d[i] < d[mi]) mi = i;
+        const ax = mi >> 1, sg = mi & 1 ? 1 : -1, key = ax === 0 ? 'x' : ax === 1 ? 'y' : 'z';
+        p[key] += sg * d[mi];
+        if (l.v[key] * sg < 0) l.v[key] *= -l.b;
+        const t1 = ax === 0 ? 'y' : 'x', t2 = ax === 2 ? 'y' : 'z';
+        l.v[t1] *= l.f; l.v[t2] *= l.f; l.w.multiplyScalar(0.5);
+        if (ax === 1 && sg > 0 && l.v.lengthSq() < 0.05) l.rest += dt;   // (come to rest on top)
+      }
     }
   }
 
@@ -2636,11 +2649,10 @@ class Game {
     if (v.kind === 'heli' && !this.pda.open) {
       fly = !this.focusHeld;
       if (fly) {
-        const S = v.stick || (v.stick = { x: 0, y: 0 }), k = 1 / 260;
-        S.x = clampN(S.x + dx * k, -1, 1);
-        S.y = clampN(S.y + (this.view.invFly ? dy : -dy) * k, -1, 1);   // (mouse forward: nose down, like the stick)
-        // (and a hair of centring, so a stick left near the middle settles there)
-        if (Math.abs(dx) + Math.abs(dy) < 0.01) for (const a of ['x', 'y']) if (Math.abs(S[a]) < 0.06) S[a] *= 1 - Math.min(1, real * 3);
+        // the mouse turns the machine (radians per pixel): mouse forward, nose down; sideways, roll
+        const C = v.cmd || (v.cmd = { p: 0, r: 0, idle: 9, lock: false }), k = 0.0032;
+        C.p += (this.view.invFly ? dy : -dy) * k; C.r += dx * k;
+        if (Math.abs(dx) + Math.abs(dy) > 0.01) C.idle = 0;
       }
     }
     const f = this.pda.open || fly ? this.vcam.update(real, v, 0, 0, cam, this.env, FP_SENS, fly) : this.vcam.update(real, v, dx, dy, cam, this.env, FP_SENS);

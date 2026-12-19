@@ -396,8 +396,11 @@ export class Vehicle {
     this.airT = onGround ? 0 : this.airT + h;
     // ---- flying (the minicopter) or a touch of control in the air (the quad)
     if (this.kind === 'heli') this.fly(up, fwd, left, onGround, I);
-    else if (!onGround && this.rider) {
-      const tq = _v.copy(left).multiplyScalar(I.pitch * 2.2 * this.Ib.x).addScaledVector(up, I.steer * 1.6 * this.Ib.y).multiplyScalar(h);
+    else if (!onGround && this.rider && this.airT < 1) {
+      // (a little lean of the body to tip the nose, for the first second off the ground only, and
+      // slow: gravity's doing most of the work. It used to nosedive the moment it left a ramp)
+      const k = 1 - this.airT;
+      const tq = _v.copy(left).multiplyScalar(I.pitch * 0.32 * k * this.Ib.x).addScaledVector(up, I.steer * 0.5 * k * this.Ib.y).multiplyScalar(h);
       this.w.add(tq.applyMatrix3(this.Iinv));
     }
     // ---- integrate
@@ -415,25 +418,43 @@ export class Vehicle {
     const on = !!this.rider && !this.dead && !this.rotorBroken;
     this.rotor = this.rotorBroken ? 0 : clamp(this.rotor + (on ? h / 3.5 : -h / 9), 0, 1);
     if (this.rotorBroken || this.dead) { this.col = 0; this.load = 0; return; }
-    // the collective: up and down by Space and Ctrl; let go and it holds you where you are (on the
-    // ground it settles low, so the machine sits)
-    const want = I.lift > 0 ? 1.6 : I.lift < 0 ? 0.35 : onGround && this.airT === 0 && this.col < 0.98 ? 0.55 : 1.0;
-    this.col += (want - this.col) * Math.min(1, h * 2.2);
+    // the collective: W/Space up, S/Ctrl down; let go and it holds its height (it works the lever
+    // against any climb or sink); on the ground it settles low, so the machine sits
+    const vy = this.vel.y;
+    // (set down: it stays down, through any bounce, until you lift again)
+    if (I.lift > 0) this.parked = false; else if (onGround && (I.lift < 0 || this.col < 0.9)) this.parked = true;
+    const want = I.lift > 0 ? 1.55 : I.lift < 0 ? 0.12 : this.parked ? 0.45 : clamp(1 - vy * 0.14, 0.55, 1.4);
+    this.col += (want - this.col) * Math.min(1, h * (I.lift ? 2.5 : 4));
     const s = this.rotor * this.rotor;
-    const hold = this.col >= 0.9 && this.col <= 1.1 ? 1 / Math.max(0.65, up.y) : 1;   // (tilt and it still holds height)
-    const T = s * m * G * this.col * Math.min(1.35, hold);
+    // (holding height, it puts on a little more lift as it tips, but not without limit: a steep dive sinks)
+    const hold = !I.lift ? 1 / Math.max(0.78, up.y) : 1;
+    const T = s * m * G * this.col * hold;
     this.vel.addScaledVector(up, T / m * h);
-    // the air: hard to climb or fall fast, and a top speed flat out
-    this.vel.y -= this.vel.y * Math.min(1, 1.15 * s * h);
-    // attitude: the stick tips the nose and rolls it, the pedals turn it; let go and it levels
-    if (this.rotor > 0.25 && !(onGround && this.col < 0.7)) {
-      const pitch = Math.asin(clamp(fwd.y, -1, 1)), roll = Math.asin(clamp(left.y, -1, 1));
-      const pT = -I.pitch * 0.5, rT = I.roll * 0.5 + I.yaw * 0.18;
-      const yawRate = -I.yaw * 1.5;
-      const wd = _v.copy(left).multiplyScalar(-(pT - pitch) * 3.2).addScaledVector(fwd, (rT - roll) * 3.2).addScaledVector(UP, yawRate);
-      // (the spin it wants, pulled toward over a fraction of a second, as hard as the rotor allows)
-      const err = wd.sub(this.w), k = Math.min(1, 7 * h) * this.rotor;
+    // the air: a drag on climbing and sinking (it no longer takes an age to come down)
+    this.vel.y -= this.vel.y * Math.min(1, 0.45 * s * h);
+    // attitude. The mouse turns the machine itself (nose down, roll), as far as you move it, smoothed
+    // over a quarter second; nothing stops it at an angle, so it'll loop or go into the ground if you
+    // make it. A/D are the pedals; banked and moving, it swings round into the turn. Leave the mouse
+    // alone half a second and it eases itself level (unless it's well over: that's on you); holding
+    // the right button keeps it just as it is
+    if (this.rotor > 0.25) {
+      const C = this.cmd || (this.cmd = { p: 0, r: 0, idle: 9, lock: false });
+      const rp = C.p * 4.5, rr = C.r * 4.5; C.p -= rp * h; C.r -= rr * h;
+      const fsp = this.vel.dot(fwd), roll = Math.asin(clamp(left.y, -1, 1));
+      const yawRate = C.lock ? 0 : -I.yaw * 1.1 - roll * 0.55 * clamp(fsp / 14, 0, 1);
+      const wd = _v.copy(left).multiplyScalar(rp).addScaledVector(fwd, rr).addScaledVector(up, yawRate);
+      const tilt = Math.acos(clamp(up.y, -1, 1));
+      if (!C.lock && tilt < 1.1) {
+        // (back toward level: the bank soon, the nose only slowly and after a while, so a dive you've
+        // set holds long enough to fly on it; sat on the ground, both at once)
+        const pitch = Math.asin(clamp(fwd.y, -1, 1));
+        const gr = onGround ? 2.5 : C.idle > 0.8 ? 0.9 : 0, gp = onGround ? 2.5 : C.idle > 2.5 ? 0.3 : 0;
+        wd.addScaledVector(fwd, -roll * gr).addScaledVector(left, pitch * gp);
+      }
+      // (the spin it wants, eased toward: loose in the air, firmer sat on the ground)
+      const err = wd.sub(this.w), k = Math.min(1, (onGround ? 8 : 3.2) * h) * this.rotor;
       this.w.addScaledVector(err, k);
+      C.idle += h;
     }
     this.load = clamp((this.col - 0.5) / 1.1, 0, 1);
   }
@@ -458,7 +479,7 @@ export class Vehicle {
       if (Math.abs(p.z) > lz && Math.abs(p.z) - lz > pen) { pen = Math.abs(p.z) - lz; n.set(0, 0, -Math.sign(p.z)); }
       if (pen <= 0) continue;
       // (a blade tip into anything at all, spinning: that's the rotor gone)
-      if (this.def.tips != null && hi >= this.def.tips && this.rotor > 0.35 && !this.rotorBroken) this.rotorStrike = p.clone();
+      if (this.def.tips != null && hi >= this.def.tips && hi < this.def.tips + this.def.tipsN && this.rotor > 0.35 && !this.rotorBroken) this.rotorStrike = p.clone();
       const r = _v.subVectors(p, this.pos), vp = this.pointVel(p, _v4.clone()), vn = vp.dot(n);
       // push it back out (part of the way each step: no jolt)
       this.pos.addScaledVector(n, Math.min(pen, 0.2) * 0.35);
@@ -483,7 +504,7 @@ export class Vehicle {
   // a knock at world point p, pushing along n (out of whatever it hit), changing the speed there by dv:
   // kept to be turned into damage and a dent (see takeHits); the blades hitting anything snap
   knock(hi, p, n, dv) {
-    if (this.def.tips != null && hi >= this.def.tips && this.rotor > 0.35 && !this.rotorBroken) this.rotorStrike = p.clone();
+    if (this.def.tips != null && hi >= this.def.tips && hi < this.def.tips + this.def.tipsN && this.rotor > 0.35 && !this.rotorBroken) this.rotorStrike = p.clone();
     if (dv > 4 && this.hits.length < 12) this.hits.push({ p: p.clone(), n: n.clone(), dv });
   }
   // damage to the machine: smoke at half, a fire at nothing, and then it goes up (see main)
@@ -679,7 +700,7 @@ const HELI = {
   hull: [[0.3, -0.38, 1.0], [-0.3, -0.38, 1.0], [0.34, -0.38, -0.5], [-0.34, -0.38, -0.5], [0, -0.15, -2.65], [0, 0.66, -2.75], [0.2, 0.55, 0.6], [-0.2, 0.55, 0.6], [0, 1.65, -0.32], [3.2, 1.66, -0.32], [-3.2, 1.66, -0.32], [0, 1.66, 2.88], [0, 1.66, -3.52], [0.3, 0.7, -0.3], [-0.3, 0.7, -0.3]],
   seat: { pelvis: [0, 0.1, -0.08], lean: -0.08, hands: [[0.29, 0.1, 0.12], [-0.02, 0.16, 0.33]], feet: [[0.14, -0.28, 0.66], [-0.14, -0.28, 0.66]] },
   eye: [0, 0.84, -0.04], exit: [0.95, 0, 0.1], pivot: 1.1,
-  box: { c: [0, 0.12, -0.85], h: [0.42, 0.52, 1.9] }, hp: 120, engine: [0, 0.05, -0.62], dentMax: 0.16, tips: 9,
+  box: { c: [0, 0.12, -0.85], h: [0.42, 0.52, 1.9] }, hp: 120, engine: [0, 0.05, -0.62], dentMax: 0.16, tips: 9, tipsN: 4,
 };
 
 // ------------------------------------------------------------------ the camera on a vehicle
@@ -717,15 +738,25 @@ export class VehicleCam {
       this.follow = Math.min(1, this.follow + real * (chase ? 1.5 : 0.6));
       const k = (1 - Math.exp(-real * 2.2)) * this.follow * this.follow;
       // (going backwards fast: look the way it's going)
-      const back = veh.vel.dot(veh.axis(2, _v)) < -4 && this.fp < 0.5;
+      const back = veh.kind !== 'heli' && veh.vel.dot(veh.axis(2, _v)) < -4 && this.fp < 0.5;
       this.yaw += wrapA((back ? camVY + Math.PI : camVY) - this.yaw) * k;
       const pWant = this.fp > 0.5 ? -0.05 : veh.kind === 'heli' ? -0.22 : -0.16;
       this.pitch += (pWant - this.pitch) * k;
     }
+    // the minicopter, followed: the camera tips down with its nose (never up with it) and leans
+    // with its bank, so the view goes the way the machine does; looking round freely, it doesn't
+    let tp = 0, tr = 0;
+    if (veh.kind === 'heli') {
+      const f = veh.axis(2, _v), l = veh.axis(0, _v2), w = this.follow * this.follow;
+      tp = Math.min(0, Math.asin(clamp(f.y, -1, 1))) * w; tr = Math.asin(clamp(l.y, -1, 1)) * w;
+    }
+    const kt = 1 - Math.exp(-real * 5);
+    this.tP = (this.tP || 0) + (tp - (this.tP || 0)) * kt; this.tR = (this.tR || 0) + (tr - (this.tR || 0)) * kt;
+    const P = clamp(this.pitch + this.tP, -1.4, 0.9);
     // third person: on a boom behind a point over the vehicle, pulled in short of anything in the way
     const pv = veh.mesh.position;
     const pivot = _v.set(pv.x, pv.y + veh.def.pivot + (this.hgt - 1.8) * 0.4, pv.z);
-    const cp = Math.cos(this.pitch), dir = _v2.set(-Math.sin(this.yaw) * cp, Math.sin(this.pitch), -Math.cos(this.yaw) * cp);
+    const cp = Math.cos(P), dir = _v2.set(-Math.sin(this.yaw) * cp, Math.sin(P), -Math.cos(this.yaw) * cp);
     let want = this.d;
     const hit = env.raycast(pivot, _v3.copy(dir).negate(), want + 0.3);
     if (hit) want = Math.max(0.5, hit.t - 0.3);
@@ -733,7 +764,7 @@ export class VehicleCam {
     const p3 = _v4.copy(pivot).addScaledVector(dir, -this.dEff);
     // (and never under the ground)
     const gy = env.floorAt(p3.x, p3.z) + 0.35; if (p3.y < gy) p3.y = gy;
-    _e.set(this.pitch, this.yaw, 0, 'YXZ'); const q3 = _q.setFromEuler(_e);
+    _e.set(P, this.yaw, -this.tR, 'YXZ'); const q3 = _q.setFromEuler(_e);
     // first person: at the rider's eyes, turning and tipping with the machine
     const eyeL = _v5.set(...veh.def.eye), eye = eyeL.applyQuaternion(veh.mesh.quaternion).add(pv);
     const rel = wrapA(this.yaw - camVY);

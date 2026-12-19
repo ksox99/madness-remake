@@ -329,7 +329,8 @@ export class Character {
       }
     }
     this.headwear = [];
-    const loose = (g, kind) => { g.userData.kind = kind; head.add(g); this.headwear.push(g); return g; };
+    // (both sides drawn: a helmet or hat knocked off shows its inside)
+    const loose = (g, kind) => { g.userData.kind = kind; g.traverse(o => { if (o.material && o.material.side !== THREE.DoubleSide) { o.material.side = THREE.DoubleSide; o.material.needsUpdate = true; } }); head.add(g); this.headwear.push(g); return g; };
     if (o.beanie) {
       const g = new THREE.Group();
       const cap = new THREE.Mesh(new THREE.SphereGeometry(r * 1.07, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.42), mat(o.beanie, { roughness: 1 }));
@@ -547,7 +548,7 @@ export class Character {
     this.game.scene.add(item);
     mw.decompose(item.position, item.quaternion, item.scale);
     this.headwear.splice(this.headwear.indexOf(item), 1);
-    const v = this.particles[P.HEAD].vel(new THREE.Vector3());
+    const v = clampV(this.particles[P.HEAD].vel(new THREE.Vector3()));
     const k = clamp(J * 0.35, 1, 6) * rand(0.6, 1.2);
     v.addScaledVector(dir, k).add(new THREE.Vector3(rand(-0.6, 0.6), rand(1.2, 3), rand(-0.6, 0.6)));
     this.game.addLoose(item, v, item.userData.kind === 'eyewear' ? 0.03 : 0.07);

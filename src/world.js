@@ -162,8 +162,9 @@ class Builder {
   }
   boxW(x0, y0, z0, x1, y1, z1, key, flags = {}, skip = 0) { this.vboxW(x0, y0, z0, x1, y1, z1, key, skip); return this.ghostW(x0, y0, z0, x1, y1, z1, flags); }
   // the same in the local frame
-  box(x0, y0, z0, x1, y1, z1, key, flags, skip = 1) { const [a, b, c, d] = this.world(x0, z0, x1, z1); return this.boxW(a, y0, b, c, y1, d, key, flags, skip); }
-  vbox(x0, y0, z0, x1, y1, z1, key, skip = 1) { const [a, b, c, d] = this.world(x0, z0, x1, z1); this.vboxW(a, y0, b, c, y1, d, key, skip); }
+  // (every face drawn: a floor or a roof seen from the room under it needs its underside)
+  box(x0, y0, z0, x1, y1, z1, key, flags, skip = 0) { const [a, b, c, d] = this.world(x0, z0, x1, z1); return this.boxW(a, y0, b, c, y1, d, key, flags, skip); }
+  vbox(x0, y0, z0, x1, y1, z1, key, skip = 0) { const [a, b, c, d] = this.world(x0, z0, x1, z1); this.vboxW(a, y0, b, c, y1, d, key, skip); }
   ghost(x0, y0, z0, x1, y1, z1, flags) { const [a, b, c, d] = this.world(x0, z0, x1, z1); return this.ghostW(a, y0, b, c, y1, d, flags); }
   // any geometry, placed (world position, turn about y), merged into the material's mesh
   addGeo(geo, key, x, y, z, ry = 0, sx = 1, sy = 1, sz = 1, rx = 0, rz = 0) {

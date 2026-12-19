@@ -445,10 +445,11 @@ function mergeParts(g) {
 // through the glass from. A scope's eyepiece shows the scene magnified (rendered from the scope each
 // frame: see Game.renderScope), with its reticle, and goes dark at the edge and if your eye's off-axis.
 // y, z: the middle of the glass (z: the eyepiece, for a scope), in the gun's own units; r: its radius
+// (a scope's glass fills the eyepiece bell right out to its wall: tube radius + 0.009, less a hair)
 export const OPTICS = {
-  svd: { type: 'scope', mag: 4, y: 0.125, z: -0.032, r: 0.02, reticle: 1 },
-  aug: { type: 'scope', mag: 1.5, y: 0.13, z: 0.008, r: 0.018, reticle: 2 },
-  l85: { type: 'scope', mag: 4, y: 0.12, z: -0.002, r: 0.02, reticle: 3 },
+  svd: { type: 'scope', mag: 4, y: 0.125, z: -0.032, r: 0.0285, reticle: 1 },
+  aug: { type: 'scope', mag: 1.5, y: 0.13, z: 0.008, r: 0.0245, reticle: 2 },
+  l85: { type: 'scope', mag: 4, y: 0.12, z: -0.002, r: 0.0275, reticle: 3 },
   ar15: { type: 'dot', y: 0.117, z: 0.045, w: 0.024, h: 0.026 },
   m4: { type: 'dot', y: 0.117, z: 0.045, w: 0.024, h: 0.026 },
   hk416: { type: 'dot', y: 0.117, z: 0.045, w: 0.024, h: 0.026 },
