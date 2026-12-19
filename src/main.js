@@ -1527,7 +1527,7 @@ class Game {
     // sights on the middle of the view (the bore's 5 cm over the grip, the sights a few above that)
     // (a long gun comes right up to the cheek, the rear sight a hand's width from the eye, both sights
     // dead in the middle of the view; a handgun's held out at arm's length)
-    else { hd = THREE.MathUtils.lerp(hd, twoH ? 0.24 : 0.6, ads); hr = THREE.MathUtils.lerp(hr, 0, ads); hu = THREE.MathUtils.lerp(hu, -(pl.weapon?.sightY ?? (twoH ? 0.095 : 0.045)), ads); }   // (a gun with tall sights says how high: sightY)
+    else { hd = THREE.MathUtils.lerp(hd, twoH ? 0.24 : 0.6, ads); hr = THREE.MathUtils.lerp(hr, 0, ads); hu = THREE.MathUtils.lerp(hu, -(pl.weapon?.sightY ?? (twoH ? pl.weapon?.sightAuto ?? 0.095 : 0.045)), ads); }   // (a gun with tall sights says how high: sightY)
     hand.copy(this.fpEye).addScaledVector(d, hd).addScaledVector(r, hr).addScaledVector(u, hu);
     // walking bob
     const bob = Math.min(1, pl.rootVel.length() / 4) * (pl.airborne ? 0 : 1) * (1 - AK.bob * ads);

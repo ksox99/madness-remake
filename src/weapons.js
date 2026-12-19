@@ -62,13 +62,13 @@ export const WEAPONS = {
 
   thompson: { name: 'THOMPSON', cat: 'smgs', dmg: 22, cd: 0.075, auto: true, spread: 0.045, impulse: 3.6, range: 45, sound: 'smg', shake: 0.07, twoHanded: true, len: 0.44, burst: 6, bash: 20, weight: 1.2,
     model: M.thompson() },
-  mp40: { name: 'MP40', cat: 'smgs', dmg: 18, cd: 0.1, auto: true, spread: 0.04, impulse: 3, range: 45, sound: 'smg', shake: 0.06, twoHanded: true, len: 0.34, burst: 6, bash: 17,
+  mp40: { name: 'MP40', cat: 'smgs', dmg: 18, cd: 0.1, auto: true, spread: 0.04, impulse: 3, range: 45, sound: 'smg', shake: 0.06, twoHanded: true, sightY: 0.104, len: 0.34, burst: 6, bash: 17,
     model: M.mp40() },
   ppsh: { name: 'PPSH-41', cat: 'smgs', dmg: 17, cd: 0.055, auto: true, spread: 0.055, impulse: 2.8, range: 40, sound: 'smg', shake: 0.06, twoHanded: true, len: 0.38, burst: 8, bash: 20, weight: 1.2,
     model: M.ppsh() },
-  m3grease: { name: 'M3 GREASE GUN', cat: 'smgs', dmg: 21, cd: 0.13, auto: true, spread: 0.035, impulse: 3.6, range: 40, sound: 'smg', shake: 0.07, twoHanded: true, len: 0.3, burst: 5, bash: 16,
+  m3grease: { name: 'M3 GREASE GUN', cat: 'smgs', dmg: 21, cd: 0.13, auto: true, spread: 0.035, impulse: 3.6, range: 40, sound: 'smg', shake: 0.07, twoHanded: true, sightY: 0.1, len: 0.3, burst: 5, bash: 16,
     model: M.greaseGun() },
-  sten: { name: 'STEN', cat: 'smgs', dmg: 17, cd: 0.11, auto: true, spread: 0.05, impulse: 2.9, range: 40, sound: 'smg', shake: 0.06, twoHanded: true, len: 0.3, burst: 5, bash: 15,
+  sten: { name: 'STEN', cat: 'smgs', dmg: 17, cd: 0.11, auto: true, spread: 0.05, impulse: 2.9, range: 40, sound: 'smg', shake: 0.06, twoHanded: true, sightY: 0.1, len: 0.3, burst: 5, bash: 15,
     model: M.sten() },
   stg44: { name: 'STG 44', cat: 'rifles', dmg: 33, cd: 0.11, auto: true, spread: 0.028, impulse: 5.6, pen: 1, sever: 0.22, range: 70, sound: 'rifle', shake: 0.14, twoHanded: true, len: 0.58, burst: 4, bash: 24, weight: 1.2,
     model: M.stg44() },
@@ -545,6 +545,22 @@ function scopeMat(o) {
   });
 }
 
+// how high the iron sights are, for aiming down them: the top of the gun along its middle, from the
+// cheek forward (the sights are what stands highest there on nearly everything)
+function sightLine(g) {
+  // (rays straight down the middle every 2 mm: an extruded part has no vertices along its middle)
+  g.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(g), rc = new THREE.Raycaster(), o = new THREE.Vector3(), dn = new THREE.Vector3(0, -1, 0);
+  const lens = g.userData.lens, hits = [];
+  let top = -1;
+  for (let z = -0.04; z <= box.max.z; z += 0.002) {
+    o.set(0, box.max.y + 0.1, z); rc.set(o, dn);
+    hits.length = 0;
+    const h = rc.intersectObject(g, true, hits).find(x => x.object !== lens);
+    if (h && h.point.y > top) top = h.point.y;
+  }
+  return top > 0 ? top : null;
+}
 export function makeWeaponMesh(w) {
   const g = new THREE.Group();
   if (w.invisible || !w.model) return g;
@@ -558,6 +574,7 @@ export function makeWeaponMesh(w) {
   }
   g.userData.spin = g.getObjectByName('spin') || null;
   g.userData.warhead = g.getObjectByName('warhead') || null;
+  if (w.sightAuto == null) w.sightAuto = sightLine(g);
   return g;
 }
 
