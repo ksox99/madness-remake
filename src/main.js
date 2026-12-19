@@ -371,7 +371,7 @@ class Game {
     for (const l of this.loose || []) this.scene.remove(l.obj);
     for (const k of this.casings || []) this.scene.remove(k.m);
     this.casings = [];
-    this.audio.bleedTick?.(true);
+    this.audio.hushAll?.();
     this.loose = [];
     for (const pr of this.props || []) this.scene.remove(pr.mesh);
     this.props = [];

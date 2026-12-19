@@ -124,6 +124,17 @@ export class Audio {
       this.ctx = new (window.AudioContext || window.webkitAudioContext)();
       this.loadSamples();   // (the recorded ones start loading straight away)
       const c = this.ctx;
+      // every sound that starts is kept track of until it ends, so a new game can stop whatever the
+      // last one left ringing (a groan runs twenty seconds; see hushAll)
+      this.live = new Set();
+      for (const k of ['createBufferSource', 'createOscillator']) {
+        const make = c[k].bind(c);
+        c[k] = () => {
+          const n = make(), st = n.start.bind(n), live = this.live;
+          n.start = (...a) => { live.add(n); n.addEventListener('ended', () => live.delete(n)); return st(...a); };
+          return n;
+        };
+      }
       // everything ends up here: straight out, or (bodycam) through a cheap body mic (see setBodycam)
       this.out = c.createGain();
       this.final = c.createGain();
@@ -219,6 +230,14 @@ export class Audio {
     const t = this.ctx.currentTime;
     this.final.gain.cancelScheduledValues(t); this.final.gain.setValueAtTime(0, t);
     if (this.ring) { this.ring.g.gain.cancelScheduledValues(t); this.ring.g.gain.setValueAtTime(0, t); }
+  }
+  // a new game (or back to the title): everything the last one was still playing stops dead
+  hushAll() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (const n of this.live || []) if (!n.keep) { try { n.stop(t); } catch {} this.live.delete(n); }
+    this.movers = [];
+    this.bleedTick(true);
   }
   deathReset() {
     if (!this.ctx) return;
@@ -558,6 +577,7 @@ export class Audio {
       // gusts: quick wobbles on the level and the tone
       const l1 = c.createOscillator(), l1g = c.createGain(); l1.frequency.value = 0.37; l1g.gain.value = 260; l1.connect(l1g); l1g.connect(lp.frequency);
       const l2 = c.createOscillator(), l2g = c.createGain(); l2.frequency.value = 1.3; l2g.gain.value = 0.35; l2.connect(l2g); l2g.connect(lo.gain);
+      src.keep = l1.keep = l2.keep = true;   // (the wind runs for good: hushAll leaves it)
       src.start(); l1.start(); l2.start();
       this.wind = { g, dk };
     }
