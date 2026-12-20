@@ -81,7 +81,7 @@ const CAT_OF = {};
 for (const [cat, names] of Object.entries({
   gun: [...GUN_SET],
   boom: ['explode', 'slam'],
-  gore: ['bodyfall', 'swing', 'slash', 'stab', 'thud', 'impact', 'splat', 'flesh', 'smack', 'bone', 'gib', 'grind'],
+  gore: ['bodyfall', 'swing', 'slash', 'stab', 'thud', 'impact', 'splat', 'flesh', 'smack', 'bone', 'gib', 'grind', 'plate'],
   blood: ['splash', 'drip', 'spurt', 'pool'],
   handling: ['magout', 'magin', 'rack', 'bolt', 'ping', 'shell', 'shellfirst', 'shellnext', 'dry', 'switch', 'spin', 'aim', 'unaim'],
   foley: ['gear', 'heart'],
@@ -103,7 +103,7 @@ const GROAN_COUNT = 21;   // assets/sfx/groan1.ogg .. groan21.ogg   // assets/sf
 export const SOUND_LIST = {
   'GUNS': ['pistol', 'silenced', 'magnum', 'heavy', 'rifle', 'smg', 'minigun', 'shotgun', 'rail', 'rocket', 'gl', 'flame', 'ignite', 'zap'],
   'HANDLING': ['magout', 'magin', 'rack', 'bolt', 'ping', 'shell', 'shellfirst', 'shellnext', 'dry', 'switch', 'spin', 'aim', 'unaim', 'gear'],
-  'MELEE & HITS': ['chip', 'swing', 'slash', 'stab', 'thud', 'bodyfall', 'impact', 'smack', 'bone', 'flesh', 'gib', 'grind'],
+  'MELEE & HITS': ['chip', 'swing', 'slash', 'stab', 'thud', 'bodyfall', 'impact', 'smack', 'bone', 'flesh', 'gib', 'grind', 'plate'],
   'VOICES': ['groan'],
   'BLOOD': ['splash', 'drip', 'spurt', 'pool'].flatMap(k => [k + ':hard', k + ':cloth']).concat(['loop:spurt:hard', 'loop:spurt:cloth', 'loop:pour:hard', 'loop:pour:cloth']),
   'RICOCHETS (ric picks one at random; the numbers are each recording)': ['ric', ...Array.from({ length: 14 }, (_, i) => 'ric:' + i)],
@@ -867,6 +867,9 @@ export class Audio {
       // arterial spurt
       case 'ric': this.ricochet(t, v, extra, pos); break;   // (placed in the world itself, not by vol())
       case 'chip': this.chip(t, v, pos); break;
+      // a round striking armour plate: a hard tick and a short, bright, inharmonic ring (a steel plate
+      // is not a bell: a few partials, gone in a fifth of a second)
+      case 'plate': { const f = 2500 + Math.random() * 1100; this.crack(t, 0.45 * k, 5200); this.tone(t, 0.2, f, f * 0.996, 0.1 * k); this.tone(t, 0.14, f * 1.59, f * 1.585, 0.06 * k); this.tone(t, 0.09, f * 2.41, f * 2.4, 0.035 * k); this.thump(t, 0.06, 180, 90, 0.35 * k); break; }
       // raising (or lowering) the gun: a cloth swish, and the gear on you shifting: the magazine
       // rattling in its well, a carabiner or two chinking (all very quiet)
       // gear on the move (a step, a sharp turn): a short swish, and now and then a chink or the mag

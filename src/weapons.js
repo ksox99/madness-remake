@@ -849,10 +849,10 @@ export class Gunfire {
         if (!(wpn.pellets > 1) || !best.char._pelletSnd || performance.now() - best.char._pelletSnd > 40) {
           best.char._pelletSnd = performance.now();
           const hv = Math.min(1.1, 0.55 + wpn.dmg * dmgScale / 80) * (shooter.isPlayer || best.char.isPlayer ? 1 : 0.7);
-          game.audio.hit('flesh', hv, best.point, best.char);
+          if (!res?.stopped) game.audio.hit('flesh', hv, best.point, best.char);
           if (best.bone.region === 'head') game.audio.play('bone', hv * 0.9, best.point);
         }
-        if (pen > 0) { pen--; dmgScale *= 0.6; ignore.add(best.char); remaining -= best.t; o = best.point.clone().addScaledVector(d, 0.05); continue; }
+        if (pen > 0 && !res?.stopped) { pen--; dmgScale *= 0.6; ignore.add(best.char); remaining -= best.t; o = best.point.clone().addScaledVector(d, 0.05); continue; }
         return best;
       }
       _end.copy(o).addScaledVector(d, maxT);

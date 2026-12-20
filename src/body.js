@@ -285,14 +285,29 @@ export class Character {
     // clothing on the body
     const o = this.outfit;
     if (o.vest) {
-      const vest = new THREE.Mesh(new THREE.BoxGeometry(0.4 * sc, 0.36 * sc, 0.29 * sc), mat(o.vest, { roughness: 0.9 }));
-      add(vest, null, (m, f) => { setBasis(m, f.left, f.up, f.fwd); m.position.copy(this.particles[P.PELV].p).lerp(this.particles[P.NECK].p, 0.62); });
-      vest.userData.parts = [this.particles[P.NECK], this.particles[P.LSH], this.particles[P.RSH]];
-      for (const sg of [1, -1]) { // pouches
-        const pouch = new THREE.Mesh(new THREE.BoxGeometry(0.09 * sc, 0.1 * sc, 0.05 * sc), mat(o.vest * 0 + 0x2c2a24, { roughness: 0.9 }));
-        add(pouch, null, (m, f) => { setBasis(m, f.left, f.up, f.fwd); m.position.copy(this.particles[P.PELV].p).lerp(this.particles[P.NECK].p, 0.5).addScaledVector(f.fwd, 0.15 * sc).addScaledVector(f.left, 0.09 * sg * sc); });
-        pouch.userData.parts = [this.particles[P.PELV]]; pouch.userData.upper = true;
+      // a plate carrier: the soft carrier and cummerbund round the chest, a hard plate front and back
+      // (cut away at the top corners for the arms), straps over the shoulders, a row of rifle-mag
+      // pouches across the front plate and a radio pouch on one side
+      const vc = new THREE.Color(o.vest), dk = vc.clone().multiplyScalar(0.72).getHex(), dk2 = vc.clone().multiplyScalar(0.55).getHex();
+      const fit = (geo, mt, place, parts = [this.particles[P.NECK], this.particles[P.LSH], this.particles[P.RSH]]) => {
+        const m = new THREE.Mesh(geo, mt);
+        add(m, null, (m, f) => { setBasis(m, f.left, f.up, f.fwd); m.position.copy(this.particles[P.PELV].p).lerp(this.particles[P.NECK].p, 0.62); place(m, f); });
+        m.userData.parts = parts; return m;
+      };
+      const at = (l, u, w) => (m, f) => m.position.addScaledVector(f.left, l * sc).addScaledVector(f.up, u * sc).addScaledVector(f.fwd, w * sc);
+      const soft = mat(o.vest, { roughness: 0.95 }), plateM = mat(dk, { roughness: 0.75 }), pouchM = mat(dk2, { roughness: 0.95 });
+      fit(new THREE.BoxGeometry(0.39 * sc, 0.3 * sc, 0.27 * sc), soft, at(0, -0.03, 0));                     // carrier and cummerbund
+      const pg = plateGeo(0.27 * sc, 0.31 * sc, 0.03 * sc);
+      fit(pg, plateM, at(0, 0.01, 0.142));                                                                 // front plate
+      fit(pg, plateM, (m, f) => { at(0, 0.01, -0.142)(m, f); m.rotateY(Math.PI); });                       // back plate
+      for (const sg of [1, -1]) fit(new THREE.BoxGeometry(0.06 * sc, 0.035 * sc, 0.3 * sc), soft, at(0.085 * sg, 0.175, 0));   // shoulder straps
+      for (const l of [-0.08, 0, 0.08]) {                                                                  // mag pouches
+        const pm = fit(new THREE.BoxGeometry(0.07 * sc, 0.115 * sc, 0.05 * sc), pouchM, at(l, -0.06, 0.18));
+        pm.userData.upper = true;
+        fit(new THREE.BoxGeometry(0.074 * sc, 0.025 * sc, 0.056 * sc), soft, at(l, 0.0, 0.18));            // (its flap)
       }
+      fit(new THREE.BoxGeometry(0.05 * sc, 0.12 * sc, 0.07 * sc), pouchM, at(-0.21, -0.02, -0.02));          // radio pouch
+      fit(new THREE.CylinderGeometry(0.006 * sc, 0.006 * sc, 0.2 * sc, 5), mat(0x15161a), (m, f) => { at(-0.21, 0.12, -0.03)(m, f); }); // its antenna
     }
     if (o.maskbag) {   // the gas mask's carrier, slung on the left hip
       const bag = new THREE.Mesh(new THREE.BoxGeometry(0.07 * sc, 0.17 * sc, 0.2 * sc), mat(o.maskbag, { roughness: 1 }));
@@ -594,7 +609,7 @@ export class Character {
 
   dispose() {
     const scene = this.game.scene;
-    for (const { m } of this.meshes) { scene.remove(m); m.geometry.dispose(); }
+    for (const { m } of this.meshes) { scene.remove(m); if (!m.geometry.userData.shared) m.geometry.dispose(); }
     for (const w of this.wounds) if (w.mesh) scene.remove(w.mesh);
     if (this.gunMesh) scene.remove(this.gunMesh);
     if (this.jetpack) scene.remove(this.jetpack);
@@ -2395,7 +2410,23 @@ export class Character {
     const { bone, point } = hit;
     const blood = this.bloodOut;
     const region = bone.region;
-    const dmg = wpn.dmg * dmgScale;
+    let dmg = wpn.dmg * dmgScale;
+    // body armour: a plate front and back over the chest. A round that strikes it throws sparks and
+    // rings the steel; most still punch through (the bigger the round, the likelier), but one that
+    // doesn't is stopped there: a hard blow, no wound
+    let plated = false, stopped = false;
+    if (this.outfit?.vest && region === 'torso' && !wpn.blast && !wpn.melee && !wpn.blunt && (hit.s ?? 0.5) > 0.38) {
+      const f = this.frame(), fb = Math.abs(dir.x * f.fwd.x + dir.y * f.fwd.y + dir.z * f.fwd.z);
+      if (fb > 0.45) {   // (front or back: the sides are only the soft cummerbund)
+        plated = true;
+        const cal = wpn.dmg * (wpn.pellets > 1 ? 0.6 : 1) + 12 * (wpn.pen || 0);
+        stopped = Math.random() > Math.max(0.12, Math.min(0.95, (cal - 9) / 40));   // (a pistol about half the time, a rifle nearly always, buckshot hardly ever)
+        if (stopped) dmg *= 0.22;
+        const G = this.game.gunfire, nrm = _v.copy(dir).negate();
+        if (G) G.spark(point, nrm, 7 + Math.floor(Math.random() * 5), 1.1);
+        this.game.audio?.play('plate', this.isPlayer ? 1 : 0.8, point);
+      }
+    }
     const mult = { head: this.isPlayer ? 1.3 : 2.2, neck: 1.6, torso: 1, larm: 0.8, rarm: 0.8, lleg: 0.85, rleg: 0.85 }[region];
     // enemies are bullet sponges to the body: the torso soaks most of it (heads stay one-shot,
     // limbs still break and come off), so fights last and bodies get thrown around longer
@@ -2404,7 +2435,7 @@ export class Character {
     // the player: one health pool, and only blasts rock you (bullets and blows just mark you)
     const steady = this.isPlayer && !wpn.blast;
     if (!this.isPlayer) this.health[region] -= dmg * mult * sponge;
-    const res = { killed: false, severed: null, region };
+    const res = { killed: false, severed: null, region, plated, stopped };
     if (this.isPlayer && this.alive && !this.god) {
       this.hp -= dmg * mult;
       if (this.hp <= 0) { this.kill(region === 'head' ? 'head' : wpn.blast ? 'blast' : 'torso'); res.killed = true; }
@@ -2436,7 +2467,7 @@ export class Character {
       const q = _v2.subVectors(point, c);
       phi = Math.atan2(q.dot(by), q.dot(bx));
     }
-    if (!a.detached) {
+    if (!a.detached && !stopped) {   // (a round the plate stopped leaves no hole)
       const base = { head: 0.05, neck: 0.12, torso: 0.045, larm: 0.025, rarm: 0.025, lleg: 0.035, rleg: 0.035 }[region];
       const bodyWound = !this.isPlayer && region !== 'head' && region !== 'neck';
       let arterial = false, rate = base * (0.6 + dmg / 30) * (bodyWound ? BODY_BLEED : 1);
@@ -2462,8 +2493,8 @@ export class Character {
       }
     }
     // back-spatter at the entry
-    blood.spray(point, _v.copy(dir).negate(), wpn.blunt ? 5 : 8, 2.4, 0.6, 0.02);
-    if (!wpn.blunt) { _v.copy(dir).negate(); _v.y += 0.5; blood.jet(point, _v.normalize(), 2.6, 0.1, 0.018, 0.2); blood.spray(point, _v, 5, 3.5, 0.5, 0.014); }   // a spurt back out of the entry
+    if (!stopped) blood.spray(point, _v.copy(dir).negate(), wpn.blunt ? 5 : 8, 2.4, 0.6, 0.02);
+    if (!wpn.blunt && !stopped) { _v.copy(dir).negate(); _v.y += 0.5; blood.jet(point, _v.normalize(), 2.6, 0.1, 0.018, 0.2); blood.spray(point, _v, 5, 3.5, 0.5, 0.014); }   // a spurt back out of the entry
     if (region === 'head') { blood.jet(point, dir, 8, 0.3, 0.034, 0.15); blood.spray(point, dir, 18, 8.5, 0.35, 0.026); blood.spray(point, dir, 16, 12, 0.5, 0.012); }
 
     if (this.alive && !steady) {
@@ -3069,4 +3100,20 @@ function raySphere(o, d, L, c, r) {
   const t = -b - Math.sqrt(disc);
   if (t < 0 || t > L) return null;
   return { t, s: 0 };
+}
+
+// an armour plate: a rounded rectangle with its top corners cut away (the shooter's cut, so the arms
+// can come in to a stock), a little thickness and softened edges; facing +z, centred
+const _plates = new Map();
+function plateGeo(w, h, t) {
+  const key = `${w.toFixed(4)}:${h.toFixed(4)}:${t.toFixed(4)}`;
+  if (_plates.has(key)) return _plates.get(key);
+  const s = new THREE.Shape(), r = w * 0.06, cut = w * 0.2, x0 = -w / 2, x1 = w / 2, y0 = -h / 2, y1 = h / 2;
+  s.moveTo(x0 + r, y0); s.lineTo(x1 - r, y0); s.quadraticCurveTo(x1, y0, x1, y0 + r);
+  s.lineTo(x1, y1 - cut * 1.4); s.lineTo(x1 - cut, y1 - r * 0.5); s.quadraticCurveTo(x1 - cut - r * 0.5, y1, x1 - cut - r, y1);
+  s.lineTo(x0 + cut + r, y1); s.quadraticCurveTo(x0 + cut + r * 0.5, y1, x0 + cut, y1 - r * 0.5); s.lineTo(x0, y1 - cut * 1.4);
+  s.lineTo(x0, y0 + r); s.quadraticCurveTo(x0, y0, x0 + r, y0);
+  const b = t * 0.3, g = new THREE.ExtrudeGeometry(s, { depth: t - 2 * b, bevelEnabled: true, bevelThickness: b, bevelSize: b, bevelSegments: 2, curveSegments: 4 });
+  g.translate(0, 0, -(t - 2 * b) / 2); g.userData.shared = true;
+  _plates.set(key, g); return g;
 }
