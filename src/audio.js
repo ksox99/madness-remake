@@ -243,6 +243,12 @@ export class Audio {
     this.movers = [];
     this.bleedTick(true);
   }
+  // the bodies cleared away (experimental mode): anything still groaning stops, the rest plays on
+  hushVoices() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (const n of this.live || []) if (n.voice) { try { n.stop(t); } catch {} this.live.delete(n); }
+  }
   deathReset() {
     if (!this.ctx) return;
     const t = this.ctx.currentTime;
@@ -745,6 +751,11 @@ export class Audio {
   }
   play(name, v = 1, pos, extra) {
     if (!this.ctx) return;
+    // a voice (the groans): whatever it starts is marked, so hushVoices can stop just those
+    if (name === 'groan' && !this._voicing) {
+      const before = new Set(this.live); this._voicing = true;
+      try { return this.play(name, v, pos, extra); } finally { this._voicing = false; for (const n of this.live) if (!before.has(n)) n.voice = true; }
+    }
     if (TRIM[name]) v *= Math.pow(10, TRIM[name] / 20);
     v *= this.mixGain(CAT_OF[name] || 'gore');
     if (CAT_OF[name] === 'handling' && name !== 'aim' && name !== 'unaim') v *= 0.5;   // (weapon handling: half what it was)

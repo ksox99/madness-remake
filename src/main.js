@@ -140,6 +140,7 @@ class Game {
     this.renderView();
     this.setupOptions();
     this.radial = new WeaponRadial((k) => this.expGive(k));
+    this.radial.has = (k) => this.inventory?.includes(k);
     this.gunfire = new Gunfire(this);
     this.fx = new Effects(this);
     this.characters = [];
@@ -373,7 +374,7 @@ class Game {
     });
     T.style.display = 'flex';
   }
-  startLine() { if (this.env.experimental) return 'EXPERIMENTAL · B WEAPONS · T SPAWN'; if (this.env.open) return `OPEN DESERT · FREE ROAM${this.factions ? ` · ${this.factions.player.name}` : ''}`; return `${THEME_NAMES[this.env.theme] || ''}${this.factions ? ` · ${this.factions.player.name} vs ${this.factions.enemy.name}` : ''} · WAVE ${this.wave}`; }
+  startLine() { if (this.env.experimental) return 'EXPERIMENTAL · X WEAPONS · T SPAWN'; if (this.env.open) return `OPEN DESERT · FREE ROAM${this.factions ? ` · ${this.factions.player.name}` : ''}`; return `${THEME_NAMES[this.env.theme] || ''}${this.factions ? ` · ${this.factions.player.name} vs ${this.factions.enemy.name}` : ''} · WAVE ${this.wave}`; }
   // the next run's map: the one picked in the menu, or a random one that isn't the last one
   pickTheme() {
     if (this.view.mode === 'open') return 'open';
@@ -423,9 +424,9 @@ class Game {
     }
     if (!pl || !pl.alive) return;
     if (this.env.experimental && !pl.seat) {
-      if (k === 'b') { this.radial.show(!this.radial.open); this.mouseDown = false; this.focusHeld = false; return; }
+      if (k === 'x') { this.radial.show(!this.radial.open); this.mouseDown = false; this.focusHeld = false; return; }
       if (k === 't') { this.expSpawn(!!this.keys.shift); return; }
-      if (k === 'x') { this.expClear(); return; }
+      if (k === 'z') { this.expClear(); return; }
     }
     // vehicles: F gets on (or rights one that's over) and off; V changes the camera
     if (pl.seat) { if (k === 'f') this.leaveVehicle(pl); else if (k === 'v') this.vcam.cycle(); return; }
@@ -1113,6 +1114,7 @@ class Game {
     for (const c of this.characters) if (!c.isPlayer) c.dispose();
     this.characters = this.characters.filter(c => c.isPlayer); this.brains = [];
     this.blood.reset();
+    this.audio.hushVoices?.();
     this.msg('CLEARED');
   }
 
@@ -1686,7 +1688,7 @@ class Game {
     for (const el of $('modes').children) el.classList.toggle('sel', el.dataset.mode === this.view.mode);
     $('mapblock').style.display = this.view.mode === 'arena' ? '' : 'none';
     $('modenote').style.display = this.view.mode === 'arena' ? 'none' : '';
-    $('modenote').innerHTML = this.view.mode === 'exp' ? '<b>B</b> weapon wheel · <b>T</b> an enemy where you look · <b>SHIFT+T</b> a dummy that stands still · <b>X</b> clear the bodies'
+    $('modenote').innerHTML = this.view.mode === 'exp' ? '<b>X</b> weapon wheel · <b>T</b> an enemy where you look · <b>SHIFT+T</b> a dummy that stands still · <b>Z</b> clear the bodies'
       : 'the open desert: towns, outposts and compounds, a quad or a minicopter about them, guards posted here and there';
     $('fovcamval').textContent = `${this.view.fov}°`; $('fovvmval').textContent = `${this.view.vmfov}°`;
     $('rscaleval').textContent = `${Math.round((this.view.quality ?? 1) * 100)}%`;

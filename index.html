@@ -46,6 +46,7 @@
   button{font:inherit;font-size:18px;letter-spacing:6px;padding:12px 34px;background:#9b0b14;color:#fff;border:0;cursor:pointer}
   button:hover{background:#c0141f}
   .lbl2{letter-spacing:6px;color:#d4a017;font-size:12px;margin-bottom:8px}
+  body.wheel #dot, body.wheel #xhair{visibility:hidden}
   #modes{display:flex;gap:12px;justify-content:center;margin-bottom:clamp(10px,3vh,24px)}
   .modet{width:clamp(150px,18vw,250px)} .modet span{font-size:13px;letter-spacing:4px}
   .modet i{display:block;font-style:normal;font-size:10px;letter-spacing:1px;color:#7d786e;text-align:center;padding:0 8px 8px;line-height:1.4}
@@ -207,10 +208,10 @@
       <b>P / ESC</b><span>pause</span>
     </div>
     <div class="ctlg"><div class="lbl2">EXPERIMENTAL</div>
-      <b>B</b><span>weapon wheel</span>
+      <b>X</b><span>weapon wheel (stays up: take as many as you like)</span>
       <b>T</b><span>an enemy where you look</span>
       <b>SHIFT + T</b><span>a dummy that stands still</span>
-      <b>X</b><span>clear away the bodies and the blood</span>
+      <b>Z</b><span>clear away the bodies, their blood and their groans</span>
     </div>
   </div>
   <button id="ctlclose" style="margin-top:22px">BACK</button>
