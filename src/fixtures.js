@@ -134,7 +134,12 @@ export class Fixtures {
       paper: new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.9 }), band: new THREE.MeshStandardMaterial({ color: 0x3a6aa0, roughness: 0.8 }),
       red: new THREE.MeshStandardMaterial({ color: 0xb4161a, roughness: 0.35, metalness: 0.3 }), black: new THREE.MeshStandardMaterial({ color: 0x18181a, roughness: 0.6 }),
       clay: new THREE.MeshStandardMaterial({ color: 0xa8603c, roughness: 0.95 }),
+      glassG: new THREE.MeshStandardMaterial({ color: 0x2f5a2a, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.75 }),
+      glassB: new THREE.MeshStandardMaterial({ color: 0x5a3414, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.78 }),
+      glassC: new THREE.MeshStandardMaterial({ color: 0xb8c8c4, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.45 }),
+      plastic: new THREE.MeshStandardMaterial({ color: 0x2a2a2c, roughness: 0.5 }), screen: new THREE.MeshStandardMaterial({ color: 0x101418, roughness: 0.15, metalness: 0.4 }),
     };
+    const bottleGeo = new THREE.LatheGeometry([[0.001, 0], [0.035, 0.002], [0.036, 0.15], [0.03, 0.18], [0.013, 0.215], [0.012, 0.27], [0.014, 0.275], [0.001, 0.275]].map(([x, y]) => new THREE.Vector2(x, y)), 10);
     const potGeo = new THREE.LatheGeometry([[0.001, 0], [0.12, 0.01], [0.2, 0.12], [0.21, 0.22], [0.16, 0.36], [0.09, 0.42], [0.1, 0.46], [0.085, 0.46]].map(([x, y]) => new THREE.Vector2(x, y)), 14);
     for (const d of defs) {
       const g = new THREE.Group(); g.position.set(d.x, d.y, d.z); g.rotation.y = d.ry || 0;
@@ -152,12 +157,25 @@ export class Fixtures {
         const head = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 0.12), M.black); head.position.set(0, 0.55, 0.02); g.add(head);
         const hose = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.36, 6), M.black); hose.position.set(0, 0.38, 0.09); hose.rotation.x = 0.2; g.add(hose);
         hw = 0.09; hh = 0.6; hd = 0.09;
+      } else if (d.kind === 'bottle') {   // a bottle or two: green, brown, clear
+        const n = 1 + Math.floor(Math.random() * 3), mats = [M.glassG, M.glassB, M.glassC];
+        d.cols = [];
+        for (let i = 0; i < n; i++) {
+          const mt = mats[Math.floor(Math.random() * 3)], m = new THREE.Mesh(bottleGeo, mt);
+          m.position.set((i - (n - 1) / 2) * 0.08 + rand(-0.01, 0.01), 0, rand(-0.03, 0.03)); m.castShadow = true; g.add(m); d.cols.push(mt.color.getHex());
+        }
+        hw = 0.04 + (n - 1) * 0.04; hh = 0.28; hd = 0.06;
+      } else if (d.kind === 'monitor') {   // an old box monitor on a stand
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.34, 0.36), M.plastic); body.position.set(0, 0.25, -0.03); body.castShadow = true; g.add(body);
+        const sc = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.26, 0.01), M.screen); sc.position.set(0, 0.26, 0.152); g.add(sc);
+        const st = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.06, 0.2), M.plastic); st.position.y = 0.03; g.add(st);
+        hw = 0.22; hh = 0.42; hd = 0.2;
       } else {   // pot
         const m = new THREE.Mesh(potGeo, M.clay); m.castShadow = true; m.scale.setScalar(d.s || 1); g.add(m);
         hw = hd = 0.21 * (d.s || 1); hh = 0.46 * (d.s || 1);
       }
       grp.add(g);
-      const box = { min: new THREE.Vector3(d.x - hw, d.y, d.z - hd), max: new THREE.Vector3(d.x + hw, d.y + hh, d.z + hd), resist: 5, prop: d, mat: d.kind === 'ext' ? 'metal' : 'cloth' };
+      const box = { min: new THREE.Vector3(d.x - hw, d.y, d.z - hd), max: new THREE.Vector3(d.x + hw, d.y + hh, d.z + hd), resist: 5, prop: d, mat: d.kind === 'ext' || d.kind === 'monitor' ? 'metal' : 'cloth' };
       env.boxes.push(box); if (env.grid) env.file(box);
       d.box = box; d.mesh = g; this.props.push(d);
     }
@@ -185,6 +203,18 @@ export class Fixtures {
       }
       for (let i = 0; i < 5; i++) fx?.dustAt(c, _v.set(rand(-1, 1), rand(0.2, 1.2), rand(-1, 1)), rand(0.5, 1), 0.18, 0xf0eee8, 0.45);
       game.audio?.play('swing', 0.6, c.clone()); game.audio?.play('chip', 0.4, c.clone());
+    } else if (P.kind === 'bottle') {
+      // a burst of glass the colour of each, and whatever was in them
+      for (const col of P.cols || [0x2f5a2a]) { D?.burst('glass', c, null, dir, 14, 0.03, col, 3.5 * force); D?.burst('glass', c, null, dir, 8, 0.012, col, 5 * force); }
+      for (let i = 0; i < 4; i++) fx?.dustAt(c, _v.set(rand(-1, 1), rand(0.2, 1), rand(-1, 1)), rand(0.4, 0.8), 0.12, 0xd8d8d0, 0.35);
+      game.audio?.play('shatter', 0.5, c.clone());
+    } else if (P.kind === 'monitor') {
+      // the tube goes: a pop, a spit of sparks, glass and bits of the case
+      game.gunfire?.spark(_s.set(P.x, P.y + 0.26, P.z), dir ? dir.clone().negate() : new THREE.Vector3(0, 1, 0), 24, 1.4, 1.2);
+      D?.burst('glass', c, null, dir, 22, 0.035, 0x6a7a80, 3.5 * force);
+      D?.burst('metal', c, null, dir, 8, 0.05, 0x2a2a2c, 3 * force);
+      for (let i = 0; i < 8; i++) fx?.smokeAt(c, _v.set(rand(-0.3, 0.3), rand(0.3, 0.9), rand(-0.3, 0.3)), rand(1, 2), 0.25, 0.25);
+      game.audio?.play('shatter', 0.8, c.clone()); game.audio?.play('ping', 0.4, c.clone());
     } else {
       D?.burst('chunk', c, null, dir, 22, 0.05, 0xa8603c, 3.5 * force);
       D?.burst('chunk', c, null, dir, 14, 0.02, 0x7a4028, 4.5 * force);

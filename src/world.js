@@ -374,7 +374,7 @@ function house(B, cx, cz, rot, w, d, y, o = {}) {
         const fy2 = fy + (fy === y0 ? 0.01 : 0);
         // things on top: paper on a table or a cabinet, a pot now and then
         const topY = kind === 'table' ? fy2 + 0.75 : kind === 'cabinet' ? fy2 + 0.95 : kind === 'shelf' ? fy2 + 1.8 : kind === 'crate' ? fy2 + 0.8 : 0;
-        if (topY && rnd() < (kind === 'table' ? 0.55 : 0.3)) prop(rnd() < (wall === 'adobe' ? 0.6 : 0.2) ? 'pot' : 'paper', ax + iw / 2 + (rnd() - 0.5) * (iw - 0.4), topY, az + id / 2 + (rnd() - 0.5) * (id - 0.35), 0.7);
+        if (topY && rnd() < (kind === 'table' ? 0.55 : 0.3)) prop((() => { const q = rnd(); return wall === 'adobe' ? (q < 0.55 ? 'pot' : q < 0.8 ? 'bottle' : 'paper') : (q < 0.2 ? 'pot' : q < 0.45 ? 'bottle' : 'paper'); })(), ax + iw / 2 + (rnd() - 0.5) * (iw - 0.4), topY, az + id / 2 + (rnd() - 0.5) * (id - 0.35), 0.7);
         if (kind === 'bed') { B.box(ax, fy2, az, ax + iw, fy2 + 0.32, az + id, 'darkwood', { deck: true }); B.vbox(ax + 0.03, fy2 + 0.32, az + 0.03, ax + iw - 0.03, fy2 + 0.5, az + id - 0.03, 'clothC'); }
         else if (kind === 'table') { B.box(ax, fy2 + 0.68, az, ax + iw, fy2 + 0.75, az + id, 'wood', { deck: true }); for (const [lx, lz] of [[ax + 0.05, az + 0.05], [ax + iw - 0.1, az + 0.05], [ax + 0.05, az + id - 0.1], [ax + iw - 0.1, az + id - 0.1]]) B.vbox(lx, fy2, lz, lx + 0.05, fy2 + 0.68, lz + 0.05, 'darkwood'); B.ghost(ax + 0.1, fy2, az + 0.1, ax + iw - 0.1, fy2 + 0.6, az + id - 0.1); }
         else B.box(ax, fy2, az, ax + iw, fy2 + ih, az + id, kind === 'crate' ? 'wood' : 'darkwood', { deck: kind !== 'shelf' });

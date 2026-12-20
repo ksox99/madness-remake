@@ -881,8 +881,11 @@ export function generateArena(scene, wave = 1, theme = null, opts = {}) {
   const props = [];
   {
     const tops = boxes.filter(b => b.deck && !b.stair && b.max.y > 0.6 && b.max.y < 1.4 && b.max.x - b.min.x > 0.6 && b.max.z - b.min.z > 0.5);
-    for (const b of tops) if (Math.random() < 0.3) props.push({ kind: Math.random() < (theme === 'desert' || wild ? 0.6 : 0.15) ? 'pot' : 'paper', x: R(b.min.x + 0.25, b.max.x - 0.25), y: b.max.y, z: R(b.min.z + 0.2, b.max.z - 0.2), ry: R(0, 6.3), s: 0.7 });
-    if (!wild) for (let i = 0, n = opts.empty ? 4 : 2 + Math.floor(Math.random() * 3); i < n; i++) {
+    // (only indoors: out in the open there's nothing set down on anything. What it is goes with the place)
+    const CLUTTER = { facility: [['paper', 0.45], ['monitor', 0.35], ['bottle', 0.2]], backrooms: [['paper', 0.55], ['bottle', 0.45]] }[theme];
+    const pickC = () => { let q = Math.random(); for (const [k, w] of CLUTTER) { if ((q -= w) < 0) return k; } return CLUTTER[0][0]; };
+    if (CLUTTER && !opts.empty) for (const b of tops) if (Math.random() < 0.3) props.push({ kind: pickC(), x: R(b.min.x + 0.3, b.max.x - 0.3), y: b.max.y, z: R(b.min.z + 0.25, b.max.z - 0.25), ry: R(0, 6.3), s: 0.7 });
+    if (!outdoor) for (let i = 0, n = opts.empty ? 4 : 2 + Math.floor(Math.random() * 3); i < n; i++) {
       for (let tries = 0; tries < 20; tries++) {
         const side = Math.floor(Math.random() * 4), x = side < 2 ? R(-hx + 1, hx - 1) : (side === 2 ? -hx + 0.2 : hx - 0.2), z = side < 2 ? (side === 0 ? -hz + 0.2 : hz - 0.2) : R(-hz + 1, hz - 1);
         if (inSolid(x, z, 0.4) || props.some(p => Math.hypot(p.x - x, p.z - z) < 3) || boxes.some(b => x > b.min.x - 0.3 && x < b.max.x + 0.3 && z > b.min.z - 0.3 && z < b.max.z + 0.3 && b.min.y < 0.6)) continue;
