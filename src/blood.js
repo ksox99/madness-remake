@@ -701,15 +701,19 @@ export class BloodSystem {
       const r = this.runs[i];
       const v0 = r.v;
       r.v += r.speed * dt;
-      r.speed *= 0.995;
+      r.speed *= Math.pow(0.74, dt);   // (per second, not per frame: at a high frame rate it was all but stopping it)
       r.vol -= dt * 0.04;
-      r.u += Math.sin(r.v * 9 + r.u) * 0.0015;
+      // a slight waver as it runs down, set by how far it's gone, not how many frames have passed (added
+      // up each frame, it carried the drip sideways faster than it fell at a high frame rate)
+      const u0 = r.u;
+      if (r.u0 == null) { r.u0 = r.u; r.ph = Math.random() * 6.3; }
+      r.u = r.u0 + Math.sin(r.v * 30 + r.ph) * 0.004;
       const layer = r.L;
       const done = r.vol <= 0 || r.v >= r.bottom;
       layer.paint(r.u, r.v, 0.05, (ctx) => {
         ctx.strokeStyle = bloodColor(0.9);
         ctx.lineWidth = Math.max(0.006, r.width * Math.min(1, r.vol * 10)); ctx.lineCap = 'round';
-        ctx.beginPath(); ctx.moveTo(r.u, v0); ctx.lineTo(r.u, r.v); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(u0, v0); ctx.lineTo(r.u, r.v); ctx.stroke();
         if (r.vol <= 0) { ctx.fillStyle = bloodColor(0.9); ctx.beginPath(); ctx.arc(r.u, r.v, r.width * 0.9, 0, Math.PI * 2); ctx.fill(); }
       });
       if (done) this.runs.splice(i, 1);
