@@ -683,13 +683,29 @@ export class Gunfire {
     this.fp.g.add(disc); this.fp.disc = disc;
     game.scene.add(this.fp.g);
     this.fp.g.traverse(o => o.layers.set(1));   // (drawn in the view model pass, see Game.draw)
-    // sparks for environment hits (tiny additive points)
+    // sparks: each a hot streak (a line from where it is back along its motion, white-hot fading
+    // through yellow to orange as it cools) with a soft glow on its head, and a flash where it struck
     this.sparks = [];
+    const SN = 400;
+    const lg = new THREE.BufferGeometry();
+    this.sparkLine = new Float32Array(SN * 6); this.sparkLineCol = new Float32Array(SN * 6);
+    lg.setAttribute('position', new THREE.BufferAttribute(this.sparkLine, 3).setUsage(THREE.DynamicDrawUsage));
+    lg.setAttribute('color', new THREE.BufferAttribute(this.sparkLineCol, 3).setUsage(THREE.DynamicDrawUsage));
+    this.sparkLines = new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+    this.sparkLines.frustumCulled = false; this.sparkLines.renderOrder = 6;
+    game.scene.add(this.sparkLines);
     const sg = new THREE.BufferGeometry();
-    this.sparkPos = new Float32Array(300 * 3);
+    this.sparkPos = new Float32Array(SN * 3); this.sparkCol = new Float32Array(SN * 3); this.sparkSize = new Float32Array(SN);
     sg.setAttribute('position', new THREE.BufferAttribute(this.sparkPos, 3).setUsage(THREE.DynamicDrawUsage));
-    this.sparkPts = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffd38a, size: 0.05, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
-    this.sparkPts.frustumCulled = false;
+    sg.setAttribute('color', new THREE.BufferAttribute(this.sparkCol, 3).setUsage(THREE.DynamicDrawUsage));
+    sg.setAttribute('size', new THREE.BufferAttribute(this.sparkSize, 1).setUsage(THREE.DynamicDrawUsage));
+    this.sparkPts = new THREE.Points(sg, new THREE.ShaderMaterial({
+      uniforms: { scale: { value: 600 } },
+      vertexShader: 'attribute float size; attribute vec3 color; varying vec3 vC; uniform float scale; void main() { vC = color; vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_PointSize = clamp(size * scale / -mv.z, 1.0, 64.0); gl_Position = projectionMatrix * mv; }',
+      fragmentShader: 'varying vec3 vC; void main() { vec2 q = gl_PointCoord - 0.5; float r = length(q) * 2.0; float a = exp(-r * r * 5.0) * (1.0 - smoothstep(0.85, 1.0, r)); gl_FragColor = vec4(vC * a, 1.0); }',
+      transparent: true, blending: THREE.AdditiveBlending, depthWrite: false,
+    }));
+    this.sparkPts.frustumCulled = false; this.sparkPts.renderOrder = 6;
     game.scene.add(this.sparkPts);
   }
 
@@ -868,11 +884,18 @@ export class Gunfire {
   }
 
   spark(p, n, count = 6, speed = 1) {
+    // a hot flash where it struck (a glow with no motion, gone in a few hundredths of a second)
+    this.pushSpark({ p: p.clone(), v: new THREE.Vector3(), t: 0.045, T: 0.045, flash: true });
     for (let i = 0; i < count; i++) {
-      if (this.sparks.length > 290) this.sparks.shift();
-      this.sparks.push({ p: p.clone(), v: new THREE.Vector3(n.x + (Math.random() - 0.5) * 1.5, n.y + Math.random(), (n.z + (Math.random() - 0.5) * 1.5) * 0.3).multiplyScalar((3 + Math.random() * 3) * speed), t: 0.25 + Math.random() * 0.2 * speed });
+      // flung out of the surface in a wide cone, most fast and low, a few hard and high
+      const v = new THREE.Vector3(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1);
+      v.addScaledVector(n, 1.1 + Math.random() * 0.6).normalize();
+      const sp = (4 + Math.random() * Math.random() * 12) * speed;
+      const T = 0.07 + Math.random() * Math.random() * 0.28;
+      this.pushSpark({ p: p.clone().addScaledVector(n, 0.01), v: v.multiplyScalar(sp), t: T, T, prev: p.clone() });
     }
   }
+  pushSpark(s) { if (this.sparks.length >= 399) this.sparks.shift(); this.sparks.push(s); }
 
   update(dt) {
     let n = 0;
@@ -896,17 +919,40 @@ export class Gunfire {
     for (const f of this.flashes) { if (f.t > 0) { f.t -= dt; f.l.intensity = f.t > 0 ? 14 * f.k * f.t / 0.07 : 0; } }
     if (this.fp.t > 0) { this.fp.t -= dt; if (this.fp.t <= 0) this.fp.g.visible = false; }
     for (const f of this.flashMeshes) { if (f.t > 0) { f.t -= dt; f.m.material.opacity = f.t > 0 ? Math.min(1, 1.6 * f.t / f.T) : 0; } }
-    let s = 0;
+    let s = 0, ln = 0;
+    const env = this.game.env;
     for (let i = this.sparks.length - 1; i >= 0; i--) {
       const sp = this.sparks[i];
       sp.t -= dt; if (sp.t <= 0) { this.sparks.splice(i, 1); continue; }
-      sp.v.y -= 9.8 * dt; sp.p.addScaledVector(sp.v, dt);
-      const fy = (this.game.env.terrain ? this.game.env.terrain.heightAt(sp.p.x, sp.p.z) : 0) + 0.01;
-      if (sp.p.y < fy) { sp.p.y = fy; sp.v.y *= -0.3; }
+      if (sp.flash) continue;
+      sp.v.multiplyScalar(Math.exp(-dt * 2.5)); sp.v.y -= 9.8 * dt;
+      sp.p.addScaledVector(sp.v, dt);
+      const fy = (env.terrain ? env.terrain.heightAt(sp.p.x, sp.p.z) : env.groundAt ? env.groundAt(sp.p.x, sp.p.z, sp.p.y + 0.05) : 0) + 0.005;
+      if (sp.p.y < fy) { sp.p.y = fy; sp.v.y = Math.abs(sp.v.y) * 0.35; sp.v.x *= 0.6; sp.v.z *= 0.6; }
     }
-    for (const sp of this.sparks) { this.sparkPos[s * 3] = sp.p.x; this.sparkPos[s * 3 + 1] = sp.p.y; this.sparkPos[s * 3 + 2] = sp.p.z; s++; }
-    this.sparkPts.geometry.setDrawRange(0, s);
-    this.sparkPts.geometry.attributes.position.needsUpdate = true;
+    for (const sp of this.sparks) {
+      const f = sp.t / sp.T;   // 1 fresh .. 0 gone
+      // white-hot -> yellow -> orange -> out
+      const r = 1, g = 0.35 + 0.6 * f, b = 0.08 + 0.75 * f * f * f, k = sp.flash ? 1 : Math.min(1, f * 1.6);
+      this.sparkPos[s * 3] = sp.p.x; this.sparkPos[s * 3 + 1] = sp.p.y; this.sparkPos[s * 3 + 2] = sp.p.z;
+      const gl = sp.flash ? 1.6 : 0.5;
+      this.sparkCol[s * 3] = r * k * gl; this.sparkCol[s * 3 + 1] = g * k * gl; this.sparkCol[s * 3 + 2] = b * k * gl;
+      this.sparkSize[s] = sp.flash ? 0.11 * (0.5 + f) : 0.022;
+      s++;
+      if (!sp.flash && ln < 399) {
+        // the streak: its last 15 ms of travel (a fast one draws long, a slow one a dot)
+        const L = 0.015, o = ln * 6;
+        this.sparkLine[o] = sp.p.x; this.sparkLine[o + 1] = sp.p.y; this.sparkLine[o + 2] = sp.p.z;
+        this.sparkLine[o + 3] = sp.p.x - sp.v.x * L; this.sparkLine[o + 4] = sp.p.y - sp.v.y * L; this.sparkLine[o + 5] = sp.p.z - sp.v.z * L;
+        this.sparkLineCol[o] = 1.4 * k; this.sparkLineCol[o + 1] = (g + 0.2) * k; this.sparkLineCol[o + 2] = b * k;
+        this.sparkLineCol[o + 3] = this.sparkLineCol[o + 4] = this.sparkLineCol[o + 5] = 0;
+        ln++;
+      }
+    }
+    const G = this.sparkPts.geometry; G.setDrawRange(0, s);
+    G.attributes.position.needsUpdate = G.attributes.color.needsUpdate = G.attributes.size.needsUpdate = true;
+    const LG = this.sparkLines.geometry; LG.setDrawRange(0, ln * 2);
+    LG.attributes.position.needsUpdate = LG.attributes.color.needsUpdate = true;
   }
 }
 
