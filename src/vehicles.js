@@ -1081,7 +1081,7 @@ const SEDAN = {
   solids: [[0, 0.12, 1.6, 0.87, 0.34, 0.7], [0, 0.55, -0.35, 0.85, 0.45, 0.85], [0, 0.12, -1.85, 0.87, 0.34, 0.45]],
   box: { c: [0, 0.1, 0], h: [0.87, 0.34, 2.3] }, box2: { c: [0, 0.72, -0.3], h: [0.8, 0.27, 0.8] }, hp: 340,
 };
-export { CAR_PAINT };
+export { CAR_PAINT, buildCar };
 // the technical's gun: where it pivots, how far it swings, where the gunner's hands and eye go (in the
 // gun's own frame: pitch group, barrel along z)
 const TECH_GUN = { pivot: [0, 1.26, -1.3], eye: [0, 0.27, -0.78], rh: [0, -0.12, -0.19], lh: [0.07, -0.05, 0.1], muzzle: 0.85, guns: ['m249', 'm60', 'mg42', 'm249'] };

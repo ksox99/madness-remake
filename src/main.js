@@ -397,7 +397,7 @@ class Game {
     });
     T.style.display = 'flex';
   }
-  startLine() { if (this.env.experimental) return 'EXPERIMENTAL · X WEAPONS · T SPAWN'; if (this.env.open) return `OPEN DESERT · FREE ROAM${this.factions ? ` · ${this.factions.player.name}` : ''}`; return `${THEME_NAMES[this.env.theme] || ''}${this.factions ? ` · ${this.factions.player.name} vs ${this.factions.enemy.name}` : ''} · WAVE ${this.wave}`; }
+  startLine() { if (this.env.experimental) return 'EXPERIMENTAL · X WEAPONS · T SPAWN'; if (this.env.open) return `${this.env.worldTheme || 'OPEN'} · FREE ROAM${this.factions ? ` · ${this.factions.player.name}` : ''}`; return `${THEME_NAMES[this.env.theme] || ''}${this.factions ? ` · ${this.factions.player.name} vs ${this.factions.enemy.name}` : ''} · WAVE ${this.wave}`; }
   // the next run's map: the one picked in the menu, or a random one that isn't the last one
   pickTheme() {
     if (this.view.mode === 'open') return 'open';
@@ -526,7 +526,7 @@ class Game {
     this.fx.reset(); this.debris.reset(); this.glass.reset(); this.damage.reset();
     this.radial?.show(false);
     this.picking = false; $('teampick').style.display = 'none';
-    if (this.running && !keepLevel) { const th = this.pickTheme(); this.setLevel(th === 'open' ? generateWorld(this.scene) : th === 'exp' ? generateArena(this.scene, 1, 'facility', { empty: true }) : generateArena(this.scene, 1, th)); if (th === 'exp') this.env.experimental = true; }
+    if (this.running && !keepLevel) { const th = this.pickTheme(); if (th === 'open') this.career = Career.load() || new Career(); this.setLevel(th === 'open' ? generateWorld(this.scene, this.career.seed, { theme: this.mission?.theme || 'hub' }) : th === 'exp' ? generateArena(this.scene, 1, 'facility', { empty: true }) : generateArena(this.scene, 1, th)); if (th === 'exp') this.env.experimental = true; }
     // forest, jungle and desert have sides: you're on the team picked, they're on the other
     this.factions = this.running && !this.env.experimental ? factionsFor(this.env.theme, this.view.team ?? 0) : null;
     this.inventory = [...(this.factions?.player.start.filter(k => WEAPONS[k]) || ARENA_ARSENAL)];
@@ -536,12 +536,12 @@ class Game {
     // what you carry: in the open world it's your career (kept between runs); an arena hands you a
     // fresh kit each time
     if (this.running && this.env.open) {
-      this.career = Career.load() || new Career();
+      if (!this.career || this.career.temp) this.career = Career.load() || new Career();
       if (!this.career.weapons?.length) { this.career.starter(this.fitSlots(this.inventory)); this.career.save(); }
       this.inventory = this.career.weapons.filter(k => WEAPONS[k]);
       for (const k of this.inventory) { const w = WEAPONS[k]; if (w.magSize) this.ammoOf(k).mag = Math.min(w.magSize, this.career.mags[k] ?? w.magSize); }
     } else {
-      this.career = new Career({ cash: 0 });
+      this.career = new Career({ cash: 0 }); this.career.temp = true;
       if (!this.env?.experimental) this.career.starter(this.inventory = this.fitSlots(this.inventory));
     }
     this.sortInventory();
@@ -967,14 +967,14 @@ class Game {
     const d = this.camera.getWorldDirection(_v3c), yaw = (Math.atan2(d.x, -d.z) * 180 / Math.PI + 360) % 360;
     const card = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(yaw / 45) % 8];
     const pl = this.player; if (!pl || !this.env.pois) return card;
-    const NAMES = { village: 'VILLAGE', compound: 'COMPOUND', oasis: 'OASIS', gas: 'GAS STATION', outpost: 'OUTPOST', crash: 'CRASH SITE', ruins: 'RUINS', camp: 'CAMP', checkpoint: 'CHECKPOINT' };
+    const NAMES = { village: 'VILLAGE', compound: 'COMPOUND', oasis: 'OASIS', gas: 'GAS STATION', outpost: 'OUTPOST', crash: 'CRASH SITE', ruins: 'RUINS', camp: 'CAMP', checkpoint: 'CHECKPOINT', town: 'TOWN', airport: 'AIRFIELD', farm: 'FARM', cabins: 'CABINS' };
     let best = null, bd = Infinity;
     for (const p of this.env.pois) { const dd = Math.hypot(p.x - pl.root.x, p.z - pl.root.z) - p.r; if (dd > 0 && dd < bd) { bd = dd; best = p; } }
     if (!best) return `${card} ${Math.round(yaw)}°`;
     const bear = (Math.atan2(best.x - pl.root.x, -(best.z - pl.root.z)) * 180 / Math.PI + 360) % 360;
     const rel = ((bear - yaw + 540) % 360) - 180;
     const arrow = Math.abs(rel) < 22 ? '↑' : Math.abs(rel) > 158 ? '↓' : rel > 0 ? (rel > 67 ? '→' : '↗') : (rel < -67 ? '←' : '↖');
-    return `${card} ${Math.round(yaw)}° · ${NAMES[best.kind]} ${Math.round(bd + best.r)} m ${arrow}`;
+    return `${card} ${Math.round(yaw)}° · ${best.name || NAMES[best.kind] || best.kind.toUpperCase()} ${Math.round(bd + best.r)} m ${arrow}`;
   }
 
   queueWave(n) {

@@ -2,7 +2,7 @@
 // the lie of the land shaded with contour lines, the roads, the buildings, the places by name, any
 // vehicles about, and you (an arrow, the way you're facing). The scroll wheel zooms in and out.
 const $ = (id) => document.getElementById(id);
-const NAMES = { village: 'VILLAGE', compound: 'COMPOUND', oasis: 'OASIS', gas: 'GAS STATION', outpost: 'OUTPOST', crash: 'CRASH SITE', ruins: 'RUINS', camp: 'CAMP', checkpoint: 'CHECKPOINT' };
+const NAMES = { village: 'VILLAGE', compound: 'COMPOUND', oasis: 'OASIS', gas: 'GAS STATION', outpost: 'OUTPOST', crash: 'CRASH SITE', ruins: 'RUINS', camp: 'CAMP', checkpoint: 'CHECKPOINT', town: 'TOWN', airport: 'AIRFIELD', farm: 'FARM', cabins: 'CABINS' };
 
 export class PDA {
   constructor(game) {
@@ -141,8 +141,8 @@ export class PDA {
       ctx.strokeStyle = 'rgba(120,20,10,.75)'; ctx.lineWidth = 2; ctx.setLineDash([6, 5]);
       ctx.beginPath(); ctx.arc(x, y, Math.max(7, p.r * k), 0, 7); ctx.stroke(); ctx.setLineDash([]);
       ctx.font = `700 ${Z > 4 ? 22 : 18}px monospace`;
-      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(235,225,200,.85)'; ctx.strokeText(NAMES[p.kind] || p.kind.toUpperCase(), x, y - Math.max(10, p.r * k) - 8);
-      ctx.fillStyle = '#5a140c'; ctx.fillText(NAMES[p.kind] || p.kind.toUpperCase(), x, y - Math.max(10, p.r * k) - 8);
+      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(235,225,200,.85)'; ctx.strokeText(p.name || NAMES[p.kind] || p.kind.toUpperCase(), x, y - Math.max(10, p.r * k) - 8);
+      ctx.fillStyle = '#5a140c'; ctx.fillText(p.name || NAMES[p.kind] || p.kind.toUpperCase(), x, y - Math.max(10, p.r * k) - 8);
     }
     // vehicles
     for (const v of g.vehicles) {
