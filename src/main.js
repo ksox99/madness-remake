@@ -718,7 +718,12 @@ class Game {
       // the crash itself (see Audio 'crash': put together fresh each time, as hard as the hit), never
       // twice inside a few hundredths of a second; and the frame grinding along while it drags
       { const now = performance.now();
-        if (v.impact > 2.5 && now - (v._crashT || 0) > 70) { v._crashT = now; this.audio.play('crash', Math.min(1.6, (v.impact - 1.5) / 8), v.pos.clone()); if (v.impact > 11) this.audio.play('slam', Math.min(1, v.impact / 18), v.pos.clone()); }
+        // (the recorded knocks: light, medium or heavy as hard as it hit; a heavier machine hits harder)
+        const heavy = v.truck ? 0.75 : 1, tierOf = (dv) => dv < 6 * heavy ? 'l' : dv < 11 * heavy ? 'm' : 'h';
+        if (v.impact > 2.5 && now - (v._crashT || 0) > 90) { v._crashT = now; this.audio.play('crash', Math.min(1.6, (v.impact - 1.5) / 8), v.pos.clone(), { tier: tierOf(v.impact) }); }
+        // coming down off a jump: the same, as hard as it lands (mostly light or medium)
+        if (v.landV > 2.2 && now - (v._crashT || 0) > 90) { v._crashT = now; const lv = v.landV * 0.8; this.audio.play('crash', Math.min(1.4, (lv - 1) / 7), v.pos.clone(), { tier: tierOf(lv) }); if (v.rider === pl) this.shake = Math.max(this.shake, Math.min(0.8, lv / 12)); }
+        v.landV = 0;
         this.audio.scrape?.(v.id, v.scrapeV || 0, v.pos); v.scrapeV = 0; }
       v.impact = 0;
       // over on its side or its back: you come off
@@ -798,6 +803,8 @@ class Game {
         v.rpm += (want - v.rpm) * Math.min(1, dt * (want > v.rpm ? 4 : 2));
         this.audio.engine?.(v.id, { kind: v.truck ? 'truck' : v.kind, on: !!v.rider, rpm: v.rpm, load: v.kind !== 'heli' ? Math.abs(v.input.thr) : v.load || 0, rotor: v.rotor, pos: v.pos, inside: (v.rider === pl && (this.vcam.fp > 0.5 || v.truck)) });
       }
+      // the tyres: rolling and sliding (heard), and the dust they throw up off loose ground
+      if (v.kind !== 'heli') this.vehicleTires(v, dt);
       // tracks in the sand
       if (dfm) for (const w of v.wheels) {
         if (!w.contact || !dfm.onGround(w.cp.x, w.cp.y, w.cp.z, 0.12)) { w.last = null; continue; }
@@ -805,6 +812,42 @@ class Game {
         (w.last || (w.last = new THREE.Vector3())).copy(w.cp);
       }
     }
+  }
+  // what a wheel's on: a box top or a floor indoors is hard; outside, the theme's ground
+  groundUnder(w) {
+    const env = this.env, cp = w.cp;
+    if (env.groundAt(cp.x, cp.z, cp.y + 0.3) > env.floorAt(cp.x, cp.z) + 0.05) return 'hard';
+    const g = SURFACE[env.theme] || (env.terrain ? 'sand' : 'concrete');
+    return g === 'concrete' || g === 'wood' || g === 'carpet' ? 'hard' : g;
+  }
+  vehicleTires(v, dt) {
+    const pl = this.player, A = this.audio;
+    const far = Math.hypot(v.pos.x - pl.root.x, v.pos.z - pl.root.z) > 70;
+    let n = 0, slide = 0, loose = 0, ground = null;
+    for (const w of v.wheels) {
+      if (!w.contact || w.gone) continue;
+      n++;
+      // sliding: sideways across the tyre, or along it with the wheel locked or spinning past its grip
+      const s = Math.max(Math.abs(w.vS || 0), w.slip > 0.05 ? Math.abs(w.vL || 0) * Math.min(1, w.slip * 2.5) : 0);
+      slide += s;
+      const gnd = this.groundUnder(w); ground = gnd; if (gnd !== 'hard') loose++;
+      // dust off loose ground, more the faster it's going and the more it's sliding
+      if (!far && gnd !== 'hard' && gnd !== 'water') {
+        const sp = v.vel.length(), rate = (sp > 2 ? sp * 0.3 : 0) + Math.max(0, s - 1) * 4;
+        if (Math.random() < rate * dt) {
+          const col = gnd === 'snow' ? 0xeceef2 : gnd === 'grass' ? 0x6e6450 : 0xc4ad84;
+          const up = v.axis(1, new THREE.Vector3());
+          const vel = v.vel.clone().multiplyScalar(-0.12).addScaledVector(up, 0.5 + Math.random() * 0.6).add(new THREE.Vector3(rand(-0.5, 0.5), 0, rand(-0.5, 0.5)));
+          this.fx.dustAt(w.cp.clone().addScaledVector(up, 0.1), vel, 1.2 + Math.random() * 1.2 + s * 0.15, (v.truck ? 0.45 : 0.32) + Math.min(0.4, s * 0.05), col, 0.2 + Math.min(0.2, s * 0.03));
+        }
+      }
+    }
+    const sp = v.vel.length(), avg = n ? slide / n : 0;
+    const skid = n && sp > 3 ? clampN((avg - 1.8) / 5, 0, 1) : 0;
+    if (far && !(v.tireOn)) return;
+    v.tireOn = !far;
+    if (far) { A.tiresStop?.(v.id); return; }
+    A.tires?.(v.id, { speed: n ? sp : 0, skid, loose: loose * 2 >= n && n > 0, heavy: !!v.truck, pos: v.pos, inside: v.rider === pl && (v.truck || this.vcam.fp > 0.5) });
   }
   // a machine that's hurt smokes; at nothing it burns a few seconds and goes up; the wreck burns on
   vehicleFire(v, dt) {
@@ -845,16 +888,16 @@ class Game {
     this.onCombat();
     this.shotAt = { x: pl.root.x, z: pl.root.z, t: performance.now() };
     this.gunfire.fire(pl, pos, dir, w);
-    this.ejectCasing(pl, w, pos, dir);
+    this.ejectCasing(pl, w, pos, dir, 0.3);   // (off a mounted gun they mostly spill into the bed)
     v.aimGun((Math.random() - 0.5) * 0.008, 0.004 + Math.random() * 0.005);
     this.shake = Math.max(this.shake, (w.shake || 0.1) * 0.7);
     v.impulse(_v.copy(dir).multiplyScalar(-w.impulse * 5), pos);
   }
   // the nearest machine along a bullet's ray (not the one the shooter's on)
-  hitVehicle(o, d, maxT, shooter) {
+  hitVehicle(o, d, maxT, shooter, skip) {
     let best = null;
     for (const v of this.vehicles) {
-      if (shooter?.seat === v) continue;   // (nor, from the bed of a technical, your own truck)
+      if (shooter?.seat === v || v === skip) continue;   // (nor, from the bed of a technical, your own truck)
       if (Math.abs((v.pos.x - o.x) * d.z - (v.pos.z - o.z) * d.x) > v.radius + 1) continue;
       const h = v.rayHit(o, d, best ? best.t : maxT);
       if (h && (!best || h.t < best.t)) best = h;
@@ -1248,7 +1291,7 @@ class Game {
   // ------------------------------------------------------------ knocked-off hats & glasses
   // ---- spent cases: thrown out of the port to the right, tumbling, bouncing off the floor and walls,
   // each knock heard from where it happens and sounding like what it hit
-  ejectCasing(c, w, muzzle, dir) {
+  ejectCasing(c, w, muzzle, dir, throwK = 1) {
     if (!w.magSize || w.melee || /revolver|webley|taser/.test(w.key || '') || ['explosives', 'special'].includes(w.cat)) return;
     if (!c.isPlayer && c.root.distanceTo(this.player.root) > 30) return;   // (too far off to matter)
     const shell = w.cat === 'shotguns', rifle = ['ars', 'aks', 'rifles', 'semi', 'bolt', 'heavy'].includes(w.cat);
@@ -1265,8 +1308,8 @@ class Game {
       const m = new THREE.Mesh(shell ? C.shell : rifle ? C.rifle : C.pistol, shell ? C.hull : C.brass);
       m.position.copy(port); m.quaternion.setFromUnitVectors(_ff.set(0, 1, 0), right);
       this.scene.add(m);
-      const v = right.clone().multiplyScalar(1.6 + Math.random() * 1.4).addScaledVector(dir, -0.3 - Math.random() * 0.5);
-      v.y += 1.2 + Math.random() * 1.2; if (c.rootVel) v.add(c.rootVel);
+      const v = right.clone().multiplyScalar((1.6 + Math.random() * 1.4) * throwK).addScaledVector(dir, -0.3 - Math.random() * 0.5);
+      v.y += (1.2 + Math.random() * 1.2) * throwK; if (c.rootVel) v.add(c.rootVel);
       const list = this.casings || (this.casings = []);
       list.push({ m, v, w: new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(40), r: shell ? 0.013 : 0.0068, hull: shell, rest: 0, hits: 0, life: 0 });
       if (list.length > 220) this.scene.remove(list.shift().m);
@@ -1356,12 +1399,19 @@ class Game {
     const env = this.env, L = this.casings; if (!L?.length) return;
     const q = new THREE.Quaternion(), ax = new THREE.Vector3();
     // (they lie where they fell for half a minute, then shrink away)
+    const lv = this._cl || (this._cl = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Quaternion()]);
     for (const k of L) {
       k.life += dt;
+      // (lying on a vehicle: it goes where the vehicle goes)
+      if (k.veh) {
+        const V = k.veh;
+        if (V.dead || !this.vehicles.includes(V) || V.upright() < 0.4) { k.veh = null; k.rest = 0; k.v.copy(V.vel); }
+        else { k.m.position.copy(k.lp).applyQuaternion(V.mesh.quaternion).add(V.mesh.position); k.m.quaternion.copy(V.mesh.quaternion).multiply(k.lq); }
+      }
       if (k.life > 29.5) { k.m.scale.setScalar(Math.max(0.01, (30 - k.life) * 2)); if (k.life > 30) { this.scene.remove(k.m); k.gone = true; } continue; }
       if (k.rest > 0.5) continue;
       k.v.y -= 9.81 * dt;
-      const p = k.m.position, px = p.x, pz = p.z;
+      const p = k.m.position, px = p.x, py = p.y, pz = p.z;
       p.addScaledVector(k.v, dt);
       const sp = k.w.length();
       if (sp > 1e-3) { q.setFromAxisAngle(ax.copy(k.w).multiplyScalar(1 / sp), sp * dt); k.m.quaternion.premultiply(q); }
@@ -1373,6 +1423,31 @@ class Game {
       if (env.insideBox(p.x, p.y, p.z) && !env.insideBox(p.x, p.y + 0.06, p.z)) { /* landed on a top: the ground test below takes it */ }
       else if (env.insideBox(p.x, p.y, p.z)) { p.x = px; p.z = pz; k.v.x *= -0.35; k.v.z *= -0.35; wall = true; }
       if (wall && !k.hull && k.hits < 3 && Math.hypot(k.v.x, k.v.z) > 0.4) { k.hits++; this.audio.casing(p, 'wall', Math.hypot(k.v.x, k.v.z)); }
+      // a vehicle's panels: off them with a hollow bonk, or come to rest on them (and ride along)
+      let onVeh = false;
+      for (const V of this.vehicles) {
+        if (Math.abs(V.pos.x - p.x) > V.radius || Math.abs(V.pos.z - p.z) > V.radius || Math.abs(V.pos.y - p.y) > V.radius) continue;
+        const l = V.toLocal(p, lv[0]), nL = lv[1], pen = V.solidAt(l, k.r, nL, V.toLocal(_ff.set(px, py, pz), lv[2]).y);
+        if (pen == null) continue;
+        l.addScaledVector(nL, pen); V.toWorld(l, p);
+        const nW = nL.applyQuaternion(V.q), pv = V.pointVel(p, lv[2]);
+        const rel = k.v.sub(pv), vn = rel.dot(nW);
+        if (vn < 0) {
+          if (-vn > 0.6 && k.hits < (k.hull ? 2 : 4)) { k.hits++; this.audio.casing(p, 'car', -vn, k.hull); }
+          rel.addScaledVector(nW, -(1 + 0.32) * vn);
+          const tn = rel.dot(nW); rel.addScaledVector(nW, -tn).multiplyScalar(0.6).addScaledVector(nW, tn);
+          k.w.multiplyScalar(0.6);
+        }
+        k.v.copy(rel).add(pv);
+        if (nW.y > 0.7 && rel.lengthSq() < 0.25) {
+          // settled: on its side, fixed to the vehicle from here
+          const a = lv[2].set(0, 1, 0).applyQuaternion(k.m.quaternion); a.addScaledVector(nW, -a.dot(nW));
+          if (a.lengthSq() > 1e-4) k.m.quaternion.setFromUnitVectors(_ff.set(0, 1, 0), a.normalize());
+          k.veh = V; k.lp = V.toLocal(p, new THREE.Vector3()); k.lq = lv[3].copy(V.mesh.quaternion).invert().multiply(k.m.quaternion).clone(); k.rest = 1;
+        }
+        onVeh = true; break;
+      }
+      if (onVeh) continue;
       // the floor (or a box top): bounce, losing most of it each time, and a knock each time
       const g = env.groundAt(p.x, p.z, p.y + 0.08) + k.r;
       if (p.y < g) {
@@ -3107,6 +3182,8 @@ class Game {
       else if (name.startsWith('foley:')) A.metal(t, 0.4, 'handling_' + name.slice(6));
       else if (name.startsWith('casing:')) A.casing(null, name === 'casing:hull' ? 'hard' : name.slice(7), 3, name === 'casing:hull');
       else if (name.startsWith('ric:')) A.play('ric', 1, null, +name.slice(4));
+      else if (name.startsWith('crash:')) A.play('crash', 1, null, { tier: name.slice(6) });
+      else if (name.startsWith('flyby:')) A.flyby(null, null, name.slice(6), 1);
       else A.play(name, 1);
     };
     for (const [g, names] of Object.entries(groups)) {

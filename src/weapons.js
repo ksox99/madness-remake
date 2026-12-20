@@ -841,24 +841,31 @@ export class Gunfire {
     // one made to penetrate, a buckshot pellet next to nothing (see the wall below)
     let energy = wpn.dmg * (1 + 0.6 * (wpn.pen || 0)) * (wpn.pellets > 1 ? 0.45 : 1);
     const ignore = new Set([shooter]);
+    let skipVeh = null;   // (through a window into a cab: that vehicle's behind it now)
     for (let hop = 0; hop < 7; hop++) {
       const envHit = game.env.raycast(o, d, remaining);
       let maxT = envHit ? envHit.t : remaining;
       // a vehicle in the way: the round goes into the metal and plastic (sparks, a ping, a dent)
-      const vh = game.vehicles?.length ? game.hitVehicle(o, d, maxT, shooter) : null;
+      const vh = game.vehicles?.length ? game.hitVehicle(o, d, maxT, shooter, skipVeh) : null;
       if (vh) maxT = vh.t;
       const best = this.hitChar(o, d, maxT, ignore);
       if (vh && !best) {
-        this.addTracer(o, vh.point, shooter.isPlayer);
+        this.addTracer(o, vh.point, shooter.isPlayer); this.flyby(o, vh.point, shooter, wpn);
+        // a window: it goes, and the round's on into the cab (whoever's sat there)
+        if (vh.veh.hitGlass?.(vh.point, d)) { skipVeh = vh.veh; remaining -= vh.t; if (remaining <= 0) return null; o = vh.point.clone().addScaledVector(d, 0.02); continue; }
         this.spark(vh.point, vh.normal);
-        game.audio.play('chip', 0.8, vh.point);
-        if (Math.random() < 0.25) game.audio.play('ric', 0.8, vh.point.clone());
+        // into the body: the thunk of the sheet metal, and as often as not the whine of it glancing off,
+        // now and then the ring of it striking something heavier
+        const R = Math.random();
+        game.audio.play('vhit', 0.9, vh.point.clone());
+        if (R < 0.6) game.audio.play('ric', 0.8, vh.point.clone());
+        else if (R < 0.75) game.audio.play('plate', 0.55, vh.point.clone());
         vh.veh.hurt(wpn.dmg * (wpn.pellets > 1 ? 0.1 : 0.15) * (shooter.isPlayer ? 1 : 0.5));
         vh.veh.dent(vh.point, d, 0.012 + Math.min(0.03, wpn.dmg * 0.0004), 0.12);
         return null;
       }
       if (best) {
-        this.addTracer(o, best.point, shooter.isPlayer);
+        this.addTracer(o, best.point, shooter.isPlayer); this.flyby(o, best.point, shooter, wpn);
         // close range shotgun pellets hit harder
         const dist = best.point.distanceTo(origin);
         const falloff = wpn.pellets > 1 ? Math.max(0.35, 1.25 - dist / 14) : 1;
@@ -877,7 +884,7 @@ export class Gunfire {
         return best;
       }
       _end.copy(o).addScaledVector(d, maxT);
-      this.addTracer(o, _end, shooter.isPlayer);
+      this.addTracer(o, _end, shooter.isPlayer); this.flyby(o, _end, shooter, wpn);
       // a window: the pane goes, the round hardly slowed
       if (envHit?.box?.glass) {
         game.fixtures?.shatter(envHit.box, _end.clone(), d, Math.min(3, 0.5 + wpn.dmg * (1 + 0.3 * (wpn.pen || 0)) / 60));
@@ -949,6 +956,22 @@ export class Gunfire {
     return null;
   }
 
+  // a round going past your head (anyone else's): the crack of it breaking the air, heard in the room
+  // it's in, or now and then (and mostly from a handgun or a sub-gun's slower rounds) the whizz of it
+  flyby(a, b, shooter, wpn) {
+    const game = this.game, pl = game.player;
+    if (!pl || shooter === pl || !pl.alive || wpn.pellets > 1 && Math.random() < 0.7) return;
+    const E = pl.particles?.[0]?.p || pl.pelvis; if (!E) return;
+    const ab = _s1.subVectors(b, a), L2 = ab.lengthSq(); if (L2 < 1) return;
+    const t = ((E.x - a.x) * ab.x + (E.y - a.y) * ab.y + (E.z - a.z) * ab.z) / L2;
+    if (t < 0.02 || t > 0.98) return;   // (it stopped short of you, or that was you it hit)
+    const cp = _s2.copy(a).addScaledVector(ab, t), dist = cp.distanceTo(E);
+    if (dist > 2.4) return;
+    const now = performance.now(); if (now - (this._flyT || 0) < 55) return; this._flyT = now;
+    const supersonic = ['ars', 'aks', 'rifles', 'semi', 'bolt', 'heavy', 'snipers'].includes(wpn.cat);
+    const whiz = Math.random() < (supersonic ? 0.22 : 0.7);
+    game.audio.flyby?.(cp.clone(), ab.clone().normalize(), whiz ? 'whiz' : 'crack', 1 - dist / 2.4);
+  }
   addTracer(a, b, player, col) {
     if (this.tracers.length >= this.max) this.tracers.shift();
     this.tracers.push({ a: a.clone(), b: b.clone(), t: 0.07, c: col || (player ? [1, 0.85, 0.55] : [1, 0.45, 0.25]) });

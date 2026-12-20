@@ -140,7 +140,7 @@ function wheelMesh(r, w, M, knobs = true) {
 }
 
 function buildQuad() {
-  const M = mats(), K = new Kit(M), root = new THREE.Group();
+  const M = { ...mats(), red: mats().red.clone() }, K = new Kit(M), root = new THREE.Group();
   // frame rails and the cradle
   for (const s of [-1, 1]) {
     K.path([[s * 0.2, -0.22, -0.72], [s * 0.22, -0.24, 0.55], [s * 0.18, -0.02, 0.78], [s * 0.18, 0.18, 0.55]], 0.025, 'frame');
@@ -185,7 +185,7 @@ function buildQuad() {
   BK.box(0.16, 0.06, 0.08, 'plasticD', 0, 0.16, 0.02);
   for (const s of [-1, 1]) BK.add(new THREE.CylinderGeometry(0.02, 0.02, 0.12, 8), 'rubber', _v.set(s * 0.29, 0.195, -0.03), [0, 0, Math.PI / 2]);
   BK.build(bars); root.add(bars);
-  return { root, bars };
+  return { root, bars, tailLamp: M.red };
 }
 
 function buildCopter() {
@@ -290,7 +290,24 @@ export class Vehicle {
     this.updateInertia();
     this.sync(1);
   }
-  dispose() { this.game.scene.remove(this.mesh); this.game.audio.engineStop?.(this.id); this.game.audio.scrape?.(this.id, 0); }
+  dispose() { this.game.scene.remove(this.mesh); this.game.audio.engineStop?.(this.id); this.game.audio.scrape?.(this.id, 0); this.game.audio.tiresStop?.(this.id); }
+  // the solid parts of it, for small things (cases) to land on and bounce off: a local point r from
+  // inside one of them gives the way out (local normal) and how far; null if it's clear
+  solidAt(l, r, out, prevY = -1e9) {
+    const S = this.def.solids || (this.def.solids = [[...this.def.box.c, ...this.def.box.h]]);
+    let best = null;
+    for (const b of S) {
+      const dx = b[3] + r - Math.abs(l.x - b[0]), dy = b[4] + r - Math.abs(l.y - b[1]), dz = b[5] + r - Math.abs(l.z - b[2]);
+      if (dx <= 0 || dy <= 0 || dz <= 0) continue;
+      let pen = dy, ax = 1; if (dx < pen) { pen = dx; ax = 0; } if (dz < pen) { pen = dz; ax = 2; }
+      // (from above, a top wins unless it's well into the side)
+      if (l.y > b[1] && (dy < 0.06 || prevY >= b[1] + b[4] + r - 0.01)) { pen = dy; ax = 1; }   // (it came down onto it)
+      if (!best || pen < best.pen) best = { pen, ax, sg: Math.sign([l.x - b[0], l.y - b[1], l.z - b[2]][ax]) || 1 };
+    }
+    if (!best) return null;
+    out.set(0, 0, 0).setComponent(best.ax, best.sg);
+    return best.pen;
+  }
   get name() { return this.kind === 'technical' ? 'TECHNICAL' : this.def.name; }
   // axes of the body, in the world
   axis(i, out) { return out.set(i === 0 ? 1 : 0, i === 1 ? 1 : 0, i === 2 ? 1 : 0).applyQuaternion(this.q); }
@@ -342,12 +359,14 @@ export class Vehicle {
       const mount = this.toWorld(w.m, _v3.clone()), down = _v.copy(up).negate();
       const L = w.rest + w.r;
       const hit = env.raycast(mount, down.clone(), L + 0.02);
-      w.prevComp = w.comp;
+      w.prevComp = w.comp; const was = w.contact;
       if (!hit || hit.t > L) { w.contact = false; w.comp = Math.max(0, w.comp - h * 3); w.spin += (w.drive ? I.thr * 30 : -w.spin * 0.5) * h; continue; }
       w.contact = true; onGround++;
       const x = L - hit.t; w.comp = x;
       const n = w.n.copy(hit.normal || UP); if (n.y < 0.3) n.set(0, 1, 0);
       const cp = w.cp.copy(mount).addScaledVector(down, hit.t);
+      // (coming down onto it after a while in the air: how hard, for the thump of landing (see main))
+      if (!was && this.airT > 0.15) this.landV = Math.max(this.landV || 0, -this.pointVel(cp, _v6).dot(n));
       let Fs = w.k * x + w.c * (x - w.prevComp) / h;
       if (x > w.travel) Fs += w.k * 10 * (x - w.travel);   // (the bump stop)
       Fs = Math.max(0, Fs) * Math.max(0, up.dot(n));
@@ -378,7 +397,7 @@ export class Vehicle {
       // the friction circle: drive, brake and grip share what the tyre has
       const cap = latMu * Fs, tot = Math.hypot(Fl, Fsd);
       if (tot > cap) { const k = cap / tot; Fl *= k; Fsd *= k; w.slip = 1 - k; } else w.slip = 0;
-      w.Fl = Fl; w.Fs = Fsd;
+      w.Fl = Fl; w.Fs = Fsd; w.vS = vS; w.vL = vL;
       // (applied a little above the ground, toward the hub: less of a tipping lever than at the
       // contact patch, so the body leans into corners without flipping at the first one)
       // (the weight on the spring at the contact patch; drive and grip applied part way up toward the
@@ -575,8 +594,46 @@ export class Vehicle {
       const c = cols.length ? cols[Math.floor(Math.random() * cols.length)] : 0x555555;
       D?.add(Math.random() < 0.6 ? 'metal' : 'chunk', p, v, rand(0.03, 0.08) * (0.8 + 0.3 * s), c);
     }
+    // a window near where it hit goes; a hard knock on either end tears the bumper off
+    const l = this.toLocal(p, new THREE.Vector3());
+    if (s > 0.7) for (const pn of this.parts.panes || []) if (!pn.userData.broken && pn.userData.box.distanceToPoint(l) < 0.15 + 0.25 * s) { this.breakPane(pn, p, n.clone().negate()); break; }
+    if (dv > 9) for (const B of this.parts.bumpers || []) if (B.parent === this.mesh && l.z * B.userData.end > 1.9 && Math.random() < 0.7) this.dropPart(B, n);
     if (s > 1.2) for (let i = 0; i < Math.round(3 * s); i++) D?.add('glass', p, n.clone().multiplyScalar(rand(1, 3)).add(new THREE.Vector3(rand(-1, 1), rand(0.5, 2), rand(-1, 1))), rand(0.02, 0.05), 0xd8e8ec);
     for (let i = 0; i < Math.round(1 + 2 * s); i++) G.fx?.dustAt?.(p.clone().addScaledVector(n, 0.1), n.clone().multiplyScalar(0.8).add(new THREE.Vector3(rand(-0.4, 0.4), 0.4, rand(-0.4, 0.4))), rand(0.7, 1.3), 0.2 + 0.15 * s, 0x8a8478, 0.4);
+  }
+  toLocal(p, out) { return out.subVectors(p, this.pos).applyQuaternion(_q.copy(this.q).invert()); }
+  // a round at world point p: if it's on a window, the window goes (if it hasn't), and it's through
+  // into the cab (true)
+  hitGlass(p, d) {
+    const P = this.parts.panes; if (!P) return false;
+    const l = this.toLocal(p, new THREE.Vector3());
+    for (const pn of P) if (pn.userData.box.containsPoint(l)) { if (!pn.userData.broken) this.breakPane(pn, p, d); return true; }
+    return false;
+  }
+  // a window shattering: gone from the frame in a shower of little cubes (safety glass), and the sound
+  breakPane(pn, p, d) {
+    pn.userData.broken = true; pn.visible = false;
+    const G = this.game, D = G.debris, b = pn.userData.box, c = new THREE.Vector3();
+    for (let i = 0; i < 26; i++) {
+      c.set(rand(b.min.x, b.max.x), rand(b.min.y, b.max.y), rand(b.min.z, b.max.z));
+      const w = this.toWorld(c, new THREE.Vector3());
+      const v = (d ? d.clone().multiplyScalar(rand(0.5, 2.5)) : new THREE.Vector3()).add(new THREE.Vector3(rand(-1, 1), rand(-0.5, 1.2), rand(-1, 1))).addScaledVector(this.vel, 0.8);
+      D?.add('glass', w, v, rand(0.012, 0.03), 0xcfe0e4);
+    }
+    G.audio?.play('shatter', 0.75, p.clone());
+  }
+  // a piece torn off (a bumper): out into the world on its own, tumbling
+  dropPart(obj, n) {
+    const G = this.game;
+    obj.updateWorldMatrix(true, false);
+    const m = obj.matrixWorld.clone(); this.mesh.remove(obj);
+    m.decompose(obj.position, obj.quaternion, obj.scale);
+    // (its pivot to the middle of it, so it tumbles about itself)
+    const bb = new THREE.Box3().setFromObject(obj), mid = bb.getCenter(new THREE.Vector3());
+    const holder = new THREE.Group(); holder.position.copy(mid); G.scene.add(holder);
+    obj.position.sub(mid); holder.add(obj);
+    G.addLoose?.(holder, this.vel.clone().multiplyScalar(0.7).addScaledVector(n, 2.5).add(new THREE.Vector3(0, 1.5, 0)), 0.12, { bounce: 0.25, fric: 0.6 });
+    G.audio?.play('crash', 0.5, mid, { tier: 'l' });
   }
   // a wheel torn off: it bounces away on its own
   loseWheel(w, dir) {
@@ -613,7 +670,8 @@ export class Vehicle {
     if (this.dead) return;
     this.dead = true; this.hp = 0;
     const C = charMat();
-    this.mesh.traverse(o => { if (o.isMesh && o !== this.parts.disc) o.material = C; if (o.isInstancedMesh) o.material = C; });
+    for (const pn of this.parts.panes || []) { pn.userData.broken = true; pn.visible = false; }
+    this.mesh.traverse(o => { if (o.isMesh && o !== this.parts.disc && !o.userData.box) o.material = C; if (o.isInstancedMesh) o.material = C; });
     if (this.parts.disc) this.parts.disc.visible = false;
     if (this.parts.rotor && !this.rotorBroken) this.breakRotor();
     const up = this.axis(1, new THREE.Vector3());
@@ -743,6 +801,14 @@ export class Vehicle {
     });
     if (this.parts.bars) this.parts.bars.rotation.set(-0.35, 0, 0), this.parts.bars.rotateOnAxis(UP, this.steer);
     if (this.parts.wheel) { const W = this.parts.wheel; W.rotation.set(this.def.seat.wheel.tilt, 0, 0); W.rotateZ(-this.steer * WHEEL_TURN); }
+    // brake lights with the brake on (or the handbrake), the reversing lamps going backward
+    if (this.parts.tailLamp) {
+      const drv = !!this.rider && !this.dead, vf = this.vel.dot(this.axis(2, _v5));
+      const br = drv && ((this.input.brake > 0.5 && Math.abs(vf) > 0.15) || this.input.hand > 0);
+      if (this._br !== br) { this._br = br; this.parts.tailLamp.emissive.setHex(br ? 0xff2412 : 0x300000); this.parts.tailLamp.emissiveIntensity = br ? 2.2 : 1; }
+      const rv = drv && this.input.thr < 0 && vf < 0.3;
+      if (this.parts.rev && this._rv !== rv) { this._rv = rv; this.parts.rev.emissive.setHex(rv ? 0xffffff : 0x101010); this.parts.rev.emissiveIntensity = rv ? 1.6 : 1; }
+    }
     if (this.parts.yawG) { this.parts.yawG.rotation.y = this.tYaw; this.parts.pitchG.rotation.x = -this.tPitch; }
     if (this.parts.rotor) {
       const dt = this.game._realDt || 0.016;
@@ -790,7 +856,7 @@ const TRUCK_PAINT = [0xe6e3dc, 0xa9adb1, 0x8a1c17, 0x2d4a37, 0xb7a37b, 0x284b7c,
 const arch = (zc, yc, r, yb) => { const t0 = Math.asin(clamp((yb - yc) / r, -1, 1)), out = []; for (let i = 0; i <= 10; i++) { const t = Math.PI - t0 - (Math.PI - 2 * t0) * i / 10; out.push([zc + r * Math.cos(t), yc + r * Math.sin(t)]); } return out; };
 function buildTruck(color, gunKey, makeGun) {
   const base = mats(), paint = std(color, { roughness: 0.38, metalness: 0.3 });
-  const M = { ...base, paint, chrome: std(0xc8ccd0, { roughness: 0.22, metalness: 0.9 }), trim: std(0x1b1c1e, { roughness: 0.6, metalness: 0.1 }), liner: std(0x202020, { roughness: 0.9 }), amber: std(0xd88a20, { emissive: 0x301800 }) };
+  const M = { ...base, paint, tail: std(0x9a1010, { emissive: 0x300000 }), rev: std(0xdcdcdc, { emissive: 0x101010, roughness: 0.2 }), chrome: std(0xc8ccd0, { roughness: 0.22, metalness: 0.9 }), trim: std(0x1b1c1e, { roughness: 0.6, metalness: 0.1 }), liner: std(0x202020, { roughness: 0.9 }), amber: std(0xd88a20, { emissive: 0x301800 }) };
   const K = new Kit(M), root = new THREE.Group();
   const WY = -0.28, WR = 0.47, ZF = 1.45, ZR = -1.4, YB = -0.2;
   // the sides: one long panel each (front wing, door, bed side) with the two wheel arches cut in
@@ -803,7 +869,7 @@ function buildTruck(color, gunKey, makeGun) {
     K.box(0.01, 0.6, 0.012, 'trim', s * 0.872, 0.12, 0.79).box(0.01, 0.6, 0.012, 'trim', s * 0.872, 0.12, -0.62);
     K.box(0.02, 0.035, 0.13, 'chrome', s * 0.875, 0.3, -0.5);
     K.box(0.05, 0.13, 0.17, 'trim', s * 0.95, 0.6, 0.66).tube([s * 0.86, 0.56, 0.7], [s * 0.93, 0.58, 0.68], 0.015, 'trim');
-    K.box(0.12, 0.26, 0.03, 'red', s * 0.79, 0.23, -2.47).box(0.12, 0.06, 0.031, 'amber', s * 0.79, 0.06, -2.47);
+    K.box(0.12, 0.19, 0.03, 'tail', s * 0.79, 0.265, -2.47).box(0.12, 0.07, 0.031, 'rev', s * 0.79, 0.13, -2.47).box(0.12, 0.05, 0.031, 'amber', s * 0.79, 0.055, -2.47);
     K.box(0.04, 0.06, 1.58, 'trim', s * 0.86, -0.19, -0.07);
     // headlamps and indicators in the front of the wings
     K.box(0.3, 0.13, 0.04, 'lamp', s * 0.6, 0.27, 2.32).box(0.1, 0.13, 0.04, 'amber', s * 0.81, 0.26, 2.29);
@@ -814,13 +880,14 @@ function buildTruck(color, gunKey, makeGun) {
   K.box(0.82, 0.2, 0.04, 'trim', 0, 0.2, 2.385);
   for (let i = 0; i < 4; i++) K.box(0.8, 0.012, 0.045, 'chrome', 0, 0.12 + i * 0.05, 2.39);
   K.box(0.86, 0.025, 0.05, 'chrome', 0, 0.31, 2.39).box(0.86, 0.025, 0.05, 'chrome', 0, 0.09, 2.39);
-  K.add(slab([[2.36, -0.25], [2.48, -0.22], [2.5, -0.06], [2.44, 0.03], [2.3, 0.03]], 1.8, 0.03), 'chrome');
-  K.box(1.62, 0.2, 0.16, 'chrome', 0, -0.13, -2.53).box(1.0, 0.03, 0.2, 'trim', 0, -0.03, -2.53);
-  K.box(0.32, 0.15, 0.012, 'gauge', 0, -0.12, -2.615);
+  // (the bumpers: their own pieces, so a hard enough knock tears one off)
+  const bumpF = new THREE.Group(), bumpR = new THREE.Group();
+  new Kit(M).add(slab([[2.36, -0.25], [2.48, -0.22], [2.5, -0.06], [2.44, 0.03], [2.3, 0.03]], 1.8, 0.03), 'chrome').build(bumpF);
+  new Kit(M).box(1.62, 0.2, 0.16, 'chrome', 0, -0.13, -2.53).box(1.0, 0.03, 0.2, 'trim', 0, -0.03, -2.53).box(0.32, 0.15, 0.012, 'gauge', 0, -0.12, -2.615).build(bumpR);
+  bumpF.userData.end = 1; bumpR.userData.end = -1;
   // the cab: a floor, the bulkhead behind the seats, the greenhouse (tinted glass all round), roof and pillars
   K.box(1.24, 0.05, 1.56, 'trim', 0, -0.18, 0.0);
   K.box(1.24, 0.66, 0.05, 'paint', 0, 0.12, -0.8);
-  K.add(slab([[0.8, 0.43], [0.2, 1.03], [-0.68, 1.04], [-0.78, 0.97], [-0.78, 0.44]], 1.62, 0.02), 'glass');
   K.add(slab([[0.23, 1.0], [0.17, 1.09], [-0.7, 1.1], [-0.81, 1.03], [-0.81, 0.98], [0.23, 0.98]], 1.56, 0.03), 'paint');
   for (const s of [-1, 1]) {
     K.tube([s * 0.79, 0.43, 0.81], [s * 0.75, 1.03, 0.2], 0.035, 'paint');
@@ -859,6 +926,17 @@ function buildTruck(color, gunKey, makeGun) {
     K.box(0.12, 0.2, 0.3, 'olive', 0.38, 0.12, -2.0).box(0.12, 0.2, 0.3, 'olive', 0.38, 0.12, -1.68).box(0.12, 0.2, 0.3, 'olive', -0.4, 0.12, -2.1);
   }
   K.build(root);
+  root.add(bumpF, bumpR);
+  // the glass: a pane each (windscreen, back window, the two doors), each one breakable
+  const GM = base.glass.clone(); GM.side = THREE.DoubleSide; GM.depthWrite = false;
+  const panes = [];
+  const pane = (g, name) => { const m = new THREE.Mesh(g, GM); m.name = name; m.renderOrder = 3; g.computeBoundingBox(); m.userData.box = g.boundingBox.clone().expandByScalar(0.08); root.add(m); panes.push(m); };
+  pane(new THREE.PlaneGeometry(1.46, 0.85).rotateX(-Math.PI / 4).translate(0, 0.73, 0.5), 'windscreen');
+  pane(new THREE.PlaneGeometry(1.3, 0.46).translate(0, 0.73, -0.79), 'backlight');
+  for (const sx of [-1, 1]) {
+    const sh = new THREE.Shape(); [[0.77, 0.46], [0.21, 1.0], [-0.7, 1.0], [-0.7, 0.47]].forEach(([z, y], i) => i ? sh.lineTo(z, y) : sh.moveTo(z, y));
+    pane(new THREE.ShapeGeometry(sh).rotateY(-Math.PI / 2).translate(sx * 0.805, 0, 0), sx > 0 ? 'door L' : 'door R');
+  }
   // the steering wheel: its own group, turning about its column
   const wheel = new THREE.Group(); wheel.position.set(...TRUCK.seat.wheel.c); wheel.rotation.x = TRUCK.seat.wheel.tilt;
   const SK = new Kit(M);
@@ -866,7 +944,7 @@ function buildTruck(color, gunKey, makeGun) {
   SK.add(new THREE.CylinderGeometry(0.05, 0.05, 0.05, 10), 'trim', _v.set(0, 0, 0.02), [Math.PI / 2, 0, 0]);
   SK.add(new THREE.CylinderGeometry(0.022, 0.022, 0.3, 8), 'trim', _v.set(0, 0, 0.17), [Math.PI / 2, 0, 0]);
   SK.build(wheel); root.add(wheel);
-  const out = { root, wheel };
+  const out = { root, wheel, panes, bumpers: [bumpF, bumpR], tailLamp: M.tail, rev: M.rev };
   if (gunKey) {
     // the gun: swings round on the post (yaw), and up and down in its cradle (pitch)
     const yawG = new THREE.Group(); yawG.position.set(...TECH_GUN.pivot); root.add(yawG);
@@ -897,6 +975,8 @@ const TRUCK = {
     [0.76, 1.08, 0.15], [-0.76, 1.08, 0.15], [0.76, 1.08, -0.75], [-0.76, 1.08, -0.75], [0, 1.1, -0.3], [0.86, 0.43, 0.8], [-0.86, 0.43, 0.8], [0, -0.32, 0], [0, -0.32, 1.5], [0, -0.32, -1.5], [0, 0.46, 2.0]],
   seat: { pelvis: [0.36, 0.2, -0.28], lean: -0.1, hands: [[0.16, 0.05, 0], [-0.16, 0.05, 0]], feet: [[0.45, -0.12, 0.5], [0.27, -0.12, 0.52]], wheel: { c: [0.36, 0.53, 0.14], tilt: 0.45 } },
   eye: [0.36, 0.84, -0.22], exit: [1.45, 0, 0.05], exit2: [1.35, 0, -1.7], pivot: 1.0, pbox: [0.9, 1.15, 2.5],
+  // (for cases and such: the bonnet, the cab, the bed's floor, its sides and the tailgate)
+  solids: [[0, 0.12, 1.6, 0.87, 0.34, 0.82], [0, 0.44, 0.0, 0.85, 0.66, 0.8], [0, -0.1, -1.63, 0.6, 0.12, 0.82], [0.735, 0.12, -1.63, 0.135, 0.34, 0.83], [-0.735, 0.12, -1.63, 0.135, 0.34, 0.83], [0, 0.12, -2.43, 0.6, 0.34, 0.03]],
   box: { c: [0, 0.1, -0.02], h: [0.87, 0.36, 2.48] }, box2: { c: [0, 0.76, 0.0], h: [0.8, 0.32, 0.8] }, hp: 420, engine: [0, 0.2, 1.6], dentMax: 0.22,
 };
 // the technical's gun: where it pivots, how far it swings, where the gunner's hands and eye go (in the

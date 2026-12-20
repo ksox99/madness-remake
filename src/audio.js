@@ -6,6 +6,15 @@ const BLOOD_SOUNDS = true;   // blood you can hear (all recorded: see the blood_
 // long it runs, and its peak level (dB), so any one can be picked out and brought to a common level
 const GLASS_BITS = [[0.81,0.42,-9.5],[1.23,0.15,-22.8],[1.42,0.15,-26.0],[12.12,0.4,-17.2],[14.03,0.26,-14.0],[15.22,0.42,-14.8],[15.88,0.52,-8.3],[16.86,1.05,-10.5],[18.20,0.28,-14.2],[18.61,0.15,-27.9],[20.48,0.55,-10.9],[3.01,0.15,-36.2],[9.58,0.15,-34.9]];
 const SFX_SEGS = {
+  vcasing: [[0.0,0.772,-2.5],[0.852,0.542,-1.7],[1.474,1.2,-1.6],[2.754,0.522,-3.0],[3.356,0.542,-3.1],[3.978,0.612,-3.3],[4.67,0.572,-1.9],[5.322,0.592,-1.0],[5.994,0.652,-1.8],[6.726,1.012,-3.7],[7.818,0.972,-2.5],[8.87,0.892,-2.5],[9.842,0.992,-3.0],[10.914,1.142,-2.5],[12.136,0.802,-2.4],[13.018,0.772,-2.5],[13.87,0.482,-2.9]],
+  crack: [[0.0,0.492,-2.4],[0.572,0.362,-1.9],[1.014,0.692,-1.0],[1.786,0.442,-2.3],[2.308,0.442,-3.2],[2.83,0.422,-1.4],[3.332,0.432,-1.8],[3.844,0.422,-2.8],[4.346,0.412,-2.2],[4.838,0.442,-1.3],[5.36,0.442,-1.8],[5.882,0.402,-2.4],[6.364,0.382,-2.8],[6.826,0.472,-2.1],[7.378,0.412,-1.7],[7.87,0.412,-1.9],[8.362,0.422,-2.1],[8.864,0.422,-1.4],[9.366,0.422,-2.6],[9.868,0.382,-2.7],[10.33,0.402,-2.1],[10.812,0.402,-2.4]],
+  vhit: [[0.0,0.422,-10.4],[0.502,0.462,-4.8],[1.044,0.392,-7.0],[1.516,0.392,-1.2],[1.988,0.442,-3.3],[2.51,0.472,-4.0],[3.062,0.392,-12.7],[3.534,0.482,-9.0],[4.096,0.402,-10.4],[4.578,0.392,-5.3],[5.05,0.42,-4.3],[5.55,0.522,-7.8],[6.152,0.442,-2.8],[6.674,0.362,-3.7],[7.116,0.412,-9.1],[7.608,0.382,-5.9],[8.07,0.372,-10.7],[8.522,0.342,-4.9],[8.944,0.352,-12.7],[9.376,0.352,-4.7],[9.808,0.372,-1.1],[10.26,0.372,-10.8],[10.712,0.402,-1.0],[11.194,0.362,-8.6],[11.636,0.372,-6.9],[12.088,0.392,-7.2],[12.56,0.462,-1.4],[13.102,0.362,-12.2],[13.544,0.362,-9.8],[13.986,0.412,-5.6],[14.478,0.432,-5.0],[14.99,0.382,-7.2],[15.452,0.442,-9.3],[15.974,0.452,-3.8],[16.506,0.372,-11.4],[16.958,0.392,-5.3],[17.43,0.392,-10.4],[17.903,0.412,-5.1],[18.395,0.432,-7.3],[18.907,0.392,-6.7],[19.379,0.362,-12.0],[19.821,0.342,-12.9],[20.243,0.372,-10.0]],
+  crash_l: [[0.0,1.092,-12.4],[1.172,0.752,-13.4],[2.004,0.682,-15.5],[2.766,1.882,-2.6],[4.728,2.2,-10.4],[7.008,0.902,-9.1],[7.99,2.2,-6.0],[10.27,0.992,-9.0],[11.342,1.142,-5.3],[12.564,0.922,-8.6],[13.566,1.222,-1.0]],
+  crash_m: [[0.0,0.712,-12.8],[0.792,0.672,-13.3],[1.544,0.562,-15.4],[2.186,0.952,-14.0],[3.218,0.882,-2.7],[4.18,1.742,-10.1],[6.002,0.812,-7.8],[6.894,1.772,-11.0],[8.746,0.722,-11.5],[9.548,0.672,-8.9],[10.3,0.622,-13.6],[11.002,1.01,-6.8],[12.092,0.862,-9.1],[13.034,0.952,-9.0],[14.066,0.722,-8.9],[14.868,0.942,-4.9],[15.89,0.832,-8.6],[16.802,0.982,-1.0]],
+  crash_h: [[0.0,1.832,-4.4],[1.912,1.802,-1.8],[3.794,1.912,-3.1],[5.786,1.902,-4.9],[7.768,3.2,-10.4],[11.048,1.572,-2.0],[12.7,2.062,-3.2],[14.842,1.962,-6.0],[16.884,2.852,-3.5],[19.816,2.312,-3.1],[22.208,1.862,-4.0],[24.15,3.2,-3.7],[27.43,2.852,-2.3],[30.362,2.172,-6.7],[32.614,2.162,-1.7],[34.856,1.562,-1.0],[36.498,3.2,-1.8]],
+  creak: [[0,3.55,-1]],
+  skid_dirt: [[0,1.65,-1]],
+  skid_hard: [[0,5.6,-1]],
   atv_idle: [[0, 5, -13]], atv_accel: [[0, 2.95, -16]], atv_start: [[0, 2.2, -17]], atv_stop: [[0, 2.36, -20]],
   chute_open: [[0, 9, -0.5]], chute_flap: [[0, 11.9, -0.8]], wind: [[0, 11.4, -3.0]],
   handling_pistol: [[0.036,0.14,-16.0],[0.161,0.14,-19.1],[0.316,0.135,-30.5],[0.441,0.14,-31.8],[0.691,0.125,-32.7],[1.366,0.14,-16.3],[1.491,0.145,-14.1],[1.621,0.2,-17.4],[1.806,0.105,-15.9],[1.941,0.105,-24.4],[2.136,0.155,-18.1],[2.276,0.12,-8.6],[3.441,0.14,-25.5],[3.716,0.165,-31.4],[4.361,0.14,-8.9],[4.486,0.085,-8.8]],
@@ -94,7 +103,7 @@ for (const [cat, names] of Object.entries({
   foley: ['gear', 'heart'],
   steps: ['footrun', 'footwalk'],
   voice: ['groan'],
-  world: ['ric', 'chip', 'beep', 'ignite', 'jet', 'shatter', 'glassbits', 'glassstep'],
+  world: ['ric', 'chip', 'beep', 'ignite', 'jet', 'shatter', 'glassbits', 'glassstep', 'vhit'],
 })) for (const n of names) CAT_OF[n] = cat;
 export const MIX_CHANNELS = [['master', 'MASTER'], ['gun', 'GUNFIRE'], ['boom', 'EXPLOSIONS'], ['gore', 'HITS'], ['blood', 'BLOOD'], ['handling', 'WEAPON HANDLING'], ['foley', 'GEAR'], ['steps', 'FOOTSTEPS'], ['voice', 'VOICES'], ['casings', 'CASINGS'], ['world', 'WORLD (RICOCHETS, GLASS)'], ['wind', 'WIND']];
 // how loud a sound is from this far away (1 at a metre, about half at a metre plus 'reach', then
@@ -115,6 +124,7 @@ export const SOUND_LIST = {
   'BLOOD': ['splash', 'drip', 'spurt', 'pool'].flatMap(k => [k + ':hard', k + ':cloth']).concat(['loop:spurt:hard', 'loop:spurt:cloth', 'loop:pour:hard', 'loop:pour:cloth']),
   'RICOCHETS (ric picks one at random; the numbers are each recording)': ['ric', ...Array.from({ length: 14 }, (_, i) => 'ric:' + i)],
   'WORLD': ['footrun', 'jet', 'slam', 'crash', 'explode', 'shatter', 'glassbits', 'glassstep', 'beep', 'heart'],
+  'VEHICLES & ROUNDS GOING PAST': ['vhit', 'crash:l', 'crash:m', 'crash:h', 'flyby:crack', 'flyby:whiz', 'casing:car'],
 };
 export class Audio {
   constructor() {
@@ -505,6 +515,12 @@ export class Audio {
     // a shotgun hull: its own recording (which already bounces and rolls), at a pitch of its own
     // a shotgun hull: on carpet, sand or earth it just sounds like any case landing there; on wood, its
     // own recording with the carpet one under it; on hard floors and walls, its own recording
+    // on a vehicle's panels: the hollow bonk of thin sheet steel, with the case's own landing over it
+    if (kind === 'car') {
+      this.seg('vcasing', S.t, 0.5 * v, { out: S.out, rate: r * (hull ? 0.9 : 1), fadeOut: 0.25 });
+      this.seg(hull ? 'casings_shell' : 'casings_hard', S.t + 0.002, (hull ? 0.35 : 0.3) * v, { out: S.out, rate: r });
+      return;
+    }
     if (hull) {
       const hr = 0.88 + Math.random() * 0.24;
       if (kind === 'soft') this.seg('casings_soft', S.t, 0.55 * v * 0.5, { out: S.out, rate: r });
@@ -642,6 +658,106 @@ export class Audio {
       C.out.gain.setTargetAtTime(0, t, 0.12);
       setTimeout(() => { try { C.src?.stop(); } catch {} C.out.disconnect(); }, 1000);
     } else if (on && t - this.chuteSnd.t0 > 3) this.chuteSnd.fl.gain.setTargetAtTime((0.07 + 0.11 * Math.min(1, amt)) * mg, t, 0.4);
+  }
+  // a round passing close by your head (pos: the nearest point of its path; dir: which way it went):
+  // the recorded supersonic crack (with a good share of the room's echo: outdoors it slaps back off
+  // whatever's out there), or a synthesized whizz, a narrow hiss falling in pitch as it goes, swept
+  // across from the side it came from to the side it left on
+  flyby(pos, dir, kind, k = 1) {
+    if (!this.ctx) return;
+    this.loadSamples();
+    const c = this.ctx, t = c.currentTime + 0.005, E = this.ear, R = Math.random;
+    let p0 = (R() - 0.5) * 0.6, p1 = -p0;
+    if (pos && dir && E) {
+      const side = (x, z) => { const dx = x - E.x, dz = z - E.z, hx = Math.hypot(dx, dz) || 1; return Math.max(-0.9, Math.min(0.9, (dx * Math.cos(E.yaw) - dz * Math.sin(E.yaw)) / hx)); };
+      p0 = side(pos.x - dir.x * 4, pos.z - dir.z * 4); p1 = side(pos.x + dir.x * 4, pos.z + dir.z * 4);
+    }
+    const out = c.createGain(); out.gain.value = this.mixGain('world') * (0.55 + 0.6 * k);
+    const pn = c.createStereoPanner ? c.createStereoPanner() : null;
+    if (pn) { out.connect(pn); pn.connect(this.world || this.master); } else out.connect(this.world || this.master);
+    if (kind === 'crack' && this.samples?.crack) {
+      if (pn) { pn.pan.setValueAtTime(p0, t); pn.pan.linearRampToValueAtTime(p1, t + 0.06); }
+      const vs = c.createGain(); vs.gain.value = 0.45 + 0.3 * k; out.connect(vs); vs.connect(this.verb);
+      this.seg('crack', t, 1.1, { out, rate: 0.92 + R() * 0.16, fadeOut: 0.25 });
+      setTimeout(() => { try { out.disconnect(); vs.disconnect(); pn?.disconnect(); } catch {} }, 2500);
+      return;
+    }
+    const dur = 0.16 + R() * 0.16;
+    if (pn) { pn.pan.setValueAtTime(p0, t); pn.pan.linearRampToValueAtTime(p1, t + dur); }
+    const n = c.createBufferSource(); n.buffer = this.noise; const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 5 + R() * 4;
+    const f0 = 3600 + R() * 1800; bp.frequency.setValueAtTime(f0, t); bp.frequency.exponentialRampToValueAtTime(f0 * (0.22 + R() * 0.1), t + dur);
+    const g = c.createGain(), pk = 0.55 + 0.3 * R(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(pk, t + dur * 0.42); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    n.connect(bp); bp.connect(g); g.connect(out); n.start(t, R() * 0.6); n.stop(t + dur + 0.02);
+    // (and a thin whistle in it, dropping with the Doppler)
+    const o = c.createOscillator(); o.type = 'sine'; const w0 = 2400 + R() * 1600; o.frequency.setValueAtTime(w0 * 1.15, t); o.frequency.exponentialRampToValueAtTime(w0 * 0.6, t + dur);
+    const og = c.createGain(); og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(0.06 + 0.06 * R(), t + dur * 0.45); og.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(og); og.connect(out); o.start(t); o.stop(t + dur + 0.02);
+    setTimeout(() => { try { out.disconnect(); pn?.disconnect(); } catch {} }, (dur + 0.5) * 1000);
+  }
+  // a land vehicle's tyres, kept running and updated every frame: s = { speed (m/s), skid (0..1),
+  // loose (sand, snow, grass, earth) or not, heavy (a truck), pos, inside }. Rolling is synthesized:
+  // on hard ground a smooth hiss and a low road rumble; on loose ground a broadband crunch, roughened
+  // by a fast random flutter (the grit giving under the tread). Skidding is the recorded slide on dirt
+  // or on tarmac, as hard as it's sliding
+  tires(id, s) {
+    if (!this.ctx || !this.noise || !this.world) return;
+    const c = this.ctx, t = c.currentTime, M = this.tyres || (this.tyres = new Map());
+    let e = M.get(id);
+    if (!e) {
+      if (s.speed < 0.5 && !(s.skid > 0)) return;
+      const out = c.createGain(); out.gain.value = 0;
+      const pn = c.createStereoPanner ? c.createStereoPanner() : null;
+      const far = c.createBiquadFilter(); far.type = 'lowpass'; far.frequency.value = 16000;
+      out.connect(far); if (pn) { far.connect(pn); pn.connect(this.world); } else far.connect(this.world);
+      const src = () => { const n = c.createBufferSource(); n.buffer = this.noise; n.loop = true; n.keep = true; n.start(t, Math.random() * 0.9); return n; };
+      // rolling: a band of noise, its gain shaken by slow noise (the flutter)
+      const n1 = src(), bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 0.7;
+      const rg = c.createGain(); rg.gain.value = 0; n1.connect(bp); bp.connect(rg); rg.connect(out);
+      const n2 = src(), flp = c.createBiquadFilter(); flp.type = 'lowpass'; flp.frequency.value = 28; const fg = c.createGain(); fg.gain.value = 0;
+      n2.connect(flp); flp.connect(fg); fg.connect(rg.gain);
+      // the rumble under it
+      const n3 = src(), lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 110; const ug = c.createGain(); ug.gain.value = 0;
+      n3.connect(lp); lp.connect(ug); ug.connect(out);
+      e = { out, pn, far, bp, rg, fg, ug, srcs: [n1, n2, n3], skid: {} };
+      M.set(id, e);
+    }
+    const T = (p, v, tc = 0.08) => p.setTargetAtTime(v, t, tc);
+    const sp = Math.max(0, s.speed), r = Math.min(1, sp / 22), hv = s.heavy ? 1.3 : 1;
+    if (s.loose) {
+      T(e.bp.frequency, 700 + sp * 45); e.bp.Q.value = 0.55;
+      T(e.rg.gain, r * 0.16 * hv); T(e.fg.gain, r * 0.5 * hv); T(e.ug.gain, r * 0.25 * hv);
+    } else {
+      T(e.bp.frequency, 300 + sp * 32); e.bp.Q.value = 0.9;
+      T(e.rg.gain, r * 0.12 * hv); T(e.fg.gain, r * 0.06 * hv); T(e.ug.gain, r * 0.55 * hv);
+    }
+    // the skid: a loop of whichever recording fits the ground (the other fading away)
+    const S = this.samples || {}, want = s.loose ? 'skid_dirt' : 'skid_hard', sk = Math.max(0, Math.min(1, s.skid || 0));
+    for (const name of ['skid_dirt', 'skid_hard']) {
+      let L = e.skid[name];
+      const lvl = name === want ? sk : 0;
+      if (!L) {
+        if (lvl < 0.02 || !S[name]) continue;
+        const n = c.createBufferSource(); n.buffer = S[name]; n.loop = true; n.loopStart = 0; n.loopEnd = Math.min(S[name].duration, SFX_SEGS[name][0][1]); n.keep = true;
+        const g = c.createGain(); g.gain.value = 0; n.connect(g); g.connect(e.out); n.start(t, Math.random() * n.loopEnd * 0.8);
+        L = e.skid[name] = { n, g };
+      }
+      T(L.g.gain, lvl * (name === 'skid_hard' ? 0.85 : 1.0) * hv, lvl > 0 ? 0.05 : 0.12);
+      T(L.n.playbackRate, (s.heavy ? 0.85 : 1) * (0.9 + 0.2 * sk));
+    }
+    let k = 1, side = 0, d = 0;
+    const Ear = this.ear;
+    if (s.pos && Ear && !s.inside) {
+      const dx = s.pos.x - Ear.x, dy = s.pos.y - Ear.y, dz = s.pos.z - Ear.z; d = Math.hypot(dx, dy, dz);
+      k = falloff(d, 12); const hx = Math.hypot(dx, dz) || 1; side = (dx * Math.cos(Ear.yaw) - dz * Math.sin(Ear.yaw)) / hx;
+    }
+    T(e.out.gain, k * this.mixGain('world') * (s.inside ? 0.7 : 1), 0.1);
+    T(e.far.frequency, Math.max(900, 16000 / (1 + d * 0.1)));
+    if (e.pn) T(e.pn.pan, Math.max(-0.8, Math.min(0.8, side * 0.8)));
+  }
+  tiresStop(id) {
+    const e = this.tyres?.get(id); if (!e) return;
+    this.tyres.delete(id); e.out.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
+    setTimeout(() => { for (const n of [...e.srcs, ...Object.values(e.skid).map(L => L.n)]) try { n.stop(); } catch {} e.out.disconnect(); }, 600);
   }
   // a vehicle's engine, kept running and updated every frame: s = { kind: 'quad' | 'heli', on, rpm
   // (0..1), load (0..1), rotor (0..1, the minicopter's blades), pos, inside (you're on it) }
@@ -981,8 +1097,18 @@ export class Audio {
       // a machine hitting something: built fresh every time out of its parts, all scaled by how hard
       // (k up to ~1.6): the snap and the weight of it, sheet metal folding, the frame and panels ringing
       // at their own odd pitches, plastic cracking, glass on a big one, and bits clattering down after
+      // a round into a vehicle's body: the recorded thunk of it punching through sheet metal
+      case 'vhit': if (!this.seg('vhit', t, 0.95 * k, { rate: 0.9 + Math.random() * 0.2, fadeOut: 0.2 })) this.chip(t, k, null); break;
       case 'crash': {
         const s = Math.min(1.6, k), R = Math.random, big = Math.max(0, s - 0.6);
+        // the recorded knocks, light, medium or heavy as hard as it hit (extra.tier, or by the force);
+        // the bigger ones with the frame creaking and groaning after
+        const tier = extra?.tier || (s < 0.45 ? 'l' : s < 1.0 ? 'm' : 'h');
+        if (this.seg('crash_' + tier, t, Math.min(1.25, 0.45 + 0.6 * s), { rate: 0.9 + R() * 0.16, fadeOut: 0.6 })) {
+          if (tier !== 'l' && R() < (tier === 'h' ? 0.85 : 0.45)) this.seg('creak', t + 0.06 + R() * 0.2, (tier === 'h' ? 0.4 : 0.25) * Math.min(1, s), { slice: 0.5 + 0.5 * s, fadeIn: 0.05, rate: 0.8 + R() * 0.3 });
+          if (tier === 'h' && big > 0.25 && R() < 0.5) this.seg('glass', t + 0.015, 0.35 * big, { at: GLASS_BITS[Math.floor(R() * GLASS_BITS.length)], rate: 0.9 + R() * 0.2, fadeOut: 0.15 });
+          break;
+        }
         this.crack(t, 0.8 * s, 1300 + R() * 900);
         this.thump(t, 0.22 + 0.28 * s, 80 + R() * 30, 26, 1.4 * s);
         this.burst(t, 0.16 + 0.32 * s, 650 + R() * 500, 0.6, 0.9 * s, 'lowpass', this.grit, 160);
