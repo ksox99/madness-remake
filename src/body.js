@@ -302,7 +302,7 @@ export class Character {
     if (o.gloves) {
       for (const [ei, hi] of [[P.LEL, P.LHA], [P.REL, P.RHA]]) {
         const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.056 * sc, 0.06 * sc, 0.07 * sc, 10), mat(o.gloves, { roughness: 0.6 }));
-        add(cuff, null, (m) => orientSegment(m, this.particles[ei].p, this.particles[hi].p, 0.82));
+        add(cuff, null, (m, f) => orientSegment(m, this.particles[ei].p, this.particles[hi].p, 0.82, f));
         cuff.userData.parts = [this.particles[hi]];
       }
     }
@@ -318,7 +318,7 @@ export class Character {
     if (st.band) {
       const band = new THREE.Mesh(new THREE.CylinderGeometry(0.066 * sc, 0.066 * sc, 0.06 * sc, 12), mat(st.band));
       const bone = this.boneByName.lUpperArm;
-      add(band, null, (m) => orientSegment(m, bone.a.p, bone.b.p, 0.35));
+      add(band, null, (m, f) => orientSegment(m, bone.a.p, bone.b.p, 0.35, f));
       band.userData.parts = [bone.a, bone.b];
     }
     if (st.strap || this.outfit.strap) {   // (a webbing strap across the chest, for a faction's kit)
@@ -2621,7 +2621,7 @@ export class Character {
           m.position.copy(bone.a.p).lerp(bone.b.p, 0.5).addScaledVector(f.up, -0.02);
           bl = (bone.a.blood + bone.b.blood + p[P.LSH].blood + p[P.RSH].blood) / 4;
         } else {
-          orientSegment(m, bone.a.p, bone.b.p, 0.5);
+          orientSegment(m, bone.a.p, bone.b.p, 0.5, f);
           bl = (bone.a.blood + bone.b.blood) / 2;
         }
       } else {
@@ -3039,14 +3039,22 @@ function setBasis(m, x, y, z) {
   _m.makeBasis(x, y, z);
   m.quaternion.setFromRotationMatrix(_m);
 }
-const _q = new THREE.Quaternion(), _dir = new THREE.Vector3();
-function orientSegment(m, a, b, t) {
+const _q = new THREE.Quaternion(), _dir = new THREE.Vector3(), _fq = new THREE.Quaternion();
+function orientSegment(m, a, b, t, f) {
   _dir.subVectors(b, a);
   const len = _dir.length();
   if (len < 1e-6) { m.position.copy(a); return; }
   _dir.multiplyScalar(1 / len);
-  _q.setFromUnitVectors(UP, _dir);
-  m.quaternion.copy(_q);
+  // turned from where it pointed last frame by just the swing between (not from straight up each
+  // time: that twists it about its own length by however it happens to face, so arms spun as you
+  // turned). Done in the body's own frame, so turning the whole body doesn't wind it either.
+  const ud = m.userData;
+  if (f) { setBasis(m, f.left, f.up, f.fwd); _fq.copy(m.quaternion); _dir.applyQuaternion(_q.copy(_fq).invert()); }
+  if (!ud.lq) ud.lq = new THREE.Quaternion();
+  if (ud.pd && ud.pd.dot(_dir) > -0.95) { _q.setFromUnitVectors(ud.pd, _dir); ud.lq.premultiply(_q).normalize(); }
+  else ud.lq.setFromUnitVectors(UP, _dir);
+  (ud.pd || (ud.pd = new THREE.Vector3())).copy(_dir);
+  if (f) m.quaternion.copy(_fq).multiply(ud.lq); else m.quaternion.copy(ud.lq);
   m.position.copy(a).lerp(b, t);
 }
 function raySphere(o, d, L, c, r) {
