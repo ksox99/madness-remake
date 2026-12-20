@@ -339,6 +339,7 @@ function house(B, cx, cz, rot, w, d, y, o = {}) {
     if (outStair || inStair) posts.push({ ...xyz(B, 0.5, z0 / 2), y: py, roof: true });
   }
   // furniture along the walls of each room, kept out of the doorways and off the stairs
+  const prop = (kind, lx, py, lz, sc = 1) => { const [x, z] = B.tx(lx, lz); B.props?.push({ kind, x, y: py, z, ry: rnd() * 6.3, s: sc }); };
   for (const [ra, rb, fy] of rooms) {
     const keep = [];
     for (const [side, c] of doors) if (fy === y0) keep.push(side === 's' ? [c - 1, z1 - 1.6, c + 1, z1] : side === 'n' ? [c - 1, z0, c + 1, z0 + 1.6] : side === 'w' ? [x0, c - 1, x0 + 1.6, c + 1] : [x1 - 1.6, c - 1, x1, c + 1]);
@@ -364,9 +365,24 @@ function house(B, cx, cz, rot, w, d, y, o = {}) {
         if (!free(ax - 0.3, az - 0.3, ax + iw + 0.3, az + id + 0.3) || placed.some(p => ax < p[2] + 0.4 && ax + iw > p[0] - 0.4 && az < p[3] + 0.4 && az + id > p[1] - 0.4)) continue;
         placed.push([ax, az, ax + iw, az + id]);
         const fy2 = fy + (fy === y0 ? 0.01 : 0);
+        // things on top: paper on a table or a cabinet, a pot now and then
+        const topY = kind === 'table' ? fy2 + 0.75 : kind === 'cabinet' ? fy2 + 0.95 : kind === 'shelf' ? fy2 + 1.8 : kind === 'crate' ? fy2 + 0.8 : 0;
+        if (topY && rnd() < (kind === 'table' ? 0.55 : 0.3)) prop(rnd() < (wall === 'adobe' ? 0.6 : 0.2) ? 'pot' : 'paper', ax + iw / 2 + (rnd() - 0.5) * (iw - 0.4), topY, az + id / 2 + (rnd() - 0.5) * (id - 0.35), 0.7);
         if (kind === 'bed') { B.box(ax, fy2, az, ax + iw, fy2 + 0.32, az + id, 'darkwood', { deck: true }); B.vbox(ax + 0.03, fy2 + 0.32, az + 0.03, ax + iw - 0.03, fy2 + 0.5, az + id - 0.03, 'clothC'); }
         else if (kind === 'table') { B.box(ax, fy2 + 0.68, az, ax + iw, fy2 + 0.75, az + id, 'wood', { deck: true }); for (const [lx, lz] of [[ax + 0.05, az + 0.05], [ax + iw - 0.1, az + 0.05], [ax + 0.05, az + id - 0.1], [ax + iw - 0.1, az + id - 0.1]]) B.vbox(lx, fy2, lz, lx + 0.05, fy2 + 0.68, lz + 0.05, 'darkwood'); B.ghost(ax + 0.1, fy2, az + 0.1, ax + iw - 0.1, fy2 + 0.6, az + id - 0.1); }
         else B.box(ax, fy2, az, ax + iw, fy2 + ih, az + id, kind === 'crate' ? 'wood' : 'darkwood', { deck: kind !== 'shelf' });
+        break;
+      }
+    }
+    // on the floor by a wall: an extinguisher (not in a mud hut), pots
+    for (const [kind, pch] of [['ext', wall === 'adobe' ? 0 : 0.35], ['pot', wall === 'adobe' ? 0.7 : 0.15]]) {
+      if (rnd() >= pch) continue;
+      for (let tries = 0; tries < 10; tries++) {
+        const sd = Math.floor(rnd() * 4), m = 0.25;
+        const lx = sd === 2 ? ra + m : sd === 3 ? rb - m : ra + 0.4 + rnd() * (rb - ra - 0.8), lz = sd === 0 ? z0 + t + m : sd === 1 ? z1 - t - m : z0 + t + 0.4 + rnd() * (d - 2 * t - 0.8);
+        if (!free(lx - 0.3, lz - 0.3, lx + 0.3, lz + 0.3) || placed.some(p => lx > p[0] - 0.3 && lx < p[2] + 0.3 && lz > p[1] - 0.3 && lz < p[3] + 0.3)) continue;
+        placed.push([lx - 0.2, lz - 0.2, lx + 0.2, lz + 0.2]);
+        prop(kind, lx, fy + 0.01, lz, kind === 'pot' ? 0.8 + rnd() * 0.5 : 1);
         break;
       }
     }
@@ -533,7 +549,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
     reed: { m: std({ color: 0x6a7a3a, roughness: 1 }), s: 1, shadow: false },
   };
   const B = new Builder(boxes, group, mats);
-  B.nav = []; B.panes = []; B.doors = []; B.clear = [];
+  B.nav = []; B.panes = []; B.doors = []; B.clear = []; B.props = [];
   // somewhere outdoor clutter can go: not in front of a door or a window (see house())
   const clearAt = (x0, z0, x1, z1) => !B.clear.some(r => x0 < r[2] && x1 > r[0] && z0 < r[3] && z1 > r[1]);
   const posts = [];   // {x, y, z, poi}
@@ -932,7 +948,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
   env.buildGrid(8);
   env.arena = true; env.open = true;
   env.theme = 'desert'; env.outdoor = true; env.floorTex = sand; env.floorTile = TILE;
-  env.panes = B.panes; env.doors = B.doors; env.doorMat = mats.darkwood.m;
+  env.panes = B.panes; env.doors = B.doors; env.props = B.props; env.doorMat = mats.darkwood.m;
   env.spawns = []; env.lamps = []; env.spots = []; env.nav = B.nav.map(n => new THREE.Vector3(n.x, n.y, n.z)); env.features = []; env.stepFeatures = () => {};
   env.layout = 'open'; env.group = group; env.viewFar = 720;
   env.start = start; env.startFace = face;

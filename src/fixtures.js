@@ -11,7 +11,7 @@ const DOOR_T = 0.05;   // a door's thickness
 export class Fixtures {
   constructor(game, env) {
     this.game = game; this.env = env;
-    this.panes = env.panes || []; this.doors = env.doors || [];
+    this.panes = env.panes || []; this.doors = env.doors || []; this.props = [];
     const grp = env.group;
     // ---- the glass: every pane one instance of a unit box, scaled to it
     if (this.panes.length) {
@@ -27,6 +27,7 @@ export class Fixtures {
       mesh.computeBoundingSphere();
       grp.add(mesh);
     }
+    if (env.props?.length) this.buildProps(env.props);
     // ---- the doors: a slab of planks on a pivot at its hinge, a knob
     if (this.doors.length) {
       const dm = env.doorMat || new THREE.MeshStandardMaterial({ color: 0x5a3d22, roughness: 0.8 });
@@ -46,6 +47,96 @@ export class Fixtures {
         D.box.door = D;
         this.place(D, true);
       }
+    }
+  }
+
+  // ---------------------------------------------------------------- props
+  // things that burst when shot: a stack of paper (a cloud of sheets), a clay pot (shards), a fire
+  // extinguisher (it vents, then goes off)
+  buildProps(defs) {
+    const env = this.env, grp = env.group;
+    const M = this.pm = {
+      paper: new THREE.MeshStandardMaterial({ color: 0xf2f0ea, roughness: 0.9 }), band: new THREE.MeshStandardMaterial({ color: 0x3a6aa0, roughness: 0.8 }),
+      red: new THREE.MeshStandardMaterial({ color: 0xb4161a, roughness: 0.35, metalness: 0.3 }), black: new THREE.MeshStandardMaterial({ color: 0x18181a, roughness: 0.6 }),
+      clay: new THREE.MeshStandardMaterial({ color: 0xa8603c, roughness: 0.95 }),
+    };
+    const potGeo = new THREE.LatheGeometry([[0.001, 0], [0.12, 0.01], [0.2, 0.12], [0.21, 0.22], [0.16, 0.36], [0.09, 0.42], [0.1, 0.46], [0.085, 0.46]].map(([x, y]) => new THREE.Vector2(x, y)), 14);
+    for (const d of defs) {
+      const g = new THREE.Group(); g.position.set(d.x, d.y, d.z); g.rotation.y = d.ry || 0;
+      let hw, hh, hd;
+      if (d.kind === 'paper') {
+        const n = d.n || 1 + Math.floor(Math.random() * 3);
+        for (let i = 0; i < n; i++) {
+          const r = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.055, 0.215), M.paper); r.position.set(rand(-0.01, 0.01), 0.0275 + i * 0.056, rand(-0.01, 0.01)); r.rotation.y = rand(-0.08, 0.08); r.castShadow = true; g.add(r);
+          const b = new THREE.Mesh(new THREE.BoxGeometry(0.302, 0.03, 0.06), M.band); b.position.copy(r.position); b.rotation.y = r.rotation.y; g.add(b);
+        }
+        d.n = n; hw = 0.17; hh = n * 0.056; hd = 0.13;
+      } else if (d.kind === 'ext') {
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.46, 12), M.red); body.position.y = 0.23; body.castShadow = true; g.add(body);
+        const top = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), M.red); top.position.y = 0.46; g.add(top);
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 0.12), M.black); head.position.set(0, 0.55, 0.02); g.add(head);
+        const hose = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.36, 6), M.black); hose.position.set(0, 0.38, 0.09); hose.rotation.x = 0.2; g.add(hose);
+        hw = 0.09; hh = 0.6; hd = 0.09;
+      } else {   // pot
+        const m = new THREE.Mesh(potGeo, M.clay); m.castShadow = true; m.scale.setScalar(d.s || 1); g.add(m);
+        hw = hd = 0.21 * (d.s || 1); hh = 0.46 * (d.s || 1);
+      }
+      grp.add(g);
+      const box = { min: new THREE.Vector3(d.x - hw, d.y, d.z - hd), max: new THREE.Vector3(d.x + hw, d.y + hh, d.z + hd), resist: 5, prop: d, mat: d.kind === 'ext' ? 'metal' : 'cloth' };
+      env.boxes.push(box); if (env.grid) env.file(box);
+      d.box = box; d.mesh = g; this.props.push(d);
+    }
+  }
+  // a round (or a blast) into a prop. Returns true if it stopped the round
+  hitProp(box, at, dir, shooter, force = 1) {
+    const P = box.prop; if (!P || P.broken) return false;
+    const game = this.game, D = game.debris, fx = game.fx, c = _p.set(P.x, P.y + (box.max.y - box.min.y) / 2, P.z);
+    if (P.kind === 'ext') {
+      if (P.vent == null) {
+        // punctured: it screams out a jet of white for a moment, kicking about, then bursts
+        P.vent = rand(0.25, 0.45); P.ventAt = (at || c).clone(); P.ventDir = dir ? dir.clone().negate().setY(0.2).normalize() : new THREE.Vector3(0, 1, 0); P.shooter = shooter;
+        game.audio?.play('jet', 0.7, c.clone()); game.audio?.play('ping', 0.6, c.clone());
+      }
+      return true;
+    }
+    this.breakProp(P);
+    if (P.kind === 'paper') {
+      // a blizzard of sheets, flung the way the round went and up, fluttering down for seconds
+      const n = 30 + P.n * 25;
+      for (let i = 0; i < n; i++) {
+        _v.set(rand(-1, 1), rand(0.3, 1.6), rand(-1, 1)).multiplyScalar(rand(1, 3.2) * force);
+        if (dir) _v.addScaledVector(dir, rand(0.5, 4) * force);
+        D?.add('paper', _s.set(P.x + rand(-0.12, 0.12), P.y + rand(0, P.n * 0.056), P.z + rand(-0.1, 0.1)), _v, rand(0.13, 0.18), Math.random() < 0.85 ? 0xf2f0ea : 0xe8e0c8);
+      }
+      for (let i = 0; i < 5; i++) fx?.dustAt(c, _v.set(rand(-1, 1), rand(0.2, 1.2), rand(-1, 1)), rand(0.5, 1), 0.18, 0xf0eee8, 0.45);
+      game.audio?.play('swing', 0.6, c.clone()); game.audio?.play('chip', 0.4, c.clone());
+    } else {
+      D?.burst('chunk', c, null, dir, 22, 0.05, 0xa8603c, 3.5 * force);
+      D?.burst('chunk', c, null, dir, 14, 0.02, 0x7a4028, 4.5 * force);
+      for (let i = 0; i < 6; i++) fx?.dustAt(c, _v.set(rand(-1.5, 1.5), rand(0.2, 1.5), rand(-1.5, 1.5)), rand(0.8, 1.6), 0.25, 0xb88a64, 0.5);
+      game.audio?.play('shatter', 0.55, c.clone());
+    }
+    return false;
+  }
+  breakProp(P) {
+    P.broken = true; P.mesh.visible = false;
+    const b = P.box; this.env.unfile(b); b.min.set(P.x, -1e4, P.z); b.max.set(P.x, -1e4, P.z);
+  }
+  updateProps(dt) {
+    const game = this.game, fx = game.fx;
+    for (const P of this.props) {
+      if (P.broken || P.vent == null) continue;
+      P.vent -= dt;
+      // the jet of powder, and the cylinder skittering about on it
+      for (let i = 0; i < 3; i++) fx?.dustAt(P.ventAt, _v.copy(P.ventDir).multiplyScalar(rand(4, 9)).add(_s.set(rand(-0.6, 0.6), rand(-0.3, 0.6), rand(-0.6, 0.6))), rand(0.8, 1.6), rand(0.15, 0.3), 0xf4f4f2, 0.6);
+      P.mesh.rotation.z = rand(-0.12, 0.12); P.mesh.rotation.x = rand(-0.12, 0.12);
+      if (P.vent > 0) continue;
+      // and it goes: a bang, a shock of white, red shrapnel
+      this.breakProp(P);
+      const c = _p.set(P.x, P.y + 0.3, P.z).clone();
+      fx?.explode(c, 0.45, P.shooter || null);
+      for (let i = 0; i < 26; i++) fx?.dustAt(c, _v.set(rand(-1, 1), rand(-0.2, 1), rand(-1, 1)).normalize().multiplyScalar(rand(2, 7)), rand(2.5, 4.5), rand(0.5, 1.0), 0xf2f2f0, 0.7);
+      game.debris?.burst('metal', c, null, null, 7, 0.08, 0xb4161a, 9);
     }
   }
 
@@ -146,6 +237,11 @@ export class Fixtures {
       const b = pn.box, c = _v.set((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2), d = c.distanceTo(p);
       if (d < r * 2.2) { const dir = c.clone().sub(p).normalize(); this.shatter(b, c.clone(), dir, 1 + 1.5 * Math.max(0, 1 - d / (r * 2.2))); }
     }
+    for (const P of this.props) {
+      if (P.broken) continue;
+      const d = Math.hypot(P.x - p.x, P.y + 0.2 - p.y, P.z - p.z);
+      if (d < r * 1.3 && d > 0.3) this.hitProp(P.box, null, _v.set(P.x - p.x, P.y + 0.2 - p.y, P.z - p.z).normalize().clone(), null, 1 + Math.max(0, 1 - d / r));
+    }
     for (const D of this.doors) {
       const mx = D.hx + D.ux * D.W / 2, mz = D.hz + D.uz * D.W / 2;
       if (Math.hypot(mx - p.x, mz - p.z) > r * 1.2 || Math.abs(p.y - D.y - 1) > r) continue;
@@ -155,6 +251,7 @@ export class Fixtures {
   }
 
   update(dt) {
+    if (this.props.length) this.updateProps(dt);
     if (!this.doors.length) return;
     const chars = this.game.characters;
     for (const D of this.doors) {

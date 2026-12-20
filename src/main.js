@@ -11,6 +11,7 @@ import { Gunfire, WEAPONS, sightPic, BIPOD_GUNS, HIP_GUNS, pickupKey, weaponTag,
 import { Effects } from './effects.js';
 import { Debris } from './debris.js';
 import { Fixtures } from './fixtures.js';
+import { Damage } from './damage.js';
 import { ArenaBrain } from './ai.js';
 import { Vehicle, VehicleCam, collideVehicles } from './vehicles.js';
 import { Deform } from './deform.js';
@@ -151,6 +152,7 @@ class Game {
     this.gunfire = new Gunfire(this);
     this.fx = new Effects(this);
     this.debris = new Debris(this);
+    this.damage = new Damage(this);
     this.characters = [];
     this.vehicles = []; this.vcam = new VehicleCam(); this.deform = new Deform(); this.freeDX = 0; this.freeDY = 0;
     this.brains = [];
@@ -483,7 +485,7 @@ class Game {
     for (const v of this.vehicles || []) v.dispose();
     this.vehicles = []; this.pda?.close();
     this.clearMedkits();
-    this.fx.reset(); this.debris.reset();
+    this.fx.reset(); this.debris.reset(); this.damage.reset();
     this.radial?.show(false);
     this.picking = false; $('teampick').style.display = 'none';
     if (this.running && !keepLevel) { const th = this.pickTheme(); this.setLevel(th === 'open' ? generateWorld(this.scene) : th === 'exp' ? generateArena(this.scene, 1, 'facility', { empty: true }) : generateArena(this.scene, 1, th)); if (th === 'exp') this.env.experimental = true; }
@@ -2515,7 +2517,7 @@ class Game {
       if (on) {
         (pt.sp || (pt.sp = new THREE.Vector3())).copy(pt.p);
         if (pt.ip.distanceToSquared(pt.p) < 1) pt.p.lerpVectors(pt.ip, pt.sp, a);   // (not across a teleport)
-      } else pt.p.copy(pt.sp);
+      } else if (pt.sp) pt.p.copy(pt.sp);
     };
     for (const c of this.characters) for (const pt of c.particles) each(pt);
     for (const pr of this.props) if (!pr.float) for (const pt of pr.parts || []) each(pt);

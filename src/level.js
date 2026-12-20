@@ -870,7 +870,22 @@ export function generateArena(scene, wave = 1, theme = null, opts = {}) {
     spot(10, -9, 5, 4, 2.3);
   }
 
+  // ---- things to shoot that burst: paper and pots on the blocks and crates, extinguishers by the walls
+  const props = [];
+  {
+    const tops = boxes.filter(b => b.deck && !b.stair && b.max.y > 0.6 && b.max.y < 1.4 && b.max.x - b.min.x > 0.6 && b.max.z - b.min.z > 0.5);
+    for (const b of tops) if (Math.random() < 0.3) props.push({ kind: Math.random() < (theme === 'desert' || wild ? 0.6 : 0.15) ? 'pot' : 'paper', x: R(b.min.x + 0.25, b.max.x - 0.25), y: b.max.y, z: R(b.min.z + 0.2, b.max.z - 0.2), ry: R(0, 6.3), s: 0.7 });
+    if (!wild) for (let i = 0, n = opts.empty ? 4 : 2 + Math.floor(Math.random() * 3); i < n; i++) {
+      for (let tries = 0; tries < 20; tries++) {
+        const side = Math.floor(Math.random() * 4), x = side < 2 ? R(-hx + 1, hx - 1) : (side === 2 ? -hx + 0.2 : hx - 0.2), z = side < 2 ? (side === 0 ? -hz + 0.2 : hz - 0.2) : R(-hz + 1, hz - 1);
+        if (inSolid(x, z, 0.4) || props.some(p => Math.hypot(p.x - x, p.z - z) < 3) || boxes.some(b => x > b.min.x - 0.3 && x < b.max.x + 0.3 && z > b.min.z - 0.3 && z < b.max.z + 0.3 && b.min.y < 0.6)) continue;
+        props.push({ kind: 'ext', x, y: 0, z, ry: R(0, 6.3) }); break;
+      }
+    }
+    if (opts.empty) props.push({ kind: 'paper', x: 4, y: 1.15, z: -6, ry: 0.3, n: 3 }, { kind: 'pot', x: -2.8, y: 0.8, z: 3, ry: 0, s: 0.8 }, { kind: 'ext', x: 2, y: 0, z: -9.5, ry: 0 });
+  }
   const env = new Env(hx, hz, height, boxes);
+  env.props = props;
   env.arena = true;
   env.theme = theme; env.softGround = theme === 'desert' ? 1 : 0; env.outdoor = outdoor; env.floorTex = ft; env.floorTile = ftTile;
   env.spawns = spawns;

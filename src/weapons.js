@@ -871,10 +871,17 @@ export class Gunfire {
         o = _end.clone().addScaledVector(d, 0.03); energy *= 0.97;
         continue;
       }
+      // a prop: paper, a pot burst and the round goes on; an extinguisher takes it (and goes off)
+      if (envHit?.box?.prop) {
+        if (game.fixtures?.hitProp(envHit.box, _end.clone(), d, shooter, Math.min(1.6, 0.7 + wpn.dmg / 60))) { this.spark(_end, envHit.normal, 3, 0.6); return null; }
+        remaining -= envHit.t; if (remaining <= 0) return null;
+        o = _end.clone().addScaledVector(d, 0.03);
+        continue;
+      }
       if (envHit) {
         game.blood.bulletHole(envHit, _end);
         if (envHit.kind === 'floor' && game.deform?.on) game.deform.dent(_end.x, _end.z, 0.055, 0.035, 0.7);   // (a little hole kicked in the sand)
-        this.spark(_end, envHit.normal);
+        if (game.damage) game.damage.impact(envHit, _end, d, wpn); else this.spark(_end, envHit.normal);   // (dust and chips, or sparks off metal)
         // every hit chips the surface; only some rounds glance off and go whining away: the
         // shallower the angle, the likelier (straight on, hardly ever; the ground's soft-ish), and
         // never more than one at a time
@@ -903,7 +910,7 @@ export class Gunfire {
             let fi = 0; for (let i = 1; i < 6; i++) if (dl[i] < dl[fi]) fi = i;
             const en = new THREE.Vector3(fi === 0 ? -1 : fi === 1 ? 1 : 0, fi === 2 ? -1 : fi === 3 ? 1 : 0, fi === 4 ? -1 : fi === 5 ? 1 : 0);
             game.blood.bulletHole({ kind: 'box', normal: en, box: B }, ex);
-            this.spark(ex, en, 3, 0.7);
+            if (game.damage) game.damage.impact({ box: B, normal: en }, ex, d.clone().negate(), { dmg: wpn.dmg * 0.6, pen: 0, pellets: wpn.pellets }); else this.spark(ex, en, 3, 0.7);
             game.onWallPierce?.(ex, en, d, B);
             if (!blast || shooter._blastChips < 4) game.audio.play('chip', 0.5, ex);
             remaining -= envHit.t + thick; if (remaining <= 0) return null;
