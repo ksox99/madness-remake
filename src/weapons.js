@@ -568,8 +568,8 @@ function sightLine(g) {
 // behind it (the rear sight, a receiver, a drum) to just clear it. Held level at its highest point, a
 // gun whose rear sight stands taller than its front one hides the front one behind it.
 // Returns { y, fz, tilt } (the front sight's tip, where it is along the gun, the tip in radians), or null.
-const NO_SIGHTS = new Set(['minigun', 'flamegun', 'railgun', 'gl', 'rpg', 'jetpack']);
-function sightPicture(g) {
+const NO_SIGHTS = new Set(['minigun', 'flamegun', 'railgun', 'gl', 'rpg', 'jetpack', 'm79', 'bomb']);
+function sightPicture(g, minZ = 0.1) {
   g.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(g), rc = new THREE.Raycaster(), o = new THREE.Vector3(), dn = new THREE.Vector3(0, -1, 0);
   const lens = g.userData.lens, hits = [], P = [];
@@ -584,11 +584,14 @@ function sightPicture(g) {
   // 6 mm either side of it, and the profile dropping 3 mm somewhere in the 2 cm in front of it)
   let f = -1;
   for (let i = P.length - 5; i > 4; i--) {
-    if (Z(i) < 0.1) break;
+    if (Z(i) < minZ) break;
     if (P[i] < top - 0.02) continue;
     let peak = true; for (let k = -4; k <= 4 && peak; k++) if (P[i + k] > P[i] + 1e-4) peak = false;
     if (!peak) continue;
     let drop = false; for (let k = 1; k <= 14 && i + k < P.length; k++) if (P[i + k] < P[i] - 0.003) { drop = true; break; }
+    // (and standing up off what's behind it: the end of a flat slide or a suppressor isn't a sight)
+    let rise = false; for (let k = 3; k <= 20 && i - k >= 0; k++) if (P[i - k] < P[i] - 0.002) { rise = true; break; }
+    if (!rise) continue;
     if (drop) { f = i; break; }
   }
   if (f < 0) return null;
@@ -604,9 +607,9 @@ function sightPicture(g) {
 // idle (see main), and on the spot for one that's needed before then
 export function sightPic(w) {
   if (w.sightPic !== undefined) return w.sightPic;
-  if (!w.twoHanded || w.optic || w.melee || !w.model || w.sightY != null || w.adsTilt != null || NO_SIGHTS.has(w.key)) return (w.sightPic = null);
+  if (w.optic || w.melee || !w.model || w.sightY != null || w.adsTilt != null || NO_SIGHTS.has(w.key)) return (w.sightPic = null);
   const g = new THREE.Group(); buildParts(g, w.model);
-  w.sightPic = sightPicture(g);
+  w.sightPic = sightPicture(g, w.twoHanded ? 0.1 : 0.04);
   g.traverse(o => { if (o.geometry) o.geometry.dispose(); });
   return w.sightPic;
 }

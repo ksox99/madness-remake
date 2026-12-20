@@ -490,7 +490,7 @@ class Game {
     this.player.twoHand = true;   // every gun in both hands by default (middle click lets go)
     this.player.laneZ = this.env.start.z;
     if (this.env.terrain) this.player.teleport(this.env.start.x, this.env.start.y, this.env.start.z);
-    this.look = { yaw: 0, pitch: 0, aimYaw: 0, aimPitch: 0 }; this.fpEyeY = null; this.thirdPerson = false; this.vmKick = null; this.fpSwing = null; this.fpBash = null; this.leanP = 0; this.leanShown = 0; this.fpHeat = 0; this.fpPunch = null; this.fpFiring = 0;
+    this.look = { yaw: 0, pitch: 0, aimYaw: 0, aimPitch: 0 }; this.fpEyeY = null; this.thirdPerson = false; this.vmKick = null; this.fpSwing = null; this.fpBash = null; this.leanP = 0; this.leanShown = 0; this.leanAmt = 0; this.fpHeat = 0; this.fpPunch = null; this.fpFiring = 0;
     this.characters.push(this.player);
     $('gameover').style.display = 'none';
     // an arena map with sides: pick yours first (asked once a match, before anything's started)
@@ -1389,7 +1389,7 @@ class Game {
       // looking through an optic, it goes where the sight's pointing: the dot or the reticle, wherever
       // the gun's drifted to (not the middle of the screen)
       // (and so do iron sights on a long gun: it's swinging loose, and the sights are what you aim with)
-      if ((c.weapon?.optic || c.weapon?.twoHanded) && this.ads > 0.5 && c.fpAim) dir.copy(c.fpAim);
+      if (c.weapon && !c.weapon.melee && this.ads > 0.5 && c.fpAim) dir.copy(c.fpAim);   // (a handgun too: it swings the same way)
     }
     dir.normalize();
     let k = 1.8;
@@ -1942,7 +1942,7 @@ class Game {
         if (wh) reach = Math.max(0, wh.t - 0.2);
       }
       const amt = Math.sign(sh) * Math.min(Math.abs(sh) * 0.38, reach);
-      this.leanShown = amt / 0.38;
+      this.leanShown = amt / 0.38; this.leanAmt = amt;
       this.fpEye.x += cy * amt; this.fpEye.z -= sy * amt; this.fpEye.y -= 0.07 * Math.abs(amt / 0.38);
     }
     // where the gun points, and what's under it
@@ -1976,7 +1976,7 @@ class Game {
     // sights on the middle of the view (the bore's 5 cm over the grip, the sights a few above that)
     // (a long gun comes right up to the cheek, the rear sight a hand's width from the eye, both sights
     // dead in the middle of the view; a handgun's held out at arm's length)
-    else { hd = THREE.MathUtils.lerp(hd, twoH ? 0.24 : 0.6, ads); hr = THREE.MathUtils.lerp(hr, 0, ads); hu = THREE.MathUtils.lerp(hu, -(pl.weapon?.sightY ?? (twoH ? (pl.weapon && sightPic(pl.weapon))?.y ?? pl.weapon?.sightAuto ?? 0.095 : 0.045)), ads); }   // (a gun with tall sights says how high: sightY)
+    else { hd = THREE.MathUtils.lerp(hd, twoH ? 0.24 : 0.6, ads); hr = THREE.MathUtils.lerp(hr, 0, ads); hu = THREE.MathUtils.lerp(hu, -(pl.weapon?.sightY ?? (pl.weapon && sightPic(pl.weapon))?.y ?? (twoH ? pl.weapon?.sightAuto ?? 0.095 : 0.045)), ads); }   // (a gun with tall sights says how high: sightY)
     hand.copy(this.fpEye).addScaledVector(d, hd).addScaledVector(r, hr).addScaledVector(u, hu);
     // walking bob
     const bob = Math.min(1, pl.rootVel.length() / 4) * (pl.airborne ? 0 : 1) * (1 - AK.bob * ads);
@@ -2152,7 +2152,7 @@ class Game {
       S.e += (want - S.e) * Math.min(1, dt * 12);
       S.roll += (roll - S.roll) * Math.min(1, dt * 10);
       const e = S.e;
-      pl.fpRoll = S.roll * e + 0.6 * (this.mantleA?.e || 0) + (w.optic || w.melee || w.twoHanded ? 0 : this.ads * (1 - e) * this.adsCant);
+      pl.fpRoll = S.roll * e + 0.6 * (this.mantleA?.e || 0) + 0;   // (on the sights every gun's level, handguns too: the roll's the swing into a turn, below)
       if (e > 0.001) {
         // (in toward the middle and out a little, the muzzle swung up and off to the left, so the
         // side of the gun and its magazine well are in view, and both hands with it)
@@ -2184,13 +2184,13 @@ class Game {
       }
       va.normalize();
     }
-    // a long gun has weight: it swings after the aim on a spring, overshoots and settles, rolls into a
-    // fast turn and trails behind when you start, stop and strafe (a little less on the sights; none of
-    // this with handguns)
-    if (twoH && !w.melee) {
-      const LZ = this.loose || (this.loose = { y: ay, p: ap, vy: 0, vp: 0, mx: 0, mz: 0, vmx: 0, vmz: 0 });
+    // a gun has weight: it swings after the aim on a spring, overshoots and settles, rolls into a fast
+    // turn and trails behind when you start, stop and strafe (a little less on the sights; a handgun
+    // the same way, a bit lighter)
+    if (w && !w.melee) {
+      const LZ = this.looseVM || (this.looseVM = { y: ay, p: ap, vy: 0, vp: 0, mx: 0, mz: 0, vmx: 0, vmz: 0 });
       const n = Math.min(8, Math.ceil(dt / 0.004)), h = dt / Math.max(1, n);
-      const om = 7, ze = 0.28, omM = 5.5, zeM = 0.28, rv = pl.rootVel;
+      const om = twoH ? 7 : 8.5, ze = 0.28, omM = 5.5, zeM = 0.28, rv = pl.rootVel;
       for (let i = 0; i < n; i++) {
         const ey = wrapA(LZ.y - ay), ep = LZ.p - ap;
         LZ.vy += (-om * om * ey - 2 * ze * om * LZ.vy) * h; LZ.vp += (-om * om * ep - 2 * ze * om * LZ.vp) * h;
@@ -2459,6 +2459,10 @@ class Game {
     const sy = Math.sin(L.yaw), cy = Math.cos(L.yaw);
     const right = _fr.set(cy, 0, -sy), fwd = _ff.set(-sy, 0, -cy);
     const shY = (this.fpEyeY ?? pl.rootY + 1.6 * sc) - 0.25 * sc;
+    // leaning: the shoulders go over with the head (not left standing over the feet while the gun
+    // leans out, squeezing the arms together), tipped with it, the side leant to going down
+    const lean = this.leanAmt || 0, tip = (this.leanShown || 0) * 0.2 * 0.19 * sc;
+    const bx = pl.root.x + right.x * lean * 0.9, bz = pl.root.z + right.z * lean * 0.9, by = shY - 0.06 * Math.abs(this.leanShown || 0);
     const a = pl.fpAim;
     const ik = (si, ei, hi, l1, l2, side) => {
       const S = p[si].p, Hh = p[hi].p, E = p[ei].p;
@@ -2477,12 +2481,12 @@ class Game {
       E.copy(S).addScaledVector(_fd, x).addScaledVector(_fp, h);
     };
     // gun arm
-    p[P.RSH].p.set(pl.root.x, shY, pl.root.z).addScaledVector(right, 0.19 * sc).addScaledVector(fwd, -0.02 * sc);
+    p[P.RSH].p.set(bx, by - tip, bz).addScaledVector(right, 0.19 * sc).addScaledVector(fwd, -0.02 * sc);
     p[P.RHA].p.copy(pl.fpHand);
     ik(P.RSH, P.REL, P.RHA, pl._armLen[0], pl._armLen[1], 1);
     // off arm
     if (!armOk(0) || p[P.LHA].detached) return;
-    p[P.LSH].p.set(pl.root.x, shY, pl.root.z).addScaledVector(right, -0.19 * sc).addScaledVector(fwd, -0.02 * sc);
+    p[P.LSH].p.set(bx, by + tip, bz).addScaledVector(right, -0.19 * sc).addScaledVector(fwd, -0.02 * sc);
     const freeL = !pl.clutch;
     const both = freeL && (w.twoHanded || (w.melee ? pl.twoHandMelee : pl.twoHand) || (pl.focus || 0) > 0.3);
     const up = _fu.crossVectors(right, a).normalize();   // the gun's own up
