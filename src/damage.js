@@ -60,21 +60,32 @@ function craterMaps() {
   const H = new Float32Array(W * W), A = new Float32Array(W * W);
   for (let t = 0; t < 4; t++) {
     const ox = (t % 2) * S, oy = (t >> 1) * S, cx = S / 2, R0 = S * 0.33;
-    // the pit: a few overlapping bowls (chunks knocked out round the strike), an uneven outline
-    const bowls = [[0, 0, 1]];
-    for (let k = 0; k < 4 + Math.floor(Math.random() * 3); k++) { const a = Math.random() * 6.28, r = R0 * (0.25 + Math.random() * 0.35); bowls.push([Math.cos(a) * r, Math.sin(a) * r, 0.45 + Math.random() * 0.35]); }
-    const N = 48, edge = []; for (let i = 0; i < N; i++) edge.push(0.8 + Math.random() * 0.35);
+    // the pit: several bowls knocked out round the strike, each with its own lumpy, jagged outline
+    // (a few big waves round it and fine teeth), overlapping into one irregular hole
+    const bowls = [];
+    const nb = 3 + Math.floor(Math.random() * 4);
+    for (let k = 0; k < nb; k++) {
+      const a = Math.random() * 6.28, d = k === 0 ? 0 : R0 * (0.3 + Math.random() * 0.45);
+      const harm = []; for (let q = 2; q <= 6; q++) harm.push([q, (0.28 / q * 2) * Math.random(), Math.random() * 6.28]);
+      bowls.push({ x: Math.cos(a) * d, y: Math.sin(a) * d, s: R0 * (k === 0 ? 0.7 + Math.random() * 0.25 : 0.35 + Math.random() * 0.35), harm, teeth: Math.random() * 6.28 });
+    }
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-      const dx = x - cx, dy = y - cx, ang = (Math.atan2(dy, dx) / 6.2832 + 1) % 1 * N, i0 = Math.floor(ang) % N, f = ang - Math.floor(ang);
-      const rim = R0 * (edge[i0] * (1 - f) + edge[(i0 + 1) % N] * f);
-      let depth = 0;
-      for (const [bx, by, bs] of bowls) { const r = Math.hypot(dx - bx, dy - by) / (rim * bs); if (r < 1) depth = Math.max(depth, Math.pow(1 - r * r, 0.7) * (0.55 + 0.45 * bs)); }
+      const dx = x - cx, dy = y - cx;
+      let depth = 0, rmin = Infinity;
+      for (const bw of bowls) {
+        const ex = dx - bw.x, ey = dy - bw.y, ang = Math.atan2(ey, ex);
+        let f = 1; for (const [q, amp, ph] of bw.harm) f += amp * Math.cos(q * ang + ph);
+        f += 0.035 * Math.sin(ang * 11 + bw.teeth) + 0.02 * Math.sin(ang * 19 + bw.teeth * 2);
+        const r = Math.hypot(ex, ey) / (bw.s * Math.max(0.4, f));
+        rmin = Math.min(rmin, r);
+        if (r < 1) depth = Math.max(depth, Math.pow(1 - r * r, 0.6) * (0.5 + 0.5 * bw.s / R0));
+      }
       // broken facets: the floor of it isn't smooth
-      depth *= 0.82 + 0.18 * (Math.sin(x * 0.31 + y * 0.17) * Math.sin(y * 0.27 - x * 0.11) * 0.5 + 0.5 + (Math.random() - 0.5) * 0.25);
-      const r = Math.hypot(dx, dy) / rim, k = (oy + y) * W + ox + x;
+      depth *= 0.8 + 0.2 * (Math.sin(x * 0.31 + y * 0.17) * Math.sin(y * 0.27 - x * 0.11) * 0.5 + 0.5 + (Math.random() - 0.5) * 0.3);
+      const k = (oy + y) * W + ox + x;
       H[k] = 1 - Math.min(1, depth);
-      // footprint: solid inside, a crushed halo beyond the rim fading out (speckled)
-      A[k] = r < 1 ? 1 : Math.max(0, 1 - (r - 1) / 0.3) * (0.15 + 0.3 * Math.random());
+      // footprint: solid inside, a faint crushed halo just beyond the edge (speckled)
+      A[k] = rmin < 1 ? 1 : Math.max(0, 1 - (rmin - 1) / 0.15) * 0.3;
     }
   }
   const hx = hc.getContext('2d'), cx2 = cc.getContext('2d'), hi = hx.createImageData(W, W), ci = cx2.createImageData(W, W);
@@ -82,8 +93,8 @@ function craterMaps() {
     const h = H[k], deep = 1 - h;
     hi.data[k * 4] = hi.data[k * 4 + 1] = hi.data[k * 4 + 2] = h * 255; hi.data[k * 4 + 3] = 255;
     // colour: the face (pale, dusty) to the floor (dark, shadowed), with grit
-    const g = (0.78 - deep * 0.68) * (0.8 + Math.random() * 0.4);
-    const v = Math.max(0, Math.min(255, (A[k] < 1 && h > 0.99 ? 0.8 + Math.random() * 0.25 : g) * 255));
+    const g = (0.95 - deep * 0.55) * (0.82 + Math.random() * 0.36);
+    const v = Math.max(0, Math.min(255, (A[k] < 1 && h > 0.99 ? 0.88 + Math.random() * 0.14 : g) * 255));
     ci.data[k * 4] = ci.data[k * 4 + 1] = ci.data[k * 4 + 2] = v; ci.data[k * 4 + 3] = A[k] * 255;
   }
   hx.putImageData(hi, 0, 0); cx2.putImageData(ci, 0, 0);
@@ -152,7 +163,7 @@ export class Damage {
     game.scene.add(this.craters);
     this.cn = 0;
   }
-  reset() { this.cells.clear(); this.cn = 0; this.craters.count = 0; this.panels = []; }
+  reset() { this.cells.clear(); this.cn = 0; this.craters.count = 0; this.panels = []; this.cAt = []; }
 
   // can this box be broken up (see Panel): an upright wall or block of something that crumbles or
   // splinters, drawn as a plain box, not too many of them already
@@ -171,42 +182,69 @@ export class Damage {
   panelFor(B, p) { if (B.panel) return B.panel; const P = new Panel(this.game, B, p); this.panels.push(P); return P; }
 
   // a round into the world at p (hit: the env raycast's answer), going along d
-  impact(hit, p, d, wpn) {
+  // the wall's colour (bullet holes are tinted to it)
+  tintOf(B) { const [c, k] = surface(B, this.game.env); return k === 'metal' ? 0x9a9a9a : _c.setHex(c).multiplyScalar(1.1).getHex(); }
+  // is p inside a crater already (within most of its radius)
+  inCrater(p) {
+    const L = this.cAt; if (!L) return false;
+    for (let i = 0; i < L.length; i++) { const c = L[i]; if (c && p.distanceToSquared(c) < c.r2) return true; }
+    return false;
+  }
+  impact(hit, p, d, wpn, dist = 20, shooter = null) {
     const game = this.game, env = game.env, fx = game.fx, D = game.debris, B = hit.box;
     const n = _n.copy(hit.normal || _v.set(0, 1, 0));
     const [col, kind] = surface(B, env);
     const blast = wpn.pellets > 1, e = wpn.dmg * (1 + 0.5 * (wpn.pen || 0)) * (blast ? 0.3 : 1), big = Math.min(2, e / 30);
+    // the round's weight against an AK's (a .45 ~1, a deer rifle ~4): everything the face throws back
+    // (the plume, the chips, how far they go) goes with it
+    const cs = Math.max(0.4, Math.min(4.5, wpn.dmg * (1 + 0.3 * (wpn.pen || 0)) / 35 * (blast ? 0.6 : 1))), sq = Math.sqrt(cs);
     // the round's bounce off the face, for the way bits fly (mostly back out, a bit along)
     const rf = _s.copy(d).addScaledVector(n, -2 * d.dot(n)).normalize();
     if (kind === 'metal') {
-      game.gunfire.spark(p, n);
-      if (Math.random() < 0.5) D?.burst('metal', p, n, rf, 1 + (big > 1 ? 1 : 0), 0.025, col, 3);
-      fx?.dustAt(_v.copy(p).addScaledVector(n, 0.03), n.clone().multiplyScalar(0.6), rand(0.3, 0.5), 0.12, 0x9a9a98, 0.35);
+      game.gunfire.spark(p, n, Math.round(6 * cs), 0.8 + 0.25 * sq);
+      if (Math.random() < 0.5 * sq) D?.burst('metal', p, n, rf, Math.round(1 + cs), 0.025, col, 3 * sq);
+      for (let i = 0; i < Math.round(cs); i++) fx?.dustAt(_v.copy(p).addScaledVector(n, 0.03), n.clone().multiplyScalar(0.6 * sq), rand(0.3, 0.5) * sq, 0.12 * sq, 0x9a9a98, 0.35);
       return;
     }
     if (kind === 'sand') {
       // a spurt of sand and a hanging puff
-      for (let i = 0; i < 3 + big * 3; i++) fx?.dustAt(p, _v.set(rand(-0.6, 0.6), rand(1.2, 3.2) * (0.6 + big * 0.4), rand(-0.6, 0.6)).addScaledVector(rf, 0.8), rand(0.5, 1.1), rand(0.12, 0.25) * (0.8 + big * 0.3), col, 0.6);
-      D?.burst('chunk', p, n, rf, Math.round(2 + big * 2), 0.012, col, 3.2);
+      for (let i = 0; i < Math.round(3 + cs * 4); i++) fx?.dustAt(p, _v.set(rand(-0.6, 0.6) * sq, rand(1.2, 3.2) * (0.5 + sq * 0.5), rand(-0.6, 0.6) * sq).addScaledVector(rf, 0.8), rand(0.5, 1.1) * (0.6 + 0.4 * sq), rand(0.12, 0.25) * sq, col, 0.6);
+      D?.burst('chunk', p, n, rf, Math.round(2 + cs * 3), 0.012 * (0.8 + 0.2 * sq), col, 3.2 * sq);
       return;
     }
     // stone, plaster, wood: a burst of dust out of the hole and chips flying off it, now and then a
     // spark struck off grit (stone only)
-    const dustN = kind === 'wood' ? 2 : kind === 'soft' ? 4 : 3 + Math.round(big * 2);
+    // the plume: more of it, bigger, faster out and hanging longer the heavier the round
+    const dustN = Math.round((kind === 'wood' ? 2 : kind === 'soft' ? 4 : 3) * (0.5 + cs * 0.8));
     for (let i = 0; i < dustN; i++) {
-      const v = _v.copy(n).multiplyScalar(rand(1.5, 4) * (0.7 + big * 0.3)).addScaledVector(rf, rand(0, 1.5)).add(_s.set(rand(-0.5, 0.5), rand(-0.3, 0.5), rand(-0.5, 0.5)));
-      fx?.dustAt(_v2.copy(p).addScaledVector(n, 0.02), v, rand(0.6, 1.3), rand(0.1, 0.2) * (0.8 + big * 0.4), col, kind === 'wood' ? 0.35 : 0.6);
+      const v = _v.copy(n).multiplyScalar(rand(1.5, 4) * (0.6 + sq * 0.4)).addScaledVector(rf, rand(0, 1.5)).add(_s.set(rand(-0.5, 0.5), rand(-0.3, 0.5), rand(-0.5, 0.5)).multiplyScalar(sq));
+      fx?.dustAt(_v2.copy(p).addScaledVector(n, 0.02), v, rand(0.6, 1.3) * (0.6 + 0.4 * sq), rand(0.1, 0.2) * (0.5 + 0.5 * cs), col, kind === 'wood' ? 0.35 : 0.6);
     }
-    if (kind === 'wood') D?.burst('splinter', p, n, rf, Math.round(2 + big * 3), 0.05, col, 3.5);
+    if (kind === 'wood') D?.burst('splinter', p, n, rf, Math.round(2 + cs * 3), 0.05 * (0.8 + 0.2 * sq), col, 3.5 * sq);
     else if (kind !== 'soft') {
-      D?.burst('chunk', p, n, rf, Math.round(3 + big * 4), 0.016 * (0.8 + big * 0.4), col, 4.5);
-      if (Math.random() < 0.3) game.gunfire.spark(p, n, 2, 0.45);
+      D?.burst('chunk', p, n, rf, Math.round(3 + cs * 4), 0.016 * (0.7 + 0.3 * sq), col, 4.5 * sq);
+      if (Math.random() < 0.3) game.gunfire.spark(p, n, Math.round(2 * cs), 0.45 * sq);
     }
     if (B && this.breakable(B, kind)) this.panelFor(B, p).hit(p, d, n, e * (kind === 'wood' ? 1.3 : 1), 0.05 + 0.05 * big, col);
     else if (kind !== 'soft' && (B || !env.terrain)) {
       // a heavy round can knock a crater out by itself (the heavier the likelier, and bigger); and
       // wherever rounds keep landing the spot's chewed out into craters (see chew)
-      if (!blast && Math.random() < Math.min(0.85, Math.max(0, (e - 26) / 55))) { const sz = (0.1 + Math.min(0.2, e * 0.0028)) * rand(0.8, 1.25); this.crater(p, n, sz, col); }
+      const near = Math.max(0, 1 - dist / 8);
+      if (blast) {
+        // a shotgun up close: the whole charge lands together and blows one big hole (the first pellet
+        // of a blast to land makes it; the rest of the blast lands in it)
+        const now = performance.now(), L = this._blast;
+        if (dist < 7 && !(L && now - L.t < 60 && L.p.distanceTo(p) < 1.2)) {
+          this._blast = { t: now, p: p.clone() };
+          const sz = Math.max(0.22, 0.95 - dist * 0.1) * rand(0.9, 1.2);
+          this.crater(p, n, sz, col, B); this.bigBurst(p, n, sz * 0.8, col, kind);
+        }
+      } else if (Math.random() < Math.min(0.9, Math.max(0, (e - 26) / 55) + near * 0.3)) {
+        // a heavy round knocks one out by itself: bigger the heavier it is, and bigger close up
+        const sz = (0.1 + Math.min(0.3, e * 0.0028)) * (1 + 1.1 * near * Math.min(1, e / 90)) * rand(0.85, 1.2);
+        this.crater(p, n, sz, col, B);
+        if (sz > 0.25) this.bigBurst(p, n, sz * 0.7, col, kind);
+      }
       this.chew(B, p, n, e * (kind === 'wood' ? 1.4 : 1), col, kind);
     }
   }
@@ -226,19 +264,29 @@ export class Damage {
       c.stage++;
       const size = [0.14, 0.22, 0.32, 0.45][c.stage - 1] * rand(0.85, 1.15);
       c.p.lerp(p, 0.3);
-      this.crater(c.p, n, size, col);
+      this.crater(c.p, n, size, col, B);
       this.bigBurst(c.p, n, size, col, kind);
     }
   }
   // one crater decal on a face (a bigger one in the same place replaces the smaller under it visually:
   // they're drawn on top of each other, the newest on top)
-  crater(p, n, size, col) {
+  crater(p, n, size, col, B = null) {
+    if (B) {
+      // not hanging off the face's edge: no wider than twice the way to the nearest edge (and none
+      // at all off the face)
+      let m = Infinity;
+      for (const ax of ['x', 'y', 'z']) if (Math.abs(n[ax]) < 0.5) { const lo = p[ax] - B.min[ax], hi = B.max[ax] - p[ax]; if (lo < -0.01 || hi < -0.01) return; m = Math.min(m, lo, hi); }
+      size = Math.min(size, 2 * m + 0.06); if (size < 0.06) return;
+    }
     _q.setFromUnitVectors(_z, n).multiply(_q2.setFromAxisAngle(_z, Math.random() * Math.PI * 2));
-    _m.compose(_v.copy(p).addScaledVector(n, 0.006 + this.cn % 7 * 0.0004), _q, _s.set(size, size, size));
+    _m.compose(_v.copy(p).addScaledVector(n, 0.006 + this.cn % 7 * 0.0004), _q, _s.set(size * rand(0.8, 1.25), size * rand(0.8, 1.25), size));
     const i = this.cn % this.N; this.cn++;
     this.craters.setMatrixAt(i, _m);
+    // where it is (for inCrater), and the bullet holes it swallows
+    const r = size * 0.4; (this.cAt || (this.cAt = []))[i] = Object.assign(p.clone(), { r2: r * r });
+    this.game.blood?.clearHoles?.(p, r);
     const tile = Math.floor(Math.random() * 4); this.aOff.setXY(i, (tile % 2) * 0.5, (tile >> 1) * 0.5); this.aOff.needsUpdate = true;
-    this.craters.setColorAt(i, _c.setHex(col).multiplyScalar(1.15));
+    this.craters.setColorAt(i, _c.setHex(col).multiplyScalar(B ? 1.12 : 0.8));
     this.craters.count = Math.min(this.N, this.cn);
     this.craters.instanceMatrix.needsUpdate = true; this.craters.instanceColor.needsUpdate = true;
   }
@@ -254,20 +302,29 @@ export class Damage {
   // a blast: every face in reach has a crater blown in it (the nearer, the bigger), dust everywhere
   blast(pos, R) {
     const env = this.game.env, fx = this.game.fx;
-    const dirs = 18;
+    // a blast pocks everything round it: lines out in every direction (a golden-angle spiral round a
+    // sphere, jittered), a big crater where each meets a wall, floor or ceiling, the nearer the
+    // bigger, and smaller ones scattered round it (the fragments)
+    const dirs = 40;
+    let bursts = 0;
     for (let i = 0; i < dirs; i++) {
-      // spread round a sphere (a golden-angle spiral), a little jitter
-      const y = 1 - (i + 0.5) / dirs * 2, r = Math.sqrt(1 - y * y), a = i * 2.39996 + Math.random() * 0.3;
-      const d = _d.set(Math.cos(a) * r, y, Math.sin(a) * r);
-      const h = env.raycast(pos, d, R * 1.3);
+      const y = 1 - (i + 0.5) / dirs * 2, r = Math.sqrt(1 - y * y), a = i * 2.39996 + Math.random() * 0.4;
+      const d = _d.set(Math.cos(a) * r, y + rand(-0.05, 0.05), Math.sin(a) * r).normalize();
+      const h = env.raycast(pos, d, R * 1.6);
       if (!h) continue;
-      const p = pos.clone().addScaledVector(d, h.t), n = h.normal.clone(), [col, kind] = surface(h.box, env), close = 1 - h.t / (R * 1.3);
-      if (kind === 'metal') { this.game.gunfire.spark(p, n, 6, 1); continue; }
-      if (kind === 'sand' || !h.box) { for (let k = 0; k < 5; k++) fx?.dustAt(p, _v.set(rand(-2, 2), rand(1, 4), rand(-2, 2)), rand(1.5, 3), rand(0.4, 0.8), col, 0.5); continue; }
-      const size = 0.35 + close * 0.8;
-      if (this.breakable(h.box, kind)) { this.panelFor(h.box, p).hit(p, d, n, 60 + 260 * close, 0.25 + close * 0.75, col, true); this.bigBurst(p, n, size * 0.5, col, kind); continue; }
-      this.crater(p, n, size, col);
-      this.bigBurst(p, n, size * 0.8, col, kind);
+      const p = pos.clone().addScaledVector(d, h.t), n = h.normal.clone(), [col, kind] = surface(h.box, env), close = 1 - h.t / (R * 1.6);
+      if (kind === 'metal') { this.game.gunfire.spark(p, n, 10, 1.3); continue; }
+      if (kind === 'sand' || (!h.box && env.terrain)) { for (let k = 0; k < 4; k++) fx?.dustAt(p, _v.set(rand(-2, 2), rand(1, 4), rand(-2, 2)), rand(1.5, 3), rand(0.4, 0.8), col, 0.5); continue; }
+      if (this.breakable(h.box, kind)) { this.panelFor(h.box, p).hit(p, d, n, 60 + 260 * close, 0.25 + close * 0.75, col, true); this.bigBurst(p, n, 0.4, col, kind); continue; }
+      const size = (0.45 + close * close * 1.5) * rand(0.85, 1.15);
+      this.crater(p, n, size, col, h.box);
+      // the fragments' pocks round it
+      const t1 = _v.set(1, 0, 0); if (Math.abs(n.x) > 0.9) t1.set(0, 1, 0); const u = t1.clone().cross(n).normalize(), w = n.clone().cross(u);
+      for (let k = 0, m = Math.round(2 + close * 4); k < m; k++) {
+        const q = p.clone().addScaledVector(u, rand(-1, 1) * size * 1.4).addScaledVector(w, rand(-1, 1) * size * 1.4);
+        this.crater(q, n, size * rand(0.2, 0.45), col, h.box);
+      }
+      if (bursts++ < 10) this.bigBurst(p, n, size * 0.6, col, kind);
     }
   }
 }

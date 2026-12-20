@@ -14,6 +14,7 @@ function bloodColor(alpha, dark = 0) {
 
 // Bullet-hole textures, drawn once: a hole in concrete (a black core, a dark scorched ring, a
 // pale chipped crater with cracks), and one in a body (a black core, raw red, a torn dark rim)
+const _hc = new THREE.Color();
 function holeTexture(flesh) {
   const S = 128, c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d'), m = S / 2;
@@ -21,12 +22,12 @@ function holeTexture(flesh) {
     // chips knocked out round it, pale dust
     for (let i = 0; i < 26; i++) {
       const a = Math.random() * Math.PI * 2, r0 = S * 0.12, r1 = S * (0.26 + Math.random() * 0.2);
-      g.strokeStyle = `rgba(${150 + Math.random() * 40 | 0},${145 + Math.random() * 40 | 0},${140 + Math.random() * 35 | 0},${0.25 + Math.random() * 0.3})`;
+      g.strokeStyle = `rgba(${150 + Math.random() * 40 | 0},${150 + Math.random() * 40 | 0},${150 + Math.random() * 40 | 0},${0.12 + Math.random() * 0.2})`;   // (grey: tinted to the wall)
       g.lineWidth = S * (0.015 + Math.random() * 0.03);
       g.beginPath(); g.moveTo(m + Math.cos(a) * r0, m + Math.sin(a) * r0); g.lineTo(m + Math.cos(a) * r1, m + Math.sin(a) * r1); g.stroke();
     }
     let gr = g.createRadialGradient(m, m, 0, m, m, S * 0.3);
-    gr.addColorStop(0, 'rgba(70,68,64,0.95)'); gr.addColorStop(0.6, 'rgba(110,106,100,0.7)'); gr.addColorStop(1, 'rgba(120,115,108,0)');
+    gr.addColorStop(0, 'rgba(40,40,40,0.95)'); gr.addColorStop(0.6, 'rgba(90,90,90,0.6)'); gr.addColorStop(1, 'rgba(120,120,120,0)');
     g.fillStyle = gr; g.beginPath(); g.arc(m, m, S * 0.3, 0, Math.PI * 2); g.fill();
     // hairline cracks
     g.strokeStyle = 'rgba(25,24,22,0.55)'; g.lineWidth = 1.2;
@@ -319,6 +320,7 @@ export class BloodSystem {
       map: holeTexture(false), transparent: true, depthWrite: false, roughness: 0.95,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     }), HN);
+    this.holes.setColorAt(0, new THREE.Color(1, 1, 1));
     this.holes.count = 0; this.holes.frustumCulled = false; this.holes.renderOrder = 1; this.holes.receiveShadow = true;
     this.holeN = 0;
     this.group.add(this.holes);
@@ -565,7 +567,7 @@ export class BloodSystem {
 
   // a hole where a round struck the level: hit carries the surface normal (or, side-on, which
   // floor or wall it was)
-  bulletHole(hit, point) {
+  bulletHole(hit, point, tint) {
     const n = _hn;
     if (hit.normal) n.copy(hit.normal);
     else if (hit.kind === 'floor') n.set(0, 1, 0);
@@ -578,6 +580,7 @@ export class BloodSystem {
     _hm.compose(_hp.copy(point).addScaledVector(n, 0.004), _hq, _hs.set(sz, sz, sz));
     const i = this.holeN % this.HN; this.holeN++;
     this.holes.setMatrixAt(i, _hm);
+    this.holes.setColorAt(i, _hc.setHex(tint ?? 0xb0aca4)); this.holes.instanceColor.needsUpdate = true;   // (the wall's colour: a pale ring on a dark wall glowed)
     this.holes.count = Math.min(this.HN, this.holeN);
     this.holes.instanceMatrix.needsUpdate = true;
     (this.holeAt || (this.holeAt = []))[i] = point.clone();

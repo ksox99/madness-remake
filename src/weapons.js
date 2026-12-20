@@ -866,22 +866,27 @@ export class Gunfire {
       this.addTracer(o, _end, shooter.isPlayer);
       // a window: the pane goes, the round hardly slowed
       if (envHit?.box?.glass) {
-        game.fixtures?.shatter(envHit.box, _end.clone(), d, Math.min(1.6, 0.6 + wpn.dmg / 60));
+        game.fixtures?.shatter(envHit.box, _end.clone(), d, Math.min(3, 0.5 + wpn.dmg * (1 + 0.3 * (wpn.pen || 0)) / 60));
         remaining -= envHit.t; if (remaining <= 0) return null;
         o = _end.clone().addScaledVector(d, 0.03); energy *= 0.97;
         continue;
       }
       // a prop: paper, a pot burst and the round goes on; an extinguisher takes it (and goes off)
       if (envHit?.box?.prop) {
-        if (game.fixtures?.hitProp(envHit.box, _end.clone(), d, shooter, Math.min(1.6, 0.7 + wpn.dmg / 60))) { this.spark(_end, envHit.normal, 3, 0.6); return null; }
+        if (game.fixtures?.hitProp(envHit.box, _end.clone(), d, shooter, Math.min(3, 0.6 + wpn.dmg * (1 + 0.3 * (wpn.pen || 0)) / 60))) { this.spark(_end, envHit.normal, 3, 0.6); return null; }
         remaining -= envHit.t; if (remaining <= 0) return null;
         o = _end.clone().addScaledVector(d, 0.03);
         continue;
       }
       if (envHit) {
-        game.blood.bulletHole(envHit, _end);
+        // a door: a heavy enough round knocks a shut one swinging (the way it went), an open one rocks
+        if (envHit.box?.door && game.fixtures?.shove) game.fixtures.shove(envHit.box.door, d, wpn.dmg * (1 + 0.3 * (wpn.pen || 0)) * (wpn.pellets > 1 ? wpn.pellets * 0.5 : 1));
+        // a tree low down: the round knocks a chunk of it in (no hole, no crater: the chunk is the hole)
+        const treeHit = envHit.box?.tree && game.fixtures?.chipTree(envHit.box, _end, d, Math.max(0.4, wpn.dmg * (1 + 0.3 * (wpn.pen || 0)) / 35));
+        // (no hole inside a crater: the crater is the holes)
+        if (!treeHit && !game.damage?.inCrater(_end)) game.blood.bulletHole(envHit, _end, game.damage?.tintOf(envHit.box));
         if (envHit.kind === 'floor' && game.deform?.on) game.deform.dent(_end.x, _end.z, 0.055, 0.035, 0.7);   // (a little hole kicked in the sand)
-        if (game.damage) game.damage.impact(envHit, _end, d, wpn); else this.spark(_end, envHit.normal);   // (dust and chips, or sparks off metal)
+        if (treeHit) { /* (its bits flew in chipTree) */ } else if (game.damage) game.damage.impact(envHit, _end, d, wpn, _end.distanceTo(origin), shooter); else this.spark(_end, envHit.normal);   // (dust and chips, or sparks off metal)
         // every hit chips the surface; only some rounds glance off and go whining away: the
         // shallower the angle, the likelier (straight on, hardly ever; the ground's soft-ish), and
         // never more than one at a time
@@ -909,7 +914,7 @@ export class Gunfire {
             const dl = [ex.x - B.min.x, B.max.x - ex.x, ex.y - B.min.y, B.max.y - ex.y, ex.z - B.min.z, B.max.z - ex.z];
             let fi = 0; for (let i = 1; i < 6; i++) if (dl[i] < dl[fi]) fi = i;
             const en = new THREE.Vector3(fi === 0 ? -1 : fi === 1 ? 1 : 0, fi === 2 ? -1 : fi === 3 ? 1 : 0, fi === 4 ? -1 : fi === 5 ? 1 : 0);
-            game.blood.bulletHole({ kind: 'box', normal: en, box: B }, ex);
+            if (!game.damage?.inCrater(ex)) game.blood.bulletHole({ kind: 'box', normal: en, box: B }, ex, game.damage?.tintOf(B));
             if (game.damage) game.damage.impact({ box: B, normal: en }, ex, d.clone().negate(), { dmg: wpn.dmg * 0.6, pen: 0, pellets: wpn.pellets }); else this.spark(ex, en, 3, 0.7);
             game.onWallPierce?.(ex, en, d, B);
             if (!blast || shooter._blastChips < 4) game.audio.play('chip', 0.5, ex);

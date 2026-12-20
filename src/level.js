@@ -625,14 +625,18 @@ export function generateArena(scene, wave = 1, theme = null, opts = {}) {
   }
 
   // ---- big hard cover you can't see over: pillars, trees, kiosks, partition walls
+  const treeDefs = [];   // the trunks that chip (see Fixtures.buildTrees)
   const trees = [];   // [x, z, scale] of every tree, for the canopy (drawn instanced below)
   const palms = [];
   const pillar = (cx, cz) => {
     if (theme === 'facility') add(cx, cz, 0.9, height, 0.9, pillarMat);
     else if (theme === 'backrooms') add(cx, cz, 0.7, height, 0.7, wallMat(0.7));
     else if (wild && (theme === 'forest' || rnd() < 0.6)) {
-      ghost(cx, cz, 0.8, height, 0.8);
-      mesh(new THREE.CylinderGeometry(0.34, 0.46, height + 4, 10), barkMat, cx, (height + 4) / 2, cz);
+      // the trunk: up to head height and a bit it's a ring of bark-and-wood chunks round a core that can
+      // be shot away (Fixtures builds those); above, one piece
+      const gb = ghost(cx, cz, 0.8, height, 0.8), TH = height + 4, CH = 2.6, rAt = (y) => 0.46 - 0.12 * y / TH;
+      mesh(new THREE.CylinderGeometry(0.34, rAt(CH), TH - CH, 10), barkMat, cx, CH + (TH - CH) / 2, cz);
+      treeDefs.push({ x: cx, z: cz, h: CH, r0: 0.46, r1: rAt(CH), box: gb });
       if (theme === 'jungle') for (let k = 0; k < 4; k++) {   // buttress roots
         const a = k * Math.PI / 2 + rnd() * 0.6, r = mesh(new THREE.BoxGeometry(0.12, 1.1, 0.9), barkMat, cx + Math.sin(a) * 0.55, 0.5, cz + Math.cos(a) * 0.55);
         r.rotation.y = a; r.rotation.x = 0.0;
@@ -885,7 +889,7 @@ export function generateArena(scene, wave = 1, theme = null, opts = {}) {
     if (opts.empty) props.push({ kind: 'paper', x: 4, y: 1.15, z: -6, ry: 0.3, n: 3 }, { kind: 'pot', x: -2.8, y: 0.8, z: 3, ry: 0, s: 0.8 }, { kind: 'ext', x: 2, y: 0, z: -9.5, ry: 0 });
   }
   const env = new Env(hx, hz, height, boxes);
-  env.props = props;
+  env.props = props; env.trees = treeDefs; env.barkMat = barkMat;
   env.arena = true;
   env.theme = theme; env.softGround = theme === 'desert' ? 1 : 0; env.outdoor = outdoor; env.floorTex = ft; env.floorTile = ftTile;
   env.spawns = spawns;
