@@ -1524,7 +1524,7 @@ export class Character {
     // (on physics legs the gun arm stays on target through ordinary catch-steps: only a real
     // loss of balance throws it out; the free arm does the flailing)
     const lost = !this.isPlayer && this.physActive ? 1 - this.control : 0;   // rattled: the arms go their own way
-    const severe = !this.isPlayer && (this.physActive ? (this.bal?.urgency || 0) > 0.75 || (this.stumble && this.stumble.str > 1.3) || this.control < 0.4 || this.bal?.tripT > 0 : staggering);
+    const severe = !this.isPlayer && (this.physActive ? (this.bal?.urgency || 0) > 0.75 || (this.stumble && this.stumble.str > 1.3) || this.control < 0.4 : staggering);
     if (severe) windmill(1);
     else if (this.hasGun && w && this.aiming && armOk(1)) {
       const sh = p[P.RSH].t;

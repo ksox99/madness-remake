@@ -14,7 +14,6 @@ import { H } from './physics.js';
 
 const G = 9.81, H2 = H * H;
 const clamp = THREE.MathUtils.clamp;
-const rand01 = (a, b) => a + Math.random() * (b - a);
 const UP = new THREE.Vector3(0, 1, 0);
 // accelerations in m/s^2 (applied as Verlet position corrections a*H^2)
 const LEG_K = 950, LEG_D = 55, LEG_CAP = 3.4 * G;      // support strut, per planted leg
@@ -39,7 +38,7 @@ export class Balance {
     this.vd = new THREE.Vector3(); this.support = new THREE.Vector3();
     this.noSupportT = 0; this.ground = c.rootY;
     this.fwd = new THREE.Vector3(1, 0, 0); this.left = new THREE.Vector3();
-    this.lean = 0; this.side = 0; this.tone = 1; this.ctl = 1; this.tripT = 0;
+    this.lean = 0; this.side = 0; this.tone = 1;
     this.swingT = [new THREE.Vector3(), new THREE.Vector3()]; // swing foot / knee targets
   }
 
@@ -62,15 +61,10 @@ export class Balance {
     this.left.set(this.fwd.z, 0, -this.fwd.x);
     // leg strength: health, blood, the moment of a hit
     this.tone = c.bloodFactor() * (1 - 0.72 * clamp(c.hitStun / 0.25, 0, 1));
-    this.ctl = clamp(c.control ?? 1, 0, 1);
-    if (this.tripT > 0) this.tripT -= dt;
     for (let i = 0; i < 2; i++) {
       const hp = c.health[i === 0 ? 'lleg' : 'rleg'] / (70 * c.style.hp);
       this.strength[i] = (c.legOut[i] ? 0.12 : 0.4 + 0.6 * clamp(hp, 0, 1)) * this.tone;
       if (p[FT[i]].detached || p[KN[i]].detached) this.strength[i] = 0;
-      // rattled (just hit or shoved: see Character.control): the legs are slow and unsure under it
-      this.strength[i] *= 0.62 + 0.38 * this.ctl;
-      if (this.tripT > 0 && i === this.tripLeg) this.strength[i] *= 0.35;
     }
     // contact
     let gsum = 0, gn = 0;
@@ -168,9 +162,7 @@ export class Balance {
         const i = fL.distanceToSquared(this.com) > fR.distanceToSquared(this.com) ? 0 : 1;
         this.swing = { i, t: 0, T: 0.42, from: p[FT[i]].p.clone(), to: new THREE.Vector3(), tidy: true };
         this.lastSwing = i; this.planted[i] = false;
-      } else if (((walking && this.urgeAhead(fL, fR)) || this.urgency > 0.03 || anyUp || crossed || offLane)
-        && (this.waitT = (this.waitT || 0) + dt) > (1 - this.ctl) * 0.2) {
-        this.waitT = 0;
+      } else if ((walking && this.urgeAhead(fL, fR)) || this.urgency > 0.03 || anyUp || crossed || offLane) {
         // step with the foot that's further from where the next foothold needs to be
         const tgt = _a.copy(cp).addScaledVector(vd, 0.22);
         let i = fL.distanceToSquared(tgt) > fR.distanceToSquared(tgt) ? 0 : 1;
@@ -181,12 +173,7 @@ export class Balance {
         const weakStance = this.strength[1 - i] < 0.9 * this.tone;
         const T = walking && this.urgency < 0.15 ? clamp(0.42 - this.vds * 0.05, 0.3, 0.4) * (weakStance ? 0.75 : 1)
           : clamp(0.38 - this.urgency * 0.4, 0.26, 0.4) * (weakStance ? 0.72 : 1);
-        // rattled: slower steps that land off the mark (sometimes badly), and can't reach as far
-        // (and often in toward the other leg: the feet cross and tangle)
-        const miss = (1 - this.ctl) * 0.26 * sc * Math.random(), ma = Math.random() * Math.PI * 2;
-        const err = new THREE.Vector3(Math.cos(ma) * miss, 0, Math.sin(ma) * miss);
-        if (Math.random() < 0.6 * (1 - this.ctl)) err.addScaledVector(this.left, (i === 0 ? -1 : 1) * rand01(0.08, 0.2) * sc);
-        this.swing = { i, t: 0, T: T * (1 + (1 - this.ctl) * 0.45), from: p[FT[i]].p.clone(), to: new THREE.Vector3(), err };
+        this.swing = { i, t: 0, T, from: p[FT[i]].p.clone(), to: new THREE.Vector3() };
         this.lastSwing = i;
         this.planted[i] = false;
       }
@@ -225,10 +212,9 @@ export class Balance {
       }
       if (s.tidy) { fx = this.com.x; fz = this.com.z; }
       s.to.set(fx, 0, fz).addScaledVector(this.left, lat);
-      if (s.err) s.to.add(s.err);
       // a leg only reaches so far
       _b.subVectors(s.to, stance); _b.y = 0;
-      const maxStep = s.rescue ? 0.7 * sc : 0.62 * sc * (0.62 + 0.38 * this.ctl);   // (a reflex step reaches as far as it can)
+      const maxStep = 0.62 * sc;
       if (_b.length() > maxStep) s.to.copy(stance).addScaledVector(_b.normalize(), maxStep);
       s.to.y = env.groundAt(s.to.x, s.to.z, p[FT[i]].p.y + 0.6);
       // a foothold well below the one it's standing on: that's a drop, not a step (hop down)
@@ -243,27 +229,10 @@ export class Balance {
     const e = u < 1 ? u * u * (3 - 2 * u) : 1;
     const ft = this.swingT[0];
     ft.lerpVectors(s.from, s.to, e);
-    ft.y = Math.max(s.from.y, s.to.y) + p[FT[i]].r + (s.rescue ? 0.06 : 0.14 * (0.35 + 0.65 * this.ctl)) * sc * Math.sin(Math.PI * Math.min(1, u)) + (s.to.y - Math.max(s.from.y, s.to.y)) * e;
+    ft.y = Math.max(s.from.y, s.to.y) + p[FT[i]].r + 0.14 * sc * Math.sin(Math.PI * Math.min(1, u)) + (s.to.y - Math.max(s.from.y, s.to.y)) * e;
     if (u >= 1) ft.y = s.to.y + p[FT[i]].r - 0.01;
     const hip = p[HP[i]].p;
     this.swingT[1].copy(hip).add(ft).multiplyScalar(0.5).addScaledVector(this.fwd, 0.16 * sc).y += 0.04 * sc;
-    // tripping over their own feet: rattled, the swinging foot drags low past the standing one and
-    // catches on it. It's stuck there, the leg it was meant to save them with is tangled, and no
-    // new step comes for a moment: they go over it unless the other leg happens to hold them
-    const sf = p[FT[i]], of = p[FT[1 - i]];
-    if (!s.tidy && !s.rescue && this.ctl < 0.8 && u > 0.12 && u < 0.85 && Math.hypot(sf.p.x - of.p.x, sf.p.z - of.p.z) < 0.2 * sc
-      && sf.p.y - sf.r - env.groundAt(sf.p.x, sf.p.z, sf.p.y + 0.2) < 0.16 * sc && Math.random() < (0.8 - this.ctl) * 4 * dt * 10) {
-      this.planted[i] = true; sf.o.copy(sf.p);
-      this.tripT = 0.55; this.tripLeg = i; c.control = Math.max(0, (c.control ?? 1) - 0.3);
-      // ...and the other foot is flung out at once to where the body will need it (a quick, low,
-      // stamping step: reflex, not a plan; it may land short, and they go over anyway)
-      const j = 1 - i;
-      if (this.strength[j] > 0.05 && !p[FT[j]].detached) {
-        this.swing = { i: j, t: 0, T: 0.2, from: p[FT[j]].p.clone(), to: new THREE.Vector3(), rescue: true, err: new THREE.Vector3((Math.random() - 0.5) * 0.12 * sc, 0, (Math.random() - 0.5) * 0.12 * sc) };
-        this.lastSwing = j; this.planted[j] = false;
-      } else this.swing = null;
-      return;
-    }
     // touchdown
     const f = p[FT[i]];
     const g = env.groundAt(f.p.x, f.p.z, f.p.y + 0.3);
@@ -317,8 +286,7 @@ export class Balance {
       let ax = ANKLE_V * (this.vd.x - vx), az = ANKLE_V * (this.vd.z - vz) + (standing ? ANKLE_K * (this.support.z - this.com.z) : 0);
       if (standing) ax += ANKLE_K * (this.support.x - this.com.x);
       const cap = (standing ? ANKLE_CAP + (ANKLE_CAP_WALK - ANKLE_CAP) * clamp(this.runT / 0.5, 0, 1) : ANKLE_CAP_WALK) * Math.max(this.strength[0] * +this.planted[0], this.strength[1] * +this.planted[1]);
-      const cc = cap * (0.5 + 0.5 * (this.ctl ?? 1));
-      ax = clamp(ax, -cc, cc); az = clamp(az, -cc * 0.8, cc * 0.8);
+      ax = clamp(ax, -cap, cap); az = clamp(az, -cap * 0.8, cap * 0.8);
       for (const k of TRUNK) { p[k].p.x += ax * H2; p[k].p.z += az * H2; }
     }
     // 3. trunk: chest upright over the hips (leaning into the walk or hunched over a wound), turned to the heading
@@ -328,7 +296,7 @@ export class Balance {
     const ex = want.x - _b.x, ey = want.y - _b.y, ez = want.z - _b.z;
     const rvx = (nk.p.x - nk.o.x - (pv.p.x - pv.o.x)) / H, rvy = (nk.p.y - nk.o.y - (pv.p.y - pv.o.y)) / H, rvz = (nk.p.z - nk.o.z - (pv.p.z - pv.o.z)) / H;
     let tx = TRUNK_K * ex - TRUNK_D * rvx, ty = TRUNK_K * ey - TRUNK_D * rvy, tz = TRUNK_K * ez - TRUNK_D * rvz;
-    const tm = Math.hypot(tx, ty, tz), tcap = TRUNK_CAP * (0.3 + 0.7 * tone) * (anyPlanted ? 1 : 0.4) * (0.45 + 0.55 * (this.ctl ?? 1));
+    const tm = Math.hypot(tx, ty, tz), tcap = TRUNK_CAP * (0.3 + 0.7 * tone) * (anyPlanted ? 1 : 0.4);
     if (tm > tcap) { tx *= tcap / tm; ty *= tcap / tm; tz *= tcap / tm; }
     if (dbg.noTrunk) { tx = ty = tz = 0; }
     for (const k of [NECK, LSH, RSH, HEAD]) { p[k].p.x += tx * H2 * 0.5; p[k].p.y += ty * H2 * 0.5; p[k].p.z += tz * H2 * 0.5; }
