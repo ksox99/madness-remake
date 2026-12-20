@@ -563,6 +563,53 @@ function sightLine(g) {
   }
   return top > 0 ? top : null;
 }
+// The line of sight of a gun with open sights: its front sight (the last thing standing up before
+// the muzzle) and how far the gun tips about it, nose up, for the line from the eye over everything
+// behind it (the rear sight, a receiver, a drum) to just clear it. Held level at its highest point, a
+// gun whose rear sight stands taller than its front one hides the front one behind it.
+// Returns { y, fz, tilt } (the front sight's tip, where it is along the gun, the tip in radians), or null.
+const NO_SIGHTS = new Set(['minigun', 'flamegun', 'railgun', 'gl', 'rpg', 'jetpack']);
+function sightPicture(g) {
+  g.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(g), rc = new THREE.Raycaster(), o = new THREE.Vector3(), dn = new THREE.Vector3(0, -1, 0);
+  const lens = g.userData.lens, hits = [], P = [];
+  const st = 0.0015;
+  for (let z = Math.max(box.min.z, -0.2); z <= box.max.z; z += st) {
+    o.set(0, box.max.y + 0.1, z); rc.set(o, dn); hits.length = 0;
+    const h = rc.intersectObject(g, true, hits).find(x => x.object !== lens);
+    P.push(h ? h.point.y : -1);
+  }
+  const z0 = Math.max(box.min.z, -0.2), Z = (i) => z0 + i * st, top = Math.max(...P);
+  // the front sight: the frontmost peak standing within 2 cm of the gun's top (the top of everything
+  // 6 mm either side of it, and the profile dropping 3 mm somewhere in the 2 cm in front of it)
+  let f = -1;
+  for (let i = P.length - 5; i > 4; i--) {
+    if (Z(i) < 0.1) break;
+    if (P[i] < top - 0.02) continue;
+    let peak = true; for (let k = -4; k <= 4 && peak; k++) if (P[i + k] > P[i] + 1e-4) peak = false;
+    if (!peak) continue;
+    let drop = false; for (let k = 1; k <= 14 && i + k < P.length; k++) if (P[i + k] < P[i] - 0.003) { drop = true; break; }
+    if (drop) { f = i; break; }
+  }
+  if (f < 0) return null;
+  const yf = P[f], zf = Z(f);
+  // the line through the front sight's tip that clears everything behind it by 1.5 mm
+  let s = Infinity;
+  for (let i = 0; i < f - 10; i++) if (P[i] > -1) s = Math.min(s, (yf - (P[i] + 0.0015)) / (zf - Z(i)));
+  if (!isFinite(s)) return null;
+  return { y: yf, fz: zf, tilt: Math.max(-0.06, Math.min(0.12, -s)) };
+}
+// the open-sight picture of a gun, worked out from its model (unless it was set by hand: sightY,
+// adsTilt); kept on the weapon. A few hundred rays, so they're done one gun at a time while the game's
+// idle (see main), and on the spot for one that's needed before then
+export function sightPic(w) {
+  if (w.sightPic !== undefined) return w.sightPic;
+  if (!w.twoHanded || w.optic || w.melee || !w.model || w.sightY != null || w.adsTilt != null || NO_SIGHTS.has(w.key)) return (w.sightPic = null);
+  const g = new THREE.Group(); buildParts(g, w.model);
+  w.sightPic = sightPicture(g);
+  g.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+  return w.sightPic;
+}
 export function makeWeaponMesh(w) {
   const g = new THREE.Group();
   if (w.invisible || !w.model) return g;
@@ -577,6 +624,7 @@ export function makeWeaponMesh(w) {
   g.userData.spin = g.getObjectByName('spin') || null;
   g.userData.warhead = g.getObjectByName('warhead') || null;
   if (w.sightAuto == null) w.sightAuto = sightLine(g);
+
   return g;
 }
 

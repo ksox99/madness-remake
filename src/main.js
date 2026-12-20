@@ -7,7 +7,7 @@ import { generateArena, disposeLevel, THEMES, THEME_NAMES } from './level.js';
 import { generateWorld } from './world.js';
 import { FACTIONS, factionsFor } from './factions.js';
 import { BUILD } from './version.js';
-import { Gunfire, WEAPONS, pickupKey, weaponTag, enemyLoadout, pickupLoadout, makeWeaponMesh, SCOPE } from './weapons.js';
+import { Gunfire, WEAPONS, sightPic, pickupKey, weaponTag, enemyLoadout, pickupLoadout, makeWeaponMesh, SCOPE } from './weapons.js';
 import { Effects } from './effects.js';
 import { ArenaBrain } from './ai.js';
 import { Vehicle, VehicleCam, collideVehicles } from './vehicles.js';
@@ -140,6 +140,10 @@ class Game {
     this.renderView();
     this.setupOptions();
     this.radial = new WeaponRadial((k) => this.expGive(k));
+    // every gun's open-sight picture, one at a time while nothing else is going on (see sightPic)
+    { const keys = Object.keys(WEAPONS), idle = window.requestIdleCallback || ((f) => setTimeout(() => f({ timeRemaining: () => 8 }), 50));
+      const step = (dl) => { while (keys.length && dl.timeRemaining() > 4) sightPic(WEAPONS[keys.shift()]); if (keys.length) idle(step); };
+      idle(step); }
     this.radial.has = (k) => this.inventory?.includes(k);
     this.gunfire = new Gunfire(this);
     this.fx = new Effects(this);
@@ -1972,7 +1976,7 @@ class Game {
     // sights on the middle of the view (the bore's 5 cm over the grip, the sights a few above that)
     // (a long gun comes right up to the cheek, the rear sight a hand's width from the eye, both sights
     // dead in the middle of the view; a handgun's held out at arm's length)
-    else { hd = THREE.MathUtils.lerp(hd, twoH ? 0.24 : 0.6, ads); hr = THREE.MathUtils.lerp(hr, 0, ads); hu = THREE.MathUtils.lerp(hu, -(pl.weapon?.sightY ?? (twoH ? pl.weapon?.sightAuto ?? 0.095 : 0.045)), ads); }   // (a gun with tall sights says how high: sightY)
+    else { hd = THREE.MathUtils.lerp(hd, twoH ? 0.24 : 0.6, ads); hr = THREE.MathUtils.lerp(hr, 0, ads); hu = THREE.MathUtils.lerp(hu, -(pl.weapon?.sightY ?? (twoH ? (pl.weapon && sightPic(pl.weapon))?.y ?? pl.weapon?.sightAuto ?? 0.095 : 0.045)), ads); }   // (a gun with tall sights says how high: sightY)
     hand.copy(this.fpEye).addScaledVector(d, hd).addScaledVector(r, hr).addScaledVector(u, hu);
     // walking bob
     const bob = Math.min(1, pl.rootVel.length() / 4) * (pl.airborne ? 0 : 1) * (1 - AK.bob * ads);
@@ -2028,7 +2032,9 @@ class Game {
     const va = _v2.copy(d).multiplyScalar(Math.cos(kp)).addScaledVector(u, Math.sin(kp)).addScaledVector(r, V.s).normalize();
     // a gun whose stock would stand up in the view on the sights (the shotguns): tipped nose-up about
     // its front sight and let down to match, so the bead stays on the aim and the butt drops out of sight
-    if (pl.weapon?.adsTilt && !opt && ads > 0) { const t = pl.weapon.adsTilt * ads; va.addScaledVector(u, t).normalize(); hand.addScaledVector(u, -t * (pl.weapon.adsFz ?? pl.weapon.len)); }
+    // (worked out from the model for the rest: see sightPicture in weapons.js, tipped as much as it takes
+    // for the front sight to show over the rear one)
+    { const W = pl.weapon, tilt = W?.adsTilt ?? (W && sightPic(W))?.tilt; if (tilt && !opt && ads > 0) { const t = tilt * ads; va.addScaledVector(u, t).normalize(); hand.addScaledVector(u, -t * (W.adsFz ?? W.sightPic?.fz ?? W.len)); } }
     // jumping and landing: the gun's weight lags the body: pressed down on the way up, floating on the
     // way down, and a dip and a bounce or two when you land
     {
