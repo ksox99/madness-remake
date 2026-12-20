@@ -47,6 +47,9 @@ function boxAdder(group, boxes) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, flags.full ? d - 0.03 : d), mat);
     m.position.set(cx, y0 + h / 2, cz); m.castShadow = true; m.receiveShadow = true; group.add(m);
     const b = { min: new THREE.Vector3(cx - w / 2, y0, cz - d / 2), max: new THREE.Vector3(cx + w / 2, y0 + h, cz + d / 2), ...flags, mesh: m };
+    // what a round has to get through, per metre (see Gunfire.trace): from its material if that says,
+    // else a thin thing is soft (a board, a partition) and a thick one solid
+    if (b.resist == null) b.resist = mat?.userData?.resist ?? (Math.min(w, h, d) < 0.35 ? 150 : 900);
     boxes.push(b);
     return b;
   };
@@ -388,7 +391,9 @@ export function generateArena(scene, wave = 1, theme = null, opts = {}) {
     else if (theme === 'desert') { t = adobeTex(); u = len / 4; v = height / 4; }
     else { t = facadeTex(k % 4); u = len / 16; v = 1; }
     t = t.clone(); t.repeat.set(u, v); t.offset.x = rnd(); t.needsUpdate = true;
-    return std({ map: t, roughness: 0.95 });
+    const m = std({ map: t, roughness: 0.95 });
+    m.userData.resist = theme === 'backrooms' ? 70 : theme === 'facility' ? 220 : theme === 'desert' ? 180 : wild ? 2000 : 400;   // (drywall, block partition, adobe, the treeline, brick)
+    return m;
   };
   let wallK = Math.floor(rnd() * 4);
   for (const [w, d, x, z] of [[hx * 2 + 1, 0.5, 0, -hz - 0.25], [hx * 2 + 1, 0.5, 0, hz + 0.25], [0.5, hz * 2 + 1, -hx - 0.25, 0], [0.5, hz * 2 + 1, hx + 0.25, 0]]) {
@@ -525,7 +530,12 @@ export function generateArena(scene, wave = 1, theme = null, opts = {}) {
   const stepMat = wood ? std({ map: plank(), roughness: 0.85 }) : blockMat;
   const barkMat = std({ map: barkTex(), roughness: 1 });
   const stoneMat = std({ map: stoneTex(), roughness: 0.95 });
-  const rockMat = std({ map: stoneTex(), color: 0xb4b4aa, roughness: 0.95, flatShading: true });
+  // (how hard each is to shoot through, per metre: see Gunfire.trace)
+  for (const m of crateMats) m.userData.resist = 60;
+  blockMat.userData.resist = 900; pillarMat.userData.resist = 900; stoneMat.userData.resist = 700;
+  deckMat.userData.resist = wood ? 60 : 260; trimMat.userData.resist = wood ? 60 : 260;
+  if (stepMat !== blockMat) stepMat.userData.resist = 60;
+  const rockMat = std({ map: stoneTex(), color: 0xb4b4aa, roughness: 0.95, flatShading: true }); rockMat.userData.resist = 1500;
   const leafMats = (wild ? (theme === 'jungle' ? [0x2f5a24, 0x3b6a2a, 0x27481c] : [0x23361c, 0x2c4222, 0x1f2e18]) : [0x5a6a30]).map(c => std({ color: c, roughness: 1, flatShading: true }));
 
   const placed = solids.map(q => ({ ...q }));   // footprints {x0,x1,z0,z1} (with clearance) already used

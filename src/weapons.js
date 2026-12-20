@@ -825,8 +825,11 @@ export class Gunfire {
   trace(shooter, origin, d, wpn) {
     const game = this.game;
     let o = origin.clone(), remaining = wpn.range, pen = wpn.pen, dmgScale = shooter.isPlayer ? 1 : 0.5;
+    // what the round has left to push through things with: its weight and speed (damage), more for
+    // one made to penetrate, a buckshot pellet next to nothing (see the wall below)
+    let energy = wpn.dmg * (1 + 0.6 * (wpn.pen || 0)) * (wpn.pellets > 1 ? 0.45 : 1);
     const ignore = new Set([shooter]);
-    for (let hop = 0; hop < 4; hop++) {
+    for (let hop = 0; hop < 7; hop++) {
       const envHit = game.env.raycast(o, d, remaining);
       let maxT = envHit ? envHit.t : remaining;
       // a vehicle in the way: the round goes into the metal and plastic (sparks, a ping, a dent)
@@ -856,7 +859,7 @@ export class Gunfire {
           if (!res?.stopped) game.audio.hit('flesh', hv, best.point, best.char);
           if (best.bone.region === 'head') game.audio.play('bone', hv * 0.9, best.point);
         }
-        if (pen > 0 && !res?.stopped) { pen--; dmgScale *= 0.6; ignore.add(best.char); remaining -= best.t; o = best.point.clone().addScaledVector(d, 0.05); continue; }
+        if (pen > 0 && !res?.stopped) { pen--; dmgScale *= 0.6; energy *= 0.6; ignore.add(best.char); remaining -= best.t; o = best.point.clone().addScaledVector(d, 0.05); continue; }
         return best;
       }
       _end.copy(o).addScaledVector(d, maxT);
@@ -877,6 +880,29 @@ export class Gunfire {
         if (!(blast && shooter._blastRic)) {
           if (blast) shooter._blastRic = true;   // (the first pellet to hit a wall rolls for the whole blast)
           if (Math.random() < chance && !(now - (game._ricT || 0) < 450)) { game._ricT = now; game.audio.play('ric', 1, _end.clone()); }
+        }
+        // through it: a box the round has the push to get through (how much depends on what it's made
+        // of and how far through it is along the round's path) is holed on the far side too, and the
+        // round goes on, weaker, to hit whatever's behind it
+        const B = envHit.box;
+        if (B && B.resist < 5000 && envHit.tOut > envHit.t) {
+          const thick = envHit.tOut - envHit.t, cost = thick * B.resist;
+          if (energy > cost && graze < 0.92) {
+            const frac = cost / energy;
+            energy -= cost; dmgScale *= Math.max(0.1, 1 - frac);
+            const ex = _end.clone().addScaledVector(d, thick);
+            // (which face it comes out of)
+            const dl = [ex.x - B.min.x, B.max.x - ex.x, ex.y - B.min.y, B.max.y - ex.y, ex.z - B.min.z, B.max.z - ex.z];
+            let fi = 0; for (let i = 1; i < 6; i++) if (dl[i] < dl[fi]) fi = i;
+            const en = new THREE.Vector3(fi === 0 ? -1 : fi === 1 ? 1 : 0, fi === 2 ? -1 : fi === 3 ? 1 : 0, fi === 4 ? -1 : fi === 5 ? 1 : 0);
+            game.blood.bulletHole({ kind: 'box', normal: en, box: B }, ex);
+            this.spark(ex, en, 3, 0.7);
+            game.onWallPierce?.(ex, en, d, B);
+            if (!blast || shooter._blastChips < 4) game.audio.play('chip', 0.5, ex);
+            remaining -= envHit.t + thick; if (remaining <= 0) return null;
+            o = ex.addScaledVector(d, 0.01);
+            continue;
+          }
         }
       }
       return null;

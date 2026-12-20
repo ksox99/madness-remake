@@ -352,8 +352,8 @@ export class Env {
   // Ray against floor, walls and boxes. Returns {t, kind, wall, normal} or null
   raycast(o, d, maxT = 200) {
     let best = null;
-    const consider = (t, kind, nx, ny, nz, wall = -1) => {
-      if (t > 1e-4 && t < maxT && (!best || t < best.t)) best = { t, kind, wall, normal: new THREE.Vector3(nx, ny, nz) };
+    const consider = (t, kind, nx, ny, nz, wall = -1, box = null, tOut = 0) => {
+      if (t > 1e-4 && t < maxT && (!best || t < best.t)) best = { t, kind, wall, normal: new THREE.Vector3(nx, ny, nz), box, tOut };
     };
     if (this.terrain) {
       const t = this.rayTerrain(o, d, maxT);
@@ -383,7 +383,7 @@ export class Env {
         if (t2 < tmax) tmax = t2;
         if (tmin > tmax) { tmin = Infinity; break; }
       }
-      if (tmin !== Infinity && tmin > 0 && axis >= 0) consider(tmin, 'box', axis === 0 ? sign : 0, axis === 1 ? sign : 0, axis === 2 ? sign : 0);
+      if (tmin !== Infinity && tmin > 0 && axis >= 0) consider(tmin, 'box', axis === 0 ? sign : 0, axis === 1 ? sign : 0, axis === 2 ? sign : 0, -1, b, tmax);   // (and where the ray comes out of it: see Gunfire.trace)
     }
     if (best && best.kind === 'wall') {
       // walls are only 'height' tall

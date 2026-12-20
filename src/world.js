@@ -160,7 +160,7 @@ class Builder {
     const b = { min: new THREE.Vector3(x0, y0, z0), max: new THREE.Vector3(x1, y1, z1), ...flags };
     this.boxes.push(b); return b;
   }
-  boxW(x0, y0, z0, x1, y1, z1, key, flags = {}, skip = 0) { this.vboxW(x0, y0, z0, x1, y1, z1, key, skip); const b = this.ghostW(x0, y0, z0, x1, y1, z1, flags); b.vis = !skip; return b; }   // (vis: its sides are drawn, so blood can go on them)
+  boxW(x0, y0, z0, x1, y1, z1, key, flags = {}, skip = 0) { this.vboxW(x0, y0, z0, x1, y1, z1, key, skip); const b = this.ghostW(x0, y0, z0, x1, y1, z1, flags); b.vis = !skip; if (b.resist == null) b.resist = RESIST[key] ?? 900; b.mat = key; return b; }   // (vis: its sides are drawn, so blood can go on them)
   // the same in the local frame
   // (every face drawn: a floor or a roof seen from the room under it needs its underside)
   box(x0, y0, z0, x1, y1, z1, key, flags, skip = 0) { const [a, b, c, d] = this.world(x0, z0, x1, z1); return this.boxW(a, y0, b, c, y1, d, key, flags, skip); }
@@ -203,7 +203,10 @@ class Builder {
 // Returns the spots inside where someone could stand (for guards) and loot.
 function house(B, cx, cz, rot, w, d, y, o = {}) {
   B.frame(cx, cz, rot);
-  const floors = o.floors || 1, t = 0.3, H = 3, y0 = y + 0.2, wall = o.wall || 'plaster', trim = o.trim || 'darkwood';
+  const wall = o.wall || 'plaster', floors = o.floors || 1, H = 3, y0 = y + 0.2, trim = o.trim || 'darkwood';
+  // walls of all thicknesses: a cheap plaster house is thin enough to shoot through easily, adobe is
+  // thick (and only a big round goes through it)
+  const t = wall === 'adobe' ? 0.4 : wall.startsWith('plaster') ? (rnd() < 0.5 ? 0.18 : 0.3) : 0.3;
   const x0 = -w / 2, x1 = w / 2, z0 = -d / 2, z1 = d / 2;
   const posts = [], rooms = [];
   B.box(x0 - 0.15, y - 1.5, z0 - 0.15, x1 + 0.15, y0, z1 + 0.15, 'concrete', { deck: true });   // the footing (sunk into the ground)
@@ -344,6 +347,10 @@ function house(B, cx, cz, rot, w, d, y, o = {}) {
 const xyz = (B, lx, lz) => { const [x, z] = B.tx(lx, lz); return { x, z }; };
 
 // ------------------------------------------------------------------ the map
+// how hard each material is to shoot through, per metre of it (see Gunfire.trace): a plaster wall
+// lets most rounds through, adobe only a big one, brick and concrete next to nothing
+const RESIST = { plaster: 75, plasterT: 75, plasterB: 75, adobe: 180, concrete: 900, tile: 300, wood: 60, darkwood: 80, metal: 250, rust: 250,
+  sandbag: 500, hesco: 800, rock: 1500, stone: 600, paint: 150, glass: 8, dark: 200, char: 100, bark: 150, clothR: 4, clothB: 4, clothC: 4, clothK: 4 };
 export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
   const rng = mulberry(seed);
   const noise = makeNoise(rng);
