@@ -29,7 +29,7 @@ export class Fixtures {
     if (this.panes.length) {
       const mat = new THREE.MeshStandardMaterial({ color: 0x9fb4b8, roughness: 0.04, metalness: 0.5, transparent: true, opacity: 0.32, depthWrite: false, side: THREE.DoubleSide });
       const mesh = this.paneMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), mat, this.panes.length);
-      mesh.renderOrder = 2;
+      mesh.renderOrder = 3;   // (glass: after the craters and decals behind it)
       this.panes.forEach((pn, i) => {
         const b = pn.box; pn.i = i;
         _m.compose(_p.set((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2), _q.identity(), _s.set(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z));

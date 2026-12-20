@@ -123,7 +123,7 @@ export class GlassShards {
   add(poly, th, p, q, v, hold = 0, gen = 0) {
     if (this.items.length >= MAX) { const i = this.items.findIndex(o => o.rest > 1 || o.hold === Infinity); this.drop(this.items.splice(Math.max(0, i), 1)[0]); }
     const mesh = new THREE.Mesh(slabGeo(poly, th), this.mat);
-    mesh.position.copy(p); mesh.quaternion.copy(q); mesh.renderOrder = 2;
+    mesh.position.copy(p); mesh.quaternion.copy(q); mesh.renderOrder = 3;
     this.game.scene.add(mesh);
     let r = 0; for (const c of poly) r = Math.max(r, Math.hypot(c[0], c[1]));
     const A = Math.abs(area(poly)), spin = hold ? 0 : rand(2, 9) / Math.max(0.4, Math.sqrt(A) * 6);
