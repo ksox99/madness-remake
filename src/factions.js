@@ -22,7 +22,7 @@ export const FACTIONS = {
     {
       id: 'westmark', name: 'WESTMARK', blurb: 'mixed-tan camo, plate carriers, AR platforms',
       start: ['glock', 'm4', 'mk18'],
-      arms: { drone: ['m4', 'glock', 'mk18', 'ump', 'fiveseven', 'hk416'], enforcer: ['hk416', 'scarl', 'm4', 'mk18', 'm14'], brute: ['m60', 'saiga', 'cqb'] },
+      arms: { drone: ['m4', 'glock', 'mk18', 'ump', 'fiveseven', 'hk416'], enforcer: ['hk416', 'scarl', 'm4', 'mk18', 'm14'], brute: ['m249', 'm60', 'saiga', 'cqb'] },
       dress(o, kind, player) {
         o.camo = CAMO.multi; o.shirt = 'camo'; o.pants = 'camo'; o.gloves = 0x6a5a40; o.vest = 0x8a7656;
         if (player) return;
@@ -78,7 +78,7 @@ export const FACTIONS = {
     {
       id: 'coalition', name: 'COALITION', blurb: 'desert camo, helmets and goggles, M4s', vs: 'insurgents',
       start: ['m1911', 'm4', 'm14'],
-      arms: { drone: ['m4', 'm16', 'm1911', 'm4', 'mk18'], enforcer: ['m4', 'm14', 'hk416', 'm16', 'shotgun'], brute: ['m60', 'shotgun', 'saiga'] },
+      arms: { drone: ['m4', 'm16', 'm1911', 'm4', 'mk18'], enforcer: ['m4', 'm14', 'hk416', 'm16', 'shotgun'], brute: ['m249', 'm60', 'shotgun', 'saiga'] },
       dress(o, kind, player) {
         o.camo = CAMO.desert; o.shirt = 'camo'; o.pants = 'camo'; o.gloves = 0x8a7656; o.vest = 0xa08a62;
         if (player) return;
@@ -91,7 +91,7 @@ export const FACTIONS = {
       // the first months: still in green woodland, before the desert kit arrived
       id: 'coalition-early', name: 'COALITION (EARLY)', blurb: 'woodland camo in the sand, M16s, an M60', vs: 'insurgents',
       start: ['pistol', 'm16', 'shotgun'],
-      arms: { drone: ['m16', 'm16', 'pistol', 'm4', 'm1911'], enforcer: ['m16', 'm14', 'shotgun', 'm4', 'm16'], brute: ['m60', 'm60', 'shotgun'] },
+      arms: { drone: ['m16', 'm16', 'pistol', 'm4', 'm1911'], enforcer: ['m16', 'm14', 'shotgun', 'm4', 'm16'], brute: ['m249', 'm60', 'shotgun'] },
       // (and, with a gas attack expected any day, about two in five of them buttoned up in MOPP gear:
       // a charcoal-lined woodland oversuit, rubber gloves and overboots, the mask and its hood)
       dress(o, kind, player) {

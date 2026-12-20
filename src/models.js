@@ -616,6 +616,39 @@ export function beltGun(o = {}) {
   }
   return parts;
 }
+// a light machine gun on the pattern of the M249: a short square receiver with a rail along its feed
+// cover, a carry handle over the barrel, a heat shield, a plastic box of belted rounds hung on the left,
+// the bipod folded under the gas tube, a solid ribbed polymer stock
+export function m249() {
+  const by = 0.056, mz = 0.6;
+  return [
+    P([[-0.085, 0.016], [0.2, 0.016], [0.2, 0.082, 0.004], [0.185, 0.09, 0.006], [-0.075, 0.09, 0.008], [-0.085, 0.078, 0.004]], 0.056, 'K'),   // receiver
+    P([[-0.06, 0.09], [0.14, 0.09], [0.14, 0.1, 0.004], [-0.05, 0.104, 0.008]], 0.052, 'K'),                                                      // feed cover
+    ...rail(-0.055, 0.135, 0.111, 'K'),
+    ['b', 0.012, 0.016, 0.03, -0.034, 0.052, 0.14, 'K'],                                                                                            // charging handle (right)
+    ['bs', 0.002, 0.022, 0.06, -0.0285, 0.056, 0.06, 'K'],                                                                                          // ejection port (right)
+    // the barrel, its flash hider, the gas tube under it and the plastic handguard round that
+    tube(0.0105, 0.2, mz, by, 'K'), L([[0.011, mz], [0.0145, mz + 0.003], [0.0145, mz + 0.045], [0.011, mz + 0.048]], by, 'K'),
+    tube(0.009, 0.2, 0.5, by - 0.03, 'K'), L([[0.011, 0.47], [0.016, 0.475], [0.016, 0.505], [0.011, 0.51]], by - 0.03, 'K'),
+    P([[0.2, 0.004], [0.36, 0.006], [0.365, 0.05, 0.008], [0.2, 0.052]], 0.05, 'G'),
+    ...[0, 1, 2, 3].map(i => ['bs', 0.052, 0.003, 0.006, 0, 0.012 + i * 0.01, 0.37, 'G']),
+    // the heat shield: a strip over the top of the barrel, slotted
+    P([[0.24, by + 0.01], [0.43, by + 0.01], [0.43, by + 0.017, 0.003], [0.24, by + 0.019, 0.003]], 0.026, 'K'),
+    // the carry handle on the barrel, the front sight post on its block, the rear sight on the cover
+    P([[0.22, by + 0.012], [0.25, by + 0.06, 0.01], [0.36, by + 0.06, 0.01], [0.38, by + 0.012], [0.35, by + 0.012], [0.34, by + 0.045, 0.006], [0.26, by + 0.045, 0.006], [0.25, by + 0.012]], 0.014, 'K'),
+    ['b', 0.012, 0.03, 0.02, 0, by + 0.024, mz - 0.03, 'K'], ...post(mz - 0.03, by + 0.038),
+    ['b', 0.024, 0.014, 0.018, 0, 0.118, -0.04, 'K'], ...notch(-0.04, 0.124),
+    // the box of belted rounds, hung on the left, and the belt running up into the feed
+    ...tagMag([P([[0.02, 0.0], [0.15, 0.0], [0.15, -0.1, 0.008], [0.02, -0.1, 0.008]], 0.06, 'Q', 0.058),
+      ['b', 0.06, 0.008, 0.13, 0.058, 0.002, 0.085, 'K'], ['b', 0.02, 0.04, 0.04, 0.04, 0.04, 0.085, 'Y']]),
+    ...grip({ y: 0.018, z: 0.016, col: 'K' }), ...guard({ y: 0.018, z: 0.01, col: 'K' }),
+    ...bipod(0.47, by - 0.03),
+    // the stock: solid, ribbed, a rubber butt pad
+    P([[-0.085, 0.084], [-0.13, 0.078, 0.01], [-0.38, 0.064, 0.008], [-0.38, -0.05, 0.006], [-0.36, -0.056, 0.01], [-0.16, -0.006, 0.03], [-0.085, 0.024, 0.008]], 0.044, 'K'),
+    ...[0, 1, 2].map(i => ['bs', 0.046, 0.004, 0.05, 0, 0.0 + i * 0.022, -0.27, 'G']),
+    P([[-0.38, 0.066], [-0.396, 0.066, 0.004], [-0.396, -0.054, 0.004], [-0.38, -0.054]], 0.046, 'G'),
+  ];
+}
 export function minigun() {
   const spin = [];
   for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; spin.push(L([[0.006, 0.0], [0.011, 0.002], [0.011, 0.6], [0.008, 0.602]], Math.sin(a) * 0.028, 'K', Math.cos(a) * 0.028, 12)); }

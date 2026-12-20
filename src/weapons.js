@@ -156,6 +156,8 @@ export const WEAPONS = {
     model: M.beltGun({ jacket: true, len: 0.74 }) },
   m60: { name: 'M60', cat: 'heavy', dmg: 38, cd: 0.095, auto: true, spread: 0.04, impulse: 7, pen: 1, sever: 0.35, range: 80, sound: 'heavy', shake: 0.16, twoHanded: true, len: 0.86, burst: 8, bash: 28, bashImpulse: 15, weight: 1.6, ai: [5, 10],
     model: M.beltGun({ len: 0.82, stock: 'G' }) },
+  m249: { name: 'M249', cat: 'heavy', dmg: 33, cd: 0.075, auto: true, spread: 0.038, impulse: 6, pen: 1, sever: 0.28, range: 85, sound: 'heavy', shake: 0.13, twoHanded: true, len: 0.68, burst: 10, bash: 26, weight: 1.45, ai: [5, 11],
+    model: M.m249() },
   minigun: { name: 'MINIGUN', cat: 'heavy', dmg: 24, cd: 0.04, auto: true, spinup: 0.65, spread: 0.05, impulse: 4.5, sever: 0.3, range: 70, sound: 'minigun', shake: 0.08, twoHanded: true, len: 0.78, burst: 20, bash: 30, bashImpulse: 16, weight: 2.0, ai: [5, 10],
     model: M.minigun() },
   railgun: { name: 'RAILGUN', cat: 'special', kind: 'beam', dmg: 150, cd: 1.5, spread: 0, impulse: 16, pen: 99, sever: 0.95, range: 120, sound: 'rail', shake: 0.45, twoHanded: true, len: 0.92, bash: 26, weight: 1.4, ai: [8, 14],
@@ -208,7 +210,7 @@ const MAGS = {
   sks: 10, m14: 20, mini14: 20, svd: 10, garand: 8, m1carbine: 15, svt40: 10, g43: 10,
   mosin: 5, kar98k: 5, smle: 10, m1903: 5, arisaka: 5, obrez: 5,
   shotgun: 6, saiga: 8, ithaca: 5, trench97: 5,
-  m60: 100, minigun: 300, flamegun: 500, bar: 20, lewis: 47, mg42: 50,
+  m60: 100, m249: 200, minigun: 300, flamegun: 500, bar: 20, lewis: 47, mg42: 50,
   rpg: 1, gl: 6, m79: 1, railgun: 4,
 };
 const SINGLE = new Set(['shotgun', 'ithaca', 'trench97', 'mosin', 'kar98k', 'm1903', 'arisaka', 'obrez', 'm79', 'sks']);
@@ -220,7 +222,7 @@ for (const [k, w] of Object.entries(WEAPONS)) {
     w.magSize = MAGS[k];
     w.reloadKind = SINGLE.has(k) ? 'single' : 'mag';
     w.revolver = k === 'revolver' || k === 'webley';   // (speedloaders: no magazine to drop)
-    w.reloadT = k === 'minigun' || k === 'm60' || k === 'mg42' ? 5.2 : k === 'revolver' || k === 'webley' ? 2.2 : k === 'ppsh' || k === 'thompson' ? 2.8 : RELOAD_T[w.cat] || 2.2;
+    w.reloadT = k === 'minigun' || k === 'm60' || k === 'mg42' || k === 'm249' ? 5.2 : k === 'revolver' || k === 'webley' ? 2.2 : k === 'ppsh' || k === 'thompson' ? 2.8 : RELOAD_T[w.cat] || 2.2;
     w.singleT = w.cat === 'bolt' || k === 'sks' ? 0.42 : k === 'm79' ? 1.4 : 0.5;   // a round in (single loaders)
   }
   if (k === 'flamegun') w.noReload = true;   // (one fuel tank: it burns until it's dry, nothing to reload; fuel you find tops it up)
@@ -241,7 +243,7 @@ export const CATEGORIES = [
   { id: 'ars', label: 'ARS', keys: ['ar15', 'm4', 'hk416', 'mk18', 'scarl'] },
   { id: 'aks', label: 'KALASHNIKOVS', keys: ['ak47', 'akm', 'ak74', 'aks74u', 'ak12', 'ak103', 'type56', 'm70', 'rpk'] },
   { id: 'shotguns', label: 'SHOTGUNS', keys: ['shotgun', 'saiga', 'ithaca', 'trench97'] },
-  { id: 'heavy', label: 'HEAVY', keys: ['m60', 'minigun', 'flamegun', 'bar', 'lewis', 'mg42'] },
+  { id: 'heavy', label: 'HEAVY', keys: ['m249', 'm60', 'minigun', 'flamegun', 'bar', 'lewis', 'mg42'] },
   { id: 'explosives', label: 'EXPLOSIVES', keys: ['rpg', 'gl', 'm79', 'bomb'] },
   { id: 'melee', label: 'MELEE', keys: ['fists', 'bat', 'knife', 'baton', 'axe', 'urinal', 'urinal2', 'urinal3'] },
   { id: 'special', label: 'SPECIAL', keys: ['railgun', 'jetpack'] },
@@ -280,7 +282,7 @@ export function enemyLoadout(kind, wave, theme, faction) {
   if (kind === 'enforcer') return pick(['smg', 'ump', 'm16', 'ak47', 'akm', 'ak74', 'type56', 'm70', 'aks74u', 'ar15', 'm4', 'mini14', 'sks', 'cqb', 'shotgun',
     'thompson', 'mp40', 'ppsh', 'm1carbine', 'ithaca', 'trench97', 'mosin', 'kar98k', 'smle',
     ...(wave >= 4 ? ['aug', 'l85', 'saiga', 'hk416', 'mk18', 'scarl', 'ak12', 'ak103', 'm14', 'garand', 'svd', 'rpk', 'stg44', 'svt40', 'g43', 'm1903', 'arisaka', 'bar'] : [])]);
-  return pick(['axe', 'bat', 'baton', 'urinal', 'shotgun', 'trench97', ...(wave >= 4 ? ['m60', 'flamegun', 'gl', 'm79', 'bar', 'lewis', 'mg42'] : []), ...(wave >= 6 ? ['minigun', 'rpg', 'railgun'] : [])]);
+  return pick(['axe', 'bat', 'baton', 'urinal', 'shotgun', 'trench97', ...(wave >= 4 ? ['m60', 'm249', 'flamegun', 'gl', 'm79', 'bar', 'lewis', 'mg42'] : []), ...(wave >= 6 ? ['minigun', 'rpg', 'railgun'] : [])]);
 }
 // weapons lying around a wave-mode map: better stuff turns up in later waves
 export function pickupLoadout(wave) {
@@ -289,7 +291,7 @@ export function pickupLoadout(wave) {
     [0, ['pistol', 'glock', 'm1911', 'fiveseven', 'silenced', 'knife', 'bat', 'baton', 'uzi', 'urinal', 'luger', 'p38', 'c96', 'sten', 'm3grease']],
     [2, ['deagle', 'revolver', 'webley', 'automag', 'smg', 'ump', 'shotgun', 'ithaca', 'trench97', 'axe', 'sks', 'mini14', 'ar15', 'aks74u', 'm1carbine', 'mp40', 'thompson', 'ppsh', 'obrez', 'mosin', 'kar98k', 'smle']],
     [3, ['m16', 'm4', 'ak47', 'akm', 'ak74', 'type56', 'm70', 'cqb', 'saiga', 'm14', 'garand', 'stg44', 'svt40', 'g43', 'm1903', 'arisaka']],
-    [4, ['aug', 'l85', 'hk416', 'mk18', 'scarl', 'ak12', 'ak103', 'rpk', 'svd', 'm60', 'flamegun', 'gl', 'm79', 'bar', 'lewis', 'mg42']],
+    [4, ['aug', 'l85', 'hk416', 'mk18', 'scarl', 'ak12', 'ak103', 'rpk', 'svd', 'm60', 'm249', 'flamegun', 'gl', 'm79', 'bar', 'lewis', 'mg42']],
     [6, ['minigun', 'rpg', 'railgun']],
   ].filter(([w]) => wave >= w);
   // bias toward the newest unlocked tier
@@ -580,7 +582,7 @@ function sightLine(g) {
 // Returns { y, fz, tilt } (the front sight's tip, where it is along the gun, the tip in radians), or null.
 // machine guns that rest on a bipod (on the sights without one they're pointed, not sighted), and
 // the heavies carried at the hip on a sling
-export const BIPOD_GUNS = new Set(['m60', 'mg42', 'bar', 'lewis', 'rpk']);
+export const BIPOD_GUNS = new Set(['m60', 'm249', 'mg42', 'bar', 'lewis', 'rpk']);
 export const HIP_GUNS = new Set(['minigun', 'flamegun']);
 const NO_SIGHTS = new Set(['minigun', 'flamegun', 'railgun', 'gl', 'rpg', 'jetpack', 'm79', 'bomb']);
 function sightPicture(g, minZ = 0.1) {
