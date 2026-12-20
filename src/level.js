@@ -311,11 +311,14 @@ function skyTex(top, horizon) {
 }
 // a box with its corners knocked about: a rock (the top stays flat enough to stand on)
 function rockGeo(w, h, d) {
-  const g = new THREE.BoxGeometry(w, h, d, 3, 2, 3), p = g.attributes.position;
+  // (a box's faces each have their own copy of a shared corner or edge point: the jitter is drawn once
+  // per point in space, so the copies move together and the faces stay joined)
+  const g = new THREE.BoxGeometry(w, h, d, 3, 2, 3), p = g.attributes.position, J = new Map();
   for (let i = 0; i < p.count; i++) {
-    const y = p.getY(i), top = y > h / 2 - 1e-3;
-    p.setX(i, p.getX(i) * (0.82 + rnd() * 0.2)); p.setZ(i, p.getZ(i) * (0.82 + rnd() * 0.2));
-    p.setY(i, top ? y - rnd() * 0.05 : y * (0.9 + rnd() * 0.15));
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), key = `${x.toFixed(4)},${y.toFixed(4)},${z.toFixed(4)}`;
+    let j = J.get(key); if (!j) J.set(key, j = [0.82 + rnd() * 0.2, 0.82 + rnd() * 0.2, rnd()]);
+    const top = y > h / 2 - 1e-3;
+    p.setXYZ(i, x * j[0], top ? y - j[2] * 0.05 : y * (0.9 + j[2] * 0.15), z * j[1]);
   }
   g.computeVertexNormals();
   return g;

@@ -857,8 +857,10 @@ export class Gunfire {
           best.char._pelletSnd = performance.now();
           const hv = Math.min(1.1, 0.55 + wpn.dmg * dmgScale / 80) * (shooter.isPlayer || best.char.isPlayer ? 1 : 0.7);
           if (!res?.stopped) game.audio.hit('flesh', hv, best.point, best.char);
-          if (best.bone.region === 'head') game.audio.play('bone', hv * 0.9, best.point);
+          if (best.bone.region === 'head' && !res?.stopped) game.audio.play('bone', hv * 0.9, best.point);
         }
+        // off a helmet: the round skips away along its bounce and flies on (it can still find someone)
+        if (res?.deflected) { ignore.add(best.char); remaining -= best.t; if (remaining <= 1) return best; o = best.point.clone().addScaledVector(res.deflected, 0.06); d = res.deflected.clone(); continue; }
         if (pen > 0 && !res?.stopped) { pen--; dmgScale *= 0.6; energy *= 0.6; ignore.add(best.char); remaining -= best.t; o = best.point.clone().addScaledVector(d, 0.05); continue; }
         return best;
       }
@@ -936,6 +938,9 @@ export class Gunfire {
 
   spark(p, n, count = 6, speed = 1, life = 1) {
     // a hot flash where it struck (a glow with no motion, gone in a few hundredths of a second)
+    // each shower its own size: most about as asked, some a few sparks, now and then a big spray
+    const roll = Math.random(), size = roll < 0.25 ? 0.35 + roll * 1.6 : roll > 0.88 ? 1.6 + (roll - 0.88) * 12 : 0.75 + (roll - 0.25) * 0.8;
+    count = Math.max(1, Math.round(count * size)); speed *= 0.8 + 0.25 * Math.sqrt(size); life *= 0.85 + 0.2 * Math.sqrt(size);
     this.pushSpark({ p: p.clone(), v: new THREE.Vector3(), t: 0.045, T: 0.045, flash: true });
     for (let i = 0; i < count; i++) {
       // flung out of the surface in a wide cone, most fast and low, a few hard and high

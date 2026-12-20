@@ -17,7 +17,7 @@ function shardGeo() {
   g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3)); g.computeVertexNormals();
   return g;
 }
-function chunkGeo() { const g = new THREE.IcosahedronGeometry(0.5, 0), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) * rand(0.7, 1.2), p.getY(i) * rand(0.6, 1.1), p.getZ(i) * rand(0.7, 1.2)); g.computeVertexNormals(); return g; }
+function chunkGeo() { const g = new THREE.IcosahedronGeometry(0.5, 0), p = g.attributes.position; const J = new Map(); for (let i = 0; i < p.count; i++) { const k = `${p.getX(i).toFixed(4)},${p.getY(i).toFixed(4)},${p.getZ(i).toFixed(4)}`; let j = J.get(k); if (!j) J.set(k, j = [rand(0.7, 1.2), rand(0.6, 1.1), rand(0.7, 1.2)]); p.setXYZ(i, p.getX(i) * j[0], p.getY(i) * j[1], p.getZ(i) * j[2]); } g.computeVertexNormals(); return g; }
 function sheetGeo() { const g = new THREE.PlaneGeometry(1, 1.3, 2, 1); g.rotateX(-Math.PI / 2); const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, Math.abs(p.getX(i)) * 0.12); g.computeVertexNormals(); return g; }
 
 const KINDS = {

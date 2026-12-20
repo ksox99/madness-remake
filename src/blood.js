@@ -149,8 +149,12 @@ class PaintLayer {
 // The picture goes through the bodycam pass, which treats what it's given as linear light, so they're
 // turned into linear (and toned down to sit in a dim room) instead of glowing
 const BLOOD_GLSL = `vec3 BLOOD_LIN(vec3 c){ return pow(max(c, vec3(0.0)), vec3(2.2)) * 0.8; }\n`;
+// (what wet blood mirrors: the level's surroundings, blurred, set by the game for each level: see
+// Game.bloodEnv. Soaked-in blood on soft floors turns its roughness up and loses most of it)
+export const BLOOD_ENV = { map: null, k: 1 };
 const bloodMat = (tex) => new THREE.MeshStandardMaterial({
-  map: tex, transparent: true, alphaTest: 0.03, roughness: 0.18, metalness: 0.05, depthWrite: false,
+  map: tex, transparent: true, alphaTest: 0.03, roughness: 0.06, metalness: 0.35, depthWrite: false,
+  envMap: BLOOD_ENV.map, envMapIntensity: BLOOD_ENV.k,
   polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
 });
 

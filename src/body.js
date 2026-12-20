@@ -418,7 +418,7 @@ export class Character {
       lip.rotation.x = Math.PI / 2; lip.position.y = r * 0.13; lip.scale.set(1, 1.08, 1); g.add(lip);
       if (o.mount) { const nm = mat(0x1a1c1e, { roughness: 0.5, metalness: 0.4 }); const mt = new THREE.Mesh(new THREE.BoxGeometry(r * 0.32, r * 0.24, r * 0.18), nm); mt.position.set(0, r * 0.62, r * 1.12); g.add(mt); }   // a mount on the front
       if (o.helmetStrap !== false) { const st = new THREE.Mesh(new THREE.TorusGeometry(r * 0.98, 0.006 * this.sc, 4, 20, Math.PI), mat(0x2a2620)); st.position.y = r * 0.05; st.rotation.y = Math.PI / 2; st.rotation.z = Math.PI; g.add(st); }
-      loose(g, 'hat');
+      loose(g, 'hat').userData.steel = true;
     }
     if (o.pith) {   // a pith helmet: a tall rounded dome with a brim all round
       const g = new THREE.Group(), pm = mat(o.pith, { roughness: 0.85 });
@@ -2451,6 +2451,32 @@ export class Character {
         if (!this.isPlayer) this.game.audio?.play('plate', 0.8, point);   // (not on you: your own plate taking one is felt, not heard)
       }
     }
+    // a steel helmet: the dome over the top and sides of the head (not the face). Anything striking it
+    // throws sparks; a round that comes in glancing skips off it and goes on along its bounce (a knock,
+    // no wound), one that comes in square goes through
+    let deflected = null;
+    if (region === 'head' && this.headwear?.some(g => g.userData.steel) && !wpn.blast && !wpn.melee && !wpn.blunt) {
+      const c = bone.a.p, nk = this.particles[P.NECK]?.p, f = this.frame();
+      const n = _v.copy(point).sub(c).normalize(), up = nk ? new THREE.Vector3().copy(c).sub(nk).normalize() : new THREE.Vector3(0, 1, 0);
+      const nu = n.dot(up), nf = n.x * f.fwd.x + n.y * f.fwd.y + n.z * f.fwd.z;
+      if (nu > -0.05 && !(nf > 0.5 && nu < 0.45)) {
+        const cal = wpn.dmg * (wpn.pellets > 1 ? 0.6 : 1) + 12 * (wpn.pen || 0);
+        const dn = dir.dot(n), graze = 1 - Math.abs(dn);
+        // (the shallower, the likelier it skips; a light round skips at steeper angles than a heavy one)
+        const skip = graze > 0.82 - Math.min(0.3, 9 / Math.max(10, cal)) * 0.6 || (graze > 0.45 && Math.random() < 0.6 - cal / 120);
+        const G = this.game.gunfire, nrm = n.clone();
+        if (skip) {
+          const r = new THREE.Vector3().copy(dir).addScaledVector(n, -2 * dn);
+          r.x += (Math.random() - 0.5) * 0.12; r.y += (Math.random() - 0.5) * 0.12; r.z += (Math.random() - 0.5) * 0.12; r.normalize();
+          if (r.dot(n) < 0.05) r.addScaledVector(n, 0.1 - r.dot(n)).normalize();
+          deflected = r; stopped = true; dmg *= 0.08;
+          // the sparks go off along the skip
+          if (G) { G.spark(point, r.clone().add(n).normalize(), Math.round(18 * Math.min(1.6, 0.7 + cal / 60)), 1.6, 1.4); G.spark(point, nrm, 6, 0.6, 1); }
+          this.game.audio?.play('ric', 0.9, point.clone());
+        } else if (G) { const k = Math.round((20 + Math.random() * 10) * Math.min(1.6, 0.7 + cal / 60)); G.spark(point, nrm, k, 1.3, 1.4); G.spark(point, nrm, 6, 0.6, 1); }
+        if (!this.isPlayer || skip) this.game.audio?.play('plate', skip ? 0.7 : 0.55, point);
+      }
+    }
     const mult = { head: this.isPlayer ? 1.3 : 2.2, neck: 1.6, torso: 1, larm: 0.8, rarm: 0.8, lleg: 0.85, rleg: 0.85 }[region];
     // enemies are bullet sponges to the body: the torso soaks most of it (heads stay one-shot,
     // limbs still break and come off), so fights last and bodies get thrown around longer
@@ -2459,7 +2485,7 @@ export class Character {
     // the player: one health pool, and only blasts rock you (bullets and blows just mark you)
     const steady = this.isPlayer && !wpn.blast;
     if (!this.isPlayer) this.health[region] -= dmg * mult * sponge;
-    const res = { killed: false, severed: null, region, plated, stopped };
+    const res = { killed: false, severed: null, region, plated, stopped, deflected };
     if (this.isPlayer && this.alive && !this.god) {
       this.hp -= dmg * mult;
       if (this.hp <= 0) { this.kill(region === 'head' ? 'head' : wpn.blast ? 'blast' : 'torso'); res.killed = true; }
@@ -2519,7 +2545,7 @@ export class Character {
     // back-spatter at the entry
     if (!stopped) blood.spray(point, _v.copy(dir).negate(), wpn.blunt ? 5 : 8, 2.4, 0.6, 0.02);
     if (!wpn.blunt && !stopped) { _v.copy(dir).negate(); _v.y += 0.5; blood.jet(point, _v.normalize(), 2.6, 0.1, 0.018, 0.2); blood.spray(point, _v, 5, 3.5, 0.5, 0.014); }   // a spurt back out of the entry
-    if (region === 'head') { blood.jet(point, dir, 8, 0.3, 0.034, 0.15); blood.spray(point, dir, 18, 8.5, 0.35, 0.026); blood.spray(point, dir, 16, 12, 0.5, 0.012); }
+    if (region === 'head' && !stopped) { blood.jet(point, dir, 8, 0.3, 0.034, 0.15); blood.spray(point, dir, 18, 8.5, 0.35, 0.026); blood.spray(point, dir, 16, 12, 0.5, 0.012); }
 
     if (this.alive && !steady) {
       const rk = region === 'lleg' || region === 'rleg' ? 1.5 : region === 'head' || region === 'neck' ? 1.3 : region === 'larm' || region === 'rarm' ? 0.55 : 1;
@@ -2540,7 +2566,7 @@ export class Character {
       if (region === 'larm' && this.health.larm <= 0) this.armOut[0] = true;
       if (region === 'rarm' && this.health.rarm <= 0) { this.armOut[1] = true; this.dropWeapon(); }
       // dismemberment
-      if (wpn.sever > 0 && dmg >= 9) {
+      if (wpn.sever > 0 && dmg >= 9 && !stopped) {
         const lim = bone.kind === 'head' || bone.name === 'neck' ? (wpn.melee ? -30 : -45) : -12;
         if (this.health[region] <= lim && Math.random() < wpn.sever) { res.severed = this.severBone(bone, dir); if (res.severed) this.game.audio.hit('gib', 1, point, this); }
       }

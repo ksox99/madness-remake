@@ -2,7 +2,7 @@ import { Music } from './music.js';
 import * as THREE from 'three';
 import { H, collideBodies } from './physics.js';
 import { Character, P, Prop } from './body.js';
-import { BloodSystem } from './blood.js';
+import { BloodSystem, BLOOD_ENV } from './blood.js';
 import { generateArena, disposeLevel, THEMES, THEME_NAMES } from './level.js';
 import { generateWorld } from './world.js';
 import { FACTIONS, factionsFor } from './factions.js';
@@ -74,7 +74,7 @@ class Game {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(42, 1, 0.1, 120);
     this.env = generateArena(this.scene, 1); this.poolLamps(this.env); this.cheapenLevel(this.env);
-    this.blood = new BloodSystem(this.scene, this.env);
+    this.bloodEnv(this.env); this.blood = new BloodSystem(this.scene, this.env);
     this.audio = new Audio();
     this.pda = new PDA(this);
     this.music = new Music(this.audio);
@@ -938,6 +938,29 @@ class Game {
     });
   }
 
+  // what wet blood reflects: a blurred stand-in for the level's surroundings (sky over the ground
+  // outdoors; indoors a dark room with the lights' bright patches overhead), made once per level
+  bloodEnv(env) {
+    const out = env.open || env.outdoor, sc = new THREE.Scene();
+    const fog = this.scene.fog?.color || new THREE.Color(0x9a9a9a);
+    const top = out ? fog.clone().multiplyScalar(1.1) : new THREE.Color(0x4a4a4e), bot = out ? fog.clone().multiplyScalar(0.45) : new THREE.Color(0x101012);
+    const geo = new THREE.SphereGeometry(10, 24, 12), P = geo.attributes.position, C = [];
+    const c = new THREE.Color();
+    for (let i = 0; i < P.count; i++) { const t = THREE.MathUtils.smoothstep(P.getY(i) / 10, -0.25, 0.35); c.copy(bot).lerp(top, t); C.push(c.r, c.g, c.b); }
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+    sc.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide })));
+    if (!out) for (let i = 0; i < 14; i++) {   // the lights, overhead and off down the room
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 0.8), new THREE.MeshBasicMaterial({ color: 0x6e6a62 }));
+      const a = i / 7 * Math.PI * 2 + (i >= 7 ? 0.4 : 0), e = i < 7 ? 0.95 : 0.35;
+      m.position.set(Math.cos(a) * Math.cos(e) * 8, Math.sin(e) * 8, Math.sin(a) * Math.cos(e) * 8); m.lookAt(0, 0, 0); sc.add(m);
+    }
+    const pm = this._pmrem || (this._pmrem = new THREE.PMREMGenerator(this.renderer));
+    const rt = pm.fromScene(sc, 0.02);
+    if (this._bloodRT) this._bloodRT.dispose();
+    this._bloodRT = rt; BLOOD_ENV.map = rt.texture; BLOOD_ENV.k = out ? 1.0 : 1.6;
+    sc.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
+  }
+
   // swap the stage: old geometry and blood go, a fresh blood system paints the new one
   setLevel(env) {
     if (this.env === env) return;
@@ -947,6 +970,7 @@ class Game {
     this.env = env;
     this.poolLamps(env); this.cheapenLevel(env);
     this.deform.setLevel(env);
+    this.bloodEnv(env);
     this.blood = new BloodSystem(this.scene, env);
     this.fixtures = new Fixtures(this, env);
     this.audio.setRoom(env);
