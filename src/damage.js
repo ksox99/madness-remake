@@ -27,52 +27,126 @@ function surface(B, env) {
     if (mm.metalness > 0.3) return [mm.color?.getHex?.() ?? 0x888888, 'metal'];
     if (B.resist != null && B.resist <= 80) return [0x8a6a48, 'wood'];
     if (mm.userData?.dust) return [mm.userData.dust, 'stone'];
+    if (mm.map?.image) { const c = texAvg(mm.map.image, mm.color); if (c != null) return [c, B.resist != null && B.resist <= 80 ? 'wood' : 'stone']; }
     const c = mm.color; if (c && !mm.map && (c.r + c.g + c.b) < 2.9) return [c.getHex(), 'stone'];
   }
   return [THEME[env.theme] ?? 0x8c8c88, 'stone'];
 }
 
-// the crater decal: a broken-edged pit, pale crushed rim, dark rough inside (grey: tinted per crater)
-function craterTex() {
-  const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
-  const x = c.getContext('2d'), cx = S / 2;
-  // the outline: jagged, lumpy
-  const N = 40, R = [];
-  for (let i = 0; i < N; i++) R.push(0.36 + 0.1 * Math.random() + (i % 3 === 0 ? 0.05 * Math.random() : 0));
-  const path = (k) => { x.beginPath(); for (let i = 0; i <= N; i++) { const a = i / N * Math.PI * 2, r = R[i % N] * S * k; i ? x.lineTo(cx + Math.cos(a) * r, cx + Math.sin(a) * r) : x.moveTo(cx + Math.cos(a) * r, cx + Math.sin(a) * r); } x.closePath(); };
-  // a halo of crushed, lighter surface round it, flecked
-  let g = x.createRadialGradient(cx, cx, S * 0.2, cx, cx, S * 0.5);
-  g.addColorStop(0, 'rgba(235,235,235,0.9)'); g.addColorStop(0.75, 'rgba(225,225,225,0.35)'); g.addColorStop(1, 'rgba(220,220,220,0)');
-  x.fillStyle = g; x.fillRect(0, 0, S, S);
-  for (let i = 0; i < 160; i++) { const a = Math.random() * 6.3, r = S * (0.3 + Math.random() * 0.2); x.fillStyle = `rgba(${Math.random() < 0.5 ? '60,60,60' : '245,245,245'},${0.2 + Math.random() * 0.4})`; x.fillRect(cx + Math.cos(a) * r, cx + Math.sin(a) * r, 2 + Math.random() * 4, 2 + Math.random() * 4); }
-  // the pit: dark, deeper toward the middle, lit from above (the top lip in shadow, the bottom catching light)
-  path(1); x.save(); x.clip();
-  g = x.createRadialGradient(cx, cx + S * 0.06, 0, cx, cx, S * 0.46);
-  g.addColorStop(0, 'rgb(28,28,28)'); g.addColorStop(0.55, 'rgb(70,70,70)'); g.addColorStop(1, 'rgb(150,150,150)');
-  x.fillStyle = g; x.fillRect(0, 0, S, S);
-  g = x.createLinearGradient(0, cx - S * 0.45, 0, cx + S * 0.45);
-  g.addColorStop(0, 'rgba(0,0,0,0.55)'); g.addColorStop(0.5, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(255,255,255,0.25)');
-  x.fillStyle = g; x.fillRect(0, 0, S, S);
-  // broken facets: chunky lighter and darker bits
-  for (let i = 0; i < 70; i++) {
-    const a = Math.random() * 6.3, r = S * Math.random() * 0.4, px = cx + Math.cos(a) * r, py = cx + Math.sin(a) * r, w = 4 + Math.random() * 14;
-    x.fillStyle = `rgba(${Math.random() < 0.5 ? '20,20,20' : '200,200,200'},${0.15 + Math.random() * 0.3})`;
-    x.beginPath(); x.moveTo(px, py); x.lineTo(px + w, py + Math.random() * w); x.lineTo(px + Math.random() * w, py + w); x.fill();
+// a texture's average colour (times the material's), worked out once per image
+const _avg = new WeakMap();
+function texAvg(img, tint) {
+  if (_avg.has(img)) return _avg.get(img);
+  let out = null;
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 8;
+    const x = c.getContext('2d'); x.drawImage(img, 0, 0, 8, 8);
+    const d = x.getImageData(0, 0, 8, 8).data; let r = 0, g = 0, b = 0;
+    for (let i = 0; i < 256; i += 4) { r += d[i]; g += d[i + 1]; b += d[i + 2]; }
+    const k = (tint ? 1 : 1) / 64, tr = tint?.r ?? 1, tg = tint?.g ?? 1, tb = tint?.b ?? 1;
+    out = (Math.min(255, r * k * tr) << 16) | (Math.min(255, g * k * tg) << 8) | Math.min(255, b * k * tb);
+  } catch (e) { out = null; }
+  _avg.set(img, out);
+  return out;
+}
+// the crater decals: an atlas of four broken-edged pits (2x2), each with its depth (height: the wall's
+// face is 1, the bottom of the pit 0), its colour (grey, tinted per crater: crushed and dusty at the
+// rim, dark down in it) and its footprint (alpha: jagged, with a halo of crushed face round it). The
+// depth is drawn by parallax: each pixel looks down into the pit along the line of sight (see craterMat)
+function craterMaps() {
+  const S = 256, W = S * 2;
+  const hc = document.createElement('canvas'), cc = document.createElement('canvas');
+  hc.width = hc.height = cc.width = cc.height = W;
+  const H = new Float32Array(W * W), A = new Float32Array(W * W);
+  for (let t = 0; t < 4; t++) {
+    const ox = (t % 2) * S, oy = (t >> 1) * S, cx = S / 2, R0 = S * 0.33;
+    // the pit: a few overlapping bowls (chunks knocked out round the strike), an uneven outline
+    const bowls = [[0, 0, 1]];
+    for (let k = 0; k < 4 + Math.floor(Math.random() * 3); k++) { const a = Math.random() * 6.28, r = R0 * (0.25 + Math.random() * 0.35); bowls.push([Math.cos(a) * r, Math.sin(a) * r, 0.45 + Math.random() * 0.35]); }
+    const N = 48, edge = []; for (let i = 0; i < N; i++) edge.push(0.8 + Math.random() * 0.35);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const dx = x - cx, dy = y - cx, ang = (Math.atan2(dy, dx) / 6.2832 + 1) % 1 * N, i0 = Math.floor(ang) % N, f = ang - Math.floor(ang);
+      const rim = R0 * (edge[i0] * (1 - f) + edge[(i0 + 1) % N] * f);
+      let depth = 0;
+      for (const [bx, by, bs] of bowls) { const r = Math.hypot(dx - bx, dy - by) / (rim * bs); if (r < 1) depth = Math.max(depth, Math.pow(1 - r * r, 0.7) * (0.55 + 0.45 * bs)); }
+      // broken facets: the floor of it isn't smooth
+      depth *= 0.82 + 0.18 * (Math.sin(x * 0.31 + y * 0.17) * Math.sin(y * 0.27 - x * 0.11) * 0.5 + 0.5 + (Math.random() - 0.5) * 0.25);
+      const r = Math.hypot(dx, dy) / rim, k = (oy + y) * W + ox + x;
+      H[k] = 1 - Math.min(1, depth);
+      // footprint: solid inside, a crushed halo beyond the rim fading out (speckled)
+      A[k] = r < 1 ? 1 : Math.max(0, 1 - (r - 1) / 0.3) * (0.15 + 0.3 * Math.random());
+    }
   }
-  x.restore();
-  // the rim's edge
-  path(1); x.strokeStyle = 'rgba(30,30,30,0.7)'; x.lineWidth = 3; x.stroke();
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
-  return t;
+  const hx = hc.getContext('2d'), cx2 = cc.getContext('2d'), hi = hx.createImageData(W, W), ci = cx2.createImageData(W, W);
+  for (let k = 0; k < W * W; k++) {
+    const h = H[k], deep = 1 - h;
+    hi.data[k * 4] = hi.data[k * 4 + 1] = hi.data[k * 4 + 2] = h * 255; hi.data[k * 4 + 3] = 255;
+    // colour: the face (pale, dusty) to the floor (dark, shadowed), with grit
+    const g = (0.78 - deep * 0.68) * (0.8 + Math.random() * 0.4);
+    const v = Math.max(0, Math.min(255, (A[k] < 1 && h > 0.99 ? 0.8 + Math.random() * 0.25 : g) * 255));
+    ci.data[k * 4] = ci.data[k * 4 + 1] = ci.data[k * 4 + 2] = v; ci.data[k * 4 + 3] = A[k] * 255;
+  }
+  hx.putImageData(hi, 0, 0); cx2.putImageData(ci, 0, 0);
+  const ht = new THREE.CanvasTexture(hc), ct = new THREE.CanvasTexture(cc);
+  ct.colorSpace = THREE.SRGBColorSpace; ct.anisotropy = 4; ht.anisotropy = 4;
+  return { ht, ct };
+}
+// a lit material (standard) whose colour is looked up through the parallax: in the vertex shader the
+// eye's direction is turned into the decal's own frame; in the fragment shader it steps down into the
+// height map along it until it meets the pit's floor, and the colour's read from there (the
+// footprint, so the outline stays put, from where the pixel really is). Shading: the normal comes from
+// the depth's slope at that point
+function craterMat() {
+  const { ht, ct } = craterMaps();
+  const m = new THREE.MeshStandardMaterial({ map: ct, transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.hMap = { value: ht }; sh.uniforms.uDepth = { value: 0.24 };
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec2 aOff;\nvarying vec3 vViewTS;\nvarying vec2 vOff;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        { mat4 mi = modelMatrix * instanceMatrix; vec4 wp = mi * vec4(transformed, 1.0); vec3 V = cameraPosition - wp.xyz;
+          vViewTS = vec3(dot(V, normalize(mi[0].xyz)), dot(V, normalize(mi[1].xyz)), dot(V, normalize(mi[2].xyz))); vOff = aOff; }`)
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\n#ifdef USE_MAP\nvMapUv = uv * 0.5 + aOff;\n#endif');
+    sh.fragmentShader = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        uniform sampler2D hMap; uniform float uDepth; varying vec3 vViewTS; varying vec2 vOff;
+        float hAt(vec2 uv) { return texture2D(hMap, clamp(uv, vOff + 0.004, vOff + 0.496)).r; }
+        vec2 pomUv(vec2 uv) {
+          vec3 V = normalize(vViewTS);
+          float layers = mix(28.0, 10.0, clamp(V.z, 0.0, 1.0)), dl = 1.0 / layers;
+          vec2 dUv = V.xy / max(V.z, 0.25) * uDepth * 0.5 * dl;   // (0.5: a tile's half the atlas)
+          float cur = 1.0; vec2 c = uv; float h = hAt(c);
+          for (int i = 0; i < 28; i++) { if (h >= cur) break; c -= dUv; cur -= dl; h = hAt(c); }
+          vec2 p = c + dUv; float a = h - cur, b = hAt(p) - (cur + dl);
+          return mix(c, p, clamp(a / (a - b + 1e-5), 0.0, 1.0));
+        }`)
+      .replace('#include <map_fragment>', `
+        vec2 puv = pomUv(vMapUv);
+        vec4 sampledDiffuseColor = texture2D(map, puv);
+        float foot = texture2D(map, vMapUv).a;
+        diffuseColor *= vec4(sampledDiffuseColor.rgb, foot);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        { float e = 1.0 / 512.0, hx = hAt(puv + vec2(e, 0.0)) - hAt(puv - vec2(e, 0.0)), hy = hAt(puv + vec2(0.0, e)) - hAt(puv - vec2(0.0, e));
+          vec3 nT = normalize(vec3(-hx * 6.0, -hy * 6.0, 1.0));
+          vec3 T = normalize(dFdx(vViewPosition)), Bt = normalize(dFdy(vViewPosition));
+          vec3 q0 = dFdx(-vViewPosition), q1 = dFdy(-vViewPosition); vec2 st0 = dFdx(vMapUv), st1 = dFdy(vMapUv);
+          vec3 N0 = normal; vec3 q1p = cross(q1, N0), q0p = cross(N0, q0);
+          vec3 Tg = q1p * st0.x + q0p * st1.x, Bg = q1p * st0.y + q0p * st1.y;
+          float det = max(dot(Tg, Tg), dot(Bg, Bg)), sc = det == 0.0 ? 0.0 : inversesqrt(det);
+          normal = normalize(mat3(Tg * sc, Bg * sc, N0) * nT); }`);
+  };
+  m.customProgramCacheKey = () => 'crater-pom';
+  return m;
 }
 
 export class Damage {
   constructor(game) {
     this.game = game;
     this.cells = new Map();   // chewed places: box + spot → {e, stage}
-    const N = this.N = 400;
-    const mat = new THREE.MeshStandardMaterial({ map: craterTex(), transparent: true, depthWrite: false, roughness: 1, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    this.craters = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), mat, N);
+    const N = this.N = 700;
+    const geo = new THREE.PlaneGeometry(1, 1);
+    this.aOff = new THREE.InstancedBufferAttribute(new Float32Array(N * 2), 2); geo.setAttribute('aOff', this.aOff);
+    this.craters = new THREE.InstancedMesh(geo, craterMat(), N);
     this.craters.setColorAt(0, _c.set(1, 1, 1));
     this.craters.count = 0; this.craters.frustumCulled = false; this.craters.receiveShadow = true; this.craters.renderOrder = 1;
     game.scene.add(this.craters);
@@ -84,6 +158,7 @@ export class Damage {
   // splinters, drawn as a plain box, not too many of them already
   breakable(B, kind) {
     if (!B || B.panel) return !!B?.panel;
+    if (!B.breakable) return false;   // (only walls built to be broken up: none of the maps' walls, for now)
     if (kind !== 'stone' && kind !== 'wood') return false;
     if (B.deck || B.stair || B.oneWay || B.glass || B.prop || B.door || B.full || !(B.resist < 1600)) return false;
     if (B.vref) { if (!B.vref.mesh || !B.vis) return false; }
@@ -128,23 +203,28 @@ export class Damage {
       if (Math.random() < 0.3) game.gunfire.spark(p, n, 2, 0.45);
     }
     if (B && this.breakable(B, kind)) this.panelFor(B, p).hit(p, d, n, e * (kind === 'wood' ? 1.3 : 1), 0.05 + 0.05 * big, col);
-    else if (B && kind !== 'soft') this.chew(B, p, n, e * (kind === 'wood' ? 1.4 : 1), col, kind);
+    else if (kind !== 'soft' && (B || !env.terrain)) {
+      // a heavy round can knock a crater out by itself (the heavier the likelier, and bigger); and
+      // wherever rounds keep landing the spot's chewed out into craters (see chew)
+      if (!blast && Math.random() < Math.min(0.85, Math.max(0, (e - 26) / 55))) { const sz = (0.1 + Math.min(0.2, e * 0.0028)) * rand(0.8, 1.25); this.crater(p, n, sz, col); }
+      this.chew(B, p, n, e * (kind === 'wood' ? 1.4 : 1), col, kind);
+    }
   }
 
   // the spot's wear: past each mark it's chewed out bigger (a crater that grows), throwing out a
   // proper chunk of wall and a cloud of dust each time it does
   chew(B, p, n, e, col, kind) {
     // a soft wall gives way quicker, a hard one slower
-    const k = Math.max(0.4, Math.min(3, 400 / (B.resist || 400)));
+    const k = Math.max(0.4, Math.min(3, 400 / (B?.resist || 400)));
     const q = 0.35, ax = Math.abs(n.x) > 0.5 ? 0 : Math.abs(n.y) > 0.5 ? 1 : 2;
-    const key = `${B.min.x.toFixed(2)},${B.min.z.toFixed(2)},${B.min.y.toFixed(2)}|${ax}${Math.sign(n.x + n.y + n.z)}|${Math.round(p.x / q)},${Math.round(p.y / q)},${Math.round(p.z / q)}`;
+    const key = `${B ? `${B.min.x.toFixed(2)},${B.min.z.toFixed(2)},${B.min.y.toFixed(2)}` : 'floor'}|${ax}${Math.sign(n.x + n.y + n.z)}|${Math.round(p.x / q)},${Math.round(p.y / q)},${Math.round(p.z / q)}`;
     let c = this.cells.get(key);
     if (!c) { if (this.cells.size > 3000) this.cells.delete(this.cells.keys().next().value); this.cells.set(key, c = { e: 0, stage: 0, p: p.clone() }); }
     c.e += e * k;
-    const marks = [110, 240, 420, 720];
+    const marks = [80, 190, 340, 600];
     while (c.stage < marks.length && c.e > marks[c.stage]) {
       c.stage++;
-      const size = [0.16, 0.28, 0.42, 0.6][c.stage - 1] * rand(0.85, 1.15);
+      const size = [0.14, 0.22, 0.32, 0.45][c.stage - 1] * rand(0.85, 1.15);
       c.p.lerp(p, 0.3);
       this.crater(c.p, n, size, col);
       this.bigBurst(c.p, n, size, col, kind);
@@ -157,7 +237,8 @@ export class Damage {
     _m.compose(_v.copy(p).addScaledVector(n, 0.006 + this.cn % 7 * 0.0004), _q, _s.set(size, size, size));
     const i = this.cn % this.N; this.cn++;
     this.craters.setMatrixAt(i, _m);
-    this.craters.setColorAt(i, _c.setHex(col).lerp(_c2.set(1, 1, 1), 0.15));
+    const tile = Math.floor(Math.random() * 4); this.aOff.setXY(i, (tile % 2) * 0.5, (tile >> 1) * 0.5); this.aOff.needsUpdate = true;
+    this.craters.setColorAt(i, _c.setHex(col).multiplyScalar(1.15));
     this.craters.count = Math.min(this.N, this.cn);
     this.craters.instanceMatrix.needsUpdate = true; this.craters.instanceColor.needsUpdate = true;
   }
