@@ -1021,12 +1021,12 @@ export class Character {
 
     // what's underfoot
     if (!this.airborne) {
-      const g = Math.max(floatY, env.groundAt(this.root.x, this.root.z, this.rootY + 0.45, this.dropT > 0));
+      const g = Math.max(floatY, (env.walkAt || env.groundAt).call(env, this.root.x, this.root.z, this.rootY + 0.45, this.dropT > 0)), ramp = !!env.onRamp;
       if (g < this.rootY - (env.stairAt(this.root.x, this.rootY, this.root.z) ? 0.36 : 0.12)) {
         // walked off an edge: on the rope you swing down under the lip, otherwise you fall
         if (this.rappelWant && !this.legOut[0] && !this.legOut[1]) this.startRappel(prevX);
         else { this.airborne = true; this.vy = 0; this.airJumps = 1; this.peakY = this.rootY; this.leftAt = { x: prevX, y: this.rootY, t: 0.8 }; }
-      } else this.rootY += (g - this.rootY) * Math.min(1, dt * 14);
+      } else this.rootY += (g - this.rootY) * Math.min(1, dt * (ramp ? 40 : 14));   // (up a flight of stairs: kept right on its slope)
       // riding an escalator
       if (!this.airborne) { const cv = env.conveyorAt(this.root.x, this.root.z, this.rootY); if (cv) this.root.x += cv * dt; }
       // pushing into a waist-high block: vault it

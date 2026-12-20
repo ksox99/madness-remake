@@ -235,6 +235,48 @@ export class Env {
     return g;
   }
 
+  // the ground to walk on: groundAt, except that a flight of stairs is a ramp (through the middle of
+  // each riser), so a foot rises with it smoothly instead of stepping up a riser at a time (taken at a
+  // run, the steps came faster than you rose and the next riser stopped you like a wall)
+  walkAt(x, z, maxY = Infinity, skipOneWay = false, r = 0.12) {
+    let g = this.terrain ? this.terrain.heightAt(x, z) : this.holes.length ? this.floorY(x) : 0;
+    this.onRamp = false;
+    for (const b of this.near(x, z, r)) {
+      if (skipOneWay && b.oneWay) continue;
+      if (x < b.min.x - r || x > b.max.x + r || z < b.min.z || z > b.max.z) continue;
+      let top = b.max.y, ramp = false;
+      if (b.stair) {
+        const R = b.ramp !== undefined ? b.ramp : (b.ramp = this.stairRamp(b));
+        if (R) {
+          const lo = R.ax === 'x' ? b.min.x : b.min.z, hi = R.ax === 'x' ? b.max.x : b.max.z, c = R.ax === 'x' ? x : z;
+          const t = Math.max(0, Math.min(1, R.s > 0 ? (c - lo) / (hi - lo) : (hi - c) / (hi - lo)));
+          top = b.max.y + R.rise * (t - 0.5); ramp = true;
+        }
+      }
+      if (top > maxY || top <= g) continue;
+      g = top; this.onRamp = ramp;
+    }
+    return g;
+  }
+  // which way a step climbs, and to how much higher (the next step, or the deck at the top): the box
+  // touching one of its sides that stands up to half a metre higher; null if there's none
+  stairRamp(b) {
+    let best = null;
+    for (const n of this.boxes) {
+      if (n === b) continue;
+      const rise = n.max.y - b.max.y;
+      if (rise < 0.05 || rise > 0.5 || n.min.y > b.max.y + 0.05) continue;
+      const ovZ = n.min.z < b.max.z - 0.05 && n.max.z > b.min.z + 0.05, ovX = n.min.x < b.max.x - 0.05 && n.max.x > b.min.x + 0.05;
+      let hit = null;
+      if (ovZ && Math.abs(n.min.x - b.max.x) < 0.04) hit = { ax: 'x', s: 1 };
+      else if (ovZ && Math.abs(n.max.x - b.min.x) < 0.04) hit = { ax: 'x', s: -1 };
+      else if (ovX && Math.abs(n.min.z - b.max.z) < 0.04) hit = { ax: 'z', s: 1 };
+      else if (ovX && Math.abs(n.max.z - b.min.z) < 0.04) hit = { ax: 'z', s: -1 };
+      if (hit && (!best || rise < best.rise)) best = { ...hit, rise };
+    }
+    return best;
+  }
+
   // An escalator tread's speed under a foot at (x, y), or 0
   conveyorAt(x, z, y) {
     // (the same 0.12 m reach as groundAt, so you ride the tread you're actually standing on)
@@ -282,7 +324,7 @@ export class Env {
     v.x = Math.max(-lx, Math.min(lx, v.x));
     v.z = Math.max(-lz, Math.min(lz, v.z));
     for (const b of this.near(v.x, v.z, r)) {
-      if ((b.oneWay && dropping) || b.max.y < y0 + 0.4 || b.min.y > y1) continue;
+      if ((b.oneWay && dropping) || b.max.y < y0 + (b.stair ? 0.75 : 0.4) || b.min.y > y1) continue;   // (a step only blocks well above you: the walk up a flight is a ramp, see walkAt)
       if (b.full) { // spans the whole lane depth: a wall in side view, push out along x only
         if (v.x > b.min.x - r && v.x < b.max.x + r) v.x = v.x < (b.min.x + b.max.x) / 2 ? b.min.x - r : b.max.x + r;
         continue;
