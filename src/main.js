@@ -1392,6 +1392,11 @@ class Game {
       if (c.weapon && !c.weapon.melee && this.ads > 0.5 && c.fpAim) dir.copy(c.fpAim);   // (a handgun too: it swings the same way)
     }
     dir.normalize();
+    // (your muzzle's past a wall you're right up against: the round starts this side of it)
+    if (c.isPlayer && this.fp && this.fpEye) {
+      const toM = _v2.subVectors(pos, this.fpEye), L = toM.length();
+      if (L > 1e-3) { toM.multiplyScalar(1 / L); const bh = this.env.raycast(this.fpEye, toM, L); if (bh) pos.copy(this.fpEye).addScaledVector(toM, Math.max(0, bh.t - 0.04)); }
+    }
     let k = 1.8;
     const steady = 1 - 0.45 * (c.focus || 0);
     switch (w.kind) {
@@ -2215,6 +2220,23 @@ class Game {
       va.addScaledVector(r, side * 0.8 * loose).normalize();
       pl.fpRoll = (pl.fpRoll || 0) + clampN(-LZ.vy * 0.15 - side * 3.5, -0.6, 0.6) * loose;   // (it rolls into a fast turn, sights up or not)
     }
+    // up against a wall: the muzzle would go into it, so the gun's tipped up out of the way (high
+    // ready) and pulled in a little, eased, and it can't be fired while it's up (see the trigger)
+    if (w && !w.melee) {
+      const reach = Math.max(0, _v.subVectors(hand, this.fpEye).dot(va)) + (w.len || 0.4) * (twoH ? 0.75 : 0.9) + 0.06;
+      const wh = this.env.raycast(this.fpEye, va, reach + 0.4);
+      const want = wh ? clampN((reach - wh.t) / 0.32 + 0.15, 0, 1) : 0;
+      const W0 = this.fpWall || 0;
+      this.fpWall = W0 + (want - W0) * Math.min(1, dt * (want > W0 ? 12 : 7));
+      const e = this.fpWall * this.fpWall * (3 - 2 * this.fpWall);
+      if (e > 0.001) {
+        const ang = (twoH ? 0.95 : 1.05) * e, c0 = Math.cos(ang), s0 = Math.sin(ang);
+        const up = _v.copy(u).addScaledVector(va, -u.dot(va)).normalize();
+        va.multiplyScalar(c0).addScaledVector(up, s0).addScaledVector(r, -0.12 * e).normalize();
+        hand.addScaledVector(d, -0.06 * e).addScaledVector(u, -0.08 * e).addScaledVector(r, (twoH ? 0.08 : 0.03) * e);
+        pl.fpRoll = (pl.fpRoll || 0) - 0.25 * e;
+      }
+    } else this.fpWall = 0;
     (pl.fpAim || (pl.fpAim = new THREE.Vector3())).copy(va);
     (pl.fpTip || (pl.fpTip = new THREE.Vector3())).copy(hand).addScaledVector(va, 0.6);
     // spread bloom: sustained fire (fading), moving, in the air; aiming down the sights tightens it
@@ -2252,7 +2274,7 @@ class Game {
     // fire
     if (this.mouseDown && pl.hasGun && w.spinup && pl.state === 'active') pl.spinHeld = 0.12;
     if (pl.spin > 0.05 && Math.random() < pl.spin * 0.5) this.audio.play('spin', 0.3 * pl.spin);
-    if (this.mouseDown && (document.pointerLockElement || this.edgeAim) && pl.canFire() && !pl.boltNeeded && !this.fpBash && pl.state === 'active' && !w.melee && (w.auto || !this.firedThisPress)) {
+    if (this.mouseDown && (document.pointerLockElement || this.edgeAim) && pl.canFire() && !(this.fp && this.fpWall > 0.55) && !pl.boltNeeded && !this.fpBash && pl.state === 'active' && !w.melee && (w.auto || !this.firedThisPress)) {
       this.fireWeapon(pl);
       this.firedThisPress = true;
     }
