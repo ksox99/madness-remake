@@ -86,7 +86,7 @@ const GUN_SET = new Set(['pistol', 'silenced', 'magnum', 'heavy', 'rifle', 'smg'
 const CAT_OF = {};
 for (const [cat, names] of Object.entries({
   gun: [...GUN_SET],
-  boom: ['explode', 'slam'],
+  boom: ['explode', 'slam', 'crash'],
   gore: ['bodyfall', 'swing', 'slash', 'stab', 'thud', 'impact', 'splat', 'flesh', 'smack', 'bone', 'gib', 'grind', 'plate'],
   blood: ['splash', 'drip', 'spurt', 'pool'],
   handling: ['magout', 'magin', 'rack', 'bolt', 'ping', 'shell', 'shellfirst', 'shellnext', 'dry', 'switch', 'spin', 'aim', 'unaim'],
@@ -113,7 +113,7 @@ export const SOUND_LIST = {
   'VOICES': ['groan'],
   'BLOOD': ['splash', 'drip', 'spurt', 'pool'].flatMap(k => [k + ':hard', k + ':cloth']).concat(['loop:spurt:hard', 'loop:spurt:cloth', 'loop:pour:hard', 'loop:pour:cloth']),
   'RICOCHETS (ric picks one at random; the numbers are each recording)': ['ric', ...Array.from({ length: 14 }, (_, i) => 'ric:' + i)],
-  'WORLD': ['footrun', 'jet', 'slam', 'explode', 'shatter', 'glassbits', 'glassstep', 'beep', 'heart'],
+  'WORLD': ['footrun', 'jet', 'slam', 'crash', 'explode', 'shatter', 'glassbits', 'glassstep', 'beep', 'heart'],
 };
 export class Audio {
   constructor() {
@@ -707,6 +707,40 @@ export class Audio {
     T(e.lp.frequency, Math.max(900, 16000 / (1 + d * 0.1)));
     if (e.pn) T(e.pn.pan, Math.max(-0.8, Math.min(0.8, side * 0.8)));
   }
+  // a machine's frame dragged along the ground or a wall: a ragged metallic hiss and grind (sped up
+  // and brightened the faster it slides), held while it lasts. amt: how fast it's sliding (m/s), 0 to stop
+  scrape(id, amt, pos) {
+    if (!this.ctx || !this.noise || !this.world) return;
+    const c = this.ctx, t = c.currentTime, M = this.scrapes || (this.scrapes = new Map());
+    let e = M.get(id);
+    if (!e) {
+      if (amt < 1.5) return;
+      const out = c.createGain(); out.gain.value = 0;
+      const pn = c.createStereoPanner ? c.createStereoPanner() : null;
+      if (pn) { out.connect(pn); pn.connect(this.world); } else out.connect(this.world);
+      const ns = c.createBufferSource(); ns.buffer = this.noise; ns.loop = true; ns.playbackRate.value = 0.8;
+      const b1 = c.createBiquadFilter(); b1.type = 'bandpass'; b1.Q.value = 4; b1.frequency.value = 2400;
+      const b2 = c.createBiquadFilter(); b2.type = 'bandpass'; b2.Q.value = 7; b2.frequency.value = 3900;
+      const lo = c.createBiquadFilter(); lo.type = 'bandpass'; lo.Q.value = 0.8; lo.frequency.value = 420;
+      const g1 = c.createGain(), g2 = c.createGain(), g3 = c.createGain(); g1.gain.value = 0.6; g2.gain.value = 0.35; g3.gain.value = 0.7;
+      // (the grind judders: its level swung by a fast wobble)
+      const wob = c.createGain(); wob.gain.value = 0.7;
+      const lfo = c.createOscillator(); lfo.type = 'sawtooth'; lfo.frequency.value = 17;
+      const lg = c.createGain(); lg.gain.value = 0.3; lfo.connect(lg); lg.connect(wob.gain);
+      ns.connect(b1); ns.connect(b2); ns.connect(lo); b1.connect(g1); b2.connect(g2); lo.connect(g3);
+      g1.connect(wob); g2.connect(wob); g3.connect(wob); wob.connect(out);
+      ns.keep = lfo.keep = true; ns.start(); lfo.start();
+      e = { out, pn, ns, lfo, b1, b2 }; M.set(id, e);
+    }
+    let k = 1, side = 0; const E = this.ear;
+    if (pos && E) { const dx = pos.x - E.x, dy = pos.y - E.y, dz = pos.z - E.z, d = Math.hypot(dx, dy, dz); k = falloff(d, 8); const hx = Math.hypot(dx, dz) || 1; side = (dx * Math.cos(E.yaw) - dz * Math.sin(E.yaw)) / hx; }
+    const a = Math.max(0, Math.min(1, (amt - 1.2) / 9)), W = this.mixGain('world');
+    e.out.gain.setTargetAtTime(a > 0 ? (0.15 + 0.5 * a) * k * W : 0, t, a > 0 ? 0.03 : 0.08);
+    e.b1.frequency.setTargetAtTime(1800 + 2200 * a + Math.random() * 500, t, 0.03);
+    e.b2.frequency.setTargetAtTime(3200 + 2500 * a + Math.random() * 800, t, 0.03);
+    e.lfo.frequency.setTargetAtTime(9 + 30 * a, t, 0.05);
+    if (e.pn) e.pn.pan.setTargetAtTime(Math.max(-1, Math.min(1, side * 0.8)), t, 0.05);
+  }
   engineStop(id) { const e = this.engines?.get(id); if (!e) return; e.out.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1); }
   // a running footfall: a deep thud with a scuff of whatever's underfoot
   // a footfall on this ground (concrete, grass, carpet, wood, snow, sand): one of the recorded steps
@@ -791,7 +825,7 @@ export class Audio {
   }
   playAt(name, v, pos, extra, d) {
     const c = this.ctx, now = c.currentTime;
-    const reach = GUN_SET.has(name) ? 14 : name === 'explode' || name === 'slam' ? 22 : name === 'bodyfall' ? 9 : BLOOD_SET.has(name) ? BLOOD_REACH : 4;
+    const reach = GUN_SET.has(name) ? 14 : name === 'explode' || name === 'slam' || name === 'crash' ? 22 : name === 'bodyfall' ? 9 : BLOOD_SET.has(name) ? BLOOD_REACH : 4;
     const hold = name === 'groan' ? 22 : 5;   // (a groan runs up to twenty seconds: nothing may cut it short)
     const S = this.spatial(pos, now, reach, hold); if (!S) return;
     // its own little drive (the crunch the master bus would give it) and its own share of the room
@@ -867,6 +901,24 @@ export class Audio {
       // a limb or head coming off
       case 'gib': this.crunch(t, 0.18, 1200, 1.0 * k, 16); this.squelch(t, 0.45, 380, 1.4 * k); this.thump(t, 0.2, 80, 30, 1.1 * k); break;
       // a crusher hitting the floor
+      // a machine hitting something: built fresh every time out of its parts, all scaled by how hard
+      // (k up to ~1.6): the snap and the weight of it, sheet metal folding, the frame and panels ringing
+      // at their own odd pitches, plastic cracking, glass on a big one, and bits clattering down after
+      case 'crash': {
+        const s = Math.min(1.6, k), R = Math.random, big = Math.max(0, s - 0.6);
+        this.crack(t, 0.8 * s, 1300 + R() * 900);
+        this.thump(t, 0.22 + 0.28 * s, 80 + R() * 30, 26, 1.4 * s);
+        this.burst(t, 0.16 + 0.32 * s, 650 + R() * 500, 0.6, 0.9 * s, 'lowpass', this.grit, 160);
+        this.crunch(t + 0.004, 0.05 + 0.14 * s, 1900 - 600 * Math.min(1, s), 0.55 * s, Math.round(8 + 16 * s));
+        const f0 = 150 + R() * 120;
+        for (const [m, a] of [[1, 1], [2.63 + R() * 0.3, 0.55], [4.07 + R() * 0.5, 0.35], [6.3 + R(), 0.2]]) this.burst(t + R() * 0.01, 0.2 + 0.35 * s * a, f0 * m, 16 + R() * 10, 0.32 * s * a, 'bandpass');
+        const pool = ['handling_holster', 'handling_stock', 'handling_pistol'];
+        for (let i = 0, n = 1 + Math.round(2 * s); i < n; i++) this.seg(pool[Math.floor(R() * pool.length)], t + R() * 0.07, 0.4 * s, { rate: 0.5 + R() * 0.35 });
+        if (R() < 0.75) this.burst(t + 0.008 + R() * 0.02, 0.03, 2200 + R() * 1200, 3, 0.45 * s, 'bandpass');
+        if (big > 0.25 && R() < 0.8) this.seg('glass', t + 0.015, 0.45 * big, { at: GLASS_BITS[Math.floor(R() * GLASS_BITS.length)], rate: 0.9 + R() * 0.2, fadeOut: 0.15 });
+        for (let i = 0, n = Math.round(2 + 7 * s); i < n; i++) this.clink(t + 0.07 + Math.pow(R(), 0.7) * (0.25 + 0.55 * s), 0.09 * s * (0.4 + R()), 900 + R() * 2600, R() < 0.4 ? 1 : 0);
+        break;
+      }
       case 'slam': this.crack(t, 1.4 * k, 1200); this.thump(t, 0.5, 70, 22, 2.0 * k); this.burst(t, 0.6, 900, 0.5, 1.2 * k, 'lowpass', this.grit, 120); this.tone(t + 0.02, 0.6, 210, 190, 0.12 * k, 'triangle'); break;
       // saw teeth in meat and bone
       case 'grind': this.crunch(t, 0.16, 2600, 0.9 * k, 14); this.tone(t, 0.18, 900, 700, 0.15 * k, 'sawtooth'); break;

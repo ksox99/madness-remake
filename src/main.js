@@ -687,8 +687,12 @@ class Game {
       if (v.rider && v.impact > 7) {
         const dmg = (v.impact - 7) * 9;
         if (v.rider === pl) { pl.hurt(dmg, 'crash'); this.shake = Math.max(this.shake, Math.min(1.2, v.impact / 12)); this.hurt = Math.max(this.hurt, Math.min(1, dmg / 30)); }
-        this.audio.play('slam', Math.min(1, v.impact / 14), v.pos);
-      } else if (v.impact > 4) this.audio.play('bodyfall', Math.min(1, v.impact / 10), v.pos);
+      }
+      // the crash itself (see Audio 'crash': put together fresh each time, as hard as the hit), never
+      // twice inside a few hundredths of a second; and the frame grinding along while it drags
+      { const now = performance.now();
+        if (v.impact > 2.5 && now - (v._crashT || 0) > 70) { v._crashT = now; this.audio.play('crash', Math.min(1.6, (v.impact - 1.5) / 8), v.pos.clone()); if (v.impact > 11) this.audio.play('slam', Math.min(1, v.impact / 18), v.pos.clone()); }
+        this.audio.scrape?.(v.id, v.scrapeV || 0, v.pos); v.scrapeV = 0; }
       v.impact = 0;
       // over on its side or its back: you come off
       const up = v.upright();

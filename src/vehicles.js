@@ -17,6 +17,7 @@ const _vi = new THREE.Vector3(), _v6 = new THREE.Vector3();
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m3 = new THREE.Matrix3(), _m4 = new THREE.Matrix4(), _e = new THREE.Euler();
 const UP = new THREE.Vector3(0, 1, 0);
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
+const rand = (a, b) => a + Math.random() * (b - a);
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const DEAD_IN = { thr: 0, brake: 0.4, steer: 0, hand: 0, pitch: 0, roll: 0, yaw: 0, lift: 0 };
 let CHAR = null;
@@ -283,7 +284,7 @@ export class Vehicle {
     this.updateInertia();
     this.sync(1);
   }
-  dispose() { this.game.scene.remove(this.mesh); this.game.audio.engineStop?.(this.id); }
+  dispose() { this.game.scene.remove(this.mesh); this.game.audio.engineStop?.(this.id); this.game.audio.scrape?.(this.id, 0); }
   get name() { return this.def.name; }
   // axes of the body, in the world
   axis(i, out) { return out.set(i === 0 ? 1 : 0, i === 1 ? 1 : 0, i === 2 ? 1 : 0).applyQuaternion(this.q); }
@@ -492,6 +493,9 @@ export class Vehicle {
       const J = n.clone().multiplyScalar(j);
       // sliding: friction against it, no more than stops it
       const vt = vp.addScaledVector(n, -vn), vtl = vt.length();
+      // the frame dragged along the ground or a wall: a trail of sparks off it
+      this.scrapeV = Math.max(this.scrapeV || 0, vtl);   // (for the grinding sound: see main)
+      if (vtl > 2.5 && this.kind !== 'heli') { const now = performance.now(); if (now - (this._scrT || 0) > 45) { this._scrT = now; this.game.gunfire?.spark(p, n, Math.round(3 + Math.min(10, vtl)), 0.5 + Math.min(1, vtl * 0.08)); } }
       if (vtl > 1e-4) {
         const t = vt.multiplyScalar(1 / vtl);
         const rt = _v5.crossVectors(r, t).applyMatrix3(this.Iinv).cross(r), kT = 1 / this.mass + t.dot(rt);
@@ -546,10 +550,27 @@ export class Vehicle {
     for (const k of this.hits) {
       worst = Math.max(worst, k.dv);
       this.hurt((k.dv - 4.5) * 7);
+      this.crashFx(k.p, k.n, k.dv);
       this.dent(k.p, k.n, clamp((k.dv - 4) * 0.022, 0, 0.2), 0.35 + clamp(k.dv * 0.02, 0, 0.3));
     }
     this.hits.length = 0;
     return worst;
+  }
+  // a knock hard enough to dent: sparks off the metal, bits of panel and frame thrown off, a puff of
+  // dust and grit (and glass, on a really big one), more the harder it hit
+  crashFx(p, n, dv) {
+    const G = this.game, s = clamp((dv - 4) / 8, 0.2, 2.5), D = G.debris;
+    const now = performance.now(); if (now - (this._fxT || 0) < 60 && s < 1) return; this._fxT = now;
+    G.gunfire?.spark(p, n, Math.round(6 + 10 * s), 0.8 + 0.4 * s, 1 + 0.3 * s);
+    const cols = this.skin.map(m => m.material?.color).filter(Boolean);
+    for (let i = 0, N = Math.round(2 + 5 * s); i < N; i++) {
+      const v = n.clone().multiplyScalar(rand(1, 3.5) * (0.6 + 0.5 * s)).add(new THREE.Vector3(rand(-1.5, 1.5), rand(0.5, 2.5), rand(-1.5, 1.5)));
+      v.addScaledVector(this.vel, 0.5);
+      const c = cols.length ? cols[Math.floor(Math.random() * cols.length)] : 0x555555;
+      D?.add(Math.random() < 0.6 ? 'metal' : 'chunk', p, v, rand(0.03, 0.08) * (0.8 + 0.3 * s), c);
+    }
+    if (s > 1.2) for (let i = 0; i < Math.round(3 * s); i++) D?.add('glass', p, n.clone().multiplyScalar(rand(1, 3)).add(new THREE.Vector3(rand(-1, 1), rand(0.5, 2), rand(-1, 1))), rand(0.02, 0.05), 0xd8e8ec);
+    for (let i = 0; i < Math.round(1 + 2 * s); i++) G.fx?.dustAt?.(p.clone().addScaledVector(n, 0.1), n.clone().multiplyScalar(0.8).add(new THREE.Vector3(rand(-0.4, 0.4), 0.4, rand(-0.4, 0.4))), rand(0.7, 1.3), 0.2 + 0.15 * s, 0x8a8478, 0.4);
   }
   // a wheel torn off: it bounces away on its own
   loseWheel(w, dir) {
