@@ -572,12 +572,14 @@ const NO_SIGHTS = new Set(['minigun', 'flamegun', 'railgun', 'gl', 'rpg', 'jetpa
 function sightPicture(g, minZ = 0.1) {
   g.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(g), rc = new THREE.Raycaster(), o = new THREE.Vector3(), dn = new THREE.Vector3(0, -1, 0);
-  const lens = g.userData.lens, hits = [], P = [];
+  const lens = g.userData.lens, hits = [], P = [], Q = [];
   const st = 0.0015;
+  const cast = (x, z) => { o.set(x, box.max.y + 0.1, z); rc.set(o, dn); hits.length = 0; const h = rc.intersectObject(g, true, hits).find(x => x.object !== lens); return h ? h.point.y : -1; };
+  // P: down the middle (where the front post is); Q: the highest across a 14 mm band (a rear sight's
+  // notch shoulders stand either side of the middle: the line has to clear them, not the notch)
   for (let z = Math.max(box.min.z, -0.2); z <= box.max.z; z += st) {
-    o.set(0, box.max.y + 0.1, z); rc.set(o, dn); hits.length = 0;
-    const h = rc.intersectObject(g, true, hits).find(x => x.object !== lens);
-    P.push(h ? h.point.y : -1);
+    const c = cast(0, z); P.push(c);
+    Q.push(Math.max(c, cast(-0.007, z), cast(0.007, z)));
   }
   const z0 = Math.max(box.min.z, -0.2), Z = (i) => z0 + i * st, top = Math.max(...P);
   // the front sight: the frontmost peak standing within 2 cm of the gun's top (the top of everything
@@ -598,7 +600,7 @@ function sightPicture(g, minZ = 0.1) {
   const yf = P[f], zf = Z(f);
   // the line through the front sight's tip that clears everything behind it by 1.5 mm
   let s = Infinity;
-  for (let i = 0; i < f - 10; i++) if (P[i] > -1) s = Math.min(s, (yf - (P[i] + 0.0015)) / (zf - Z(i)));
+  for (let i = 0; i < f - 10; i++) { const y = i < f - 27 ? Q[i] : P[i]; if (y > -1) s = Math.min(s, (yf - (y + 0.0015)) / (zf - Z(i))); }   // (the band only well back: a front sight's own hood ears stand beside its post)
   if (!isFinite(s)) return null;
   return { y: yf, fz: zf, tilt: Math.max(-0.06, Math.min(0.12, -s)) };
 }

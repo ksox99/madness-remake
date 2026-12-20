@@ -1389,7 +1389,14 @@ class Game {
       // looking through an optic, it goes where the sight's pointing: the dot or the reticle, wherever
       // the gun's drifted to (not the middle of the screen)
       // (and so do iron sights on a long gun: it's swinging loose, and the sights are what you aim with)
-      if (c.weapon && !c.weapon.melee && this.ads > 0.5 && c.fpAim) dir.copy(c.fpAim);   // (a handgun too: it swings the same way)
+      if (c.weapon && !c.weapon.melee && this.ads > 0.5 && c.fpAim) {
+        // (from the muzzle to whatever the sight line lands on: the sights sit a few cm over the bore)
+        const S = c.fpSight || c.fpAim;
+        let t = 300; const eh = this.env.raycast(this.fpEye, S, t); if (eh) t = eh.t;
+        for (const o of this.characters) { if (o === c) continue; const h = o.raycast(this.fpEye, S, t); if (h && h.t < t) t = h.t; }
+        const tgt = _v2.copy(this.fpEye).addScaledVector(S, Math.max(2, t)).sub(pos);
+        if (tgt.lengthSq() > 1) dir.copy(tgt.normalize()); else dir.copy(S);
+      }   // (a handgun too: it swings the same way)
     }
     dir.normalize();
     // (your muzzle's past a wall you're right up against: the round starts this side of it)
@@ -2041,7 +2048,8 @@ class Game {
     // its front sight and let down to match, so the bead stays on the aim and the butt drops out of sight
     // (worked out from the model for the rest: see sightPicture in weapons.js, tipped as much as it takes
     // for the front sight to show over the rear one)
-    { const W = pl.weapon, tilt = W?.adsTilt ?? (W && sightPic(W))?.tilt; if (tilt && !opt && ads > 0) { const t = tilt * ads; va.addScaledVector(u, t).normalize(); hand.addScaledVector(u, -t * (W.adsFz ?? W.sightPic?.fz ?? W.len)); } }
+    this.fpTiltA = 0;
+    { const W = pl.weapon, tilt = W?.adsTilt ?? (W && sightPic(W))?.tilt; if (tilt && !opt && ads > 0) { const t = tilt * ads; this.fpTiltA = t; va.addScaledVector(u, t).normalize(); hand.addScaledVector(u, -t * (W.adsFz ?? W.sightPic?.fz ?? W.len)); } }
     // jumping and landing: the gun's weight lags the body: pressed down on the way up, floating on the
     // way down, and a dip and a bounce or two when you land
     {
@@ -2238,6 +2246,9 @@ class Game {
       }
     } else this.fpWall = 0;
     (pl.fpAim || (pl.fpAim = new THREE.Vector3())).copy(va);
+    // the line of sight: the barrel's tipped nose-up (see above) to show the front sight over the
+    // rear, so the round goes along the sights, not the barrel (or it lands high, more so further off)
+    { const S = pl.fpSight || (pl.fpSight = new THREE.Vector3()); S.copy(va); if (this.fpTiltA) { const up = _v.copy(u).addScaledVector(va, -u.dot(va)).normalize(); S.addScaledVector(up, -Math.tan(this.fpTiltA)).normalize(); } }
     (pl.fpTip || (pl.fpTip = new THREE.Vector3())).copy(hand).addScaledVector(va, 0.6);
     // spread bloom: sustained fire (fading), moving, in the air; aiming down the sights tightens it
     this.fpHeat = (this.fpHeat || 0) * Math.exp(-dt * 4.5);
