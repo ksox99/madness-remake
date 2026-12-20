@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { H } from './physics.js';
 import { P } from './body.js';
+import { WEAPONS, makeWeaponMesh } from './weapons.js';
 
 const G = 9.81, SUB = 2, h = H / SUB;   // two steps per physics step: 240 a second
 const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3(), _v5 = new THREE.Vector3();
@@ -18,6 +19,7 @@ const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m3 = new THREE
 const UP = new THREE.Vector3(0, 1, 0);
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
 const rand = (a, b) => a + Math.random() * (b - a);
+const WHEEL_TURN = 2.6;   // (the steering wheel goes round this many times the road wheels' angle)
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const DEAD_IN = { thr: 0, brake: 0.4, steer: 0, hand: 0, pitch: 0, roll: 0, yaw: 0, lift: 0 };
 let CHAR = null;
@@ -255,7 +257,11 @@ function reach(a, c, l1, l2, pole, out) {
 export class Vehicle {
   constructor(game, kind, x, y, z, yaw) {
     this.game = game; this.kind = kind; this.id = `veh${Vehicle.n = (Vehicle.n || 0) + 1}`;
-    const D = this.def = kind === 'heli' ? HELI : QUAD;
+    const truck = kind === 'truck' || kind === 'technical';
+    const D = this.def = kind === 'heli' ? HELI : truck ? TRUCK : QUAD;
+    this.truck = truck;
+    // (a technical: which gun's on the post, where it's pointing (in the truck's frame), how hot it's run)
+    if (kind === 'technical') { this.gunKey = TECH_GUN.guns[Math.floor(Math.random() * TECH_GUN.guns.length)]; this.tYaw = 0; this.tPitch = 0; this.gunCd = 0; this.heat = 0; this.gunner = null; }
     this.mass = D.mass;
     this.Ib = new THREE.Vector3(...D.inertia);
     this.pos = new THREE.Vector3(x, y + D.spawnH, z); this.vel = new THREE.Vector3(); this.w = new THREE.Vector3();
@@ -272,9 +278,9 @@ export class Vehicle {
     this.colPts = this.hull.slice();
     for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) this.colPts.push(new THREE.Vector3(sx * this.boxH.x, sy * this.boxH.y, sz * this.boxH.z).add(this.boxC));
     this.radius = this.boxH.length() + this.boxC.length();
-    const built = kind === 'heli' ? buildCopter() : buildQuad();
+    const built = kind === 'heli' ? buildCopter() : truck ? buildTruck(TRUCK_PAINT[Math.floor(Math.random() * TRUCK_PAINT.length)], this.gunKey, k => makeWeaponMesh(WEAPONS[k])) : buildQuad();
     this.mesh = built.root; this.parts = built;
-    this.wheelMeshes = this.wheels.map(w => { const m = wheelMesh(w.r, w.w, mats(), kind !== 'heli'); this.mesh.add(m); return m; });
+    this.wheelMeshes = this.wheels.map(w => { const m = wheelMesh(w.r, w.w, mats(), kind === 'quad'); this.mesh.add(m); return m; });
     game.scene.add(this.mesh);
     // the panels that crumple: the merged meshes of the body itself (each keeps where its points
     // started, so no dent goes deeper than dentMax)
@@ -285,7 +291,7 @@ export class Vehicle {
     this.sync(1);
   }
   dispose() { this.game.scene.remove(this.mesh); this.game.audio.engineStop?.(this.id); this.game.audio.scrape?.(this.id, 0); }
-  get name() { return this.def.name; }
+  get name() { return this.kind === 'technical' ? 'TECHNICAL' : this.def.name; }
   // axes of the body, in the world
   axis(i, out) { return out.set(i === 0 ? 1 : 0, i === 1 ? 1 : 0, i === 2 ? 1 : 0).applyQuaternion(this.q); }
   toWorld(l, out) { return out.copy(l).applyQuaternion(this.q).add(this.pos); }
@@ -324,7 +330,7 @@ export class Vehicle {
       const k = clamp((wat.y + 0.3 - this.pos.y) / 0.8, 0, 1);
       this.vel.multiplyScalar(1 - Math.min(1, 1.8 * k * h)); this.w.multiplyScalar(1 - Math.min(1, 2 * k * h));
       this.vel.y += G * 0.55 * k * h;
-      if (k > 0.75 && this.kind === 'quad') this.drowned = true;
+      if (k > 0.75 && this.kind !== 'heli') this.drowned = true;
     }
     const up = this.axis(1, new THREE.Vector3()), fwd = this.axis(2, new THREE.Vector3()), left = this.axis(0, new THREE.Vector3());
     // ---- wheels
@@ -618,8 +624,14 @@ export class Vehicle {
   }
   // a ray against the frame's box: { t, point, normal } or null
   rayHit(o, d, maxT) {
+    const a = this.boxRay(o, d, maxT, this.boxC, this.boxH);
+    if (!this.def.box2) return a;
+    const b = this.boxRay(o, d, a ? a.t : maxT, this.boxC2 || (this.boxC2 = new THREE.Vector3(...this.def.box2.c)), this.boxH2 || (this.boxH2 = new THREE.Vector3(...this.def.box2.h)));
+    return b || a;
+  }
+  boxRay(o, d, maxT, C, H3) {
     const qi = _q.copy(this.q).invert();
-    const lo = _v.subVectors(o, this.pos).applyQuaternion(qi).sub(this.boxC), ld = _v2.copy(d).applyQuaternion(qi), H3 = this.boxH;
+    const lo = _v.subVectors(o, this.pos).applyQuaternion(qi).sub(C), ld = _v2.copy(d).applyQuaternion(qi);
     let t0 = 0, t1 = maxT, ax = -1, sg = 0;
     for (let i = 0; i < 3; i++) {
       const oi = lo.getComponent(i), di = ld.getComponent(i), hi = H3.getComponent(i);
@@ -636,6 +648,7 @@ export class Vehicle {
   }
   // ---- the rider: where each part of the body goes, sitting on it (world, from this transform)
   riderPose(c, out) {
+    if (c === this.gunner) return this.gunnerPose(c, out);
     const S = this.def.seat, sc = c.sc;
     const loc = (a, o) => o.set(a[0], a[1], a[2]);
     const lean = S.lean, cl = Math.cos(lean), sl = Math.sin(lean);
@@ -651,6 +664,8 @@ export class Vehicle {
       const g = S.hands[s], f = S.feet[s];
       const hp = new THREE.Vector3(g[0], g[1], g[2]);
       if (S.bar) { hp.sub(_v.set(...S.bar)); hp.applyAxisAngle(_v2.set(0, Math.cos(0.35), -Math.sin(0.35)), st); hp.add(_v.set(...S.bar)); }
+      // (a steering wheel: the hands at ten to two on the rim, going round with it)
+      if (S.wheel) { hp.applyAxisAngle(_v2.set(0, 0, 1), -st * WHEEL_TURN).applyAxisAngle(_v2.set(1, 0, 0), S.wheel.tilt).add(_v.set(...S.wheel.c)); }
       if (this.kind === 'heli' && s === 1) { hp.z += this.input.pitch * 0.05; hp.x -= this.input.roll * 0.05; }
       const sh = out[s ? P.RSH : P.LSH], el = out[s ? P.REL : P.LEL], ha = out[s ? P.RHA : P.LHA];
       ha.copy(hp);
@@ -658,6 +673,49 @@ export class Vehicle {
       const hip = out[s ? P.RHIP : P.LHIP], kn = out[s ? P.RKN : P.LKN], ft = out[s ? P.RFT : P.LFT];
       ft.set(f[0], f[1], f[2]);
       reach(hip, ft, LIM.th * sc, LIM.sh * sc, _v3.set(s ? -0.35 : 0.35, 0.5, 1), kn);
+    }
+    for (const o of out) this.toWorld(o, o);
+    return out;
+  }
+  // the technical's gunner: stood in the bed behind the gun, turned the way it points, a hand on the
+  // grip and one up on the feed cover, leaning into it
+  gunLocal(l, out) {   // a point in the gun's frame (its pitch group) to the truck's
+    const pv = TECH_GUN.pivot;
+    return out.copy(l).add(_v6.set(0, 0.1, 0)).applyAxisAngle(_v5.set(1, 0, 0), -this.tPitch).applyAxisAngle(UP, this.tYaw).add(_v6.set(pv[0], pv[1], pv[2]));
+  }
+  gunDir(out) { return out.set(0, 0, 1).applyAxisAngle(_v5.set(1, 0, 0), -this.tPitch).applyAxisAngle(UP, this.tYaw).applyQuaternion(this.q); }
+  // where the gunner looks from, and where the gun points, as drawn (blended, for the camera)
+  gunView(eye, dir) {
+    const M = this.mesh;
+    this.gunLocal(_v4.set(...TECH_GUN.eye), eye).applyQuaternion(M.quaternion).add(M.position);
+    dir.set(0, 0, 1).applyAxisAngle(_v5.set(1, 0, 0), -this.tPitch).applyAxisAngle(UP, this.tYaw).applyQuaternion(M.quaternion);
+  }
+  gunMuzzle(out) { return this.toWorld(this.gunLocal(_v4.set(0, 0.006, this.parts.muzzleZ || 0.6), out), out); }
+  // the gun swung round (dYaw, dPitch radians): it goes right round on its post, but not down into the
+  // cab roof when it's pointing forward
+  aimGun(dy, dp) {
+    this.tYaw = wrapA(this.tYaw + dy);
+    const lo = Math.abs(this.tYaw) < 0.8 ? -0.06 : -0.45;
+    this.tPitch = clamp(this.tPitch + dp, lo, 0.85);
+  }
+  gunnerPose(c, out) {
+    const sc = c.sc, ya = this.tYaw, cy = Math.cos(ya), sy = Math.sin(ya);
+    const pv = TECH_GUN.pivot;
+    // (the pelvis behind the post the way the gun faces, kept inside the bed)
+    const px = clamp(pv[0] - sy * 0.72, -0.5, 0.5), pz = clamp(pv[2] - cy * 0.72, -2.25, -0.98), py = 0.03 + 0.86 * sc;
+    const lean = 0.22 + clamp(this.tPitch, -0.4, 0.4) * -0.4, cl = Math.cos(lean), sl = Math.sin(lean);
+    const rot = (x, y, z, o) => o.set(px + x * cy + z * sy, y, pz - x * sy + z * cy);
+    for (const [k, a] of Object.entries(TORSO)) {
+      const y = a[1] * sc, z = a[2] * sc;
+      rot(a[0] * sc, py + y * cl - z * sl, y * sl + z * cl, out[k]);
+    }
+    for (const s of [0, 1]) {
+      const sh = out[s ? P.RSH : P.LSH], el = out[s ? P.REL : P.LEL], ha = out[s ? P.RHA : P.LHA];
+      this.gunLocal(_v4.set(...(s ? TECH_GUN.rh : TECH_GUN.lh)), ha);
+      reach(sh, ha, LIM.ua * sc, LIM.fa * sc, _v3.set((s ? -0.8 : 0.8) * cy, -0.6, -(s ? -0.8 : 0.8) * sy), el);
+      const hip = out[s ? P.RHIP : P.LHIP], kn = out[s ? P.RKN : P.LKN], ft = out[s ? P.RFT : P.LFT];
+      rot((s ? -0.17 : 0.17) * sc, 0.03, s ? -0.12 : 0.1, ft);
+      reach(hip, ft, LIM.th * sc, LIM.sh * sc, _v3.set(sy, 0.3, cy), kn);
     }
     for (const o of out) this.toWorld(o, o);
     return out;
@@ -684,6 +742,8 @@ export class Vehicle {
       wm.rotation.set(w.rot, (w.steer ? this.steer : 0) + (w.bent || 0) * 0.5, 0, 'YXZ');
     });
     if (this.parts.bars) this.parts.bars.rotation.set(-0.35, 0, 0), this.parts.bars.rotateOnAxis(UP, this.steer);
+    if (this.parts.wheel) { const W = this.parts.wheel; W.rotation.set(this.def.seat.wheel.tilt, 0, 0); W.rotateZ(-this.steer * WHEEL_TURN); }
+    if (this.parts.yawG) { this.parts.yawG.rotation.y = this.tYaw; this.parts.pitchG.rotation.x = -this.tPitch; }
     if (this.parts.rotor) {
       const dt = this.game._realDt || 0.016;
       this.rotA = ((this.rotA || 0) + this.rotor * 42 * dt) % (Math.PI * 2);
@@ -723,6 +783,125 @@ const HELI = {
   eye: [0, 0.84, -0.04], exit: [0.95, 0, 0.1], pivot: 1.1,
   box: { c: [0, 0.12, -0.85], h: [0.42, 0.52, 1.9] }, hp: 120, engine: [0, 0.05, -0.62], dentMax: 0.16, tips: 9, tipsN: 4,
 };
+
+// ---- the pickup: an early-2000s compact truck (extra cab, short bed), any of a few colours; the
+// technical has a sports bar and a pintle in the bed with a machine gun on it (a man stands at it)
+const TRUCK_PAINT = [0xe6e3dc, 0xa9adb1, 0x8a1c17, 0x2d4a37, 0xb7a37b, 0x284b7c, 0x1a1b1d, 0x5c1d24, 0x9c8a55, 0xd9d2bd];
+const arch = (zc, yc, r, yb) => { const t0 = Math.asin(clamp((yb - yc) / r, -1, 1)), out = []; for (let i = 0; i <= 10; i++) { const t = Math.PI - t0 - (Math.PI - 2 * t0) * i / 10; out.push([zc + r * Math.cos(t), yc + r * Math.sin(t)]); } return out; };
+function buildTruck(color, gunKey, makeGun) {
+  const base = mats(), paint = std(color, { roughness: 0.38, metalness: 0.3 });
+  const M = { ...base, paint, chrome: std(0xc8ccd0, { roughness: 0.22, metalness: 0.9 }), trim: std(0x1b1c1e, { roughness: 0.6, metalness: 0.1 }), liner: std(0x202020, { roughness: 0.9 }), amber: std(0xd88a20, { emissive: 0x301800 }) };
+  const K = new Kit(M), root = new THREE.Group();
+  const WY = -0.28, WR = 0.47, ZF = 1.45, ZR = -1.4, YB = -0.2;
+  // the sides: one long panel each (front wing, door, bed side) with the two wheel arches cut in
+  const side = [[2.26, YB], [2.31, 0.26], [2.22, 0.38], [1.4, 0.41], [0.8, 0.43], [-0.78, 0.44], [-0.84, 0.45], [-2.42, 0.45], [-2.46, 0.4], [-2.46, YB], ...arch(ZR, WY, WR, YB), [-0.93, YB + 0.0], ...arch(ZF, WY, WR, YB)];
+  for (const s of [-1, 1]) {
+    K.add(slab(side, 0.27, 0.03), 'paint', _v.set(s * 0.735, 0, 0));
+    // the flares round the arches, the door seams and handle, a mirror, the tail lamp, the rocker
+    K.path(arch(ZF, WY, WR + 0.03, YB).map(([z, y]) => [s * 0.875, y, z]), 0.028, 'trim');
+    K.path(arch(ZR, WY, WR + 0.03, YB).map(([z, y]) => [s * 0.875, y, z]), 0.028, 'trim');
+    K.box(0.01, 0.6, 0.012, 'trim', s * 0.872, 0.12, 0.79).box(0.01, 0.6, 0.012, 'trim', s * 0.872, 0.12, -0.62);
+    K.box(0.02, 0.035, 0.13, 'chrome', s * 0.875, 0.3, -0.5);
+    K.box(0.05, 0.13, 0.17, 'trim', s * 0.95, 0.6, 0.66).tube([s * 0.86, 0.56, 0.7], [s * 0.93, 0.58, 0.68], 0.015, 'trim');
+    K.box(0.12, 0.26, 0.03, 'red', s * 0.79, 0.23, -2.47).box(0.12, 0.06, 0.031, 'amber', s * 0.79, 0.06, -2.47);
+    K.box(0.04, 0.06, 1.58, 'trim', s * 0.86, -0.19, -0.07);
+    // headlamps and indicators in the front of the wings
+    K.box(0.3, 0.13, 0.04, 'lamp', s * 0.6, 0.27, 2.32).box(0.1, 0.13, 0.04, 'amber', s * 0.81, 0.26, 2.29);
+  }
+  // the engine bay and bonnet between the wings
+  K.add(slab([[2.34, YB], [2.38, 0.24], [2.27, 0.37], [1.9, 0.42], [0.82, 0.46], [0.74, 0.46], [0.74, YB]], 1.22, 0.03), 'paint');
+  // the grille, the bumpers, the number plate
+  K.box(0.82, 0.2, 0.04, 'trim', 0, 0.2, 2.385);
+  for (let i = 0; i < 4; i++) K.box(0.8, 0.012, 0.045, 'chrome', 0, 0.12 + i * 0.05, 2.39);
+  K.box(0.86, 0.025, 0.05, 'chrome', 0, 0.31, 2.39).box(0.86, 0.025, 0.05, 'chrome', 0, 0.09, 2.39);
+  K.add(slab([[2.36, -0.25], [2.48, -0.22], [2.5, -0.06], [2.44, 0.03], [2.3, 0.03]], 1.8, 0.03), 'chrome');
+  K.box(1.62, 0.2, 0.16, 'chrome', 0, -0.13, -2.53).box(1.0, 0.03, 0.2, 'trim', 0, -0.03, -2.53);
+  K.box(0.32, 0.15, 0.012, 'gauge', 0, -0.12, -2.615);
+  // the cab: a floor, the bulkhead behind the seats, the greenhouse (tinted glass all round), roof and pillars
+  K.box(1.24, 0.05, 1.56, 'trim', 0, -0.18, 0.0);
+  K.box(1.24, 0.66, 0.05, 'paint', 0, 0.12, -0.8);
+  K.add(slab([[0.8, 0.43], [0.2, 1.03], [-0.68, 1.04], [-0.78, 0.97], [-0.78, 0.44]], 1.62, 0.02), 'glass');
+  K.add(slab([[0.23, 1.0], [0.17, 1.09], [-0.7, 1.1], [-0.81, 1.03], [-0.81, 0.98], [0.23, 0.98]], 1.56, 0.03), 'paint');
+  for (const s of [-1, 1]) {
+    K.tube([s * 0.79, 0.43, 0.81], [s * 0.75, 1.03, 0.2], 0.035, 'paint');
+    K.box(0.07, 0.6, 0.12, 'paint', s * 0.775, 0.73, -0.3);
+    K.box(0.07, 0.56, 0.1, 'paint', s * 0.77, 0.72, -0.76);
+    K.box(0.06, 0.03, 0.95, 'paint', s * 0.78, 0.45, -0.0);
+  }
+  K.box(0.5, 0.06, 0.05, 'paint', 0, 0.96, -0.79).box(1.5, 0.05, 0.05, 'paint', 0, 0.47, -0.8);
+  // inside: two seats, the dash with its dials, the gear stick
+  for (const s of [-1, 1]) {
+    K.add(slab([[0.12, -0.16], [0.16, 0.07], [0.1, 0.12], [-0.36, 0.11], [-0.42, -0.16]], 0.5, 0.04), 'seat', _v.set(s * 0.36, 0, 0));
+    K.add(slab([[-0.32, 0.08], [-0.47, 0.7], [-0.39, 0.74], [-0.22, 0.1]], 0.48, 0.04), 'seat', _v.set(s * 0.36, 0, 0));
+    K.box(0.26, 0.12, 0.08, 'seat', s * 0.36, 0.8, -0.44);
+  }
+  K.add(slab([[0.8, 0.42], [0.76, 0.53], [0.52, 0.56], [0.4, 0.5], [0.42, 0.22], [0.7, 0.08]], 1.5, 0.02), 'trim');
+  for (const x of [0.29, 0.43]) K.add(new THREE.CylinderGeometry(0.045, 0.045, 0.01, 12), 'gauge', _v.set(x, 0.52, 0.45), [Math.PI / 2 - 0.5, 0, 0]);
+  K.tube([0, -0.15, 0.2], [0, 0.12, 0.12], 0.012, 'steel').add(new THREE.SphereGeometry(0.03, 8, 6), 'trim', _v.set(0, 0.13, 0.12));
+  // the bed: a liner floor, wheel tubs, the tailgate
+  K.box(1.22, 0.04, 1.6, 'liner', 0, 0.0, -1.63);
+  for (const s of [-1, 1]) K.add(slab(arch(ZR, WY, WR - 0.02, 0.0).concat([[ZR - 0.45, 0.0]]), 0.14, 0.02), 'liner', _v.set(s * 0.54, 0, 0));
+  K.box(1.22, 0.44, 0.05, 'paint', 0, 0.22, -2.43).box(0.24, 0.03, 0.02, 'trim', 0, 0.36, -2.46);
+  // underneath: the ladder frame, axles and diff, the exhaust, the spare
+  for (const s of [-1, 1]) K.tube([s * 0.42, -0.3, 2.2], [s * 0.42, -0.32, -2.35], 0.045, 'frame');
+  for (const z of [2.0, 0.6, -0.8, -2.2]) K.tube([-0.42, -0.3, z], [0.42, -0.3, z], 0.035, 'frame');
+  K.tube([-0.62, WY, ZR], [0.62, WY, ZR], 0.045, 'frame').add(new THREE.SphereGeometry(0.13, 10, 8), 'frame', _v.set(0, WY, ZR));
+  K.tube([-0.62, WY, ZF], [0.62, WY, ZF], 0.04, 'frame');
+  K.path([[-0.2, -0.33, 1.6], [-0.3, -0.36, 0.5], [-0.3, -0.36, -1.0], [-0.62, -0.34, -1.9], [-0.62, -0.34, -2.45]], 0.028, 'steel');
+  K.add(new THREE.CylinderGeometry(0.3, 0.3, 0.2, 14), 'rubber', _v.set(0, -0.32, -1.95), [0, 0, 0]);
+  K.box(0.5, 0.22, 0.6, 'frame', 0.32, -0.26, -0.1);
+  if (gunKey) {
+    // the technical: a sports bar behind the cab, the pintle and its braces, an ammo can or two
+    K.path([[0.68, 0.45, -0.95], [0.63, 1.2, -0.98], [-0.63, 1.2, -0.98], [-0.68, 0.45, -0.95]], 0.035, 'steel');
+    K.tube([0.63, 1.2, -0.98], [0.6, 0.45, -1.5], 0.025, 'steel').tube([-0.63, 1.2, -0.98], [-0.6, 0.45, -1.5], 0.025, 'steel');
+    K.tube([0, 0.02, -1.3], [0, 1.24, -1.3], 0.045, 'frame');
+    for (const [x, z] of [[0.55, -1.0], [-0.55, -1.0], [0.0, -2.1]]) K.tube([x, 0.03, z], [0, 0.75, -1.3], 0.025, 'frame');
+    K.box(0.12, 0.2, 0.3, 'olive', 0.38, 0.12, -2.0).box(0.12, 0.2, 0.3, 'olive', 0.38, 0.12, -1.68).box(0.12, 0.2, 0.3, 'olive', -0.4, 0.12, -2.1);
+  }
+  K.build(root);
+  // the steering wheel: its own group, turning about its column
+  const wheel = new THREE.Group(); wheel.position.set(...TRUCK.seat.wheel.c); wheel.rotation.x = TRUCK.seat.wheel.tilt;
+  const SK = new Kit(M);
+  SK.add(new THREE.TorusGeometry(0.17, 0.016, 6, 22), 'trim').box(0.32, 0.025, 0.02, 'trim', 0, 0, 0).box(0.025, 0.16, 0.02, 'trim', 0, -0.08, 0);
+  SK.add(new THREE.CylinderGeometry(0.05, 0.05, 0.05, 10), 'trim', _v.set(0, 0, 0.02), [Math.PI / 2, 0, 0]);
+  SK.add(new THREE.CylinderGeometry(0.022, 0.022, 0.3, 8), 'trim', _v.set(0, 0, 0.17), [Math.PI / 2, 0, 0]);
+  SK.build(wheel); root.add(wheel);
+  const out = { root, wheel };
+  if (gunKey) {
+    // the gun: swings round on the post (yaw), and up and down in its cradle (pitch)
+    const yawG = new THREE.Group(); yawG.position.set(...TECH_GUN.pivot); root.add(yawG);
+    const YK = new Kit(M);
+    YK.add(new THREE.CylinderGeometry(0.06, 0.06, 0.08, 10), 'frame').box(0.16, 0.12, 0.05, 'frame', 0, 0.07, 0);
+    YK.build(yawG);
+    const pitchG = new THREE.Group(); pitchG.position.set(0, 0.1, 0); yawG.add(pitchG);
+    const PK = new Kit(M);
+    PK.box(0.12, 0.05, 0.3, 'frame', 0, -0.06, 0.0).box(0.14, 0.16, 0.24, 'olive', 0.13, -0.07, 0.02);
+    PK.build(pitchG);
+    const gun = makeGun(gunKey); gun.position.set(0, -0.05, -0.17);
+    out.muzzleZ = new THREE.Box3().setFromObject(gun).max.z - 0.17; pitchG.add(gun);
+    gun.traverse(o => { if (o.isMesh) { o.castShadow = true; o.userData.noDent = true; } });
+    out.yawG = yawG; out.pitchG = pitchG; out.gun = gun;
+  }
+  return out;
+}
+const TRUCK = {
+  name: 'PICKUP', mass: 1500, inertia: [2500, 2900, 760], spawnH: 0.7, drag: 1.0, angDamp: 0.5, bounce: 0.08, scrape: 0.5,
+  power: 78000, maxForce: 9800, vmax: 34, vrev: 8, brakeF: 17000, roll: 0.012, steer: 0.56, leverK: 0.6, leverL: 0.7, arb: 42000, axles: [[0, 1], [2, 3]],
+  wheels: [
+    { at: [0.72, -0.06, 1.45], r: 0.37, w: 0.26, rest: 0.3, travel: 0.22, k: 46000, c: 2800, grip: 1.0, steer: true, drive: 0.12, hand: false },
+    { at: [-0.72, -0.06, 1.45], r: 0.37, w: 0.26, rest: 0.3, travel: 0.22, k: 46000, c: 2800, grip: 1.0, steer: true, drive: 0.12, hand: false },
+    { at: [0.72, -0.06, -1.4], r: 0.37, w: 0.26, rest: 0.3, travel: 0.22, k: 44000, c: 2700, grip: 1.05, steer: false, drive: 0.38, hand: true },
+    { at: [-0.72, -0.06, -1.4], r: 0.37, w: 0.26, rest: 0.3, travel: 0.22, k: 44000, c: 2700, grip: 1.05, steer: false, drive: 0.38, hand: true },
+  ],
+  hull: [[0.85, -0.25, 2.4], [-0.85, -0.25, 2.4], [0.85, -0.25, -2.5], [-0.85, -0.25, -2.5], [0.85, 0.4, 2.3], [-0.85, 0.4, 2.3], [0.85, 0.44, -2.45], [-0.85, 0.44, -2.45],
+    [0.76, 1.08, 0.15], [-0.76, 1.08, 0.15], [0.76, 1.08, -0.75], [-0.76, 1.08, -0.75], [0, 1.1, -0.3], [0.86, 0.43, 0.8], [-0.86, 0.43, 0.8], [0, -0.32, 0], [0, -0.32, 1.5], [0, -0.32, -1.5], [0, 0.46, 2.0]],
+  seat: { pelvis: [0.36, 0.2, -0.28], lean: -0.1, hands: [[0.16, 0.05, 0], [-0.16, 0.05, 0]], feet: [[0.45, -0.12, 0.5], [0.27, -0.12, 0.52]], wheel: { c: [0.36, 0.53, 0.14], tilt: 0.45 } },
+  eye: [0.36, 0.84, -0.22], exit: [1.45, 0, 0.05], exit2: [1.35, 0, -1.7], pivot: 1.0, pbox: [0.9, 1.15, 2.5],
+  box: { c: [0, 0.1, -0.02], h: [0.87, 0.36, 2.48] }, box2: { c: [0, 0.76, 0.0], h: [0.8, 0.32, 0.8] }, hp: 420, engine: [0, 0.2, 1.6], dentMax: 0.22,
+};
+// the technical's gun: where it pivots, how far it swings, where the gunner's hands and eye go (in the
+// gun's own frame: pitch group, barrel along z)
+const TECH_GUN = { pivot: [0, 1.26, -1.3], eye: [0, 0.27, -0.78], rh: [0, -0.12, -0.19], lh: [0.07, -0.05, 0.1], muzzle: 0.85, guns: ['m249', 'm60', 'mg42', 'm249'] };
 
 // ------------------------------------------------------------------ the camera on a vehicle
 // Third person far / middle / close, and first person (V goes round them, starting in the middle).

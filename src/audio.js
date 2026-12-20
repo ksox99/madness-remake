@@ -6,6 +6,7 @@ const BLOOD_SOUNDS = true;   // blood you can hear (all recorded: see the blood_
 // long it runs, and its peak level (dB), so any one can be picked out and brought to a common level
 const GLASS_BITS = [[0.81,0.42,-9.5],[1.23,0.15,-22.8],[1.42,0.15,-26.0],[12.12,0.4,-17.2],[14.03,0.26,-14.0],[15.22,0.42,-14.8],[15.88,0.52,-8.3],[16.86,1.05,-10.5],[18.20,0.28,-14.2],[18.61,0.15,-27.9],[20.48,0.55,-10.9],[3.01,0.15,-36.2],[9.58,0.15,-34.9]];
 const SFX_SEGS = {
+  atv_idle: [[0, 5, -13]], atv_rev: [[0, 0.70002, -12]], atv_start: [[0, 2.2, -17]], atv_stop: [[0, 2.36, -20]],
   chute_open: [[0, 9, -0.5]], chute_flap: [[0, 11.9, -0.8]], wind: [[0, 11.4, -3.0]],
   handling_pistol: [[0.036,0.14,-16.0],[0.161,0.14,-19.1],[0.316,0.135,-30.5],[0.441,0.14,-31.8],[0.691,0.125,-32.7],[1.366,0.14,-16.3],[1.491,0.145,-14.1],[1.621,0.2,-17.4],[1.806,0.105,-15.9],[1.941,0.105,-24.4],[2.136,0.155,-18.1],[2.276,0.12,-8.6],[3.441,0.14,-25.5],[3.716,0.165,-31.4],[4.361,0.14,-8.9],[4.486,0.085,-8.8]],
   handling_holster: [[0.291,0.395,-16.4],[0.671,0.315,-20.2],[0.971,0.145,-23.8],[1.101,0.235,-9.9],[1.321,0.125,-8.3],[2.151,0.14,-34.7],[2.276,0.14,-29.7],[2.401,0.17,-30.4],[2.556,0.335,-12.4],[2.881,0.155,-21.0],[3.021,0.28,-8.3],[3.286,0.22,-17.7],[3.491,0.3,-28.9],[4.346,0.21,-36.2],[4.541,0.14,-8.8],[4.666,0.165,-13.0],[4.816,0.185,-18.9],[4.986,0.14,-24.6],[5.111,0.15,-21.8],[5.246,0.14,-15.8],[5.371,0.345,-15.4],[7.011,0.285,-35.3]],
@@ -646,6 +647,11 @@ export class Audio {
   // (0..1), load (0..1), rotor (0..1, the minicopter's blades), pos, inside (you're on it) }
   engine(id, s) {
     if (!this.ctx || !this.noise) return;
+    // the quad: the recorded engine, once it's in (the synthesized one only until then)
+    if (s.kind === 'quad' && this.samples?.atv_idle && this.samples?.atv_rev) {
+      const old = this.engines?.get(id); if (old) { old.out.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05); this.engines.delete(id); }
+      return this.atvEngine(id, s);
+    }
     const c = this.ctx, t = c.currentTime, E = this.engines || (this.engines = new Map());
     let e = E.get(id);
     if (!e) {
@@ -686,7 +692,16 @@ export class Audio {
     }
     const W = this.mixGain('world');
     const T = (p, v, tc = 0.06) => p.setTargetAtTime(v, t, tc);
-    if (e.kind === 'quad') {
+    if (e.kind === 'truck') {
+      // (a four-pot diesel: low and gruff, a lazy idle, a deep exhaust rumble under the load)
+      const f = 11 + r * 52;
+      T(e.o1.frequency, f); T(e.o2.frequency, f * 0.5);
+      T(e.mlp.frequency, 180 + r * 900 + load * 380);
+      T(e.mg.gain, on * (0.2 + 0.1 * load + 0.08 * r));
+      T(e.ng.gain, on * (0.025 + 0.04 * r * load));
+      T(e.nb.frequency, 260 + r * 400);
+      T(e.lfo.frequency, f * 0.5);
+    } else if (e.kind === 'quad') {
       const f = 14 + r * 62;   // (firing rate: idle to the top of the revs)
       T(e.o1.frequency, f); T(e.o2.frequency, f * 0.5);
       T(e.mlp.frequency, 260 + r * 1500 + load * 500);
@@ -741,7 +756,53 @@ export class Audio {
     e.lfo.frequency.setTargetAtTime(9 + 30 * a, t, 0.05);
     if (e.pn) e.pn.pan.setTargetAtTime(Math.max(-1, Math.min(1, side * 0.8)), t, 0.05);
   }
-  engineStop(id) { const e = this.engines?.get(id); if (!e) return; e.out.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1); }
+  engineStop(id) {
+    const e = this.engines?.get(id); if (e) e.out.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1);
+    const a = this.atvs?.get(id);
+    if (a) { a.out.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1); this.atvs.delete(id); setTimeout(() => { for (const n of [a.I.n, a.R.n]) try { n.stop(); } catch {} a.out.disconnect(); }, 800); }
+  }
+  // the quad from the recording: two loops, its idle and a stretch of it revving, both sped up with the
+  // revs (pitch-matched to each other) and crossfaded toward the revving one as it's worked harder,
+  // brighter with the throttle open. Getting on it starts it (the recorded start), getting off cuts it
+  atvEngine(id, s) {
+    const c = this.ctx, t = c.currentTime, S = this.samples, A = this.atvs || (this.atvs = new Map());
+    let e = A.get(id);
+    if (!e) {
+      if (!s.on) return;
+      const out = c.createGain(); out.gain.value = 0;
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 0.7; lp.frequency.value = 3000;
+      const far = c.createBiquadFilter(); far.type = 'lowpass'; far.Q.value = 0.5; far.frequency.value = 16000;
+      const pn = c.createStereoPanner ? c.createStereoPanner() : null;
+      lp.connect(out); out.connect(far); if (pn) { far.connect(pn); pn.connect(this.world || this.master); } else far.connect(this.world || this.master);
+      // (looped to the length it was cut to: the decoder can leave a few ms of padding on the end, a click every lap)
+      const loop = (buf, len) => { const n = c.createBufferSource(); n.buffer = buf; n.loop = true; n.loopStart = 0; n.loopEnd = Math.min(buf.duration, len); n.keep = true; const g = c.createGain(); g.gain.value = 0; n.connect(g); g.connect(lp); n.start(t, Math.random() * buf.duration * 0.9); return { n, g }; };
+      const I = loop(S.atv_idle, SFX_SEGS.atv_idle[0][1]), R = loop(S.atv_rev, SFX_SEGS.atv_rev[0][1]);
+      e = { out, lp, far, pn, I, R, on: false, onT: 0 };
+      A.set(id, e);
+    }
+    const r = Math.max(0, Math.min(1, s.rpm || 0)), load = Math.max(0, Math.min(1, s.load || 0));
+    const oneShot = (buf, gain) => { if (!buf) return; const n = c.createBufferSource(); n.buffer = buf; const g = c.createGain(); g.gain.value = gain; n.connect(g); g.connect(e.out); n.start(t); };
+    if (s.on && !e.on) { e.on = true; e.onT = t; oneShot(S.atv_start, 1.15); }
+    else if (!s.on && e.on) { e.on = false; oneShot(S.atv_stop, 0.9); }
+    // (the loops come in under the end of the start: it catches, then settles into the idle)
+    const run = e.on ? Math.max(0, Math.min(1, (t - e.onT - 0.9) / 0.6)) : 0;
+    const rate = 1 + r * 1.05, mix = Math.max(0, Math.min(1, r * 0.95 + load * 0.35 - 0.08));
+    const T = (p, v, tc = 0.06) => p.setTargetAtTime(v, t, tc);
+    T(e.I.n.playbackRate, rate); T(e.R.n.playbackRate, rate * 0.72);
+    T(e.I.g.gain, run * (1 - 0.75 * mix) * 0.95, e.on ? 0.06 : 0.04);
+    T(e.R.g.gain, run * mix * 1.0, e.on ? 0.06 : 0.04);
+    T(e.lp.frequency, 1800 + r * 5000 + load * 4000);
+    // where it is: fades with distance, loses its top, sits on its side
+    let k = 1, side = 0, d = 0;
+    const Ear = this.ear;
+    if (s.pos && Ear && !s.inside) {
+      const dx = s.pos.x - Ear.x, dy = s.pos.y - Ear.y, dz = s.pos.z - Ear.z; d = Math.hypot(dx, dy, dz);
+      k = falloff(d, 16); const hx = Math.hypot(dx, dz) || 1; side = (dx * Math.cos(Ear.yaw) - dz * Math.sin(Ear.yaw)) / hx;
+    }
+    T(e.out.gain, k * this.mixGain('world') * (s.inside ? 0.75 : 1.0), 0.08);
+    T(e.far.frequency, Math.max(900, 16000 / (1 + d * 0.1)));
+    if (e.pn) T(e.pn.pan, Math.max(-0.8, Math.min(0.8, side * 0.8)));
+  }
   // a running footfall: a deep thud with a scuff of whatever's underfoot
   // a footfall on this ground (concrete, grass, carpet, wood, snow, sand): one of the recorded steps
   // (the synthesized thud only until they've loaded); a running one lands harder and a shade lower

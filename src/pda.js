@@ -119,7 +119,7 @@ export class PDA {
     }
     // vehicles
     for (const v of g.vehicles) {
-      if (v.rider === pl) continue;
+      if (v.rider === pl || v.gunner === pl) continue;
       const x = sx(v.pos.x), y = sy(v.pos.z);
       ctx.save(); ctx.translate(x, y); ctx.rotate(-v.yaw());
       ctx.fillStyle = '#1b4f6e'; ctx.strokeStyle = '#e8e2cc'; ctx.lineWidth = 2;

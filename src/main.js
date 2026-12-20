@@ -35,7 +35,7 @@ const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _dir = new THREE.Vect
 const _dUp = new THREE.Vector3(), _dRt = new THREE.Vector3(), _dFw = new THREE.Vector3(), _dBk = new THREE.Vector3(), _dM = new THREE.Matrix4(), _dQ = new THREE.Quaternion();
 const DEATH_T = 6;   // (seconds from your death to the cut to black)
 const _qFlip = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
-const _qf = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
+const _qf = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _rmG = new THREE.Matrix4();
 const _ar = new THREE.Vector3(), _au = new THREE.Vector3(), _ad = new THREE.Vector3();
 const wrapA = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -446,7 +446,12 @@ class Game {
       if (k === 'z') { this.expClear(); return; }
     }
     // vehicles: F gets on (or rights one that's over) and off; V changes the camera
-    if (pl.seat) { if (k === 'f') this.leaveVehicle(pl); else if (k === 'v') this.vcam.cycle(); return; }
+    if (pl.seat) {
+      if (k === 'f') this.leaveVehicle(pl);
+      else if (k === 'v' && pl.seat.gunner !== pl) this.vcam.cycle();
+      else if (k === 'g' && pl.seat.gunKey) { const v = pl.seat, to = v.gunner === pl ? 'drive' : 'gun'; if (to === 'gun') v.rider = null; else v.gunner = null; this.enterVehicle(v, to); }   // (over into the other seat)
+      return;
+    }
     if (k === 'f') { const v = this.nearestVehicle(); if (v) { if (v.upright() < 0.5) this.flipVehicle(v); else this.enterVehicle(v); return; } }
     if (k === 'v' && pl.chute) { this.chuteCam = this.chuteCam ? 0 : 1; return; }   // (the parachute's camera: first or third person)
     if (k === 'r') { this.startReload(pl); return; }
@@ -553,6 +558,9 @@ class Game {
       }
       // a quad or two parked about the places, a minicopter at the outposts and compounds
       if ((p.kind === 'gas' || p.kind === 'village' || p.kind === 'camp' || p.kind === 'checkpoint') && Math.random() < 0.6) this.placeVehicle('quad', p, p.r * 0.7);
+      // pickups: plain ones about the villages and fuel stops, technicals at the armed places
+      if ((p.kind === 'gas' || p.kind === 'village' || p.kind === 'compound') && Math.random() < 0.55) this.placeVehicle('truck', p, p.r * 0.7);
+      if ((p.kind === 'checkpoint' || p.kind === 'camp' || p.kind === 'outpost' || p.kind === 'compound') && Math.random() < 0.6) this.placeVehicle('technical', p, p.r * 0.7);
       if ((p.kind === 'outpost' || p.kind === 'compound') && Math.random() < 0.7) this.placeVehicle('heli', p, p.r * 0.6);
       for (const s of env.loot.filter(l => Math.hypot(l.x - p.x, l.z - p.z) < p.r + 10).slice(0, 1)) {
         const key = pickupLoadout(1 + Math.floor(Math.random() * 6)), w = WEAPONS[key];
@@ -567,6 +575,8 @@ class Game {
     // and one of each a short walk from where you start
     this.placeVehicle('quad', { x: pl.root.x, z: pl.root.z }, 7);
     this.placeVehicle('heli', { x: pl.root.x, z: pl.root.z }, 16);
+    this.placeVehicle('truck', { x: pl.root.x, z: pl.root.z }, 10);
+    this.placeVehicle('technical', { x: pl.root.x, z: pl.root.z }, 13);
     this.announce(this.startLine());
   }
   // a vehicle parked on open, fairly level ground about `from`, at least minD off
@@ -577,7 +587,7 @@ class Game {
       if (!s) continue;
       const n = env.terrain ? env.terrain.normalAt(s.x, s.z) : _up;
       if (n.y < (i < 60 ? 0.96 : 0.9) || Math.abs(s.y - env.floorAt(s.x, s.z)) > 0.05) continue;
-      const r = kind === 'heli' ? 4 : 1.6;   // (room for the blades)
+      const r = kind === 'heli' ? 4 : kind === 'truck' || kind === 'technical' ? 2.8 : 1.6;   // (room for the blades; a truck's length)
       if (env.near(s.x, s.z, r).some(b => b.max.x > s.x - r && b.min.x < s.x + r && b.max.z > s.z - r && b.min.z < s.z + r && b.max.y > s.y + 0.1 && b.min.y < s.y + 2.5)) continue;
       if (this.vehicles.some(v => Math.hypot(v.pos.x - s.x, v.pos.z - s.z) < r + 4)) continue;
       const v = new Vehicle(this, kind, s.x, s.y, s.z, Math.random() * Math.PI * 2);
@@ -589,14 +599,28 @@ class Game {
   nearestVehicle() {
     const pl = this.player; if (!pl) return null;
     let best = null, bd = 2.6;
-    for (const v of this.vehicles) { if (v.rider || v.dead) continue; const d = Math.hypot(v.pos.x - pl.root.x, v.pos.z - pl.root.z) - (v.kind === 'heli' ? 0.3 : 0); if (d < bd && Math.abs(v.pos.y - pl.rootY - 0.7) < 1.6) { bd = d; best = v; } }
+    for (const v of this.vehicles) {
+      if ((v.rider && (!v.gunKey || v.gunner)) || v.dead) continue;
+      let d = Math.hypot(v.pos.x - pl.root.x, v.pos.z - pl.root.z) - (v.kind === 'heli' ? 0.3 : 0);
+      if (v.def.pbox) { const l = this.vehLocal(v, pl.root.x, pl.root.z); d = Math.hypot(Math.max(0, Math.abs(l.x) - v.def.pbox[0]), Math.max(0, Math.abs(l.z) - v.def.pbox[2])) + 0.6; }
+      if (d < bd && Math.abs(v.pos.y - pl.rootY - 0.7) < 1.6) { bd = d; best = v; }
+    }
     return best;
   }
-  enterVehicle(v) {
+  // a world point (x, z) in a vehicle's own frame
+  vehLocal(v, x, z) { return _v.set(x - v.pos.x, 0, z - v.pos.z).applyQuaternion(_qf.copy(v.q).invert()); }
+  // a technical: whichever seat's nearer (the cab or the gun in the bed) unless that one's taken
+  vehRole(v) {
+    if (!v.gunKey) return 'drive';
+    if (v.rider) return 'gun'; if (v.gunner) return 'drive';
+    return this.vehLocal(v, this.player.root.x, this.player.root.z).z < -0.9 ? 'gun' : 'drive';
+  }
+  enterVehicle(v, role = this.vehRole(v)) {
     const pl = this.player;
     if (pl.reload) pl.reload = null;
     pl.stumble = null; pl.mantle = null; pl.dropRope?.(); pl.setJetOn?.(false);
-    pl.seat = v; v.rider = pl; pl.state = 'ride'; pl.stateTime = 0;
+    pl.seat = v; pl.state = 'ride'; pl.stateTime = 0;
+    if (role === 'gun') { v.gunner = pl; v.tYaw = 0; v.tPitch = 0; } else v.rider = pl;
     this.ads = 0; this.adsP = 0; this.sprinting = false; this.sprintAmt = 0; this.fpSwing = null; this.fpBash = null;
     this.vcam.start(v, this.look.yaw); v.cmd = { p: 0, r: 0, idle: 9, lock: false };
     this.lookDX = this.lookDY = this.freeDX = this.freeDY = 0;
@@ -605,20 +629,22 @@ class Game {
   // off it: beside it on the left (or the right, or on top, whichever's clear); dead, just let go
   leaveVehicle(c, dead = false) {
     const v = c.seat; if (!v) return;
-    c.seat = null; v.rider = null; c.offVeh = v; c.offT = performance.now();   // (a moment's grace from your own blades as you climb out)
-    v.input = { thr: 0, brake: 1, steer: 0, hand: 0, pitch: 0, roll: 0, yaw: 0, lift: 0 };
+    const gunner = v.gunner === c;
+    c.seat = null; c.offVeh = v; c.offT = performance.now();   // (a moment's grace from your own blades as you climb out)
+    if (gunner) v.gunner = null;
+    else { v.rider = null; v.input = { thr: 0, brake: 1, steer: 0, hand: 0, pitch: 0, roll: 0, yaw: 0, lift: 0 }; }
     if (dead) return;
     const env = this.env;
     let spot = null;
     // jumping out in the air: out of the side at the height you were, and down you go
     const hAir = v.pos.y - env.groundAt(v.pos.x, v.pos.z, v.pos.y + 0.5);
     if (hAir > 2.5) {
-      const e = v.def.exit, w = v.toWorld(_v.set(e[0], 0, e[2]), new THREE.Vector3());
+      const e = gunner ? v.def.exit2 : v.def.exit, w = v.toWorld(_v.set(e[0], 0, e[2]), new THREE.Vector3());
       spot = { x: w.x, y: Math.max(env.groundAt(w.x, w.z, v.pos.y + 0.5), v.pos.y - 0.6), z: w.z };
     }
     for (const sx of [1, -1]) {
       if (spot) break;
-      const e = v.def.exit, w = v.toWorld(_v.set(e[0] * sx, 0, e[2]), new THREE.Vector3());
+      const e = gunner ? v.def.exit2 : v.def.exit, w = v.toWorld(_v.set(e[0] * sx, 0, e[2]), new THREE.Vector3());
       const y = env.groundAt(w.x, w.z, v.pos.y + 1.2);
       if (Math.abs(y - v.pos.y) > 2) continue;
       if (env.near(w.x, w.z, 0.4).some(b => w.x > b.min.x - 0.35 && w.x < b.max.x + 0.35 && w.z > b.min.z - 0.35 && w.z < b.max.z + 0.35 && b.min.y < y + 1.7 && b.max.y > y + 0.05)) continue;
@@ -650,7 +676,8 @@ class Game {
   vehicleInput(dt) {
     const pl = this.player, v = pl.seat, k = this.keys, I = v.input;
     const fw = (k.w ? 1 : 0) - (k.s ? 1 : 0), st = (k.a ? 1 : 0) - (k.d ? 1 : 0);
-    if (v.kind === 'quad') {
+    if (v.gunner === pl) { this.mountedFire(v, dt); }
+    else if (v.kind !== 'heli') {
       const vf = v.vel.dot(v.axis(2, _v));
       I.steer = st;
       I.hand = k[' '] ? 1 : 0;
@@ -684,9 +711,9 @@ class Game {
       }
       this.vehicleFire(v, dt);
       // a hard knock: it hurts whoever's on it
-      if (v.rider && v.impact > 7) {
-        const dmg = (v.impact - 7) * 9;
-        if (v.rider === pl) { pl.hurt(dmg, 'crash'); this.shake = Math.max(this.shake, Math.min(1.2, v.impact / 12)); this.hurt = Math.max(this.hurt, Math.min(1, dmg / 30)); }
+      if ((v.rider || v.gunner) && v.impact > 7) {
+        const dmg = (v.impact - 7) * (v.truck ? 6 : 9);   // (inside a cab you're held in better)
+        if (v.rider === pl || v.gunner === pl) { pl.hurt(dmg, 'crash'); this.shake = Math.max(this.shake, Math.min(1.2, v.impact / 12)); this.hurt = Math.max(this.hurt, Math.min(1, dmg / 30)); }
       }
       // the crash itself (see Audio 'crash': put together fresh each time, as hard as the hit), never
       // twice inside a few hundredths of a second; and the frame grinding along while it drags
@@ -701,9 +728,10 @@ class Game {
       // all but stopped, throws you out)
       const downed = v.kind !== 'heli' || (v.pos.y - this.env.groundAt(v.pos.x, v.pos.z, v.pos.y + 0.5) < 2.5 && v.vel.length() < 4);
       if (v.rider && downed && v.upsideT > (v.kind === 'heli' ? 0.8 : 0.35)) this.leaveVehicle(v.rider);
+      if (v.gunner && v.upsideT > 0.2) this.leaveVehicle(v.gunner);
       // bodies in its way: knocked flying, or run down
       const vs = v.vel.length();
-      const box = v.kind === 'heli' ? [0.75, 1.3, 1.1] : [0.6, 0.8, 1.05];
+      const box = v.def.pbox || (v.kind === 'heli' ? [0.75, 1.3, 1.1] : [0.6, 0.8, 1.05]);
       for (const c of this.characters) {
         if (c.seat || c.removed) continue;
         const pv = c.pelvis;
@@ -766,9 +794,9 @@ class Game {
       if (v.dead || v.drowned) this.audio.engineStop?.(v.id);
       else {
         const vf = Math.abs(v.vel.dot(v.axis(2, _v)));
-        const want = v.kind === 'quad' ? (v.onGround ? clampN(vf / 24, 0, 1) * 0.75 + Math.abs(v.input.thr) * 0.25 : Math.abs(v.input.thr)) : clampN(v.col / 1.4, 0, 1);
+        const want = v.kind !== 'heli' ? (v.onGround ? clampN(vf / 24, 0, 1) * 0.75 + Math.abs(v.input.thr) * 0.25 : Math.abs(v.input.thr)) : clampN(v.col / 1.4, 0, 1);
         v.rpm += (want - v.rpm) * Math.min(1, dt * (want > v.rpm ? 4 : 2));
-        this.audio.engine?.(v.id, { kind: v.kind, on: !!v.rider, rpm: v.rpm, load: v.kind === 'quad' ? Math.abs(v.input.thr) : v.load || 0, rotor: v.rotor, pos: v.pos, inside: v.rider === pl && this.vcam.fp > 0.5 });
+        this.audio.engine?.(v.id, { kind: v.truck ? 'truck' : v.kind, on: !!v.rider, rpm: v.rpm, load: v.kind !== 'heli' ? Math.abs(v.input.thr) : v.load || 0, rotor: v.rotor, pos: v.pos, inside: (v.rider === pl && (this.vcam.fp > 0.5 || v.truck)) });
       }
       // tracks in the sand
       if (dfm) for (const w of v.wheels) {
@@ -790,6 +818,7 @@ class Game {
       if (Math.random() < dt * 10) fx.smokeAt(eng, _v.set((Math.random() - 0.5), 1.5 + Math.random(), (Math.random() - 0.5)), 2.6, 0.5, 0.06);
       if (v.burnT > 4) {
         if (v.rider) this.leaveVehicle(v.rider);
+        if (v.gunner) this.leaveVehicle(v.gunner);
         v.wreck(); v.wreckT = 0;
         fx.explode(eng.clone().addScaledVector(_up, 0.3), 1.4, null);
       }
@@ -801,11 +830,31 @@ class Game {
       if (sm && Math.random() < dt * 5) fx.smokeAt(eng, _v.set((Math.random() - 0.5) * 0.6, 1.4 + Math.random(), (Math.random() - 0.5) * 0.6), 3.5, 0.6, 0.05);
     }
   }
+  // the technical's gun, worked from the bed: it runs hot (let it cool or it won't fire), kicks up and
+  // about on its post and shakes the truck a little
+  mountedFire(v, dt) {
+    const w = v.mountW || (v.mountW = { ...WEAPONS[v.gunKey], spread: WEAPONS[v.gunKey].spread * 0.45 }), pl = this.player;
+    v.gunCd -= dt;
+    v.heat = Math.max(0, v.heat - dt * (v.overheat ? 0.12 : 0.08));
+    if (v.overheat && v.heat < 0.35) v.overheat = false;
+    if (!this.mouseDown || this.paused || this.pda.open || v.dead || v.overheat) return;
+    if (v.gunCd > 0) return;
+    v.gunCd += w.cd; if (v.gunCd < -0.05) v.gunCd = 0;
+    v.heat += 1 / 90; if (v.heat >= 1) { v.heat = 1; v.overheat = true; this.audio.play('click', 1); }
+    const pos = v.gunMuzzle(new THREE.Vector3()), dir = v.gunDir(new THREE.Vector3());
+    this.onCombat();
+    this.shotAt = { x: pl.root.x, z: pl.root.z, t: performance.now() };
+    this.gunfire.fire(pl, pos, dir, w);
+    this.ejectCasing(pl, w, pos, dir);
+    v.aimGun((Math.random() - 0.5) * 0.008, 0.004 + Math.random() * 0.005);
+    this.shake = Math.max(this.shake, (w.shake || 0.1) * 0.7);
+    v.impulse(_v.copy(dir).multiplyScalar(-w.impulse * 5), pos);
+  }
   // the nearest machine along a bullet's ray (not the one the shooter's on)
   hitVehicle(o, d, maxT, shooter) {
     let best = null;
     for (const v of this.vehicles) {
-      if (shooter?.seat === v) continue;
+      if (shooter?.seat === v) continue;   // (nor, from the bed of a technical, your own truck)
       if (Math.abs((v.pos.x - o.x) * d.z - (v.pos.z - o.z) * d.x) > v.radius + 1) continue;
       const h = v.rayHit(o, d, best ? best.t : maxT);
       if (h && (!best || h.t < best.t)) best = h;
@@ -2972,6 +3021,24 @@ class Game {
     const locked = document.pointerLockElement === $('c');
     const dx = locked ? this.lookDX : this.freeDX, dy = locked ? this.lookDY : this.freeDY;
     this.lookDX = this.lookDY = this.freeDX = this.freeDY = 0;
+    // on the technical's gun: the mouse swings it, and you look down it
+    if (v.gunner === pl) {
+      if (!this.pda.open) v.aimGun(-dx * FP_SENS, -dy * FP_SENS);
+      const G = this._gv || (this._gv = [0, 0, 0, 0, 0].map(() => new THREE.Vector3()));
+      const eye = G[0], dir = G[1];
+      v.gunView(eye, dir);
+      const upv = G[2].set(0, 1, 0).applyQuaternion(v.mesh.quaternion), rt = G[3].crossVectors(dir, upv).normalize(), up2 = G[4].crossVectors(rt, dir);
+      cam.position.copy(eye); cam.quaternion.setFromRotationMatrix(_rmG.makeBasis(rt, up2, dir.clone().negate()));
+      if (this.shake > 0.01 && this.view.shake) { const st = (this.shakeT = (this.shakeT || 0) + real * 38); cam.rotateX(Math.sin(st * 1.13) * this.shake * 0.02); cam.rotateY(Math.sin(st + 1.7) * this.shake * 0.02); }
+      this.shake = Math.max(0, this.shake - real * 2.5);
+      _v.set(0, 0, -1).applyQuaternion(cam.quaternion); this.look.yaw = Math.atan2(-_v.x, -_v.z);
+      this.thirdPerson = false;
+      document.body.classList.toggle('ingame', this.running && !this.paused && !this.over);
+      $('xhair').style.display = 'none'; $('dot').style.display = this.view.reticle ? 'block' : 'none';
+      this.laser.visible = false; this.aimDot.visible = false;
+      this.vmLayers(false); this.bodycamTick(real); this.draw(); this.hud(real); this.smoothPose(false);
+      return;
+    }
     // the minicopter: the mouse flies it (unless the right button's held: then it looks round)
     let fly = false;
     if (v.kind === 'heli' && !this.pda.open) {
@@ -3467,7 +3534,10 @@ class Game {
     if (chuteHint && !pl.seat) { const el = $('prompt'), h = `<div>SPACE · ${pl.chute ? 'CUT AWAY' : 'PARACHUTE'}${pl.chute ? ' · A/D · TURN · W · DIVE · S · FLARE · V · CAMERA' : ''}</div>`; if (el._h !== h) { el._h = h; el.innerHTML = h; } }
     else if (pl.seat || nv) {
       const v = pl.seat || nv, el = $('prompt');
-      const h = pl.seat ? `<div>F · GET OFF · V · CAMERA · M · MAP${pl.seat.kind === 'heli' ? ' · RMB · LOOK' : ''}</div>` : `<div>F · ${v.upright() < 0.5 ? 'TURN OVER' : v.kind === 'heli' ? 'FLY' : 'DRIVE'} ${v.name}</div>`;
+      const gun = pl.seat && pl.seat.gunner === pl;
+      const h = gun ? `<div>LMB · FIRE ${WEAPONS[v.gunKey].name} · F · GET OFF · G · DRIVE · M · MAP${v.heat > 0.05 ? ` · HEAT ${Math.round(v.heat * 100)}%${v.overheat ? ' · TOO HOT' : ''}` : ''}</div>`
+        : pl.seat ? `<div>F · GET OFF · V · CAMERA · M · MAP${pl.seat.kind === 'heli' ? ' · RMB · LOOK' : ''}${pl.seat.gunKey ? ' · G · GUN' : ''}</div>`
+        : `<div>F · ${v.upright() < 0.5 ? 'TURN OVER' : v.kind === 'heli' ? 'FLY' : this.vehRole(v) === 'gun' ? 'MAN THE ' + WEAPONS[v.gunKey].name + ' ON THE' : 'DRIVE'} ${v.name}</div>`;
       if (el._h !== h) { el._h = h; el.innerHTML = h; }
     } else if (np) {
       const txt = np.weapon.magSize && this.inventory.includes(np.weapon.key) ? `G · TAKE AMMO · ${np.weapon.name}` : `G · PICK UP ${np.weapon.name}`;
