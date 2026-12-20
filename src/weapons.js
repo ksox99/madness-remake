@@ -859,7 +859,7 @@ export class Gunfire {
         const R = Math.random();
         game.audio.play('vhit', 0.9, vh.point.clone());
         if (R < 0.6) game.audio.play('ric', 0.8, vh.point.clone());
-        else if (R < 0.75) game.audio.play('plate', 0.55, vh.point.clone());
+        else if (R < 0.66) game.audio.play('plate', 0.22, vh.point.clone());   // (the odd ring, quietly)
         vh.veh.hurt(wpn.dmg * (wpn.pellets > 1 ? 0.1 : 0.15) * (shooter.isPlayer ? 1 : 0.5));
         vh.veh.dent(vh.point, d, 0.012 + Math.min(0.03, wpn.dmg * 0.0004), 0.12);
         return null;

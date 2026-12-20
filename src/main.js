@@ -796,7 +796,10 @@ class Game {
         }
         if (!hitAny) continue;
         c.disturb?.(1.5);
-        const rel = Math.hypot(v.vel.x - c.rootVel.x, v.vel.z - c.rootVel.z);
+        // (how hard it's coming at them: the machine's own speed their way; walking or running into a
+        // parked one is no hit at all)
+        const tx = c.root.x - v.pos.x, tz = c.root.z - v.pos.z, tl = Math.hypot(tx, tz) || 1;
+        const rel = Math.max(0, (v.vel.x * tx + v.vel.z * tz) / tl, vs > 3 ? vs * 0.5 : 0);
         if (c.standing && rel > 3.2) {
           if (c === pl) { if (rel > 6) { pl.hurt((rel - 6) * 6, 'vehicle'); this.hurt = Math.max(this.hurt, 0.6); this.shake = Math.max(this.shake, 0.7); } }
           else {
@@ -1320,7 +1323,7 @@ class Game {
     if (!cover) return d;
     const take = Math.min(C.armor / (1 + (wpn?.pen || 0) * 0.3), d * cover);
     C.armor = Math.max(0, C.armor - take * (1 + (wpn?.pen || 0) * 0.3));
-    if (!wpn?.blast) this.audio.play('plate', 0.45);
+    if (!wpn?.blast && Math.random() < 0.3) this.audio.play('plate', 0.14);   // (now and then a faint ring off the plate)
     if (C.armor <= 0) this.msg('ARMOR BROKEN');
     return d - take;
   }
