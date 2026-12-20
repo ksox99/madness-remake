@@ -104,7 +104,7 @@ export class Effects {
   // and stopped quickly by the air
   dustAt(p, v, life, size, col, alpha = 0.55) {
     // (unlit points: dimmed to the place's light, or they'd glow in a dark room)
-    const env = this.game.env, L = env?.outdoor ? 1 : env?.theme === 'backrooms' ? 0.75 : 0.42;
+    const env = this.game.env, L = env?.outdoor ? 1 : env?.theme === 'backrooms' ? 0.6 : 0.26;
     const c = typeof col === 'number' ? [(col >> 16 & 255) / 255 * L, (col >> 8 & 255) / 255 * L, (col & 255) / 255 * L] : col.map(v => v * L);
     return this.smoke.add({ p: p.clone(), v: v.clone(), t: 0, T: life, s: size, c: 0.5, rgb: c, dust: true, a: alpha });
   }

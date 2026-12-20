@@ -160,7 +160,13 @@ class Builder {
     const b = { min: new THREE.Vector3(x0, y0, z0), max: new THREE.Vector3(x1, y1, z1), ...flags };
     this.boxes.push(b); return b;
   }
-  boxW(x0, y0, z0, x1, y1, z1, key, flags = {}, skip = 0) { this.vboxW(x0, y0, z0, x1, y1, z1, key, skip); const b = this.ghostW(x0, y0, z0, x1, y1, z1, flags); b.vis = !skip; if (b.resist == null) b.resist = RESIST[key] ?? 900; b.mat = key; return b; }   // (vis: its sides are drawn, so blood can go on them)
+  boxW(x0, y0, z0, x1, y1, z1, key, flags = {}, skip = 0) {
+    const g = this.geo(key), st = g.p.length / 3;
+    this.vboxW(x0, y0, z0, x1, y1, z1, key, skip); const b = this.ghostW(x0, y0, z0, x1, y1, z1, flags); b.vis = !skip; if (b.resist == null) b.resist = RESIST[key] ?? 900; b.mat = key;
+    // where its faces are in the material's merged mesh (so it can be swapped for a breakable copy: damage.js)
+    if (!skip) { b.vref = { key, st, n: g.p.length / 3 - st, mat: this.mats[key] }; (this.pending || (this.pending = [])).push(b); }
+    return b;
+  }   // (vis: its sides are drawn, so blood can go on them)
   // the same in the local frame
   // (every face drawn: a floor or a roof seen from the room under it needs its underside)
   box(x0, y0, z0, x1, y1, z1, key, flags, skip = 0) { const [a, b, c, d] = this.world(x0, z0, x1, z1); return this.boxW(a, y0, b, c, y1, d, key, flags, skip); }
@@ -191,8 +197,9 @@ class Builder {
       const M = this.mats[key], m = new THREE.Mesh(geo, M.m);
       m.castShadow = M.shadow !== false; m.receiveShadow = true;
       this.group.add(m);
+      if (this.pending) for (const b of this.pending) if (b.vref.key === key) b.vref.mesh = m;
     }
-    this.g.clear();
+    this.g.clear(); this.pending = [];
   }
 }
 

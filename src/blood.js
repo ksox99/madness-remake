@@ -319,7 +319,7 @@ export class BloodSystem {
       map: holeTexture(false), transparent: true, depthWrite: false, roughness: 0.95,
       polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
     }), HN);
-    this.holes.count = 0; this.holes.frustumCulled = false; this.holes.renderOrder = 2; this.holes.receiveShadow = true;
+    this.holes.count = 0; this.holes.frustumCulled = false; this.holes.renderOrder = 1; this.holes.receiveShadow = true;
     this.holeN = 0;
     this.group.add(this.holes);
 
@@ -580,6 +580,17 @@ export class BloodSystem {
     this.holes.setMatrixAt(i, _hm);
     this.holes.count = Math.min(this.HN, this.holeN);
     this.holes.instanceMatrix.needsUpdate = true;
+    (this.holeAt || (this.holeAt = []))[i] = point.clone();
+  }
+  // the holes on a piece of wall that's just been knocked out (within r of p): gone with it
+  clearHoles(p, r) {
+    if (!this.holeAt) return;
+    let any = false;
+    for (let i = 0; i < this.holeAt.length; i++) {
+      const q = this.holeAt[i]; if (!q || q.distanceToSquared(p) > r * r) continue;
+      this.holes.setMatrixAt(i, _hm.makeScale(0, 0, 0)); this.holeAt[i] = null; any = true;
+    }
+    if (any) this.holes.instanceMatrix.needsUpdate = true;
   }
 
   // blast scorch: a soot burst on the floor under the explosion, and on the back wall behind it

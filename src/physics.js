@@ -346,6 +346,7 @@ export class Env {
       }
       const cx = Math.max(b.min.x, Math.min(v.x, b.max.x));
       const cz = Math.max(b.min.z, Math.min(v.z, b.max.z));
+      if (b.panel && b.panel.open(b.panel.U === 'x' ? cx : cz, y0, y1, r)) continue;   // (blown through, big enough to get through)
       const dx = v.x - cx, dz = v.z - cz, d2 = dx * dx + dz * dz;
       if (d2 >= r * r) continue;
       if (d2 < 1e-9) { // inside: push out shortest way
@@ -399,6 +400,11 @@ export class Env {
         if (t1 > tmin) { tmin = t1; axis = a; sign = s; }
         if (t2 < tmax) tmax = t2;
         if (tmin > tmax) { tmin = Infinity; break; }
+      }
+      if (b.panel && tmin !== Infinity && tmin > 0 && axis >= 0) {   // a broken-up wall: it may have a hole here (damage.js)
+        const r = b.panel.ray(o, d, tmin, tmax);
+        if (!r) continue;
+        if (r.n) { consider(r.t, 'box', r.n[0], r.n[1], r.n[2], -1, b, tmax); continue; }
       }
       if (tmin !== Infinity && tmin > 0 && axis >= 0) consider(tmin, 'box', axis === 0 ? sign : 0, axis === 1 ? sign : 0, axis === 2 ? sign : 0, -1, b, tmax);   // (and where the ray comes out of it: see Gunfire.trace)
     }

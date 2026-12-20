@@ -78,7 +78,22 @@ export class Damage {
     game.scene.add(this.craters);
     this.cn = 0;
   }
-  reset() { this.cells.clear(); this.cn = 0; this.craters.count = 0; }
+  reset() { this.cells.clear(); this.cn = 0; this.craters.count = 0; this.panels = []; }
+
+  // can this box be broken up (see Panel): an upright wall or block of something that crumbles or
+  // splinters, drawn as a plain box, not too many of them already
+  breakable(B, kind) {
+    if (!B || B.panel) return !!B?.panel;
+    if (kind !== 'stone' && kind !== 'wood') return false;
+    if (B.deck || B.stair || B.oneWay || B.glass || B.prop || B.door || B.full || !(B.resist < 1600)) return false;
+    if (B.vref) { if (!B.vref.mesh || !B.vis) return false; }
+    else if (!B.mesh || !B.mesh.visible || B.mesh.geometry?.type !== 'BoxGeometry' || Array.isArray(B.mesh.material)) return false;
+    const sx = B.max.x - B.min.x, sy = B.max.y - B.min.y, sz = B.max.z - B.min.z, th = Math.min(sx, sz);
+    if (th > 0.65 || sy < 0.4 || Math.max(sx, sz) < 0.3) return false;
+    if ((this.panels || (this.panels = [])).length >= 48) return false;
+    return true;
+  }
+  panelFor(B, p) { if (B.panel) return B.panel; const P = new Panel(this.game, B, p); this.panels.push(P); return P; }
 
   // a round into the world at p (hit: the env raycast's answer), going along d
   impact(hit, p, d, wpn) {
@@ -112,7 +127,8 @@ export class Damage {
       D?.burst('chunk', p, n, rf, Math.round(3 + big * 4), 0.016 * (0.8 + big * 0.4), col, 4.5);
       if (Math.random() < 0.3) game.gunfire.spark(p, n, 2, 0.45);
     }
-    if (B && kind !== 'soft') this.chew(B, p, n, e * (kind === 'wood' ? 1.4 : 1), col, kind);
+    if (B && this.breakable(B, kind)) this.panelFor(B, p).hit(p, d, n, e * (kind === 'wood' ? 1.3 : 1), 0.05 + 0.05 * big, col);
+    else if (B && kind !== 'soft') this.chew(B, p, n, e * (kind === 'wood' ? 1.4 : 1), col, kind);
   }
 
   // the spot's wear: past each mark it's chewed out bigger (a crater that grows), throwing out a
@@ -168,9 +184,188 @@ export class Damage {
       if (kind === 'metal') { this.game.gunfire.spark(p, n, 6, 1); continue; }
       if (kind === 'sand' || !h.box) { for (let k = 0; k < 5; k++) fx?.dustAt(p, _v.set(rand(-2, 2), rand(1, 4), rand(-2, 2)), rand(1.5, 3), rand(0.4, 0.8), col, 0.5); continue; }
       const size = 0.35 + close * 0.8;
+      if (this.breakable(h.box, kind)) { this.panelFor(h.box, p).hit(p, d, n, 60 + 260 * close, 0.25 + close * 0.75, col, true); this.bigBurst(p, n, size * 0.5, col, kind); continue; }
       this.crater(p, n, size, col);
       this.bigBurst(p, n, size * 0.8, col, kind);
     }
   }
 }
 const _v2 = new THREE.Vector3(), _c2 = new THREE.Color(), _d = new THREE.Vector3();
+
+// ------------------------------------------------------------------ breakable walls
+// A wall box, once it's shot, is swapped for a copy cut into irregular pieces (a jittered grid, each
+// cell a prism through the wall; a thick wall in two layers, front and back). Every round wears down
+// the pieces round where it hits (they darken as they crack) and knocks out the ones that give,
+// each falling out as a chunk; a thick wall is eaten into a pit before it's holed, and once both
+// layers of a spot are gone rounds and eyes go through. (It still stops you walking through.)
+const CS = 0.21;   // a piece's size, about
+const _pa = new THREE.Vector3();
+export class Panel {
+  constructor(game, B, hitP) {
+    this.game = game; this.B = B;
+    const sx = B.max.x - B.min.x, sz = B.max.z - B.min.z;
+    const A = this.A = sx < sz ? 'x' : 'z', U = this.U = A === 'x' ? 'z' : 'x';
+    // the part that's cut up: all of a short wall, 5 m of a long one round the hit (and 4.5 m of height)
+    const u0 = B.min[U], u1 = B.max[U], v0 = B.min.y, v1 = B.max.y;
+    const RU = 5, RV = 4.5;
+    let r0 = u0, r1 = u1, s0 = v0, s1 = v1;
+    if (u1 - u0 > RU) { r0 = Math.max(u0, Math.min(u1 - RU, hitP[U] - RU / 2)); r1 = r0 + RU; }
+    if (v1 - v0 > RV) { s0 = Math.max(v0, Math.min(v1 - RV, hitP.y - RV / 2)); s1 = s0 + RV; }
+    const nu = this.nu = Math.max(1, Math.round((r1 - r0) / CS)), nv = this.nv = Math.max(1, Math.round((s1 - s0) / CS));
+    Object.assign(this, { r0, r1, s0, s1, cu: (r1 - r0) / nu, cv: (s1 - s0) / nv });
+    const a0 = B.min[A], a1 = B.max[A], thick = a1 - a0, L = this.L = thick > 0.22 ? 2 : 1, am = (a0 + a1) / 2;
+    this.a = L === 2 ? [a0, am, a1] : [a0, a1];
+    this.hp0 = 8 + 0.12 * (B.resist ?? 400);
+    // the grid's corners, nudged about so the pieces are irregular (the edge ones only along the edge)
+    const P = [];
+    for (let i = 0; i <= nu; i++) { P.push([]); for (let j = 0; j <= nv; j++) {
+      let u = r0 + i * this.cu, v = s0 + j * this.cv;
+      if (i > 0 && i < nu) u += (Math.random() - 0.5) * this.cu * 0.7;
+      if (j > 0 && j < nv) v += (Math.random() - 0.5) * this.cv * 0.7;
+      P[i].push([u, v]);
+    } }
+    // ---- the geometry
+    const pos = [], nor = [], uv = [], col = [];
+    const world = !!B.vref, s = B.vref?.mat?.s || 1;
+    const sxB = B.max.x - B.min.x, syB = B.max.y - B.min.y, szB = B.max.z - B.min.z;
+    const toV = (u, v, a, out) => A === 'x' ? out.set(a, v, u) : out.set(u, v, a);
+    const uvOf = (p, n) => {
+      const ax = Math.abs(n.x), ay = Math.abs(n.y);
+      if (world) return ax > 0.5 ? [p.z / s, p.y / s] : ay > 0.5 ? [p.x / s, p.z / s] : [p.x / s, p.y / s];
+      return ax > 0.5 ? [(p.z - B.min.z) / szB, (p.y - B.min.y) / syB] : ay > 0.5 ? [(p.x - B.min.x) / sxB, (p.z - B.min.z) / szB] : [(p.x - B.min.x) / sxB, (p.y - B.min.y) / syB];
+    };
+    const q0 = new THREE.Vector3(), q1 = new THREE.Vector3(), q2 = new THREE.Vector3(), q3 = new THREE.Vector3(), e1 = new THREE.Vector3(), e2 = new THREE.Vector3();
+    const tri = (a, b, c, n, k) => { for (const p of [a, b, c]) { pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); const t = uvOf(p, n); uv.push(t[0], t[1]); col.push(k, k, k); } };
+    const quad = (a, b, c, d, n, k) => {
+      e1.subVectors(b, a); e2.subVectors(c, a);
+      if (e1.cross(e2).dot(n) >= 0) { tri(a, b, c, n, k); tri(a, c, d, n, k); } else { tri(a, c, b, n, k); tri(a, d, c, n, k); }
+    };
+    const nA = (sg) => A === 'x' ? new THREE.Vector3(sg, 0, 0) : new THREE.Vector3(0, 0, sg);
+    // a prism: corners c (4 [u, v]) between depths aa and ab; inner faces darker
+    const prism = (c, aa, ab, kA, kB) => {
+      quad(toV(c[0][0], c[0][1], aa, q0), toV(c[1][0], c[1][1], aa, q1), toV(c[2][0], c[2][1], aa, q2), toV(c[3][0], c[3][1], aa, q3), nA(-1), kA);
+      quad(toV(c[0][0], c[0][1], ab, q0), toV(c[1][0], c[1][1], ab, q1), toV(c[2][0], c[2][1], ab, q2), toV(c[3][0], c[3][1], ab, q3), nA(1), kB);
+      const mu = (c[0][0] + c[1][0] + c[2][0] + c[3][0]) / 4, mv = (c[0][1] + c[1][1] + c[2][1] + c[3][1]) / 4;
+      for (let e = 0; e < 4; e++) {
+        const p = c[e], r = c[(e + 1) % 4];
+        let du = r[0] - p[0], dv = r[1] - p[1], nu2 = dv, nv2 = -du; const l = Math.hypot(nu2, nv2) || 1; nu2 /= l; nv2 /= l;
+        if (nu2 * ((p[0] + r[0]) / 2 - mu) + nv2 * ((p[1] + r[1]) / 2 - mv) < 0) { nu2 = -nu2; nv2 = -nv2; }
+        const n = A === 'x' ? new THREE.Vector3(0, nv2, nu2) : new THREE.Vector3(nu2, nv2, 0);
+        quad(toV(p[0], p[1], aa, q0), toV(r[0], r[1], aa, q1), toV(r[0], r[1], ab, q2), toV(p[0], p[1], ab, q3), n, 0.72);
+      }
+    };
+    // the plain rest of a long or tall wall, as whole boxes
+    const plain = (ua, ub, va, vb) => { if (ub - ua > 0.005 && vb - va > 0.005) prism([[ua, va], [ub, va], [ub, vb], [ua, vb]], a0, a1, 1, 1); };
+    plain(u0, r0, v0, v1); plain(r1, u1, v0, v1); plain(r0, r1, v0, s0); plain(r0, r1, s1, v1);
+    this.cells = [];
+    for (let k = 0; k < L; k++) for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) {
+      const st = pos.length / 3;
+      // (the faces that were the wall's own surface are full bright; the cut through the middle is dark)
+      prism([P[i][j], P[i + 1][j], P[i + 1][j + 1], P[i][j + 1]], this.a[k], this.a[k + 1], k === 0 ? 1 : 0.5, k === L - 1 ? 1 : 0.5);
+      this.cells.push({ st, n: pos.length / 3 - st, hp: this.hp0, k, i, j, u: (P[i][j][0] + P[i + 1][j + 1][0]) / 2, v: (P[i][j][1] + P[i + 1][j + 1][1]) / 2 });
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    this.base = new Float32Array(col);
+    g.computeBoundingSphere();
+    // the wall's own look, with the pieces' shading on top
+    let m0 = world ? B.vref.mesh?.material : B.mesh?.material;
+    if (Array.isArray(m0)) m0 = m0[4] || m0[0];
+    const mat = m0 ? m0.clone() : new THREE.MeshLambertMaterial({ color: 0x8c8c88 });
+    mat.vertexColors = true;
+    const mesh = this.mesh = new THREE.Mesh(g, mat);
+    mesh.castShadow = true; mesh.receiveShadow = true;
+    (game.env.group || game.scene).add(mesh);
+    // and the original hidden
+    if (world && B.vref.mesh) {
+      const pa = B.vref.mesh.geometry.attributes.position, { st, n } = B.vref;
+      const x = pa.getX(st), y = pa.getY(st), z = pa.getZ(st);
+      for (let i = st; i < st + n; i++) pa.setXYZ(i, x, y, z);
+      pa.needsUpdate = true;
+    } else if (B.mesh) B.mesh.visible = false;
+    B.vis = false;   // (blood isn't painted onto it any more: it'd hang in the air over a hole)
+    B.panel = this;
+  }
+  // the piece at (u, v) in layer k (null: outside the cut-up part)
+  cell(k, u, v) {
+    if (u < this.r0 || u > this.r1 || v < this.s0 || v > this.s1) return null;
+    const i = Math.min(this.nu - 1, Math.max(0, Math.floor((u - this.r0) / this.cu))), j = Math.min(this.nv - 1, Math.max(0, Math.floor((v - this.s0) / this.cv)));
+    return this.cells[(k * this.nu + i) * this.nv + j];
+  }
+  // is there a gap through the wall at u, from y0 to y1 (a body's height), r either side: every piece
+  // there knocked out, in every layer
+  open(u, y0, y1, r) {
+    const v0 = Math.max(y0 + 0.3, this.B.min.y), v1 = Math.min(y1 - 0.1, this.B.max.y);
+    if (v1 <= v0) return false;
+    for (let uu = u - r; uu <= u + r + 1e-6; uu += Math.min(this.cu, r)) for (let v = v0; v <= v1 + 1e-6; v += this.cv * 0.9) for (let k = 0; k < this.L; k++) {
+      const c = this.cell(k, uu, v);
+      if (!c || !c.gone) return false;
+    }
+    return true;
+  }
+  // a ray through the box between tmin and tmax: where it really stops ({t, n: an override normal}),
+  // or null if it goes clean through a hole
+  ray(o, d, tmin, tmax) {
+    const A = this.A, U = this.U, dA = d[A], at = (t) => _pa.copy(o).addScaledVector(d, t);
+    const order = this.L === 1 ? [0] : dA >= 0 ? [0, 1] : [1, 0];
+    for (let n = 0; n < order.length; n++) {
+      const k = order[n];
+      // into this layer, and out of it
+      let tin = tmin, tout = tmax;
+      if (Math.abs(dA) > 1e-6) {
+        const ta = (this.a[k] - o[A]) / dA, tb = (this.a[k + 1] - o[A]) / dA;
+        tin = Math.max(tmin, Math.min(ta, tb)); tout = Math.min(tmax, Math.max(ta, tb));
+      }
+      if (tin > tout) continue;
+      for (const t of [tin + 1e-4, tout - 1e-4]) {
+        const p = at(t), c = this.cell(k, p[U], p.y);
+        if (!c || !c.gone) return { t: tin, n: tin > tmin + 1e-5 ? (A === 'x' ? [-Math.sign(dA), 0, 0] : [0, 0, -Math.sign(dA)]) : null };
+      }
+    }
+    return null;
+  }
+  // a round (or a blast) into it at p, going along d (into the wall), worth e, spread over radius r;
+  // both: through every layer (a blast)
+  hit(p, d, n, e, r, col, both = false) {
+    const A = this.A, U = this.U, fx = this.game.fx, D = this.game.debris;
+    let k = 0;
+    if (this.L === 2) k = (p[A] + d[A] * 0.01) < this.a[1] ? 0 : 1;
+    const pu = p[U], pv = p.y, colA = this.mesh.geometry.attributes.color, posA = this.mesh.geometry.attributes.position;
+    let lost = 0, touched = false;
+    const i0 = Math.floor((pu - r - this.r0) / this.cu), i1 = Math.floor((pu + r - this.r0) / this.cu), j0 = Math.floor((pv - r - this.s0) / this.cv), j1 = Math.floor((pv + r - this.s0) / this.cv);
+    for (let kk = 0; kk < this.L; kk++) {
+      if (!both && kk !== k) continue;
+      for (let i = Math.max(0, i0); i <= Math.min(this.nu - 1, i1); i++) for (let j = Math.max(0, j0); j <= Math.min(this.nv - 1, j1); j++) {
+        const c = this.cells[(kk * this.nu + i) * this.nv + j];
+        if (c.gone) continue;
+        const dist = Math.hypot(c.u - pu, c.v - pv);
+        if (dist > r + Math.max(this.cu, this.cv) * 0.5) continue;
+        c.hp -= e * (1 - 0.6 * Math.min(1, dist / (r + 0.1)));
+        touched = true;
+        if (c.hp > 0) {
+          // cracked: darker the more it's taken
+          const f = 0.45 + 0.55 * c.hp / this.hp0;
+          for (let q = c.st; q < c.st + c.n; q++) { const b = this.base[q * 3] * f; colA.setXYZ(q, b, b, b); }
+          colA.addUpdateRange(c.st * 3, c.n * 3);
+          continue;
+        }
+        // knocked out: it falls out of the wall as a chunk, with crumbs and dust
+        c.gone = true; lost++;
+        const cp = new THREE.Vector3(); if (A === 'x') cp.set((this.a[kk] + this.a[kk + 1]) / 2, c.v, c.u); else cp.set(c.u, c.v, (this.a[kk] + this.a[kk + 1]) / 2);
+        for (let q = c.st; q < c.st + c.n; q++) posA.setXYZ(q, cp.x, cp.y, cp.z);
+        posA.addUpdateRange(c.st * 3, c.n * 3);
+        const out = _v.copy(n).multiplyScalar(rand(1, 3)).add(_s.set(rand(-0.8, 0.8), rand(-0.3, 1), rand(-0.8, 0.8)));
+        D?.add('chunk', cp, out, Math.min(this.cu, this.cv) * rand(0.55, 0.8) * Math.min(1, (this.a[kk + 1] - this.a[kk]) / 0.15 + 0.4), col);
+        if (Math.random() < 0.6) D?.burst('chunk', cp, n, null, 2, 0.03, col, 3);
+        if (lost < 6 && Math.random() < 0.5) fx?.dustAt(cp, _v.copy(n).multiplyScalar(rand(0.5, 1.5)), rand(1, 2), rand(0.25, 0.4), col, 0.45);
+        this.game.blood?.clearHoles?.(cp, Math.max(this.cu, this.cv) * 0.75);
+      }
+    }
+    if (touched) colA.needsUpdate = true;
+    if (lost) posA.needsUpdate = true;
+    return lost;
+  }
+}

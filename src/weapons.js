@@ -929,7 +929,7 @@ export class Gunfire {
     this.tracers.push({ a: a.clone(), b: b.clone(), t: 0.07, c: col || (player ? [1, 0.85, 0.55] : [1, 0.45, 0.25]) });
   }
 
-  spark(p, n, count = 6, speed = 1) {
+  spark(p, n, count = 6, speed = 1, life = 1) {
     // a hot flash where it struck (a glow with no motion, gone in a few hundredths of a second)
     this.pushSpark({ p: p.clone(), v: new THREE.Vector3(), t: 0.045, T: 0.045, flash: true });
     for (let i = 0; i < count; i++) {
@@ -937,7 +937,7 @@ export class Gunfire {
       const v = new THREE.Vector3(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1);
       v.addScaledVector(n, 1.1 + Math.random() * 0.6).normalize();
       const sp = (4 + Math.random() * Math.random() * 12) * speed;
-      const T = 0.07 + Math.random() * Math.random() * 0.28;
+      const T = (0.07 + Math.random() * Math.random() * 0.28) * life;
       this.pushSpark({ p: p.clone().addScaledVector(n, 0.01), v: v.multiplyScalar(sp), t: T, T, prev: p.clone() });
     }
   }

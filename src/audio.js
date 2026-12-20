@@ -16,6 +16,8 @@ const SFX_SEGS = {
   casings_shell: [[0,1.69,-6.7],[0.53,1.14,-6.7],[0.15,0.37,-6.8]],   // (the first is the whole file, start to end)
   // a shotgun's tube being fed (each file whole): the first shell of a reload, and every one after it
   shotgun_first: [[0, 0.53, 0.5]],
+  // a round off a plate carrier: three recorded dings (a hit plate, a hammer on steel, a clang)
+  armor_ding: [[0, 0.638, -0.5], [0.788, 1.0, 0], [2.022, 1.2, -0.7]],
   shotgun_next: [[0, 0.83, 0.6]],
   bolt: [[0, 0.88, -1.5]],              // a bolt worked, up-back-forward-down (whole)
   garand_ping: [[0, 1.18, 0]],
@@ -869,7 +871,8 @@ export class Audio {
       case 'chip': this.chip(t, v, pos); break;
       // a round striking armour plate: a hard tick and a short, bright, inharmonic ring (a steel plate
       // is not a bell: a few partials, gone in a fifth of a second)
-      case 'plate': { const f = 2500 + Math.random() * 1100; this.crack(t, 0.45 * k, 5200); this.tone(t, 0.2, f, f * 0.996, 0.1 * k); this.tone(t, 0.14, f * 1.59, f * 1.585, 0.06 * k); this.tone(t, 0.09, f * 2.41, f * 2.4, 0.035 * k); this.thump(t, 0.06, 180, 90, 0.35 * k); break; }
+      case 'plate': { if (this.seg('armor_ding', t, 0.85 * k, { rate: 0.9 + Math.random() * 0.2, fadeOut: 0.35 })) { this.crack(t, 0.25 * k, 5200); break; }   // (a slightly different pitch each time)
+        const f = 2500 + Math.random() * 1100; this.crack(t, 0.45 * k, 5200); this.tone(t, 0.2, f, f * 0.996, 0.1 * k); this.tone(t, 0.14, f * 1.59, f * 1.585, 0.06 * k); this.tone(t, 0.09, f * 2.41, f * 2.4, 0.035 * k); this.thump(t, 0.06, 180, 90, 0.35 * k); break; }
       // raising (or lowering) the gun: a cloth swish, and the gear on you shifting: the magazine
       // rattling in its well, a carabiner or two chinking (all very quiet)
       // gear on the move (a step, a sharp turn): a short swish, and now and then a chink or the mag

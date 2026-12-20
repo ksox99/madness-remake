@@ -2445,8 +2445,10 @@ export class Character {
         stopped = Math.random() > Math.max(0.12, Math.min(0.95, (cal - 9) / 40));   // (a pistol about half the time, a rifle nearly always, buckshot hardly ever)
         if (stopped) dmg *= 0.22;
         const G = this.game.gunfire, nrm = _v.copy(dir).negate();
-        if (G) G.spark(point, nrm, 7 + Math.floor(Math.random() * 5), 1.1);
-        this.game.audio?.play('plate', this.isPlayer ? 1 : 0.8, point);
+        // a shower of sparks off the steel: a big fan of them back out of the plate, a hotter burst at
+        // the strike, more the heavier the round
+        if (G) { const n = Math.round((26 + Math.random() * 14) * Math.min(1.6, 0.7 + cal / 60)); G.spark(point, nrm, n, 1.5, 1.6); G.spark(point, nrm, 8, 0.6, 1); }
+        if (!this.isPlayer) this.game.audio?.play('plate', 0.8, point);   // (not on you: your own plate taking one is felt, not heard)
       }
     }
     const mult = { head: this.isPlayer ? 1.3 : 2.2, neck: 1.6, torso: 1, larm: 0.8, rarm: 0.8, lleg: 0.85, rleg: 0.85 }[region];

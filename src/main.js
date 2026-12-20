@@ -253,6 +253,7 @@ class Game {
     // the mouse is captured while playing (it can't wander onto another screen); losing it (Esc) pauses
     document.addEventListener('pointerlockchange', () => {
       const on = document.pointerLockElement === c;
+      if (on && this.picking) { document.exitPointerLock(); return; }   // (a late lock while choosing a side: let the cursor go again)
       window.bleedoutWindow?.lockState?.(on);
       if (on) {
         if (this.relocking) { this.relocking = false; clearTimeout(this.relockTimer); this.skipMove = 2; }
@@ -264,7 +265,11 @@ class Game {
       this.lockLostAt = performance.now();
       if (this.running && !this.paused && !this.over && !this.picking) this.setPaused(true);
     });
-    document.addEventListener('pointerlockerror', () => this.logEvent('mouse lock refused'));
+    document.addEventListener('pointerlockerror', () => {
+      this.logEvent('mouse lock refused');
+      // just after choosing a side the browser can refuse the first ask (too soon after a release): once more
+      if (this.running && !this.paused && !this.picking && performance.now() - (this.pickedAt || -1e9) < 3000 && !this.lockRetried) { this.lockRetried = true; setTimeout(() => this.lockMouse(), 350); }
+    });
     // the desktop shell's watchdog: the hidden pointer has crept to the edge of the screen (where the
     // mouse stops reporting motion that way): let go of the lock, then take it again, which re-centres it
     window.__bleedoutUnlock = (x, y) => {
@@ -357,9 +362,10 @@ class Game {
     $('title').style.display = 'none';
     this.running = true; this.startedAt = performance.now(); this.windBuild = 0;
     this.setFP(true);
-    this.lockMouse();
     this.reset();
-    if (!this.picking) this.announce(this.startLine());
+    // (not while choosing a side: the cursor's wanted for that, and a lock asked for now would land
+    // after the side screen let go of it, hiding the cursor over the cards)
+    if (!this.picking) { this.lockMouse(); this.announce(this.startLine()); }
   }
   // the start of an arena match on a map with sides: the game holds while you pick yours (the map's
   // known by now, random or not), then the run starts over on the same map as that side
@@ -374,7 +380,7 @@ class Game {
       const bt = document.createElement('div'); bt.className = 'mapt teamt';
       bt.innerHTML = `<img src="assets/teams/${f.id}.jpg" alt=""><span>${f.name}</span><i>${f.blurb}<br>against ${foes}</i>`;
       bt.addEventListener('click', () => {
-        T.style.display = 'none'; this.picking = false;
+        T.style.display = 'none'; this.picking = false; this.pickedAt = performance.now(); this.lockRetried = false;
         this.view.team = i; localStorage.setItem('bleedout.view', JSON.stringify(this.view));
         this.reset(true);
         this.lockMouse();
