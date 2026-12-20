@@ -160,7 +160,7 @@ class Builder {
     const b = { min: new THREE.Vector3(x0, y0, z0), max: new THREE.Vector3(x1, y1, z1), ...flags };
     this.boxes.push(b); return b;
   }
-  boxW(x0, y0, z0, x1, y1, z1, key, flags = {}, skip = 0) { this.vboxW(x0, y0, z0, x1, y1, z1, key, skip); return this.ghostW(x0, y0, z0, x1, y1, z1, flags); }
+  boxW(x0, y0, z0, x1, y1, z1, key, flags = {}, skip = 0) { this.vboxW(x0, y0, z0, x1, y1, z1, key, skip); const b = this.ghostW(x0, y0, z0, x1, y1, z1, flags); b.vis = !skip; return b; }   // (vis: its sides are drawn, so blood can go on them)
   // the same in the local frame
   // (every face drawn: a floor or a roof seen from the room under it needs its underside)
   box(x0, y0, z0, x1, y1, z1, key, flags, skip = 0) { const [a, b, c, d] = this.world(x0, z0, x1, z1); return this.boxW(a, y0, b, c, y1, d, key, flags, skip); }

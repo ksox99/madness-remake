@@ -151,7 +151,7 @@ function soakInto(mat, tex, tile, hx, hz) {
         float f = dot(texture2D(fiberMap, fuv).rgb, vec3(0.3333)) - fiberMean;   // (-.. + around the weave's average)
         float n = clamp(1.0 + f * 10.0, 0.25, 1.8);
         diffuseColor.rgb *= mix(0.6, 1.25, clamp(n - 0.5, 0.0, 1.0));            // (dark fibres: darker, soaked deeper)
-        diffuseColor.a = clamp(diffuseColor.a * (1.45 - 0.45 * n), 0.0, 1.0);    // (thinner on the light tufts, which frays the edge)
+        diffuseColor.a = clamp(max(diffuseColor.a * (1.45 - 0.45 * n), min(diffuseColor.a, 0.4)), 0.0, 1.0);   // (thinner on the light tufts, which frays a big stain's edge, but never so thin a faint speck vanishes)
       }`);
   };
   mat.customProgramCacheKey = () => 'bloodSoak';
@@ -204,8 +204,8 @@ export class BloodSystem {
     const wallDefs = [
       { w: 0, len: hx * 2, place: (m, wM, hM, t) => { m.position.set(-hx + t.i * wM + wM / 2, env.height - hM / 2, -hz + 0.004); } },
       env.arena ? { w: 1, len: hx * 2, place: (m, wM, hM, t) => { m.position.set(hx - t.i * wM - wM / 2, env.height - hM / 2, hz - 0.004); m.rotation.y = Math.PI; } } : null,
-      { w: 2, len: hz * 2, place: (m, wM, hM) => { m.position.set(-hx + 0.004, env.height - hM / 2, hz - wM / 2); m.rotation.y = Math.PI / 2; } },
-      { w: 3, len: hz * 2, place: (m, wM, hM) => { m.position.set(hx - 0.004, env.height - hM / 2, -hz + wM / 2); m.rotation.y = -Math.PI / 2; } },
+      { w: 2, len: hz * 2, place: (m, wM, hM, t) => { m.position.set(-hx + 0.004, env.height - hM / 2, hz - t.i * wM - wM / 2); m.rotation.y = Math.PI / 2; } },
+      { w: 3, len: hz * 2, place: (m, wM, hM, t) => { m.position.set(hx - 0.004, env.height - hM / 2, -hz + t.i * wM + wM / 2); m.rotation.y = -Math.PI / 2; } },
     ];
     for (const def of wallDefs) {
       if (!def || env.open) { this.walls.push(null); continue; }
@@ -459,14 +459,79 @@ export class BloodSystem {
     });
   }
 
+  // the side of a box (a wall of a building, cover, a crate) a drop flew into, from where it was a
+  // moment before: 0 -x, 1 +x, 2 -z, 3 +z (or -1: it came in from above or below)
+  faceHit(b, x, y, z, px, py, pz) {
+    const vx = x - px, vy = y - py, vz = z - pz;
+    let best = -1, bt = Infinity;
+    const tryF = (f, p0, v, plane) => { if (Math.abs(v) < 1e-9) return; const t = (plane - p0) / v; if (t >= -1e-3 && t < bt) { bt = t; best = f; } };
+    if (px <= b.min.x) tryF(0, px, vx, b.min.x); else if (px >= b.max.x) tryF(1, px, vx, b.max.x);
+    if (pz <= b.min.z) tryF(2, pz, vz, b.min.z); else if (pz >= b.max.z) tryF(3, pz, vz, b.max.z);
+    if (py >= b.max.y || py <= b.min.y) { const t = ((py >= b.max.y ? b.max.y : b.min.y) - py) / (vy || 1e-9); if (t >= -1e-3 && t < bt) return -1; }
+    return best;   // (-1 too if it started out inside the box: let go up against it, no side to show it on)
+  }
+  // the first box a drop's path this step runs into (sampled every 6 cm, so a fast drop can't skip
+  // through a thin wall between frames): the box, with the drop moved to where it went in and
+  // this.hitPrev the point just before; or null
+  sweepBox(x0, y0, z0, x1, y1, z1) {
+    const env = this.env, L = Math.hypot(x1 - x0, y1 - y0, z1 - z0), n = Math.max(1, Math.ceil(L / 0.06));
+    const H = this.hitPrev || (this.hitPrev = new THREE.Vector3()), P = this.hitAt || (this.hitAt = new THREE.Vector3());
+    H.set(x0, y0, z0);
+    for (let k = 1; k <= n; k++) {
+      const t = k / n, x = x0 + (x1 - x0) * t, y = y0 + (y1 - y0) * t, z = z0 + (z1 - z0) * t;
+      const b = env.insideBox(x, y, z);
+      if (b) { P.set(x, y, z); return b; }
+      H.set(x, y, z);
+    }
+    return null;
+  }
+  // a box side's blood layer (made the first time something lands on it; tiles as they're painted)
+  faceLayer(b, f) {
+    const F = b.faces || (b.faces = []);
+    if (F[f]) return F[f];
+    const W = f < 2 ? b.max.z - b.min.z : b.max.x - b.min.x, top = b.max.y, Hm = Math.min(16, b.max.y - b.min.y);
+    const T = 4, ppm = 50;
+    const L = new PaintLayer(W, Hm, ppm, Math.max(1, Math.ceil(W / T)), Math.max(1, Math.ceil(Hm / T)), (t) => {
+      const wM = L.tileW / ppm, hM = L.tileH / ppm, c = (t.i + 0.5) * wM, y = top - (t.j + 0.5) * hM;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(wM, hM), bloodMat(t.tex));
+      t.mesh = m; m.visible = false; m.receiveShadow = true;
+      if (f === 3) m.position.set(b.min.x + c, y, b.max.z + 0.004);
+      else if (f === 2) { m.position.set(b.max.x - c, y, b.min.z - 0.004); m.rotation.y = Math.PI; }
+      else if (f === 1) { m.position.set(b.max.x + 0.004, y, b.max.z - c); m.rotation.y = Math.PI / 2; }
+      else { m.position.set(b.min.x - 0.004, y, b.min.z + c); m.rotation.y = -Math.PI / 2; }
+      this.group.add(m);
+    });
+    L.top = top;
+    this.decks.push(L);   // (flushed with the decks)
+    return (F[f] = L);
+  }
+  faceUV(b, f, x, y, z) { return [f === 3 ? x - b.min.x : f === 2 ? b.max.x - x : f === 1 ? b.max.z - z : z - b.min.z, b.max.y - y]; }
+  // a drop into the side of a box: a splat there (only if that side is drawn: never on a hidden collider)
+  splatBox(b, x, y, z, size, vel, prev) {
+    if (!(b.vis || (b.mesh && b.mesh.visible))) return false;
+    const f = this.faceHit(b, x, y, z, prev.x, prev.y, prev.z);
+    if (f < 0) return false;
+    const L = this.faceLayer(b, f), [u, v] = this.faceUV(b, f, x, y, z);
+    if (v < 0 || v > L.heightM) return false;
+    const W = this.wallHit || (this.wallHit = { n: 0, x: 0, y: 0, z: 0 });   // (heard like a wall splash)
+    if (!this.mute) { W.n++; W.x = x; W.y = y; W.z = z; }
+    const g = this.env.terrain ? this.env.groundAt(x, z, y + 0.2) : 0;
+    this.splatOn(L, u, v, size, vel, b.max.y - g);
+    return true;
+  }
+
   splatWall(w, x, y, z, size, vel) {
     const W = this.wallHit || (this.wallHit = { n: 0, x: 0, y: 0, z: 0 });   // (a splash on a wall: see main)
     if (!this.mute) { W.n++; W.x = x; W.y = y; W.z = z; }
     if (!this.walls[w]) return;
     const [u, v] = this.wallUV(w, x, y, z);
+    this.splatOn(this.walls[w], u, v, size, vel, this.env.height - 0.01);
+  }
+  // a splat on a wall-like layer at (u, v) (v measured down from the top; bottom: v of the floor)
+  splatOn(L, u, v, size, vel, bottom) {
     const r = size * 1.15;
     const sp = vel.length();
-    this.walls[w].paint(u, v, r * 4 + 0.1, (ctx) => {
+    L.paint(u, v, r * 4 + 0.1, (ctx) => {
       ctx.fillStyle = bloodColor(0.85);
       ctx.beginPath(); ctx.arc(u, v, r * (1 + Math.min(1.5, sp * 0.1)), 0, Math.PI * 2); ctx.fill();
       for (let k = 0; k < 3; k++) {
@@ -475,8 +540,8 @@ export class BloodSystem {
         ctx.fill();
       }
     });
-    if (size > 0.016 && Math.random() < 0.4 && y > 0.1)
-      this.runs.push({ w, u, v, vol: size * rand(3, 9), speed: rand(0.05, 0.2), width: r * rand(0.25, 0.5) });
+    if (size > 0.016 && Math.random() < 0.4 && bottom - v > 0.1)
+      this.runs.push({ L, bottom, u, v, vol: size * rand(3, 9), speed: rand(0.05, 0.2), width: r * rand(0.25, 0.5) });
   }
 
   // trail drawing, once a frame: reset, then each body adds its points, then end
@@ -639,8 +704,8 @@ export class BloodSystem {
       r.speed *= 0.995;
       r.vol -= dt * 0.04;
       r.u += Math.sin(r.v * 9 + r.u) * 0.0015;
-      const layer = this.walls[r.w];
-      const done = r.vol <= 0 || r.v >= this.env.height - 0.01;
+      const layer = r.L;
+      const done = r.vol <= 0 || r.v >= r.bottom;
       layer.paint(r.u, r.v, 0.05, (ctx) => {
         ctx.strokeStyle = bloodColor(0.9);
         ctx.lineWidth = Math.max(0.006, r.width * Math.min(1, r.vol * 10)); ctx.lineCap = 'round';
@@ -692,7 +757,10 @@ export class BloodSystem {
         if (!n.live) continue;
         if (n.fresh) { n.fresh = false; live++; continue; }
         n.vy += g; n.vx *= drag; n.vz *= drag;
+        const ox = n.x, oy = n.y, oz = n.z;
         n.x += n.vx * dt; n.y += n.vy * dt; n.z += n.vz * dt; n.age += dt;
+        const hb = this.sweepBox(ox, oy, oz, n.x, n.y, n.z);
+        if (hb) { n.x = this.hitAt.x; n.y = this.hitAt.y; n.z = this.hitAt.z; }
         let dead = n.age > 4;
         const gy = env.terrain ? env.terrain.heightAt(n.x, n.z) : 0;
         if (n.y <= gy + 0.005) {
@@ -704,8 +772,12 @@ export class BloodSystem {
           if (n.y < env.height && Math.random() < 0.5) this.splatWall(w, Math.max(-hx, Math.min(hx, n.x)), n.y, Math.max(-hz, Math.min(hz, n.z)), n.w * 0.9, tmp.set(n.vx, n.vy, n.vz));
           dead = true;
         } else {
-          const b = env.insideBox(n.x, n.y, n.z);
-          if (b) { if (b.deck && n.y > b.max.y - 0.15 && n.vy < 0 && Math.random() < 0.5) this.splatDeck(b, n.x, n.z, n.w * 0.9, n.vx, n.vz); dead = true; }
+          const b = hb;
+          if (b) {
+            if (b.deck && n.y > b.max.y - 0.15 && n.vy < 0) { if (Math.random() < 0.5) this.splatDeck(b, n.x, n.z, n.w * 0.9, n.vx, n.vz); }
+            else if (Math.random() < 0.5) this.splatBox(b, n.x, n.y, n.z, n.w * 0.9, tmp.set(n.vx, n.vy, n.vz), this.hitPrev);
+            dead = true;
+          }
         }
         if (dead) n.live = false; else live++;
       }
@@ -760,8 +832,12 @@ export class BloodSystem {
       vel[k + 1] += g;
       const drag = 1 - 0.6 * dt;
       vel[k] *= drag; vel[k + 2] *= drag;
+      const ox = pos[k], oy = pos[k + 1], oz = pos[k + 2];
       pos[k] += vel[k] * dt; pos[k + 1] += vel[k + 1] * dt; pos[k + 2] += vel[k + 2] * dt;
       this.life[i] -= dt;
+      // (into a wall or a box on the way: it stops there)
+      const hb = this.sweepBox(ox, oy, oz, pos[k], pos[k + 1], pos[k + 2]);
+      if (hb) { pos[k] = this.hitAt.x; pos[k + 1] = this.hitAt.y; pos[k + 2] = this.hitAt.z; }
       const x = pos[k], y = pos[k + 1], z = pos[k + 2], s = this.size[i];
       let dead = this.life[i] <= 0;
       const gy = env.terrain ? env.terrain.heightAt(x, z) : 0;
@@ -775,8 +851,12 @@ export class BloodSystem {
         if (y < env.height) this.splatWall(w, Math.max(-hx, Math.min(hx, x)), y, Math.max(-hz, Math.min(hz, z)), s, tmp.set(vel[k], vel[k + 1], vel[k + 2]));
         dead = true;
       } else {
-        const b = env.insideBox(x, y, z);
-        if (b) { if (b.deck && y > b.max.y - 0.15 && vel[k + 1] < 0) this.splatDeck(b, x, z, s, vel[k], vel[k + 2]); dead = true; }
+        const b = hb;
+        if (b) {
+          if (b.deck && y > b.max.y - 0.15 && vel[k + 1] < 0) this.splatDeck(b, x, z, s, vel[k], vel[k + 2]);
+          else this.splatBox(b, x, y, z, s, tmp.set(vel[k], vel[k + 1], vel[k + 2]), this.hitPrev);
+          dead = true;
+        }
       }
       if (dead) { this.alive[i] = 0; sizes[i] = 0; pos[k + 1] = -10; }
       else sizes[i] = s;
