@@ -115,10 +115,12 @@
 <pre id="perf" style="position:fixed;left:12px;top:110px;margin:0;padding:8px 10px;background:rgba(0,0,0,.6);color:#9fe0a0;font:11px/1.45 monospace;display:none;pointer-events:none;z-index:50"></pre>
 <div id="vignette"></div>
 
-<div class="hud" id="tl"><div class="t">BLEEDOUT</div><div id="wave"></div><div id="kills"></div><div id="threats"></div></div>
+<div class="hud" id="tl"><div class="t">BLEEDOUT</div><div id="wallet" style="color:#7dcf7a"></div><div id="wave"></div><div id="kills"></div><div id="threats"></div></div>
 <div class="hud" id="vitals">
   <div class="lbl">HEALTH <span id="hpval" style="float:right;color:#e6e1d5"></span></div>
   <div class="bar"><div id="hpbar"></div></div>
+  <div id="armorrow"><div class="lbl">ARMOR <span id="arval" style="float:right;color:#e6e1d5"></span></div>
+  <div class="bar" style="height:7px"><div id="arbar" style="background:#5a86b8"></div></div></div>
   <div class="lbl">STAMINA</div>
   <div class="bar" style="height:5px"><div id="stbar" style="background:#c9c3b2;transition:none"></div></div>
   <div id="row"><div><div class="lbl">HEART RATE</div><div id="hr">72</div></div><canvas id="ecg" width="170" height="40"></canvas></div>
@@ -130,6 +132,7 @@
 <div class="hud" id="announce"></div>
 <div class="hud" id="prompt"></div>
 <div class="hud" id="nowplaying"></div>
+<canvas class="hud" id="minimap" width="220" height="220" style="right:22px;top:104px;width:180px;height:180px;border-radius:50%;box-shadow:0 0 0 2px #2b2f35,0 0 0 3px #0008,0 4px 14px #000a;opacity:.92;display:none"></canvas>
 <div class="overlay" id="options" style="display:none"><h2 style="letter-spacing:14px;margin:0 0 14px">OPTIONS</h2>
   <div id="opttabs"><button data-tab="audio">AUDIO</button><button data-tab="music">MUSIC</button><button data-tab="video">VIDEO</button><button data-tab="hud">CROSSHAIR</button><button data-tab="game">GAMEPLAY</button></div>
   <div id="optpanel">
@@ -180,9 +183,10 @@
       <b>W A S D</b><span>move</span>
       <b>SPACE</b><span>jump</span>
       <b>CTRL</b><span>crouch</span>
+      <b>Z</b><span>go prone, or get up (SPACE also gets up)</span>
       <b>HOLD SHIFT</b><span>sprint (ten seconds of it, five to get it back)</span>
       <b>Q / E</b><span>lean left / right</span>
-      <b>MEDKITS</b><span>walk over one to heal</span>
+      <b>MEDKITS</b><span>walk over one to heal (injectors, plates and cash go in your bag)</span>
     </div>
     <div class="ctlg"><div class="lbl2">FIGHTING</div>
       <b>MOUSE</b><span>the gun moves first, the view follows</span>
@@ -191,7 +195,9 @@
       <b>MIDDLE CLICK</b><span>let go with your off hand, or take hold again</span>
       <b>R</b><span>reload (an empty gun reloads by itself)</span>
       <b>F</b><span>use: open or shut a door (kick a shut one open), pick up a weapon</span>
-      <b>1–9 / SCROLL</b><span>switch weapons</span>
+      <b>1–5 / SCROLL</b><span>switch weapons (you carry two longarms, two sidearms and a blade)</span>
+      <b>H</b><span>use a health injector: health full</span>
+      <b>B</b><span>slot in an armor plate: armor full</span>
       <b>G</b><span>pick up a weapon, or its ammo</span>
     </div>
     <div class="ctlg"><div class="lbl2">VEHICLES</div>
@@ -203,6 +209,8 @@
       <b>PARACHUTE</b><span>SPACE open, cut away · A/D turn · W dive · S flare</span>
     </div>
     <div class="ctlg"><div class="lbl2">OTHER</div>
+      <b>I / TAB</b><span>inventory: drag things between your loadout, your bag and the ground</span>
+      <b>F</b><span>search a crate, a locker, a body</span>
       <b>M</b><span>the map (on a PDA: scroll to zoom)</span>
       <b>K / J</b><span>crosshair · screen shake on or off</span>
       <b>N</b><span>next music track (folder under OPTIONS · MUSIC)</span>
@@ -212,7 +220,7 @@
       <b>X</b><span>weapon wheel (stays up: take as many as you like)</span>
       <b>T</b><span>an enemy where you look</span>
       <b>SHIFT + T</b><span>a dummy that stands still</span>
-      <b>Z</b><span>clear away the bodies, their blood and their groans</span>
+      <b>BACKSPACE</b><span>clear away the bodies, their blood and their groans</span>
     </div>
   </div>
   <button id="ctlclose" style="margin-top:22px">BACK</button>

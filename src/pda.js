@@ -88,6 +88,33 @@ export class PDA {
     ctx.globalAlpha = 1;
     this.baseS = s;
   }
+  // the minimap in the corner: 160 m across, turned so the way you face is up; you in the middle,
+  // vehicles, the places, anything marked for a job
+  mini(cv) {
+    const g = this.game, env = g.env, pl = g.player; if (!pl) return;
+    if (this.baseFor !== env) this.makeBase(env);
+    const ctx = cv.getContext('2d'), W = cv.width, span = 160, k = W / span, half = this.half, bs = this.baseS;
+    let yaw;
+    if (pl.seat) { const yw = pl.seat.yaw(); yaw = Math.atan2(-Math.sin(yw), -Math.cos(yw)); } else yaw = g.look.yaw;
+    ctx.save(); ctx.clearRect(0, 0, W, W);
+    ctx.beginPath(); ctx.arc(W / 2, W / 2, W / 2, 0, 7); ctx.clip();
+    ctx.fillStyle = '#20211b'; ctx.fillRect(0, 0, W, W);
+    ctx.translate(W / 2, W / 2); ctx.rotate(yaw);
+    const sx = (x) => (x - pl.root.x) * k, sy = (z) => (z - pl.root.z) * k;
+    const d = span * 0.75;   // (the corners show when it turns)
+    ctx.drawImage(this.base, (pl.root.x - d + half) * bs, (pl.root.z - d + half) * bs, d * 2 * bs, d * 2 * bs, -d * k, -d * k, d * 2 * k, d * 2 * k);
+    ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fillRect(-W, -W, W * 2, W * 2);
+    for (const p of env.pois || []) { const x = sx(p.x), y = sy(p.z); if (Math.hypot(x, y) > W) continue; ctx.strokeStyle = 'rgba(160,30,14,.8)'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(x, y, Math.max(5, p.r * k), 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+    for (const m of g.marks || []) { const x = sx(m.x), y = sy(m.z), r = Math.hypot(x, y), lim = W / 2 - 10, q = r > lim ? lim / r : 1; ctx.fillStyle = m.col || '#ffcf4a'; ctx.beginPath(); ctx.arc(x * q, y * q, 6, 0, 7); ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5; ctx.stroke(); }
+    for (const v of g.vehicles) { if (v.rider === pl || v.gunner === pl) continue; const x = sx(v.pos.x), y = sy(v.pos.z); ctx.save(); ctx.translate(x, y); ctx.rotate(-v.yaw()); ctx.fillStyle = '#2a6a90'; ctx.fillRect(-4, -6, 8, 12); ctx.restore(); }
+    for (const c of g.characters) if (!c.isPlayer && c.alive && c.civ) { const x = sx(c.root.x), y = sy(c.root.z); ctx.fillStyle = '#d8d0b8'; ctx.fillRect(x - 2, y - 2, 4, 4); }
+    ctx.restore();
+    // you, and north
+    ctx.fillStyle = '#e8321e'; ctx.strokeStyle = '#fff6e0'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.moveTo(W / 2, W / 2 - 11); ctx.lineTo(W / 2 + 7, W / 2 + 8); ctx.lineTo(W / 2, W / 2 + 4); ctx.lineTo(W / 2 - 7, W / 2 + 8); ctx.closePath(); ctx.fill(); ctx.stroke();
+    const na = yaw, nx = W / 2 + Math.sin(na) * (W / 2 - 14), ny = W / 2 - Math.cos(na) * (W / 2 - 14);
+    ctx.font = '700 16px monospace'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 3; ctx.strokeStyle = '#000'; ctx.strokeText('N', nx, ny); ctx.fillStyle = '#f0e8d0'; ctx.fillText('N', nx, ny);
+  }
   draw() {
     const g = this.game, env = g.env, pl = g.player, ctx = this.ctx, W = this.cv.width;
     if (!pl || !this.base) return;

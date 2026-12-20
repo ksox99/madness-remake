@@ -17,6 +17,8 @@ import { ArenaBrain } from './ai.js';
 import { Vehicle, VehicleCam, collideVehicles } from './vehicles.js';
 import { Deform } from './deform.js';
 import { PDA } from './pda.js';
+import { Career, ITEMS, Grid, slotOf, SLOT_CAP, SLOT_ORDER, ammoClass, AMMO_ITEM, rollLoot, BOX_KINDS, BOX_N, ARMOR_MAX } from './career.js';
+import { InvUI } from './invui.js';
 import { WeaponRadial } from './radial.js';
 const _fr = new THREE.Vector3(), _ff = new THREE.Vector3(), _fd = new THREE.Vector3(), _fp = new THREE.Vector3(), _fu = new THREE.Vector3();
 const _rv1 = new THREE.Vector3(), _rv2 = new THREE.Vector3(), _rv3 = new THREE.Vector3(), _rv4 = new THREE.Vector3(), _rm = new THREE.Matrix4();
@@ -78,6 +80,7 @@ class Game {
     this.bloodEnv(this.env); this.blood = new BloodSystem(this.scene, this.env);
     this.audio = new Audio();
     this.pda = new PDA(this);
+    this.inv = new InvUI(this);
     this.music = new Music(this.audio);
     // display toggles (remembered): crosshair, shake, shadows, censor...
     // defaults (until changed in the menu): a white hollow crosshair at half size, an 8 px dot, and a
@@ -262,6 +265,7 @@ class Game {
         return;
       }
       if (this.relocking) return;   // the desktop shell is putting the pointer back in the middle
+      if (this.inv?.open) return;   // (let go for the inventory)
       this.logEvent('mouse released');
       this.lockLostAt = performance.now();
       if (this.running && !this.paused && !this.over && !this.picking) this.setPaused(true);
@@ -289,6 +293,7 @@ class Game {
     window.__bleedoutRelock = () => { this.lockMouse(); return true; };
     c.addEventListener('mousedown', (e) => {
       if (this.picking) return;
+      if (this.inv?.open) return;
       if (this.running && !this.paused && !this.edgeAim && document.pointerLockElement !== c) { this.lockMouse(); return; }
       if (this.radial?.open) { this.radial.click(e.button); return; }
       if (e.button === 0) { this.mouseDown = true; this.firedThisPress = false; } if (e.button === 2) this.focusHeld = true; if (e.button === 1) { e.preventDefault(); this.toggleTwoHand(); } });
@@ -322,7 +327,7 @@ class Game {
     $('exit').addEventListener('click', exitGame); $('pexit').addEventListener('click', exitGame);
     this.setupSoundRoom();
     // clicking out of the window pauses instead of running on unseen
-    window.addEventListener('blur', () => { if (this.running && !this.over) this.setPaused(true); });
+    window.addEventListener('blur', () => { if (this.running && !this.over && !this.inv?.open) this.setPaused(true); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.running && !this.over) this.setPaused(true); });
   }
 
@@ -345,6 +350,7 @@ class Game {
     else document.documentElement.requestFullscreen?.().catch(() => {});
   }
   quitToTitle() {
+    if (this.env?.open && this.player?.alive) this.career?.save(this);
     this.running = false;   // (first, so unpausing doesn't grab the mouse again)
     this.setPaused(false);
     if (document.pointerLockElement) document.exitPointerLock?.();
@@ -434,7 +440,9 @@ class Game {
     if (k === 'k') { this.toggleView('reticle'); return; }
     if (k === 'j') { this.toggleView('shake'); return; }
     if (k === 'n') { if (this.music.pos < 0) this.music.play(0); else this.music.next(); return; }
+    if (this.inv.open) { if (k === 'escape' || k === 'i' || k === 'tab') this.inv.close(); return; }   // (the inventory has the mouse)
     if (k === 'm') { this.pda.toggle(); return; }
+    if ((k === 'i' || k === 'tab') && pl?.alive && !this.over && !pl.seat && this.rules) { this.pda.close(); this.radial?.show(false); this.inv.show(this.nearestContainer()); return; }
     if (k === 'escape' || k === 'p') {
       if (k === 'escape' && performance.now() - (this.lockLostAt || 0) < 400) return;
       this.setPaused(!this.paused); return;
@@ -443,7 +451,7 @@ class Game {
     if (this.env.experimental && !pl.seat) {
       if (k === 'x') { this.radial.show(!this.radial.open); this.mouseDown = false; this.focusHeld = false; return; }
       if (k === 't') { this.expSpawn(!!this.keys.shift); return; }
-      if (k === 'z') { this.expClear(); return; }
+      if (k === 'backspace') { this.expClear(); return; }
     }
     // vehicles: F gets on (or rights one that's over) and off; V changes the camera
     if (pl.seat) {
@@ -455,14 +463,18 @@ class Game {
     if (k === 'f') { const v = this.nearestVehicle(); if (v) { if (v.upright() < 0.5) this.flipVehicle(v); else this.enterVehicle(v); return; } }
     if (k === 'v' && pl.chute) { this.chuteCam = this.chuteCam ? 0 : 1; return; }   // (the parachute's camera: first or third person)
     if (k === 'r') { this.startReload(pl); return; }
+    if (this.rules && k === 'h') { this.useKind('med'); return; }
+    if (this.rules && k === 'b') { this.useKind('armor'); return; }
     if (k.length === 1 && k >= '1' && k <= '9') this.switchWeapon(+k - 1);
-    if (k === ' ') pl.jump();
+    if (k === 'z') { this.prone = !this.prone && !pl.airborne && pl.state === 'active' && !pl.rappel && !pl.chute; this.audio.play('gear', 0.5, pl.root); return; }
+    if (k === ' ') { if (this.prone || (pl.proneAmt || 0) > 0.3) { this.prone = false; return; } pl.jump(); }
     if (k === 'g') this.tryPickup();
     if (k === 'f') {
       // F is use: a vehicle (above), a door (shut it, or kick it open), a weapon lying there
       const fw = _fw.set(-Math.sin(this.look?.yaw || 0), 0, -Math.cos(this.look?.yaw || 0)), eye = _fe.set(pl.root.x, pl.rootY + 1.2, pl.root.z);
       const D = this.fixtures?.doorNear(eye, 1.7, fw);
       if (D) { this.fixtures.use(D, pl.root); return; }
+      const box = this.nearestContainer(); if (box) { this.search(box); return; }
       // (no rifle butt or melee for now: F is use. Nothing else to use: a weapon on the ground)
       this.tryPickup();
     }
@@ -518,7 +530,21 @@ class Game {
     // forest, jungle and desert have sides: you're on the team picked, they're on the other
     this.factions = this.running && !this.env.experimental ? factionsFor(this.env.theme, this.view.team ?? 0) : null;
     this.inventory = [...(this.factions?.player.start.filter(k => WEAPONS[k]) || ARENA_ARSENAL)];
-    this.ammo = {};   // the player's rounds, per weapon: { mag: in the gun, res: spare }
+    this.ammo = {};   // the player's rounds, per weapon: { mag: in the gun, res: spare (from the bag) }
+    this.inv?.close(); this.prone = false;
+    this.clearContainers();
+    // what you carry: in the open world it's your career (kept between runs); an arena hands you a
+    // fresh kit each time
+    if (this.running && this.env.open) {
+      this.career = Career.load() || new Career();
+      if (!this.career.weapons?.length) { this.career.starter(this.fitSlots(this.inventory)); this.career.save(); }
+      this.inventory = this.career.weapons.filter(k => WEAPONS[k]);
+      for (const k of this.inventory) { const w = WEAPONS[k]; if (w.magSize) this.ammoOf(k).mag = Math.min(w.magSize, this.career.mags[k] ?? w.magSize); }
+    } else {
+      this.career = new Career({ cash: 0 });
+      if (!this.env?.experimental) this.career.starter(this.inventory = this.fitSlots(this.inventory));
+    }
+    this.sortInventory();
     this.blood.reset();
     this.over = false; this.overTime = 0; this.deathCut = false;
     this.audio.deathReset?.(); $('blackout').style.display = 'none';
@@ -569,7 +595,12 @@ class Game {
         const pr = new Prop(this, w, mesh, new THREE.Vector3(s.x - w.len / 2, y + 0.08, s.z), new THREE.Vector3(1, 0, 0));
         pr.float = { x: s.x, y, z: s.z, t: Math.random() * 6 };
         this.addProp(pr);
-        const m = env.randomSpot(2, 30, s); this.addMedkit(m.x, m.y, m.z);
+        const m = env.randomSpot(2, 30, s); this.addItemPickup(Math.random() < 0.6 ? 'injector' : 'plate', 1, m.x, m.y, m.z);
+      }
+      // things to go through: crates and lockers at the armed places, coolers and cabinets where people live
+      const kinds = { village: ['cabinet', 'cooler', 'cabinet', 'locker'], compound: ['crate', 'crate', 'locker', 'medbox'], outpost: ['crate', 'medbox'], checkpoint: ['crate', 'cooler'], camp: ['cooler', 'crate', 'locker'], gas: ['cooler', 'cabinet'], oasis: ['cooler'], crash: ['crate', 'medbox'], ruins: ['locker'] }[p.kind] || [];
+      for (const kind of kinds) {
+        const q = this.floorSpot(p, 3, p.r * 0.85); if (q) this.addContainer(kind, q.x, q.y, q.z);
       }
     }
     // and one of each a short walk from where you start
@@ -1138,6 +1169,12 @@ class Game {
       m.t += dt;
       m.mesh.position.y = m.y + 0.16 + Math.sin(m.t * 2.6) * 0.04;
       m.mesh.rotation.y = Math.sin(m.t * 0.9) * 0.5;
+      if (m.item) {   // a thing to carry: into the bag as you walk over it (if there's room)
+        if (!pl || !pl.alive || pl.seat || Math.abs(pl.root.x - m.x) > 0.6 || Math.abs(pl.rootY - m.y) > 1.0 || Math.abs(pl.root.z - m.z) > 0.6) continue;
+        if (m.item === 'cash') { this.career.cash += m.n; this.msg(`+$${m.n}`); }
+        else { const left = this.career.bag.add(m.item, m.n); if (left === m.n) { if (!m.full) { m.full = true; this.msg('BACKPACK FULL'); } continue; } this.msg(`${ITEMS[m.item].name}${m.n - left > 1 ? ` ×${m.n - left}` : ''}`); m.n = left; if (left) continue; }
+        this.audio.play('switch', 1, pl.root); this.dropMedkit(m); m.used = true; continue;
+      }
       if (!pl || !pl.alive || !pl.standing || (pl.hp >= pl.hpMax && !pl.wounds.some(w => w.rate > 0))) continue;
       if (Math.abs(pl.root.x - m.x) < 0.5 && Math.abs(pl.rootY - m.y) < 1.0 && (!this.env.arena || Math.abs(pl.root.z - m.z) < 0.6)) {
         const before = pl.hp;
@@ -1159,10 +1196,186 @@ class Game {
     for (const key of this.inventory) { const w = WEAPONS[key]; if (w.magSize) { const A = this.ammoOf(key); A.res = Math.max(A.res, w.magSize * 2); } }
   }
 
+  // ------------------------------------------------------------ the career's things
+  // the rules: two longarms, two sidearms, a blade; rounds from the bag (not in experimental mode)
+  get rules() { return !!this.env && !this.env.experimental; }
+  // a list of guns cut down to what the slots hold
+  fitSlots(keys) {
+    const n = { long: 0, side: 0, melee: 0 }, out = [];
+    for (const k of keys) { const s = slotOf(WEAPONS[k]); if (!s || n[s] >= SLOT_CAP[s]) continue; n[s]++; out.push(k); }
+    return out;
+  }
+  sortInventory() {
+    const held = this.inventory[this.weaponIdx];
+    this.inventory.sort((a, b) => (SLOT_ORDER[slotOf(WEAPONS[a])] ?? 3) - (SLOT_ORDER[slotOf(WEAPONS[b])] ?? 3));
+    if (held) this.weaponIdx = this.inventory.indexOf(held);
+  }
+  // no room for another of its kind: the one it would replace (the one in your hands, if it's that kind)
+  slotVictim(key) {
+    const s = slotOf(WEAPONS[key]); if (!s || !this.rules) return null;
+    const same = this.inventory.filter(k => slotOf(WEAPONS[k]) === s);
+    if (same.length < SLOT_CAP[s]) return null;
+    const held = this.inventory[this.weaponIdx];
+    return same.includes(held) ? held : same[0];
+  }
+  // a gun laid on the ground at your feet, with what's in it
+  spawnWeaponProp(key, rounds, at) {
+    const w = WEAPONS[key], pl = this.player, mesh = makeWeaponMesh(w); this.scene.add(mesh);
+    const yaw = this.look?.yaw || 0, p = at || { x: pl.root.x - Math.sin(yaw) * 0.7, z: pl.root.z - Math.cos(yaw) * 0.7 };
+    const y = this.env.groundAt(p.x, p.z, pl.rootY + 1);
+    const pr = new Prop(this, w, mesh, new THREE.Vector3(p.x - w.len / 2, y + 0.3, p.z), new THREE.Vector3(1, 0, 0));
+    if (w.magSize) pr.rounds = rounds;
+    this.addProp(pr);
+    return pr;
+  }
+  // out of the loadout and onto the ground
+  dropSlotWeapon(key) {
+    const i = this.inventory.indexOf(key), pl = this.player; if (i < 0 || !pl?.alive) return;
+    const w = WEAPONS[key], A = this.ammo[key];
+    this.spawnWeaponProp(key, A ? A.mag : 0, null).rounds = A ? A.mag : 0;
+    const held = i === this.weaponIdx;
+    this.inventory.splice(i, 1); delete this.ammo[key];
+    if (held) { this.weaponIdx = -1; this.swap = null; pl.reload = null; pl.setWeapon(WEAPONS.fists); }
+    else if (this.weaponIdx > i) this.weaponIdx--;
+    this.audio.play('gear', 0.7, pl.root);
+    this.msg(`DROPPED ${w.name}`);
+    this.updateWeaponHud();
+  }
+  // two of a kind trade places in the order (which is 1, which is 2)
+  swapWeapons(a, b) {
+    const i = this.inventory.indexOf(a), j = this.inventory.indexOf(b); if (i < 0 || j < 0) return;
+    const held = this.inventory[this.weaponIdx];
+    this.inventory[i] = b; this.inventory[j] = a;
+    if (held) this.weaponIdx = this.inventory.indexOf(held);
+    this.updateWeaponHud();
+  }
+  // using something from the bag: true if it was used up
+  useItem(id) {
+    const it = ITEMS[id], pl = this.player, C = this.career; if (!it || !pl?.alive) return false;
+    if (it.kind === 'med') {
+      if (pl.hp >= pl.hpMax && !pl.wounds.some(w => w.rate > 0)) { this.msg('NOT HURT'); return false; }
+      pl.heal(pl.hpMax); pl.healWounds(); this.hurt = 0;
+      this.audio.play('gear', 0.6); this.audio.play('magin', 0.5); this.msg('INJECTED · HEALTH FULL');
+      pl.cooldown = Math.max(pl.cooldown, 0.6);
+      return true;
+    }
+    if (it.kind === 'armor') {
+      if (C.armor >= ARMOR_MAX) { this.msg('ARMOR FULL'); return false; }
+      C.armor = ARMOR_MAX; this.audio.play('plate', 0.5); this.audio.play('gear', 0.8); this.msg('PLATE IN · ARMOR FULL');
+      pl.cooldown = Math.max(pl.cooldown, 1.0);
+      return true;
+    }
+    if (it.kind === 'food') {
+      if (pl.hp >= pl.hpMax && !it.stamina) { this.msg('NOT HUNGRY'); return false; }
+      const before = pl.hp; pl.heal(pl.hpMax * (it.heal || 0)); if (it.stamina) { this.stamina = 1; this.blown = false; }
+      this.audio.play('gear', 0.4); this.msg(`${it.name}${pl.hp > before ? ` +${Math.round((pl.hp - before) / pl.hpMax * 100)}%` : ''}`);
+      return true;
+    }
+    if (it.kind === 'ammo') { this.msg('LOADED FROM THE BAG AS YOU RELOAD'); return false; }
+    return false;
+  }
+  // a quick key for a kind of thing (H: an injector, B: a plate): the first one in the bag
+  useKind(kind) {
+    const C = this.career; if (!C) return;
+    const i = C.bag.cells.findIndex(c => c && ITEMS[c.id].kind === kind);
+    if (i < 0) { this.msg(kind === 'med' ? 'NO INJECTORS' : 'NO PLATES'); return; }
+    const c = C.bag.cells[i];
+    if (this.useItem(c.id)) { c.n--; if (!c.n) C.bag.cells[i] = null; }
+  }
+  // armour takes most of a hit to the body (and some of a blast) and wears down doing it
+  absorbArmor(d, region, wpn) {
+    const C = this.career; if (!C || C.armor <= 0) return d;
+    const cover = wpn?.blast ? 0.5 : region === 'torso' ? 0.8 : 0;
+    if (!cover) return d;
+    const take = Math.min(C.armor / (1 + (wpn?.pen || 0) * 0.3), d * cover);
+    C.armor = Math.max(0, C.armor - take * (1 + (wpn?.pen || 0) * 0.3));
+    if (!wpn?.blast) this.audio.play('plate', 0.45);
+    if (C.armor <= 0) this.msg('ARMOR BROKEN');
+    return d - take;
+  }
+  // things lying about to walk over: an injector, a plate, cash, food (they hover like medkits)
+  itemMesh(id) {
+    const it = ITEMS[id] || {}, g = new THREE.Group(), M = (c, o) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.6, ...o });
+    const box = (w, h, d, m, x = 0, y = 0, z = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); g.add(b); return b; };
+    if (id === 'injector') { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.2, 10), M(0xd8c020)); c.rotation.z = Math.PI / 2; g.add(c); const t = new THREE.Mesh(new THREE.CylinderGeometry(0.027, 0.027, 0.05, 10), M(0xc81818)); t.rotation.z = Math.PI / 2; t.position.x = 0.09; g.add(t); g.scale.setScalar(1.6); }
+    else if (id === 'plate') { box(0.26, 0.32, 0.03, M(0x2e3238, { roughness: 0.8 })); box(0.2, 0.05, 0.032, M(0x4a5260), 0, 0.08, 0); }
+    else if (id === 'cash') { box(0.16, 0.05, 0.08, M(0x5a8a4a)); box(0.04, 0.052, 0.082, M(0xe8e0c8)); }
+    else box(0.2, 0.14, 0.12, M(new THREE.Color(it.col || '#8a7a5a').getHex()));
+    return g;
+  }
+  addItemPickup(id, n, x, y, z) {
+    const g = this.itemMesh(id); g.position.set(x, y + 0.14, z); this.scene.add(g);
+    this.medkits.push({ mesh: g, x, y, z, t: Math.random() * 6, item: id, n });
+  }
+  // ---- containers: a crate, a locker, a cabinet, a body. F goes through one (see InvUI)
+  boxMesh(kind) {
+    const g = new THREE.Group(), M = (c, o) => new THREE.MeshStandardMaterial({ color: c, roughness: 0.8, ...o });
+    const box = (w, h, d, m, x = 0, y = 0, z = 0) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y + h / 2, z); b.castShadow = b.receiveShadow = true; g.add(b); return b; };
+    if (kind === 'crate') { box(0.9, 0.55, 0.6, M(0x7a5a34)); box(0.92, 0.06, 0.62, M(0x5a4024), 0, 0.5); for (const x of [-0.3, 0.3]) box(0.06, 0.56, 0.62, M(0x5a4024), x); }
+    else if (kind === 'locker') { box(0.8, 0.36, 0.42, M(0x4a5230)); box(0.82, 0.05, 0.44, M(0x3a4024), 0, 0.33); box(0.1, 0.06, 0.02, M(0x9a9a90, { metalness: 0.6 }), 0, 0.26, 0.215); }
+    else if (kind === 'medbox') { box(0.5, 0.36, 0.3, M(0xe8e4da)); box(0.24, 0.07, 0.01, M(0xc8101c), 0, 0.145, 0.151); box(0.07, 0.24, 0.01, M(0xc8101c), 0, 0.06, 0.151); }
+    else if (kind === 'cooler') { box(0.62, 0.38, 0.4, M(0x2a5aa8)); box(0.64, 0.08, 0.42, M(0xe8e8e8), 0, 0.34); }
+    else if (kind === 'cabinet') { box(0.8, 1.1, 0.45, M(0x6a6e72, { metalness: 0.4, roughness: 0.6 })); box(0.02, 0.9, 0.01, M(0x2a2c30), 0, 0.1, 0.226); }
+    else if (kind === 'stash') { box(0.45, 0.3, 0.28, M(0x3a3a30)); box(0.3, 0.05, 0.05, M(0x2a2a24), 0, 0.3); }
+    return g;
+  }
+  addContainer(kind, x, y, z, rot = Math.random() * 6.28, grid, cash) {
+    const L = grid ? { grid, cash: cash || 0 } : rollLoot(kind);
+    const c = { kind, name: BOX_KINDS[kind].name, grid: L.grid, cash: L.cash, x, y, z };
+    if (kind !== 'body') { c.mesh = this.boxMesh(kind); c.mesh.position.set(x, y, z); c.mesh.rotation.y = rot; this.scene.add(c.mesh); }
+    this.containers.push(c);
+    return c;
+  }
+  // somewhere on the ground (or a floor, indoors) near `from`, clear of walls: {x, y, z}
+  floorSpot(from, r0, r1, tries = 40) {
+    const env = this.env;
+    for (let i = 0; i < tries; i++) {
+      const a = Math.random() * 6.283, d = r0 + Math.random() * (r1 - r0), x = from.x + Math.cos(a) * d, z = from.z + Math.sin(a) * d;
+      const base = env.terrain ? env.terrain.heightAt(x, z) : 0, y = env.groundAt(x, z, base + 1.0);
+      if (env.near(x, z, 0.6).some(b => x > b.min.x - 0.5 && x < b.max.x + 0.5 && z > b.min.z - 0.5 && z < b.max.z + 0.5 && b.min.y < y + 1.6 && b.max.y > y + 0.05)) continue;
+      return { x, y, z };
+    }
+    return null;
+  }
+  clearContainers() { for (const c of this.containers || []) if (c.mesh) this.scene.remove(c.mesh); this.containers = []; }
+  containerPos(c) { if (c.body) { const p = c.body.pelvis; return _v3c.set(p.x, p.y - 0.3, p.z); } return _v3c.set(c.x, c.y, c.z); }
+  nearestContainer() {
+    const pl = this.player; if (!pl?.alive || pl.seat || !this.containers?.length) return null;
+    const yaw = this.look?.yaw || 0, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    let best = null, bd = 1.7;
+    for (const c of this.containers) {
+      const p = this.containerPos(c), dx = p.x - pl.root.x, dz = p.z - pl.root.z, d = Math.hypot(dx, dz);
+      if (Math.abs(p.y - pl.rootY) > 1.6 || d > bd) continue;
+      if (d > 0.6 && (dx * fx + dz * fz) / d < 0.2) continue;   // (one you're facing)
+      bd = d; best = c;
+    }
+    return best;
+  }
+  search(c) {
+    if (c.cash) { this.career.cash += c.cash; this.msg(`+$${c.cash}`); this.audio.play('magin', 0.4); c.cash = 0; }
+    c.searched = true;
+    this.inv.show(c);
+  }
+  // a bag of things dropped at your feet: a container of its own (picked up again the same way)
+  dropStack(id, n) {
+    const pl = this.player; if (!pl) return;
+    let st = this.containers.find(c => c.kind === 'stash' && Math.hypot(c.x - pl.root.x, c.z - pl.root.z) < 1.2);
+    if (!st) { const yaw = this.look?.yaw || 0, x = pl.root.x - Math.sin(yaw) * 0.6, z = pl.root.z - Math.cos(yaw) * 0.6; st = this.addContainer('stash', x, this.env.groundAt(x, z, pl.rootY + 1), z, yaw, new Grid(BOX_N)); }
+    st.grid.add(id, n);
+    this.audio.play('gear', 0.5, pl.root);
+  }
+
   // ---- ammunition
   ammoOf(key) {
     const w = WEAPONS[key], m = w?.magSize || 0;
-    const A = this.ammo[key] || (this.ammo[key] = { mag: m, res: w?.noReload ? 0 : m * 3 });
+    let A = this.ammo[key];
+    if (!A) {
+      // (under the career's rules the spares are the rounds of its kind in your bag, shared by every
+      // gun that takes them)
+      const cls = this.rules && this.career ? ammoClass(w) : null;
+      if (cls) { const C = this.career; A = this.ammo[key] = { mag: m }; Object.defineProperty(A, 'res', { get: () => C.pool(cls), set: (v) => C.setPool(cls, v), enumerable: true }); }
+      else A = this.ammo[key] = { mag: m, res: w?.noReload ? 0 : m * 3 };
+    }
     // (a tank, not magazines: anything found goes straight in, up to what it holds)
     if (w?.noReload && A.res > 0) { A.mag = Math.min(m, A.mag + A.res); A.res = 0; }
     return A;
@@ -1232,6 +1445,7 @@ class Game {
     if (dead.length > 22) {
       const old = dead[0];
       old.dispose();
+      this.containers = this.containers.filter(k => k.body !== old);
       this.characters.splice(this.characters.indexOf(old), 1);
       this.brains = this.brains.filter(b => b.c !== old);
     }
@@ -1821,11 +2035,21 @@ class Game {
       this.updateWeaponHud();
       return true;
     }
+    // no room for another of its kind: it takes the place of the one in your hands (or the first of
+    // that kind), which goes down where this one was
+    const out = this.slotVictim(key);
+    if (out) {
+      const A0 = this.ammo[out], j = this.inventory.indexOf(out);
+      this.spawnWeaponProp(out, A0 ? A0.mag : 0, { x: (best.a.p.x + best.b.p.x) / 2, z: (best.a.p.z + best.b.p.z) / 2 });
+      this.inventory[j] = key; delete this.ammo[out]; i = j;
+      if (this.weaponIdx === j) this.weaponIdx = -2;
+      this.msg(`SWAPPED ${WEAPONS[out].name} FOR ${w.name}`);
+    } else this.msg(`PICKED UP ${w.name}`);
     if (i < 0) { this.inventory.push(key); i = this.inventory.length - 1; }
-    if (w.magSize) { this.ammo[key] = { mag: Math.min(rounds, w.magSize), res: Math.max(0, rounds - w.magSize) }; if (w.noReload) this.ammo[key] = { mag: w.magSize, res: 0 }; }
+    if (w.magSize) { delete this.ammo[key]; const A = this.ammoOf(key); A.mag = Math.min(rounds, w.magSize); if (rounds > w.magSize) A.res += rounds - w.magSize; if (w.noReload) A.mag = w.magSize; }
+    this.sortInventory(); i = this.inventory.indexOf(key);
     this.weaponIdx = -2; // force the switch
     this.switchWeapon(i);
-    this.msg(`PICKED UP ${w.name}`);
     return true;
   }
 
@@ -1848,6 +2072,8 @@ class Game {
       return;
     }
     this.stats.kills++;
+    // a body to go through (the career's rules): a few things in the pockets, spares for their gun
+    if (this.rules && this.containers) { const cls = ammoClass(c.weapon), L = rollLoot('body', cls && !c.weapon?.noReload ? [[AMMO_ITEM[cls], 0.7]] : []); const k = this.addContainer('body', 0, 0, 0, 0, L.grid, L.cash); k.body = c; k.name = 'BODY'; }
     // now and then they leave a medkit behind (wave mode)
     if (Math.random() < MEDKIT_DROP) this.addMedkit(c.root.x, this.env.groundAt(c.root.x, c.root.z, c.rootY + 0.5), rand(-0.3, 0.3));
     if (cause === 'blood loss') this.msg('BLED OUT');
@@ -2102,7 +2328,8 @@ class Game {
     // blown: no sprinting again until it's back to a third
     if (this.stamina == null) this.stamina = 1;
     if (this.stamina <= 0) this.blown = true; else if (this.stamina >= 0.33) this.blown = false;
-    this.sprinting = !!(k.shift && moving && pl.state === 'active' && !(pl.tasedT > 0) && !this.blown);
+    if (k.shift && moving && this.prone) this.prone = false;   // (sprint from prone: up and away)
+    this.sprinting = !!(k.shift && moving && pl.state === 'active' && !(pl.tasedT > 0) && !this.blown && (pl.proneAmt || 0) < 0.2);
     this.stamina = Math.max(0, Math.min(1, this.stamina + (this.sprinting ? -dt / 10 : dt / 5)));
     this.sprintAmt = (this.sprintAmt || 0) + ((this.sprinting ? 1 : 0) - (this.sprintAmt || 0)) * Math.min(1, dt * 7);
     // a bipod: a machine gun up on the sights, standing on solid ground, facing a ledge at about
@@ -2134,15 +2361,18 @@ class Game {
     const mv = pl.moveIntent.set(-sy * fw + cy * st, 0, -cy * fw - sy * st);
     if (mv.lengthSq() > 1) mv.normalize();
     pl.chuteIn = { f: fw, t: st };   // (under a canopy W/S and A/D fly it: see Character.updateChute)
+    if ((k.control || k.c) && this.prone) this.prone = false;   // (crouch from prone: up onto the knees)
+    if (this.prone && (pl.airborne || pl.state !== 'active' || pl.seat)) this.prone = false;
     const crouch = !!(k.control || k.c);
+    pl.proneWant = !!this.prone; const pA = pl.proneAmt || 0;
     pl.crouchWant = crouch; pl.fastFall = false; pl.jetUp = pl.jetDown = false; pl.rappelWant = false; pl.climbWant = false;
     // tased: the current's still running through you: slowed right down, the gun jerking in your hands
     const tz = pl.tasedT > 0 ? Math.min(1, pl.tasedT / 1.2) : 0;   // (eases off over its last second)
-    pl.speed = (crouch ? 1.9 : this.sprinting ? 6.9 : 4.2) * (1 - AK.move * this.ads) * (1 - 0.55 * tz);
+    pl.speed = (pA > 0.05 ? 0.85 : crouch ? 1.9 : this.sprinting ? 6.9 : 4.2) * (1 - AK.move * this.ads) * (1 - 0.55 * tz);
     pl.wantHeading = L.yaw + Math.PI;    // the body faces the view
     pl.aiming = true;
     // the eye: over the feet, at standing (or crouched) height, a little forward of the neck
-    const eyeH = 1.62 * pl.sc * (1 - 0.3 * (pl.crouchAmt || 0));
+    const eyeH = THREE.MathUtils.lerp(1.62 * pl.sc * (1 - 0.3 * (pl.crouchAmt || 0)), 0.5 * pl.sc, pA * pA * (3 - 2 * pA));
     let ey = pl.rootY + eyeH;
     // never up into whatever's overhead (a window's top going through it in a vault, a low ceiling
     // in a mantle): the head ducks under it
@@ -2160,7 +2390,7 @@ class Game {
     this.fpEyeY = this.fpEyeY == null || Math.abs(this.fpEyeY - ey) > 1.5 ? ey : this.fpEyeY + (ey - this.fpEyeY) * Math.min(1, dt * 16);
     // looking down, the eye slides forward over the chest (the way RDR2 does it) so you see your
     // legs and feet rather than the inside of your own shoulders
-    const fwdOff = 0.1 + 0.15 * Math.max(0, -L.pitch);
+    const fwdOff = 0.1 + 0.15 * Math.max(0, -L.pitch) + 0.78 * pA * pl.sc;
     this.fpEye.set(pl.root.x - sy * fwdOff, this.fpEyeY - 0.08 * Math.max(0, -L.pitch), pl.root.z - cy * fwdOff);
     // lean (Q left, E right): eased in and out, never snapped; a wall that side stops it short
     {
@@ -2618,7 +2848,7 @@ class Game {
         if (now - F.t > 500) { $('fpsc').textContent = `${Math.round(F.n * 1000 / (now - F.t))} FPS  ${(1000 * (now - F.t) / F.n / 1000).toFixed(1)} ms  worst ${F.worst.toFixed(0)}`; F.t = now; F.n = 0; F.worst = 0; } } }
     const real = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
-    if (!this.running || this.paused || this.picking) { this.windBuild = 0; if (!this.sfxOpen) this.audio.setWind?.(0); this.audio.chute?.(false); this.audio.flameLoop?.(false); this.audio.bleedTick?.(); this.audio.moveTick?.(); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
+    if (!this.running || this.paused || this.picking || this.inv?.open) { this.windBuild = 0; if (!this.sfxOpen) this.audio.setWind?.(0); this.audio.chute?.(false); this.audio.flameLoop?.(false); this.audio.bleedTick?.(); this.audio.moveTick?.(); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
     // slow motion
     const pl = this.player;
     const target = 1;   // (no slow motion: you die at full speed)
@@ -3600,6 +3830,18 @@ class Game {
     $('hpbar').style.background = frac > 0.5 ? '#b3121e' : frac > 0.25 ? '#d8571a' : '#f0d020';
     $('hpval').textContent = `${Math.max(0, Math.ceil(frac * 100))}%`;
     $('hr').textContent = pl.alive ? Math.round(pl.hr) : '--';
+    {
+      const C = this.career, on = !!(C && this.rules);
+      $('armorrow').style.display = on ? '' : 'none';
+      if (on) { const a = C.armor / ARMOR_MAX; $('arbar').style.width = `${(a * 100).toFixed(1)}%`; $('arval').textContent = Math.ceil(C.armor); }
+      const wl = on && this.env.open ? `$${Math.round(C.cash).toLocaleString('en-US')}` : ''; if ($('wallet')._t !== wl) { $('wallet')._t = wl; $('wallet').textContent = wl; }
+      // the minimap: heading up, a few times a second
+      const mm = $('minimap'), show = this.env.open && this.running && !this.over;
+      mm.style.display = show ? 'block' : 'none';
+      if (show && (this._mmT = (this._mmT || 0) + real) > 0.08) { this._mmT = 0; this.pda.mini(mm); }
+      // (the career's kept as you go: every minute you're alive out there)
+      if (on && this.env.open && pl.alive && !this.over && (this._saveT = (this._saveT || 0) + real) > 60) { this._saveT = 0; C.save(this); }
+    }
     $('lowhp').textContent = pl.alive && frac < 0.25 ? 'FIND A MEDKIT' : '';
     $('wave').textContent = this.env.open ? this.compassLine() : this.env.experimental ? 'EXPERIMENTAL' : `WAVE ${this.wave}`;
     $('kills').textContent = `${this.stats.kills} KILLS`;

@@ -1,0 +1,148 @@
+// The career: what you carry between fights. Two longarms and two sidearms (and a blade), a
+// backpack of stacks (rounds, injectors, plates, food, things picked up for a job), an armour bar
+// that plates fill, and a wallet. Kept in the browser's storage under one save, with the seed of
+// your home town.
+import { WEAPONS } from './weapons.js';
+
+export const BAG_N = 24;        // backpack cells
+export const BOX_N = 18;        // a container's cells
+export const ARMOR_MAX = 100;
+
+// what a gun eats: the rounds in your bag are pooled by kind, not by gun
+export function ammoClass(w) {
+  if (!w || !w.magSize) return null;
+  if (w.kind === 'flame') return 'fuel';
+  if (w.kind === 'beam') return 'cell';
+  if (w.cat === 'explosives') return 'grenade';
+  if (w.cat === 'shotguns') return 'shell';
+  if (w.cat === 'heavy') return 'belt';
+  if (w.cat === 'pistols' && (w.sound === 'magnum')) return 'magnum';
+  if (w.cat === 'pistols' || (w.cat === 'smgs' && w.sound === 'smg')) return 'pistol';
+  return 'rifle';
+}
+// which slot a weapon goes in: long guns two, sidearms two, one blade (fists are always there)
+export function slotOf(w) {
+  if (!w || w.invisible || w.wearable) return null;
+  if (w.melee) return 'melee';
+  return w.twoHanded ? 'long' : 'side';
+}
+export const SLOT_CAP = { long: 2, side: 2, melee: 1 };
+export const SLOT_ORDER = { long: 0, side: 1, melee: 2 };
+
+// everything that goes in a bag. stack: how many to a cell. price: what a shop asks (0: not sold)
+export const ITEMS = {
+  injector: { name: 'HEALTH INJECTOR', tag: 'INJ', kind: 'med', stack: 4, price: 220, col: '#b8202a', use: 'H', desc: 'Fills your health and seals every wound.' },
+  plate: { name: 'ARMOR PLATE', tag: 'PLT', kind: 'armor', stack: 3, price: 300, col: '#4a5260', use: 'B', desc: 'Slides into the carrier: fills your armor.' },
+  mre: { name: 'MRE', tag: 'MRE', kind: 'food', heal: 0.35, stack: 3, price: 40, col: '#7a6a3a', desc: 'A full meal in a bag. Restores a third of your health.' },
+  beans: { name: 'CAN OF BEANS', tag: 'BNS', kind: 'food', heal: 0.2, stack: 4, price: 12, col: '#8a4a2a', desc: 'Cold beans. Restores a fifth of your health.' },
+  jerky: { name: 'BEEF JERKY', tag: 'JRK', kind: 'food', heal: 0.12, stack: 6, price: 8, col: '#6a3a22', desc: 'Restores a little health.' },
+  bar: { name: 'ENERGY BAR', tag: 'BAR', kind: 'food', heal: 0.08, stamina: 1, stack: 8, price: 5, col: '#b08a2a', desc: 'A little health, and your wind back.' },
+  water: { name: 'BOTTLED WATER', tag: 'H2O', kind: 'food', heal: 0.06, stamina: 1, stack: 6, price: 3, col: '#5a8aa8', desc: 'A little health, and your wind back.' },
+  cola: { name: 'COLA', tag: 'COL', kind: 'food', heal: 0.05, stamina: 1, stack: 6, price: 2, col: '#8a1a1a', desc: 'Sugar. Your wind back.' },
+  ammo_pistol: { name: '9MM ROUNDS', tag: '9MM', kind: 'ammo', cls: 'pistol', stack: 150, price: 0.6, box: 50, col: '#a8883a' },
+  ammo_magnum: { name: 'MAGNUM ROUNDS', tag: '.357', kind: 'ammo', cls: 'magnum', stack: 60, price: 1.4, box: 24, col: '#b8783a' },
+  ammo_rifle: { name: 'RIFLE ROUNDS', tag: '5.56', kind: 'ammo', cls: 'rifle', stack: 180, price: 0.9, box: 60, col: '#9a8a4a' },
+  ammo_shell: { name: '12 GAUGE SHELLS', tag: '12G', kind: 'ammo', cls: 'shell', stack: 48, price: 1.2, box: 16, col: '#a83a2a' },
+  ammo_belt: { name: 'BELTED ROUNDS', tag: 'BELT', kind: 'ammo', cls: 'belt', stack: 300, price: 0.8, box: 100, col: '#7a7a4a' },
+  ammo_grenade: { name: 'ROCKETS & GRENADES', tag: 'HE', kind: 'ammo', cls: 'grenade', stack: 8, price: 90, box: 2, col: '#4a5a3a' },
+  ammo_fuel: { name: 'FUEL CANISTER', tag: 'FUEL', kind: 'ammo', cls: 'fuel', stack: 400, price: 0.3, box: 100, col: '#c86a1a' },
+  ammo_cell: { name: 'POWER CELLS', tag: 'CELL', kind: 'ammo', cls: 'cell', stack: 20, price: 40, box: 4, col: '#3aa8c8' },
+  // worth money to someone
+  watch: { name: 'GOLD WATCH', tag: 'WTCH', kind: 'valuable', value: 180, stack: 1, col: '#c8a83a' },
+  chain: { name: 'GOLD CHAIN', tag: 'CHN', kind: 'valuable', value: 120, stack: 2, col: '#d8b84a' },
+  phone: { name: 'PHONE', tag: 'PHN', kind: 'valuable', value: 60, stack: 2, col: '#2a2a30' },
+  cigs: { name: 'CIGARETTES', tag: 'CIG', kind: 'valuable', value: 8, stack: 10, col: '#d8d0c0' },
+  lighter: { name: 'ZIPPO', tag: 'ZIP', kind: 'valuable', value: 25, stack: 3, col: '#9a9aa0' },
+};
+for (const [id, it] of Object.entries(ITEMS)) it.id = id;
+export const AMMO_ITEM = {};
+for (const it of Object.values(ITEMS)) if (it.kind === 'ammo') AMMO_ITEM[it.cls] = it.id;
+
+// mission items are made up as jobs are: registered here so the bag can show them
+export function registerItem(id, def) { ITEMS[id] = { stack: 1, kind: 'mission', col: '#d4a017', ...def, id }; return ITEMS[id]; }
+
+const R = (a, b) => a + Math.random() * (b - a);
+const RI = (a, b) => Math.floor(R(a, b + 1));
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+
+// ---------------------------------------------------------------- a grid of stacks
+export class Grid {
+  constructor(n) { this.n = n; this.cells = new Array(n).fill(null); }
+  count(id) { let s = 0; for (const c of this.cells) if (c && c.id === id) s += c.n; return s; }
+  // put n of id in: topping up stacks first, then empty cells; returns what didn't fit
+  add(id, n = 1) {
+    const it = ITEMS[id]; if (!it || n <= 0) return n;
+    for (const c of this.cells) if (c && c.id === id && c.n < it.stack) { const k = Math.min(n, it.stack - c.n); c.n += k; n -= k; if (!n) return 0; }
+    for (let i = 0; i < this.n && n > 0; i++) if (!this.cells[i]) { const k = Math.min(n, it.stack); this.cells[i] = { id, n: k }; n -= k; }
+    return n;
+  }
+  // take up to n of id out (from the last stacks first); returns how many came out
+  take(id, n = 1) {
+    let got = 0;
+    for (let i = this.n - 1; i >= 0 && got < n; i--) { const c = this.cells[i]; if (!c || c.id !== id) continue; const k = Math.min(n - got, c.n); c.n -= k; got += k; if (!c.n) this.cells[i] = null; }
+    return got;
+  }
+  free() { return this.cells.filter(c => !c).length; }
+  toJSON() { return this.cells; }
+  static from(n, cells) { const g = new Grid(n); (cells || []).slice(0, n).forEach((c, i) => { if (c && ITEMS[c.id]) g.cells[i] = { id: c.id, n: c.n }; }); return g; }
+}
+
+// what's in a container, by its kind
+export const BOX_KINDS = {
+  crate: { name: 'SUPPLY CRATE', loot: () => [[pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell', 'ammo_belt', 'ammo_magnum']), 1], [pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell']), 0.6], ['plate', 0.25], ['injector', 0.2], ['mre', 0.4], ['ammo_grenade', 0.12], ['cash', 0.3]] },
+  locker: { name: 'FOOTLOCKER', loot: () => [['cash', 0.8], [pick(['ammo_rifle', 'ammo_pistol', 'ammo_magnum']), 0.8], ['plate', 0.3], ['watch', 0.15], ['chain', 0.2], ['cigs', 0.5], ['lighter', 0.25], ['jerky', 0.4]] },
+  medbox: { name: 'MEDICAL CABINET', loot: () => [['injector', 0.9], ['injector', 0.35], ['water', 0.6], ['bar', 0.5]] },
+  cooler: { name: 'COOLER', loot: () => [['water', 0.9], ['cola', 0.7], ['beans', 0.6], ['jerky', 0.5], ['mre', 0.3], ['bar', 0.5]] },
+  cabinet: { name: 'CABINET', loot: () => [['beans', 0.6], ['cigs', 0.4], ['phone', 0.25], ['cash', 0.5], ['lighter', 0.2], ['ammo_pistol', 0.3], ['bar', 0.4]] },
+  body: { name: 'BODY', loot: () => [['cash', 0.6], ['cigs', 0.35], ['phone', 0.15], ['jerky', 0.2], ['water', 0.2], ['injector', 0.06], ['plate', 0.05], ['chain', 0.06]] },
+  stash: { name: 'DROPPED', loot: () => [] },
+};
+// fill a grid from a kind's table (cash goes in as money: returned separately)
+export function rollLoot(kind, extra = []) {
+  const g = new Grid(BOX_N); let cash = 0;
+  for (const [id, p] of [...BOX_KINDS[kind].loot(), ...extra]) {
+    if (Math.random() > p) continue;
+    if (id === 'cash') { cash += RI(2, 30) * 5 * (kind === 'locker' ? 3 : 1); continue; }
+    const it = ITEMS[id]; g.add(id, it.kind === 'ammo' ? Math.round(it.box * R(0.4, 1.2)) : 1);
+  }
+  return { grid: g, cash };
+}
+
+// ---------------------------------------------------------------- the save
+const KEY = 'bleedout.career';
+export class Career {
+  constructor(data) {
+    const d = data || {};
+    this.seed = d.seed ?? Math.floor(Math.random() * 2 ** 31);
+    this.cash = d.cash ?? 400;
+    this.bag = Grid.from(BAG_N, d.bag);
+    this.armor = d.armor ?? 0;
+    this.weapons = d.weapons || null;      // the guns carried (keys), and what's loaded in each
+    this.mags = d.mags || {};
+    this.day = d.day ?? 1;
+    this.done = d.done || [];              // jobs finished
+    this.rep = d.rep || {};
+  }
+  static load() { try { const s = localStorage.getItem(KEY); return s ? new Career(JSON.parse(s)) : null; } catch { return null; } }
+  static wipe() { try { localStorage.removeItem(KEY); } catch {} }
+  save(game) {
+    if (game) {
+      this.weapons = [...game.inventory];
+      this.mags = {}; for (const k of game.inventory) { const A = game.ammo[k]; if (A) this.mags[k] = A.mag; }
+    }
+    try { localStorage.setItem(KEY, JSON.stringify({ seed: this.seed, cash: this.cash, bag: this.bag.cells, armor: this.armor, weapons: this.weapons, mags: this.mags, day: this.day, done: this.done, rep: this.rep })); } catch {}
+  }
+  // a fresh start: a pistol, a carbine, a few rounds, a couple of injectors and a plate
+  starter(keys) {
+    this.weapons = keys;
+    for (const k of keys) { const w = WEAPONS[k], c = ammoClass(w); if (c && !w.noReload) this.bag.add(AMMO_ITEM[c], w.magSize * 3); }
+    this.bag.add('injector', 2); this.bag.add('plate', 1); this.bag.add('mre', 1); this.bag.add('water', 2);
+    this.armor = ARMOR_MAX;
+  }
+  // the spare rounds for a class (everything of it in the bag), and setting them (spread back over the stacks)
+  pool(cls) { return this.bag.count(AMMO_ITEM[cls]); }
+  setPool(cls, v) {
+    const id = AMMO_ITEM[cls], have = this.bag.count(id); v = Math.max(0, Math.round(v));
+    if (v < have) this.bag.take(id, have - v); else if (v > have) this.bag.add(id, v - have);
+  }
+}

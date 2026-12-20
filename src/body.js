@@ -10,6 +10,12 @@ import { CAMO } from './factions.js';
 
 export const P = { HEAD: 0, NECK: 1, LSH: 2, LEL: 3, LHA: 4, RSH: 5, REL: 6, RHA: 7, PELV: 8, LHIP: 9, LKN: 10, LFT: 11, RHIP: 12, RKN: 13, RFT: 14 };
 // rest pose, character facing +z, its left is +x
+// lying prone, in the same frame as REST (left +x, up, forward +z), per particle; the arms are left to the aim
+const PRONE = [
+  [0, 0.3, 0.86], [0, 0.22, 0.64],
+  [0.19, 0.18, 0.6], null, null, [-0.19, 0.18, 0.6], null, null,
+  [0, 0.17, 0.02], [0.1, 0.15, -0.02], [0.16, 0.1, -0.46], [0.2, 0.08, -0.92], [-0.1, 0.15, -0.02], [-0.16, 0.1, -0.46], [-0.2, 0.08, -0.92],
+];
 const GROAN_CHANCE = 0.4, DEATH_GROAN_CHANCE = 0.2;
 const FALL_PARTS = [P.PELV, P.NECK, P.LSH, P.RSH, P.HEAD, P.LKN, P.RKN];   // (the heavy parts: their landing is heard)   // how often someone down for good groans
 const REST = [
@@ -1120,7 +1126,10 @@ export class Character {
     if (this.landT > 0) this.landT -= dt;
     const wantCrouch = (this.crouchWant && !this.airborne ? 0.55 : 0) + (this.landT > 0 ? 0.35 : 0) + (this.rappel ? 0.2 : 0);
     this.crouchAmt += (Math.min(0.6, wantCrouch) - this.crouchAmt) * Math.min(1, dt * 12);
-    this.computeStandingTargets(dt, this.crouchAmt, 1);
+    // prone (the player, Z): down onto the belly over most of a second, and back up the same
+    { const want = this.proneWant && !this.airborne && !this.rappel ? 1 : 0, P0 = this.proneAmt || 0, step = dt / 0.7;
+      this.proneAmt = P0 + Math.max(-step, Math.min(step, want - P0)); }
+    this.computeStandingTargets(dt, this.crouchAmt * (1 - (this.proneAmt || 0)), 1);
     if (this.rappel) this.rappelPose();
   }
 
@@ -1511,8 +1520,26 @@ export class Character {
       // a limp: shot leg collapses a little
       if (this.legOut[side]) { kn.y -= 0.12; ft.y = this.rootY + 0.065 * sc; }
     }
+    // lying prone: the body laid out flat along the way it faces, the legs trailing, a slow
+    // crawl working the knees (blended in as you go down)
+    const pa = this.proneAmt || 0;
+    if (pa > 0.001) {
+      const e = pa * pa * (3 - 2 * pa), cs = Math.sin(this.phase * 0.5), cc = Math.cos(this.phase * 0.5), cg = Math.min(1, gs / 0.4);
+      const PR = PRONE;
+      for (let i = 0; i < PR.length; i++) {
+        const q = PR[i]; if (!q) continue;
+        let [lx, ly, lz] = q;
+        if (i === P.LKN || i === P.LFT) { lx += 0.12 * cs * cg; lz += 0.12 * cs * cg; ly += 0.05 * Math.max(0, cs) * cg; }
+        if (i === P.RKN || i === P.RFT) { lx -= 0.12 * cc * cg; lz += 0.12 * cc * cg; ly += 0.05 * Math.max(0, cc) * cg; }
+        const tx = this.L(_v3.set(0, 0, 0), lx, ly, lz);
+        p[i].t.lerp(tx, e);
+      }
+      if (!this.aiming || !this.hasGun) for (const [i, lx, ly, lz] of [[P.LEL, 0.3, 0.1, 0.62], [P.REL, -0.3, 0.1, 0.62], [P.LHA, 0.22, 0.08, 0.92], [P.RHA, -0.22, 0.08, 0.92]]) p[i].t.lerp(this.L(_v3.set(0, 0, 0), lx, ly, lz), e);
+    }
     // arms
     this.computeArms(dt, fwd, gs, amp);
+    // (prone and aiming: the elbows down on the ground under the gun)
+    if (pa > 0.001 && this.aiming && this.hasGun) for (const [i, lx] of [[P.LEL, 0.22], [P.REL, -0.22]]) p[i].t.lerp(this.L(_v3.set(0, 0, 0), lx, 0.1, 0.55), pa * 0.7);
 
     for (let i = 0; i < 15; i++) p[i].k = K_ACTIVE[i] * kScale;
     if (st) for (let i = 8; i < 15; i++) p[i].k *= 1 - 0.4 * sa;        // legs and hips go loose
@@ -2488,7 +2515,7 @@ export class Character {
     if (!this.isPlayer) this.health[region] -= dmg * mult * sponge;
     const res = { killed: false, severed: null, region, plated, stopped, deflected };
     if (this.isPlayer && this.alive && !this.god) {
-      this.hp -= dmg * mult;
+      this.hp -= this.game.absorbArmor ? this.game.absorbArmor(dmg * mult, region, wpn) : dmg * mult;
       if (this.hp <= 0) { this.kill(region === 'head' ? 'head' : wpn.blast ? 'blast' : 'torso'); res.killed = true; }
     }
 
