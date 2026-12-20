@@ -1971,7 +1971,7 @@ class Game {
     // with open sights only tucks it in a little tighter; a gun with an optic comes right up to the
     // eye, the glass on the line of sight (a scope close, a reflex sight out at arm's length)
     let hd = twoH ? 0.38 : 0.44, hr = twoH ? 0.06 : 0.075, hu = twoH ? -0.2 : -0.215;
-    if (opt) { const relief = opt.type === 'scope' ? 0.08 : 0.17; hd = THREE.MathUtils.lerp(hd, relief - opt.z, ads); hr = THREE.MathUtils.lerp(hr, 0, ads); hu = THREE.MathUtils.lerp(hu, -opt.y, ads); }
+    if (opt) { const relief = opt.type === 'scope' ? 0.18 : 0.17; hd = THREE.MathUtils.lerp(hd, relief - opt.z, ads); hr = THREE.MathUtils.lerp(hr, 0, ads); hu = THREE.MathUtils.lerp(hu, -opt.y, ads); }
     // open sights: the gun comes up the middle, straight along the aim, at the height that puts its
     // sights on the middle of the view (the bore's 5 cm over the grip, the sights a few above that)
     // (a long gun comes right up to the cheek, the rear sight a hand's width from the eye, both sights
@@ -2025,9 +2025,9 @@ class Game {
     let kb = V.b, kp = V.p;
     if (opt && ads > 0) {
       const scope = opt.type === 'scope';
-      kp = V.p * (1 - (scope ? 0.7 : 0.5) * ads);
+      kp = V.p * (1 - (scope ? 0.85 : 0.5) * ads);
       // (a telescopic sight's eyepiece hardly comes back at all: under a centimetre, the kick goes into the shoulder)
-      const relief = scope ? 0.08 : 0.17, room = scope ? 0.008 : Math.max(0.004, relief - 0.03 - Math.abs(opt.y) * Math.max(0, Math.sin(kp)));
+      const relief = scope ? 0.18 : 0.17, room = scope ? 0.008 : Math.max(0.004, relief - 0.03 - Math.abs(opt.y) * Math.max(0, Math.sin(kp)));
       kb = Math.min(V.b, THREE.MathUtils.lerp(0.2, room, ads));
     }
     hand.addScaledVector(d, -kb).addScaledVector(u, V.u);
