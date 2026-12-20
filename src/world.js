@@ -518,7 +518,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
     B.boxW(x - 1.5, y + hgt - 0.2, z - 1.5, x + 1.5, y + hgt, z + 1.5, 'wood', { deck: true });
     sandbags(x - 1.5, z - 1.5, x + 1.5, z - 1.2, y + hgt, 0.9); sandbags(x - 1.5, z - 1.2, x - 1.2, z + 1.5, y + hgt, 0.9); sandbags(x + 1.2, z - 1.2, x + 1.5, z + 1.5, y + hgt, 0.9);
     B.addGeo(new THREE.BoxGeometry(3.4, 0.08, 3.4), 'metal', x, y + hgt + 2.3, z);   // a tin roof on posts
-    for (const [a, b] of [[-1.5, -1.5], [1.4, -1.5]]) B.vboxW(x + a, y + hgt, z + b, x + a + 0.08, y + hgt + 2.3, z + b + 0.08, 'darkwood');
+    for (const [a, b] of [[-1.5, -1.5], [1.4, -1.5]]) B.boxW(x + a, y + hgt, z + b, x + a + 0.08, y + hgt + 2.3, z + b + 0.08, 'darkwood');
     const n = Math.ceil(hgt / 0.3), rise = hgt / n, tr = 0.3;
     for (let s = 0; s < n - 1; s++) B.boxW(x - 0.6, y - 0.3, z + 1.5 + tr * (n - 2 - s), x + 0.6, y + rise * (s + 1), z + 1.5 + tr * (n - 1 - s), 'wood', { stair: true });
     curPosts.push({ x, y: y + hgt, z });
@@ -556,7 +556,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
         const a = i * 2.1 + R(0, 0.5), [sx, sz] = B.tx(Math.cos(a) * 7, Math.sin(a) * 7), along = rng() < 0.5;
         const [aw, ad] = along ? [2.4, 1.2] : [1.2, 2.4];
         B.boxW(sx - aw / 2, py, sz - ad / 2, sx + aw / 2, py + 0.9, sz + ad / 2, 'wood', { deck: true });
-        for (const [a2, b2] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) B.vboxW(sx + a2 * (aw / 2 + 0.2) - 0.04, py, sz + b2 * (ad / 2 + 0.2) - 0.04, sx + a2 * (aw / 2 + 0.2) + 0.04, py + 2.3, sz + b2 * (ad / 2 + 0.2) + 0.04, 'darkwood');
+        for (const [a2, b2] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) B.boxW(sx + a2 * (aw / 2 + 0.2) - 0.04, py, sz + b2 * (ad / 2 + 0.2) - 0.04, sx + a2 * (aw / 2 + 0.2) + 0.04, py + 2.3, sz + b2 * (ad / 2 + 0.2) + 0.04, 'darkwood');
         B.vboxW(sx - aw / 2 - 0.3, py + 2.3, sz - ad / 2 - 0.3, sx + aw / 2 + 0.3, py + 2.33, sz + ad / 2 + 0.3, ['clothR', 'clothB', 'clothC'][i], 0);
       }
       for (let i = 0; i < 6; i++) { const a = R(0, 6.3), r = R(9, 55), [x, z] = B.tx(Math.cos(a) * r, Math.sin(a) * r); if (!rects.some(b => { const [lx, lz] = [Math.cos(a) * r, Math.sin(a) * r]; return lx > b[0] - 1 && lx < b[2] + 1 && lz > b[1] - 1 && lz < b[3] + 1; })) palm(x, z, py, R(0.9, 1.2)); }
@@ -701,7 +701,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
     } else if (p.kind === 'checkpoint') {
       // a hesco wall with a gap for the road, a sandbagged post, a pole across, a shack
       for (const [a, b, c, e] of [[-14, -1, -3, 0.4], [3, -1, 14, 0.4]]) { const [x0, z0, x1, z1] = B.world(a, b, c, e); B.boxW(x0, py - 0.3, z0, x1, py + 2.2, z1, 'hesco', { deck: true }, 1); }
-      { const [x0, z0, x1, z1] = B.world(-3, -0.4, 3, -0.2); B.vboxW(x0, py + 1.0, z0, x1, py + 1.1, z1, 'clothR', 0); }
+      { const [x0, z0, x1, z1] = B.world(-3, -0.4, 3, -0.2); B.boxW(x0, py + 1.0, z0, x1, py + 1.1, z1, 'clothR', {}, 0); }
       { const [x0, z0, x1, z1] = B.world(5, 3, 8.5, 6.5); sandbags(x0, z0, x1, z0 + 0.4, py, 1.2); sandbags(x0, z0, x0 + 0.4, z1, py, 1.2); sandbags(x1 - 0.4, z0, x1, z1, py, 1.2); }
       const [hx, hz] = B.tx(-8, 7); house(B, hx, hz, rot, 5.5, 4.5, py, { wall: 'concrete', floorMat: 'concrete' }).posts.forEach(post); B.frame(px, pz, rot);
       for (let i = 0; i < 2; i++) { const [x, z] = B.tx(R(-10, 10), R(4, 10)); crates(x, z, py); }
@@ -717,6 +717,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
     B.addGeo(new THREE.BoxGeometry(0.06, h, 0.06), 'darkwood', x + ca * L / 2, y + h / 2, z - sa * L / 2);
     B.addGeo(new THREE.BoxGeometry(0.06, h, 0.06), 'darkwood', x - ca * L / 2, y + h / 2, z + sa * L / 2);
     B.ghostW(x - 0.1, y, z - 0.1, x + 0.1, y + h, z + 0.1);
+    for (const s of [-1, 1]) { const px = x + s * ca * L / 2, pz = z - s * sa * L / 2; B.ghostW(px - 0.06, y, pz - 0.06, px + 0.06, y + h, pz + 0.06); }   // (the poles)
   }
 
   // ---- out in the open: rock outcrops, boulders, scrub, telegraph poles along a road, wrecks

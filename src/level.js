@@ -599,6 +599,7 @@ export function generateArena(scene, wave = 1, theme = null, opts = {}) {
         for (const [lx, lz] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) {
           const leg = new THREE.Mesh(new THREE.BoxGeometry(wood ? 0.22 : 0.16, y - 0.25, wood ? 0.22 : 0.16), legMat);
           leg.position.set(px + lx * (pw / 2 - 0.15), (y - 0.25) / 2, pz + lz * (pd / 2 - 0.15)); leg.castShadow = true; group.add(leg);
+          ghost(px + lx * (pw / 2 - 0.15), pz + lz * (pd / 2 - 0.15), wood ? 0.22 : 0.16, y - 0.25, wood ? 0.22 : 0.16);
         }
         // steps: 0.3 m risers filled down to the floor, built out from the deck edge so the top step
         // butts right up against it (the last rise is onto the deck itself); treads share the 3 m run
@@ -854,7 +855,7 @@ export function generateArena(scene, wave = 1, theme = null, opts = {}) {
     add(-2, 3, 3, 0.8, 0.5, blockMat);
     const b = add(10, -9, 5, 0.25, 4, deckMat, 2.05, { deck: true });
     b.mesh.material = [trimMat, trimMat, deckMat, deckMat, trimMat, trimMat];
-    for (const [lx, lz] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) mesh(new THREE.BoxGeometry(0.16, 2.05, 0.16), legMat, 10 + lx * 2.35, 1.025, -9 + lz * 1.85);
+    for (const [lx, lz] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) { mesh(new THREE.BoxGeometry(0.16, 2.05, 0.16), legMat, 10 + lx * 2.35, 1.025, -9 + lz * 1.85); ghost(10 + lx * 2.35, -9 + lz * 1.85, 0.16, 2.05, 0.16); }
     for (let k = 0; k < 7; k++) add(7.33 - k * 0.32, -9, 0.32, 0.3 * (7 - k), 1.6, stepMat, 0, { stair: true });
     spot(10, -9, 5, 4, 2.3);
   }
