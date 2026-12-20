@@ -28,6 +28,19 @@ const RAD = [0.12, 0.11, 0.08, 0.055, 0.05, 0.08, 0.055, 0.05, 0.13, 0.09, 0.07,
 // gravity, momentum and contact, never pulled around by its own pose targets
 const PAR_ACTIVE = [1, -1, -1, 2, 2, -1, 5, 5, -1, -1, -1, -1, -1, -1, -1];
 const PAR_LIMP = [1, 8, 1, 2, 2, 1, 5, 5, -1, 8, 9, 10, 8, 12, 13];
+// get-up poses, per particle [ahead (toward where the head was), left, height] in metres, for a
+// body of scale 1 (HEAD NECK LSH LEL LHA RSH REL RHA PELV LHIP LKN LFT RHIP RKN RFT)
+const GETUP_POSES = [
+  // on hands and knees
+  [[0.64, 0, 0.56], [0.45, 0, 0.5], [0.42, 0.17, 0.48], [0.44, 0.19, 0.26], [0.46, 0.2, 0.05], [0.42, -0.17, 0.48], [0.44, -0.19, 0.26], [0.46, -0.2, 0.05],
+    [-0.02, 0, 0.55], [-0.04, 0.09, 0.5], [0.0, 0.11, 0.07], [-0.42, 0.12, 0.08], [-0.04, -0.09, 0.5], [0.0, -0.11, 0.07], [-0.42, -0.12, 0.08]],
+  // a foot brought through: kneeling on one knee, a hand on the other
+  [[0.28, 0, 1.2], [0.22, 0, 1.03], [0.2, 0.18, 0.99], [0.3, 0.21, 0.74], [0.38, 0.14, 0.5], [0.2, -0.18, 0.99], [0.22, -0.25, 0.78], [0.25, -0.26, 0.6],
+    [0.0, 0, 0.62], [0.0, 0.09, 0.56], [0.36, 0.11, 0.45], [0.42, 0.12, 0.07], [0.0, -0.09, 0.56], [-0.08, -0.11, 0.07], [-0.48, -0.12, 0.1]],
+  // standing
+  [[0.05, 0, 1.69], [0.03, 0, 1.47], [0.02, 0.19, 1.43], [0.04, 0.22, 1.17], [0.07, 0.23, 0.92], [0.02, -0.19, 1.43], [0.04, -0.22, 1.17], [0.07, -0.23, 0.92],
+    [0.0, 0, 1.0], [0.0, 0.1, 0.93], [0.06, 0.11, 0.5], [0.08, 0.12, 0.07], [0.0, -0.1, 0.93], [0.04, -0.11, 0.5], [-0.06, -0.12, 0.07]],
+];
 const K_ACTIVE = [0.1, 0.2, 0.15, 0.07, 0.08, 0.15, 0.07, 0.08, 0.26, 0.2, 0.15, 0.35, 0.2, 0.15, 0.35];
 
 // (a jolt in the ragdoll's solver reads as a huge speed for a step: blood isn't flung off by it)
@@ -176,7 +189,7 @@ export class Character {
     this.rootY = 0; this.vy = 0; this.airborne = false; this.landT = 0; this.crouchWant = false; this.fastFall = false; this.crouchAmt = 0;
     this.prevTip = null; this.meleeHits = new Map();
     this.staggerTime = 0;
-    this.animBlend = 1; this.physT = 0; this.calmT = 0;
+    this.animBlend = 1; this.physT = 0; this.calmT = 0; this.control = 1;
     this.burn = 0; this.burnT = 0; this.charred = 0; this.burnSpreadT = 0; // on fire / charring
     this.shockT = 0;                                   // tased: locked up and convulsing
     this.twoHand = false; this.focus = 0;
@@ -670,6 +683,8 @@ export class Character {
     if (this.removed) return;
     this.stateTime += dt;
     this.updatePhysiology(dt);
+    // control of their own body comes back over a few seconds (slower when hurt and bleeding)
+    if (this.control < 1) this.control = Math.min(1, this.control + dt * (0.12 + 0.2 * this.bloodFactor()) * (this.state === 'active' ? 1 : 0.5));
     const drop = this.dropT > 0;
     for (const pt of this.particles) { pt.k = 0; pt.noOneWay = drop; if (pt.w === 0 && pt.mass > 0) pt.w = 1 / pt.mass; }   // un-pin feet (balance.js pins planted ones)
     this.fallSounds(dt);
@@ -897,7 +912,7 @@ export class Character {
   }
 
   fall(dir, why) {
-    this.cutChute();
+    this.cutChute(); this.gu = null;
     this.stumble = null;
     if (!this.standing) return;
     if (this.isPlayer && this.alive) return;   // the player is never knocked down: they stay on their feet until they die
@@ -919,9 +934,11 @@ export class Character {
   // ropes and drops hand over to the kinematic controller below
   // NPCs walk animated, and go over to physics the moment anything disturbs them (a hit, a shove,
   // a blast, a knock from a vehicle or another body), until the legs have steadied them again
-  disturb(t = 1.2) {
+  // (rattle: how much it knocks their control of their own body: see control, balance.js)
+  disturb(t = 1.2, rattle = 0.15) {
     if (this.isPlayer || !this.physCapable || !this.alive) return;
     this.physical = true; this.physT = Math.max(this.physT || 0, t); this.calmT = 0;
+    this.control = Math.max(0, this.control - rattle);
   }
   usePhysical() {
     return this.physical && this.state === 'active' && !this.airborne && !this.mantle && !this.rappel && !this.jetpack && !this.rappelWant && !(this.kickTime >= 0) && !(this.landT > 0.04);   // (a landing is absorbed first)
@@ -945,7 +962,7 @@ export class Character {
           this.physT = Math.max(0, (this.physT || 0) - dt);
           // (walking, a foot is always in the air: then it's a steady stride at the pace it wants)
           const walking = B.vds > 0.25, err = Math.hypot(B.comV.x - B.vd.x, B.comV.z - B.vd.z);
-          const calm = this.physT <= 0 && !this.stumble && this.hitStun <= 0 && this.frame().up.y > 0.93 && (walking
+          const calm = this.physT <= 0 && this.control > 0.85 && !this.stumble && this.hitStun <= 0 && this.frame().up.y > 0.93 && (walking
             ? (B.urgency || 0) < 0.3 && err < 0.45
             : !B.swing && B.planted[0] && B.planted[1] && (B.urgency || 0) < 0.04 && err < 0.35);
           this.calmT = calm ? (this.calmT || 0) + dt : 0;
@@ -1506,7 +1523,8 @@ export class Character {
     // right arm: the weapon hand chases the aim point (the mouse, for the player) within arm's reach
     // (on physics legs the gun arm stays on target through ordinary catch-steps: only a real
     // loss of balance throws it out; the free arm does the flailing)
-    const severe = !this.isPlayer && (this.physActive ? (this.bal?.urgency || 0) > 0.75 || (this.stumble && this.stumble.str > 1.3) : staggering);
+    const lost = !this.isPlayer && this.physActive ? 1 - this.control : 0;   // rattled: the arms go their own way
+    const severe = !this.isPlayer && (this.physActive ? (this.bal?.urgency || 0) > 0.75 || (this.stumble && this.stumble.str > 1.3) || this.control < 0.4 || this.bal?.tripT > 0 : staggering);
     if (severe) windmill(1);
     else if (this.hasGun && w && this.aiming && armOk(1)) {
       const sh = p[P.RSH].t;
@@ -1590,7 +1608,7 @@ export class Character {
         ks.push([P.LHA, 0.35], [P.LEL, 0.1]);
       }
       else if (this.clutch && this.clutchTime > 0 && armOk(0) && this.clutch.bone.region !== 'larm') clutchArm(0, this.clutch);
-      else if (staggering) windmill(0);
+      else if (staggering || lost > 0.3) windmill(0);
       else hang(0);
     }
     // NPCs: when an arm changes what it's doing (thrown out for balance -> back on the gun, hanging ->
@@ -1615,6 +1633,7 @@ export class Character {
         }
       }
     }
+    if (lost > 0) for (const k of ks) k[1] *= 1 - 0.6 * lost;   // (and loosely: they flop and swing)
     this.armTargetsK = ks;
     // which hands are pulled straight to a world target this frame (see substep)
     if (this.isPlayer) {
@@ -1639,21 +1658,78 @@ export class Character {
     this.L(p[P.NECK].t, 0, 1.45, -0.1 * ext);
   }
 
-  updateGetup(dt) {
-    const t = this.stateTime, dur = 1.5;
-    if (t > dur) { this.state = 'active'; this.stateTime = 0; this.rootPrev.copy(this.root); this.wasPhys = false; return; }
-    const ramp = clamp(t / 0.7, 0.05, 1);
-    const crouch = clamp(1 - (t - 0.35) / (dur - 0.35), 0, 1);
-    this.computeStandingTargets(dt, crouch, ramp);
-    // push up with the hands early on
-    if (t < 0.6) {
-      const p = this.particles;
-      for (const [hi, ei, sg] of [[P.LHA, P.LEL, 1], [P.RHA, P.REL, -1]]) {
-        this.L(p[hi].t, 0.25 * sg, 0.06, 0.3);
-        p[ei].t.lerp(p[hi].t, 0.4);
-        p[hi].k = 0.2;
-      }
+  // lying: which way up, the way the head points (A), their left (S), the floor under them
+  lieFrame() {
+    const p = this.particles, f = this.frame(), o = this._lf || (this._lf = { A: new THREE.Vector3(), S: new THREE.Vector3(), n: new THREE.Vector3() });
+    o.A.set(f.up.x, 0, f.up.z); if (o.A.lengthSq() < 1e-4) o.A.set(Math.sin(this.heading), 0, Math.cos(this.heading)); o.A.normalize();
+    o.S.crossVectors(UP, o.A).normalize();
+    o.n.copy(f.fwd);
+    o.lie = f.fwd.y > 0.45 ? 'back' : f.fwd.y < -0.45 ? 'front' : 'side';
+    o.g = this.game.env.groundAt(p[P.PELV].p.x, p[P.PELV].p.z, p[P.PELV].p.y + 0.3);
+    return o;
+  }
+
+  // ---- getting up, in stages, the way a person does: roll over onto the front if they're on their
+  // back, push up onto hands and knees, bring a foot through into a kneel, stand. Each stage is a
+  // pose the muscles pull toward from wherever the body actually is (it can be knocked back down)
+  startGetup() {
+    const p = this.particles, LF = this.lieFrame();
+    const G = this.gu = { A: LF.A.clone(), S: LF.S.clone(), g: LF.g, O: new THREE.Vector3(p[P.PELV].p.x, LF.g, p[P.PELV].p.z), from: p.map(q => q.p.clone()), stage: 0, t: 0, roll: 0, ang: 0 };
+    if (LF.lie !== 'front') {
+      // roll over (toward whichever way the chest already turns down)
+      const n = _v.copy(LF.n), A = G.A;
+      const nn = n.addScaledVector(A, -n.dot(A)).normalize(), d = _v2.set(0, -1, 0);
+      G.ang = Math.atan2(_v3.crossVectors(nn, d).dot(A), nn.dot(d));
+      G.roll = Math.max(0.5, Math.abs(G.ang) * 0.42);
+      G.axis = new THREE.Vector3(G.O.x, G.g + 0.15 * this.sc, G.O.z);
     }
+    this.animBlend = 1;
+  }
+  updateGetup(dt) {
+    const p = this.particles, sc = this.sc, G = this.gu;
+    if (!G) { this.state = 'active'; this.stateTime = 0; return; }
+    G.t += dt;
+    const sm = (u) => { u = clamp(u, 0, 1); return u * u * (3 - 2 * u); };
+    const A = G.A, S = G.S, g = G.g;
+    const K = (u) => 0.35 + 0.65 * sm(u);
+    // 1. the roll
+    if (G.t < G.roll) {
+      const q = _q.setFromAxisAngle(A, G.ang * sm(G.t / G.roll));
+      for (let i = 0; i < 15; i++) {
+        p[i].t.subVectors(G.from[i], G.axis).applyQuaternion(q).add(G.axis);
+        p[i].t.y = Math.max(p[i].t.y, g + p[i].r);
+        p[i].k = (i === P.PELV || i === P.NECK || i === P.LSH || i === P.RSH || i === P.LHIP || i === P.RHIP ? 0.1 : 0.05) * this.bloodFactor();
+      }
+      p[P.LFT].friction = p[P.RFT].friction = 0.3;
+      return;
+    }
+    if (!G.risen) {
+      // the rise starts from wherever the roll actually left it
+      G.risen = true; G.t0 = G.t; G.O.set(p[P.PELV].p.x, g, p[P.PELV].p.z);
+      if (G.roll > 0) { const f = this.frame(); A.set(f.up.x, 0, f.up.z); if (A.lengthSq() < 1e-4) A.copy(G.A); A.normalize(); S.crossVectors(UP, A).normalize(); }
+      G.start = p.map(q => q.p.clone());
+    }
+    const u = G.t - G.t0, D = [0.55, 0.5, 0.6];
+    const poses = GETUP_POSES;
+    let st = 0, uu = u; while (st < 3 && uu > D[st]) { uu -= D[st]; st++; }
+    if (st >= 3) {
+      // up: on its own two feet, facing the way the head was; the legs (or the animation) take it from here
+      this.gu = null; this.state = 'active'; this.stateTime = 0;
+      this.root.set(p[P.PELV].p.x, 0, p[P.PELV].p.z); this.rootY = g; this.rootPrev.copy(this.root); this.rootVel.set(0, 0, 0); this.gaitVel.set(0, 0, 0);
+      this.heading = this.wantHeading = Math.atan2(A.x, A.z); this.wasPhys = false;
+      if (this.physCapable) this.disturb(0.5, 0); else this.animBlend = 0.6;
+      return;
+    }
+    const e = sm(uu / D[st]);
+    const tmp = _v3;
+    for (let i = 0; i < 15; i++) {
+      const b = poses[st][i];
+      tmp.set(G.O.x + (A.x * b[0] + S.x * b[1]) * sc, g + b[2] * sc, G.O.z + (A.z * b[0] + S.z * b[1]) * sc);
+      if (st === 0) p[i].t.copy(G.start[i]).lerp(tmp, e);
+      else { const a = poses[st - 1][i]; p[i].t.set(G.O.x + (A.x * a[0] + S.x * a[1]) * sc, g + a[2] * sc, G.O.z + (A.z * a[0] + S.z * a[1]) * sc).lerp(tmp, e); }
+      p[i].k = K_ACTIVE[i] * K(st === 0 ? uu / D[0] : 1) * (0.6 + 0.4 * this.bloodFactor());
+    }
+    p[P.LFT].friction = p[P.RFT].friction = 0.9; p[P.LHA].friction = p[P.RHA].friction = 0.9;
   }
 
   updateFalling(dt) {
@@ -1696,16 +1772,49 @@ export class Character {
     const f = this.frame();
     const t = this.stateTime;
     const weak = this.bloodFactor();
-    // writhing: legs draw up and push, head lifts
-    const noise = (a) => Math.sin(t * 2.3 + a * 1.7 + this.id) * 0.5 + Math.sin(t * 3.7 + a) * 0.5;
-    for (const [ki, fi, hip, a] of [[P.LKN, P.LFT, P.LHIP, 0], [P.RKN, P.RFT, P.RHIP, 2]]) {
+    // how they're lying decides what the body does (everything in the world's terms: head-ward A,
+    // their left S, straight up; a pose that's right on the back is nonsense face down)
+    const LF = this.lieFrame(), A = LF.A, S = LF.S, g = LF.g;
+    const noise = (a) => Math.sin(t * 1.3 + a * 1.7 + this.id) * 0.5 + Math.sin(t * 2.1 + a) * 0.5;
+    const at = (out, base, a, sd, y) => out.set(base.x + A.x * a + S.x * sd, g + y, base.z + A.z * a + S.z * sd);
+    const kw = weak * (this.downTime < 0.6 ? this.downTime / 0.6 : 1);   // (the fall plays out first)
+    for (const [ki, fi, hip, sg, a] of [[P.LKN, P.LFT, P.LHIP, 1, 0], [P.RKN, P.RFT, P.RHIP, -1, 2]]) {
       if (p[ki].detached) continue;
-      p[ki].t.copy(p[hip].p).addScaledVector(f.fwd, 0.25 + noise(a) * 0.15).addScaledVector(f.up, -0.15);
-      p[ki].k = 0.025 * weak;
-      p[fi].t.copy(p[ki].p).addScaledVector(f.up, -0.3 + noise(a + 1) * 0.15);
-      p[fi].k = 0.012 * weak;
+      const hp = p[hip].p, n = noise(a);
+      if (LF.lie === 'back') {
+        // knees drawn up, feet flat on the floor, rocking (the one that's hurting most)
+        const up = 0.5 + 0.5 * Math.max(0, n);
+        at(p[ki].t, hp, -0.2 * up, sg * (0.1 + 0.08 * noise(a + 4)), 0.08 + 0.3 * up);
+        at(p[fi].t, hp, -0.42 + 0.12 * (1 - up), sg * 0.12, 0.07);
+        p[ki].k = 0.03 * kw; p[fi].k = 0.02 * kw;
+      } else if (LF.lie === 'front') {
+        // flat, a knee dragging up now and then as if to crawl
+        const up = Math.max(0, n);
+        at(p[ki].t, hp, -0.4 + 0.18 * up, sg * (0.12 + 0.12 * up), 0.07);
+        at(p[fi].t, hp, -0.8 + 0.15 * up, sg * (0.14 + 0.12 * up), 0.08 + 0.12 * up);
+        p[ki].k = 0.02 * kw; p[fi].k = 0.012 * kw;
+      } else {
+        // curled up on the side
+        const fwd = _v2.set(LF.n.x, 0, LF.n.z).normalize();
+        p[ki].t.copy(hp).addScaledVector(fwd, 0.28 + 0.06 * n).addScaledVector(A, -0.12); p[ki].t.y = Math.max(p[ki].t.y, g + 0.08);
+        p[fi].t.copy(p[ki].t).addScaledVector(A, -0.38).addScaledVector(fwd, -0.12); p[fi].t.y = g + 0.08;
+        p[ki].k = 0.025 * kw; p[fi].k = 0.015 * kw;
+      }
     }
-    if (!p[P.HEAD].detached) { p[P.HEAD].t.copy(p[P.NECK].p).addScaledVector(UP, 0.18 * sc).addScaledVector(f.up, 0.06); p[P.HEAD].k = 0.05 * weak; }
+    if (!p[P.HEAD].detached) {
+      // the head lifts off the floor (face down: up on the forearms now and then, to look round)
+      const nk = p[P.NECK].p;
+      if (LF.lie === 'front') {
+        const prop = Math.max(0, noise(7)) * weak;
+        at(p[P.HEAD].t, nk, 0.17, 0, 0.12 + 0.2 * prop); p[P.HEAD].k = 0.05 * kw;
+        at(p[P.NECK].t, nk, 0, 0, 0.1 + 0.2 * prop); p[P.NECK].k = 0.03 * kw * prop;
+        for (const [hi, ei, si, sg] of [[P.LHA, P.LEL, P.LSH, 1], [P.RHA, P.REL, P.RSH, -1]]) {
+          if (p[hi].detached) continue;
+          at(p[hi].t, p[si].p, 0.2, sg * 0.08, 0.04); at(p[ei].t, p[si].p, 0.02, sg * 0.14, 0.04);
+          p[hi].k = 0.05 * kw; p[ei].k = 0.04 * kw;
+        }
+      } else { p[P.HEAD].t.copy(nk).addScaledVector(A, 0.16 * sc).addScaledVector(UP, 0.1 * sc); p[P.HEAD].k = 0.04 * kw; }
+    }
 
     // clutch the worst wound with a free hand
     const w = this.worstWound();
@@ -1739,7 +1848,7 @@ export class Character {
       if (Math.random() < GROAN_CHANCE) { this.groaned = true; this.game.audio.play('groan', 1, this.pelvis); }
     }
     if (legsOk && this.blood > 0.7 * this.bloodMax && this.shock < 30 && this.shockT <= 0 && (this.downTime > this.getupDelay || (this.getupMash >= 0.999 && this.downTime > 0.35)) && !this.grabbedBy && this.alive) {
-      this.state = 'getup'; this.stateTime = 0;
+      this.state = 'getup'; this.stateTime = 0; this.startGetup();
       this.root.set(p[P.PELV].p.x, 0, p[P.PELV].p.z);
       this.rootY = this.game.env.groundAt(this.root.x, this.root.z, p[P.PELV].p.y);
       this.game.env.collideCircle(this.root, 0.28, this.rootY, this.rootY + 1.7);
@@ -1805,7 +1914,7 @@ export class Character {
     if (this.staggerTime > 0) this.staggerTime -= dt;
     if (this.hasGun && this.weapon) this.meleeSweep(dt);
     if (this.embed) this.checkPullOut(dt);
-    if (this.state === 'active' || (this.state === 'getup' && this.stateTime > 0.8)) {
+    if (this.state === 'active') {
       // balance: the controller follows the pelvis when it's shoved (stagger steps)
       const pt = p[P.PELV];
       const ox = pt.p.x - pt.t.x, oz = pt.p.z - pt.t.z, off = this.physActive ? 0 : Math.hypot(ox, oz);
@@ -2355,7 +2464,10 @@ export class Character {
     if (region === 'head') { blood.jet(point, dir, 8, 0.3, 0.034, 0.15); blood.spray(point, dir, 18, 8.5, 0.35, 0.026); blood.spray(point, dir, 16, 12, 0.5, 0.012); }
 
     if (this.alive && !steady) {
-      this.disturb(1.0 + Math.min(1.5, dmg * 0.02));
+      const rk = region === 'lleg' || region === 'rleg' ? 1.5 : region === 'head' || region === 'neck' ? 1.3 : region === 'larm' || region === 'rarm' ? 0.55 : 1;
+      this.disturb(1.0 + Math.min(1.5, dmg * 0.02), clamp(dmg / 70, 0.12, 0.7) * rk * (wpn.blast ? 1.6 : 1));
+      // halfway up off the ground: a hit puts them back down
+      if (this.state === 'getup' && dmg > 8) this.fall(dir, 'hit');
       this.shock += dmg * (region === 'torso' || region === 'head' ? 1.0 : 0.65);
       this.hitStun = Math.max(this.hitStun, 0.12 + dmg * 0.007);
       this.fallDir.copy(dir);
