@@ -707,7 +707,7 @@ export function generateArena(scene, wave = 1, theme = null, opts = {}) {
     tryPlace(w, d, (cx, cz, W, Dd) => {
       const mat = theme === 'facility' ? blockMat : theme === 'jungle' ? stoneMat : theme === 'desert' ? (() => { const t = hescoTex().clone(); t.repeat.set(Math.max(W, Dd) / 1.4, h / 1.4); t.needsUpdate = true; return std({ map: t }); })() : rockMat;
       const b = add(cx, cz, W, h, Dd, mat, 0, { deck: true });
-      if (theme === 'forest') { b.mesh.geometry.dispose(); b.mesh.geometry = rockGeo(W, h, Dd); }
+      if (theme === 'forest') { b.mesh.geometry.dispose(); b.mesh.geometry = rockGeo(W, h, Dd); b.vis = false; }   // (lumpy: no flat decals on it)
       spot(cx, cz, W, Dd, h);
     }, 1.8);
   }
@@ -750,7 +750,7 @@ export function generateArena(scene, wave = 1, theme = null, opts = {}) {
       tryPlace(1.4, 1.4, (cx, cz) => {
         for (let k = 0, n = 2 + Math.floor(rnd() * 2); k < n; k++) {
           const a = k * 2.1 + rnd(), x = cx + Math.sin(a) * 0.35, z = cz + Math.cos(a) * 0.35;
-          ghost(x, z, 0.56, 0.9, 0.56);
+          ghost(x, z, 0.56, 0.9, 0.56, 0, { mat: 'metal' });
           mesh(new THREE.CylinderGeometry(0.29, 0.29, 0.9, 14), drumMat, x, 0.45, z);
         }
       }, 1.6);

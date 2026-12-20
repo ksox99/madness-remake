@@ -60,11 +60,13 @@ export class Fixtures {
     const W = 48, H = 40, F = 0.42;
     const bark = this.env.barkMat || new THREE.MeshStandardMaterial({ color: 0x4a3a2a, roughness: 1 });
     for (const t of this.trees) {
-      t.W = W; t.H = H; t.F = F;
+      t.W = W; t.H = H; t.F = F; t.y0 = t.y0 || 0;
       t.dent = new Float32Array(W * H); t.data = new Uint8Array(W * H * 4);
       const tex = t.tex = new THREE.DataTexture(t.data, W, H, THREE.RGBAFormat);
       tex.wrapS = THREE.RepeatWrapping; tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
-      const mat = bark.clone(); mat.flatShading = true;
+      const mat = (t.stone && this.env.stoneMat ? this.env.stoneMat : bark).clone(); mat.flatShading = true;
+      if (mat.map) { mat.map = mat.map.clone(); mat.map.wrapS = mat.map.wrapT = THREE.RepeatWrapping; mat.map.repeat.set(t.stone ? 1.4 : 1, t.stone ? t.h / 2 : 1); mat.map.needsUpdate = true; }
+      const heart = t.stone ? 'vec3(0.62, 0.56, 0.46)' : 'vec3(0.4, 0.29, 0.17)';
       mat.onBeforeCompile = (sh) => {
         sh.uniforms.uDent = { value: tex }; sh.uniforms.uF = { value: F };
         sh.vertexShader = 'uniform sampler2D uDent; uniform float uF; varying float vDent;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -75,25 +77,26 @@ export class Fixtures {
           transformed.xz *= 1.0 - dn * (1.0 - uF);
           vDent = dn;`);
         sh.fragmentShader = 'varying float vDent;\n' + sh.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
-          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.4, 0.29, 0.17), smoothstep(0.06, 0.22, vDent));`);
+          diffuseColor.rgb = mix(diffuseColor.rgb, ${heart}, smoothstep(0.06, 0.22, vDent));`);
       };
-      mat.customProgramCacheKey = () => 'tree-carve';
+      mat.customProgramCacheKey = () => t.stone ? 'stone-carve' : 'tree-carve';
       const m = t.mesh = new THREE.Mesh(new THREE.CylinderGeometry(t.r1, t.r0, t.h, W, H, true), mat);
-      m.position.set(t.x, t.h / 2, t.z); m.castShadow = true; m.receiveShadow = true; this.env.group.add(m);
+      m.position.set(t.x, t.y0 + t.h / 2, t.z); m.castShadow = true; m.receiveShadow = true; this.env.group.add(m);
       t.box.tree = t;
     }
   }
   rAt(t, y) { return t.r0 + (t.r1 - t.r0) * y / t.h; }
   // a round (cal: its weight against an AK's) into the trunk at p going dir. Returns false above the carving
   chipTree(box, p, dir, cal, quiet = false) {
-    const t = box.tree; if (!t || p.y > t.h - 0.05 || p.y < 0) return false;
+    const t = box.tree; if (!t) return false;
+    const ly = p.y - t.y0; if (ly > t.h - 0.05 || ly < 0) return false;
     // where it went in: the ray against the trunk's circle (the box is square; the trunk is round)
-    const r = this.rAt(t, p.y), ox = p.x - dir.x * 1.2 - t.x, oz = p.z - dir.z * 1.2 - t.z;
+    const r = this.rAt(t, ly), ox = p.x - dir.x * 1.2 - t.x, oz = p.z - dir.z * 1.2 - t.z;
     const a2 = dir.x * dir.x + dir.z * dir.z, b = ox * dir.x + oz * dir.z, c = ox * ox + oz * oz - r * r, disc = b * b - a2 * c;
     let hx = p.x - t.x, hz = p.z - t.z;
     if (a2 > 1e-6 && disc > 0) { const s = (-b - Math.sqrt(disc)) / a2; hx = ox + dir.x * s; hz = oz + dir.z * s; }
     let u = Math.atan2(hx, hz) / (Math.PI * 2); u -= Math.floor(u);
-    const v = p.y / t.h;
+    const v = ly / t.h;
     // the splat: ragged, wider the heavier the round, deepest in the middle (a texel's worth of jitter
     // each, and lopsided so no two are the same shape)
     const cx = u * t.W, cy = v * t.H, circ = Math.PI * 2 * r;
@@ -112,14 +115,19 @@ export class Fixtures {
       }
     }
     t.tex.needsUpdate = true;
-    this.treeBits(t, u * Math.PI * 2, p.y, Math.min(3, took * 0.6), rad);
+    this.treeBits(t, u * Math.PI * 2, ly, Math.min(3, took * 0.6), rad);
     if (!quiet) this.game.audio?.play('chip', Math.min(1, 0.35 + cal * 0.2), p.clone());
     return true;
   }
   // what flies off a gouge (k: how much wood went, rad: how wide): bark, splinters, chunks, dust
   treeBits(t, a, y, k, rad) {
     const D = this.game.debris, fx = this.game.fx, r = this.rAt(t, y);
-    const n = new THREE.Vector3(Math.sin(a), 0, Math.cos(a)), at = new THREE.Vector3(t.x + n.x * r, y, t.z + n.z * r);
+    const n = new THREE.Vector3(Math.sin(a), 0, Math.cos(a)), at = new THREE.Vector3(t.x + n.x * r, t.y0 + y, t.z + n.z * r);
+    if (t.stone) {   // stone: chips and grit, a thick puff of its dust
+      D?.burst('chunk', at, n, n, Math.round(2 + k * 5), 0.02 + rad * 0.35, 0xc8b89a, 3 + k);
+      for (let q = 0; q < 2 + k * 2.5; q++) fx?.dustAt(at, _s.copy(n).multiplyScalar(rand(0.6, 2.5)).add(_p.set(rand(-0.4, 0.4), rand(-0.1, 0.6), rand(-0.4, 0.4))), rand(0.8, 1.6), rand(0.14, 0.26) * (0.8 + k * 0.3), 0xcdbd9e, 0.55);
+      return;
+    }
     D?.burst('splinter', at, n, n, Math.round(2 + k * 5), 0.04 + rad * 0.5, 0xa88458, 3 + k);
     D?.burst('chunk', at, n, n, Math.round(1 + k * 3), 0.025 + rad * 0.35, 0x3e3024, 2.5 + k);
     for (let q = 0; q < 1 + k * 2; q++) fx?.dustAt(at, _s.copy(n).multiplyScalar(rand(0.6, 2.2)).add(_p.set(rand(-0.4, 0.4), rand(-0.1, 0.6), rand(-0.4, 0.4))), rand(0.7, 1.4), rand(0.12, 0.22) * (0.8 + k * 0.3), 0x9a7a52, 0.5);
@@ -358,10 +366,10 @@ export class Fixtures {
     // trees: the low chunks facing the blast torn out (the nearer, the more)
     for (const t of this.trees || []) {
       const dx = t.x - p.x, dz = t.z - p.z, dd = Math.hypot(dx, dz);
-      if (dd > r * 1.1 || p.y > t.h + r * 0.5) continue;
+      if (dd > r * 1.1 || p.y > t.y0 + t.h + r * 0.5 || p.y < t.y0 - r) continue;
       const k = 1 - dd / (r * 1.1), dir = _v.set(dx, 0, dz).normalize().clone();
       for (let q = 0; q < 3 + k * 10; q++) {
-        const y = Math.max(0.05, Math.min(t.h - 0.05, p.y + rand(-1, 1) * r * 0.5)), sd = new THREE.Vector3(rand(-0.6, 0.6), 0, rand(-0.6, 0.6)).add(dir).normalize();
+        const y = t.y0 + Math.max(0.05, Math.min(t.h - 0.05, p.y - t.y0 + rand(-1, 1) * r * 0.5)), sd = new THREE.Vector3(rand(-0.6, 0.6), 0, rand(-0.6, 0.6)).add(dir).normalize();
         this.chipTree(t.box, new THREE.Vector3(t.x - sd.x * 0.5, y, t.z - sd.z * 0.5), sd, 1 + k * 3, q > 0);
       }
     }

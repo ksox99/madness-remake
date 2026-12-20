@@ -886,7 +886,7 @@ export class Gunfire {
         // a tree low down: the round knocks a chunk of it in (no hole, no crater: the chunk is the hole)
         const treeHit = envHit.box?.tree && game.fixtures?.chipTree(envHit.box, _end, d, Math.max(0.4, wpn.dmg * (1 + 0.3 * (wpn.pen || 0)) / 35));
         // (no hole inside a crater: the crater is the holes)
-        if (!treeHit && !game.damage?.inCrater(_end)) game.blood.bulletHole(envHit, _end, game.damage?.tintOf(envHit.box));
+        if (!treeHit && !game.damage?.inCrater(_end) && (!envHit.box || !game.damage || game.damage.flat(envHit.box))) game.blood.bulletHole(envHit, _end, game.damage?.tintOf(envHit.box));
         if (envHit.kind === 'floor' && game.deform?.on) game.deform.dent(_end.x, _end.z, 0.055, 0.035, 0.7);   // (a little hole kicked in the sand)
         if (treeHit) { /* (its bits flew in chipTree) */ } else if (game.damage) game.damage.impact(envHit, _end, d, wpn, _end.distanceTo(origin), shooter); else this.spark(_end, envHit.normal);   // (dust and chips, or sparks off metal)
         // every hit chips the surface; only some rounds glance off and go whining away: the
@@ -916,7 +916,7 @@ export class Gunfire {
             const dl = [ex.x - B.min.x, B.max.x - ex.x, ex.y - B.min.y, B.max.y - ex.y, ex.z - B.min.z, B.max.z - ex.z];
             let fi = 0; for (let i = 1; i < 6; i++) if (dl[i] < dl[fi]) fi = i;
             const en = new THREE.Vector3(fi === 0 ? -1 : fi === 1 ? 1 : 0, fi === 2 ? -1 : fi === 3 ? 1 : 0, fi === 4 ? -1 : fi === 5 ? 1 : 0);
-            if (!game.damage?.inCrater(ex)) game.blood.bulletHole({ kind: 'box', normal: en, box: B }, ex, game.damage?.tintOf(B));
+            if (!game.damage?.inCrater(ex) && (!game.damage || game.damage.flat(B))) game.blood.bulletHole({ kind: 'box', normal: en, box: B }, ex, game.damage?.tintOf(B));
             if (game.damage) game.damage.impact({ box: B, normal: en }, ex, d.clone().negate(), { dmg: wpn.dmg * 0.6, pen: 0, pellets: wpn.pellets }); else this.spark(ex, en, 3, 0.7);
             game.onWallPierce?.(ex, en, d, B);
             if (!blast || shooter._blastChips < 4) game.audio.play('chip', 0.5, ex);

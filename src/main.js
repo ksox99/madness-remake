@@ -470,10 +470,23 @@ class Game {
     // the gun being put away is topped up on the way (no time's spent: it happens off screen)
     const old = pl.weapon;
     if (old?.magSize && this.inventory.includes(old.key)) { const A = this.ammoOf(old.key), n = Math.min(old.magSize - A.mag, A.res); if (n > 0) { A.mag += n; A.res -= n; } }
-    pl.boltNeeded = false; pl.boltA = null;
+    pl.boltNeeded = false; pl.boltA = null; pl.reload = null;
     this.weaponIdx = i;
-    pl.setWeapon(WEAPONS[this.inventory[i]]);   // (drops any reload in progress)
+    // the change takes time: the old one goes down out of view, the new one comes up (a handgun's
+    // quick, a long gun a second, something heavy two). It's swapped in the hands at the bottom
+    const nw = WEAPONS[this.inventory[i]], T = nw.cat === 'heavy' || (nw.cat === 'explosives' && nw.twoHanded) ? 2 : nw.cat === 'pistols' || nw.melee || !nw.twoHanded ? 0.5 : 1;
+    const S = this.swap, down = Math.min(0.4, T * 0.35);
+    // (changing your mind on the way down: it carries on down from where it is)
+    this.swap = { t: S && !S.set ? S.t * down / S.down : 0, T, down, key: this.inventory[i], set: false };
     this.updateWeaponHud();
+  }
+  updateSwap(dt) {
+    const S = this.swap, pl = this.player;
+    if (!S || !pl) return;
+    S.t += dt;
+    if (!S.set && S.t >= S.down) { S.set = true; if (pl.alive) pl.setWeapon(WEAPONS[S.key]); }
+    pl.cooldown = Math.max(pl.cooldown, S.T - S.t);   // (nothing fires till it's up)
+    if (S.t >= S.T) this.swap = null;
   }
 
   // ------------------------------------------------------------ game state
@@ -504,7 +517,7 @@ class Game {
     this.audio.deathReset?.(); $('blackout').style.display = 'none';
     this.wave = 1; this.spawnQueue = []; this.spawnTimer = 0; this.waveClearT = 0;
     this.stats = { kills: 0, headshots: 0, severed: 0 };
-    this.weaponIdx = 0;
+    this.weaponIdx = 0; this.swap = null;
     this.player = new Character(this, 'player', this.env.start.x, this.env.start.z, Math.PI, WEAPONS[this.inventory[0]]);
     this.player.speed = 4.2;
     this.player.twoHand = true;   // every gun in both hands by default (middle click lets go)
@@ -1516,6 +1529,7 @@ class Game {
 
   // timed things that ride on characters: M16 bursts, a bomb's countdown
   updateTriggers(dt) {
+    if (this.swap) this.updateSwap(dt);
     for (const c of this.characters) {
       if (c.reload) this.updateReload(c, dt);
       // a bolt action is worked after every shot (and only then can it fire again: see its cooldown)
@@ -1979,7 +1993,7 @@ class Game {
       if (was && this.bipod <= 0.5) this.audio.play('gear', 0.5);
       this.bipodY = rest ?? this.bipodY;
     }
-    const canAds = !!(!this.sprinting && this.focusHeld && pl.state === 'active' && pl.hasGun && !pl.weapon.melee && !pl.reload);   // (a real true or false: undefined here once read as a change every frame, and the gun's lowering sound streamed out as a roar)
+    const canAds = !!(!this.sprinting && this.focusHeld && pl.state === 'active' && pl.hasGun && !pl.weapon.melee && !pl.reload && !this.swap);   // (a real true or false: undefined here once read as a change every frame, and the gun's lowering sound streamed out as a roar)
     if (canAds !== !!this.adsWas) { this.adsWas = canAds; if (pl.hasGun && !pl.weapon?.melee && performance.now() - (this.aimSndT || 0) > 150) { this.aimSndT = performance.now(); this.audio.play(canAds ? 'aim' : 'unaim', 1); } }
     // raising and lowering the gun: four tenths of a second, eased in and out (no snap)
     { const step = dt / 0.4, P0 = this.adsP || 0; this.adsP = P0 + Math.max(-step, Math.min(step, (canAds ? 1 : 0) - P0)); const x = this.adsP; this.ads = x * x * (3 - 2 * x); }
@@ -2301,6 +2315,13 @@ class Game {
       hand.addScaledVector(r, (side - ey * 0.12) * loose).addScaledVector(d, fwd * 0.5 * loose).addScaledVector(u, ep * 0.1 * loose);
       va.addScaledVector(r, side * 0.8 * loose).normalize();
       pl.fpRoll = (pl.fpRoll || 0) + clampN(-LZ.vy * 0.15 - side * 3.5, -0.6, 0.6) * loose;   // (it rolls into a fast turn, sights up or not)
+    }
+    // changing guns: down and in out of sight, then the new one comes up from there
+    if (this.swap) {
+      const S = this.swap, k = !S.set ? S.t / S.down : 1 - (S.t - S.down) / (S.T - S.down), e = Math.max(0, Math.min(1, k)), es = e * e * (3 - 2 * e);
+      hand.addScaledVector(u, -0.34 * es).addScaledVector(d, -0.08 * es).addScaledVector(r, -0.05 * es);
+      va.addScaledVector(u, -1.1 * es).addScaledVector(r, -0.35 * es).normalize();
+      pl.fpRoll = (pl.fpRoll || 0) + 0.5 * es;
     }
     // up against a wall: the muzzle would go into it, so the gun's tipped up out of the way (high
     // ready) and pulled in a little, eased, and it can't be fired while it's up (see the trigger)

@@ -190,6 +190,10 @@ export class Damage {
   // the wall's colour (bullet holes are tinted to it)
   tintOf(B) { const [c, k] = surface(B, this.game.env); return k === 'metal' ? 0x9a9a9a : _c.setHex(c).multiplyScalar(1.1).getHex(); }
   // is p inside a crater already (within most of its radius)
+  // can a flat decal (a crater, a bullet hole) sit on this box's face? Only if the box is what's drawn:
+  // an invisible collision box round something round or lumpy (a column, a palm, a rock, a drum) would
+  // have it hanging in the air off the real surface
+  flat(B) { return !!B && !B.door && !B.prop && !B.tree && (B.vis ?? (B.mesh ? B.mesh.visible !== false : false)); }
   inCrater(p) {
     const L = this.cAt; if (!L) return false;
     for (let i = 0; i < L.length; i++) { const c = L[i]; if (c && p.distanceToSquared(c) < c.r2) return true; }
@@ -231,7 +235,7 @@ export class Damage {
       if (Math.random() < 0.3) game.gunfire.spark(p, n, Math.round(2 * cs), 0.45 * sq);
     }
     if (B && this.breakable(B, kind)) this.panelFor(B, p).hit(p, d, n, e * (kind === 'wood' ? 1.3 : 1), 0.05 + 0.05 * big, col);
-    else if (kind !== 'soft' && (B || !env.terrain)) {
+    else if (kind !== 'soft' && (B ? this.flat(B) : !env.terrain)) {
       // a heavy round can knock a crater out by itself (the heavier the likelier, and bigger); and
       // wherever rounds keep landing the spot's chewed out into craters (see chew)
       const near = Math.max(0, 1 - dist / 8);
@@ -329,6 +333,7 @@ export class Damage {
       const p = pos.clone().addScaledVector(d, h.t), n = h.normal.clone(), [col, kind] = surface(h.box, env), close = 1 - h.t / (R * 1.6);
       if (kind === 'metal') { this.game.gunfire.spark(p, n, 10, 1.3); continue; }
       if (kind === 'sand' || (!h.box && env.terrain)) { for (let k = 0; k < 4; k++) fx?.dustAt(p, _v.set(rand(-2, 2), rand(1, 4), rand(-2, 2)), rand(1.5, 3), rand(0.4, 0.8), col, 0.5); continue; }
+      if (h.box && !this.flat(h.box)) { for (let k = 0; k < 3; k++) fx?.dustAt(p, _v.copy(n).multiplyScalar(rand(1, 3)), rand(1, 2), rand(0.3, 0.6), col, 0.5); continue; }
       if (this.breakable(h.box, kind)) { this.panelFor(h.box, p).hit(p, d, n, 60 + 260 * close, 0.25 + close * 0.75, col, true); this.bigBurst(p, n, 0.4, col, kind); continue; }
       const size = (0.45 + close * close * 1.5) * rand(0.85, 1.15);
       this.crater(p, n, size, col, h.box);

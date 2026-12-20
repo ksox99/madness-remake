@@ -556,7 +556,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
     reed: { m: std({ color: 0x6a7a3a, roughness: 1 }), s: 1, shadow: false },
   };
   const B = new Builder(boxes, group, mats);
-  B.nav = []; B.panes = []; B.doors = []; B.clear = []; B.props = [];
+  B.nav = []; B.panes = []; B.doors = []; B.clear = []; B.props = []; B.trees = [];
   // somewhere outdoor clutter can go: not in front of a door or a window (see house())
   const clearAt = (x0, z0, x1, z1) => !B.clear.some(r => x0 < r[2] && x1 > r[0] && z0 < r[3] && z1 > r[1]);
   const posts = [];   // {x, y, z, poi}
@@ -760,7 +760,13 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
       }
       for (let i = 0; i < 10; i++) {
         const [x, z] = B.tx(R(-12, 12) + (i % 2 ? -6 : 6), -18 + i * 3.6);
-        if (rng() < 0.7) { const h = R(1.5, 5.5); B.ghostW(x - 0.4, py, z - 0.4, x + 0.4, py + h, z + 0.4); B.addGeo(new THREE.CylinderGeometry(0.4, 0.45, h, 10), 'stone', x, py + h / 2, z); }
+        if (rng() < 0.7) {
+          // a standing column: shot, it's carved like a tree trunk up to head height (see Fixtures.buildTrees), one piece above
+          const h = R(1.5, 5.5), CH = Math.min(h, 2.6), rAt = (y) => 0.45 - 0.05 * y / h;
+          const gb = B.ghostW(x - 0.4, py, z - 0.4, x + 0.4, py + h, z + 0.4, { mat: 'stone' });
+          if (h > CH + 0.01) B.addGeo(new THREE.CylinderGeometry(0.4, rAt(CH), h - CH, 10), 'stone', x, py + CH + (h - CH) / 2, z);
+          B.trees.push({ x, z, y0: py, h: CH, r0: 0.45, r1: rAt(CH), box: gb, stone: true });
+        }
         else { B.addGeo(new THREE.CylinderGeometry(0.4, 0.4, 4, 10), 'stone', x, py + 0.4, z, R(0, 6), 1, 1, 1, Math.PI / 2); B.ghostW(x - 1.4, py, z - 1.4, x + 1.4, py + 0.8, z + 1.4); }
       }
       for (let i = 0; i < 30; i++) { const [x, z] = B.tx(R(-35, 35), R(-35, 35)), s = R(0.3, 0.9); B.addGeo(rockGeo(s, s * 0.6, s), 'stone', x, py + s * 0.25, z, R(0, 6)); }
@@ -955,7 +961,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
   env.buildGrid(8);
   env.arena = true; env.open = true;
   env.theme = 'desert'; env.outdoor = true; env.floorTex = sand; env.floorTile = TILE;
-  env.panes = B.panes; env.doors = B.doors; env.props = B.props; env.doorMat = mats.darkwood.m;
+  env.panes = B.panes; env.doors = B.doors; env.props = B.props; env.trees = B.trees; env.stoneMat = mats.stone.m; env.doorMat = mats.darkwood.m;
   env.spawns = []; env.lamps = []; env.spots = []; env.nav = B.nav.map(n => new THREE.Vector3(n.x, n.y, n.z)); env.features = []; env.stepFeatures = () => {};
   env.layout = 'open'; env.group = group; env.viewFar = 720;
   env.start = start; env.startFace = face;
