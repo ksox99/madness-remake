@@ -394,6 +394,12 @@ function buildParts(g, parts) {
       // CylinderGeometry runs along +y with radiusTop at +y; rotating +90° about x sends +y to +z
       m = new THREE.Mesh(new THREE.CylinderGeometry(r2 > 0 ? r2 : r, r, l, 22), partMat(col, tag === true));
       m.rotation.x = Math.PI / 2; m.position.set(x, y, z);
+      if (tag === 'bipod') {
+        // a bipod leg: hinged at its front end, so it can swing down off the barrel (see bipodLegs)
+        const hg = new THREE.Group(); hg.name = 'bipod'; hg.position.set(x, y, z + l / 2); hg.rotation.order = 'ZXY';
+        hg.userData.side = Math.sign(x) || 1; hg.userData.l = l; m.position.set(0, 0, -l / 2); m.castShadow = true; m.name = 'leg';
+        hg.add(m); g.add(hg); continue;
+      }
       if (typeof tag === 'string') m.name = tag;
     } else if (pt[0] === 'd') {
       // a disc: a drum or pan magazine, its axis across the gun ('x'), upright ('y') or along it ('z')
@@ -412,6 +418,7 @@ function buildParts(g, parts) {
       g.add(sg); continue;
     }
     m.castShadow = true;
+    if (pt.mag) m.name = 'mag';   // (not merged in: it comes out in a reload)
     g.add(m);
   }
   mergeParts(g);

@@ -133,11 +133,13 @@ export const guard = (o = {}) => {
 // foot forward by lean metres, with a base plate
 export const mag = (z, y, h, len, col = 'K', lean = 0, w = 0.026) => {
   const zb = z + lean;
-  return [
+  return tagMag([
     P([[z - len / 2, y], [z + len / 2, y], [zb + len / 2, y - h, 0.004], [zb - len / 2, y - h, 0.004]], w, col),
     P([[zb - len / 2 - 0.002, y - h + 0.007], [zb + len / 2 + 0.002, y - h + 0.007], [zb + len / 2 + 0.002, y - h - 0.004, 0.002], [zb - len / 2 - 0.002, y - h - 0.004, 0.002]], w + 0.003, col),
-  ];
+  ]);
 };
+// (marked as the magazine: kept a separate mesh, so it can leave the gun in a reload)
+const tagMag = (parts) => { for (const p of parts) p.mag = true; return parts; };
 // a curved (banana) magazine: an even arc from straight down at its top to `bend` radians forward
 export const curveMag = (z, y, h, len, bend, col = 'K', w = 0.028) => {
   const n = 10, front = [], back = [];
@@ -148,7 +150,7 @@ export const curveMag = (z, y, h, len, bend, col = 'K', w = 0.028) => {
     const am = bend * (i + 0.5) / n; cz += Math.sin(am) * h / n; cy -= Math.cos(am) * h / n;
   }
   front[n].push(0.004); back[n].push(0.004);
-  return [P([...front, ...back.reverse()], w, col)];
+  return tagMag([P([...front, ...back.reverse()], w, col)]);
 };
 // sights: a post (with protective ears if wings) and a rear notch block
 export const post = (z, y, col = 'K', wings = false) => [['bs', 0.0035, 0.012, 0.004, 0, y + 0.006, z, col], ...(wings ? [['bs', 0.003, 0.014, 0.012, 0.008, y + 0.007, z, col], ['bs', 0.003, 0.014, 0.012, -0.008, y + 0.007, z, col]] : [])];
@@ -205,7 +207,7 @@ export function thompson() {
     // the vertical foregrip
     P([[0.195, 0.022], [0.252, 0.022], [0.246, -0.05, 0.01], [0.236, -0.066, 0.008], [0.214, -0.066, 0.008], [0.2, -0.04, 0.008], [0.205, -0.02]], 0.03, 'W'),
     // the drum, its feed lips, its key
-    ['d', 0.065, 0.045, 0, -0.05, 0.11, 'K', 'z'], ['b', 0.03, 0.03, 0.04, 0, 0.005, 0.11, 'K'], ['c', 0.012, 0.012, 0, -0.05, 0.083, 'G'],
+    ...tagMag([['d', 0.065, 0.045, 0, -0.05, 0.11, 'K', 'z'], ['b', 0.03, 0.03, 0.04, 0, 0.005, 0.11, 'K'], ['c', 0.012, 0.012, 0, -0.05, 0.083, 'G']]),
     ...grip({ y: 0.022, col: 'W', z: 0.006 }), ...guard({ y: 0.022, col: 'G', z: 0.002 }),
     P([[-0.085, 0.076], [-0.37, 0.056, 0.012], [-0.376, 0.05], [-0.376, -0.035, 0.01], [-0.36, -0.04, 0.012], [-0.16, 0.0, 0.02], [-0.085, 0.026]], 0.038, 'W'),
     P([[-0.376, 0.052], [-0.382, 0.052], [-0.382, -0.038], [-0.376, -0.038]], 0.04, 'K'),  // butt plate
@@ -235,7 +237,7 @@ export function ppsh() {
     tube(0.02, 0.17, 0.35, 0.058, 'G'), tube(0.0075, 0.17, 0.355, 0.058, 'K'),
     P([[0.342, 0.035], [0.376, 0.035], [0.366, 0.082, 0.004], [0.342, 0.082]], 0.03, 'G'),          // slanted muzzle brake
     ...post(0.34, 0.08), ['b', 0.014, 0.012, 0.03, 0, 0.087, 0.0, 'G'],
-    ['d', 0.068, 0.05, 0, -0.045, 0.1, 'K', 'z'], ['d', 0.071, 0.012, 0, -0.045, 0.1, 'G', 'z'],              // the drum, its rim
+    ...tagMag([['d', 0.068, 0.05, 0, -0.045, 0.1, 'K', 'z'], ['d', 0.071, 0.012, 0, -0.045, 0.1, 'G', 'z']]),              // the drum, its rim
     ...guard({ y: 0.012, z: -0.004 }),
     // the one-piece wooden stock and wrist
     P([[0.075, 0.03], [-0.05, 0.03], [-0.05, 0.074, 0.006], [-0.12, 0.068, 0.02], [-0.395, 0.05, 0.01], [-0.4, 0.042], [-0.4, -0.055, 0.008], [-0.385, -0.062, 0.01],
@@ -388,7 +390,7 @@ export function ak(o = {}) {
   else parts.push(L([[0.009, e], [0.011, e + 0.002], [0.011, e + 0.02], [0.009, e + 0.022]], by, 'K'));
   if (o.rail) parts.push(...rail(-0.06, 0.24, 0.094, 'K'), ['bs', 0.026, 0.014, 0.3, 0, 0.082, 0.09, 'K']);
   if (o.dot) parts.push(...reflex(0.045, 0.095));
-  if (o.bipod) for (const x of [0.018, -0.018]) parts.push(['c', 0.004, 0.17, x, 0.03, e - 0.13, 'K', 0.0035], ['s', 0.006, x, 0.036, e - 0.045, 'K']);
+  if (o.bipod) for (const x of [0.018, -0.018]) parts.push(['c', 0.004, 0.17, x, 0.03, e - 0.13, 'K', 0.0035, 'bipod'], ['s', 0.006, x, 0.036, e - 0.045, 'K']);
   // the bipod legs fold back under the barrel
   if (o.stock === 'fold') parts.push(
     P([[-0.07, 0.07], [-0.31, 0.05, 0.004], [-0.322, 0.04, 0.006], [-0.322, -0.02, 0.006], [-0.31, -0.026, 0.004], [-0.07, 0.016]], 0.03, 'K', 0, 1,
@@ -544,7 +546,7 @@ export function pump(o = {}) {
 // ---------------------------------------------------------------- machine guns
 // bipod legs folded back under the barrel from a clamp at z
 export const bipod = (z, y, col = 'K') => [L([[0.012, z - 0.012], [0.017, z - 0.01], [0.017, z + 0.01], [0.012, z + 0.012]], y, col),
-  ['c', 0.0042, 0.2, 0.017, y - 0.016, z - 0.1, col, 0.0035], ['c', 0.0042, 0.2, -0.017, y - 0.016, z - 0.1, col, 0.0035]];
+  ['c', 0.0042, 0.2, 0.017, y - 0.016, z - 0.1, col, 0.0035, 'bipod'], ['c', 0.0042, 0.2, -0.017, y - 0.016, z - 0.1, col, 0.0035, 'bipod']];
 export function bar() {
   return [
     P([[-0.08, 0.016], [0.25, 0.016], [0.25, 0.082, 0.004], [-0.07, 0.084, 0.008], [-0.08, 0.074]], 0.046, 'G'),
@@ -579,7 +581,7 @@ export function lewis() {
     ['b', 0.016, 0.058, 0.006, 0, 0.112, -0.066, 'G'], ['b', 0.024, 0.006, 0.03, 0, 0.087, -0.06, 'G'],
     ['b', 0.024, 0.012, 0.016, 0.035, 0.05, 0.08, 'K'],
     L([[0.042, 0.4], [0.047, 0.402], [0.047, 0.418], [0.042, 0.42]], by, 'K', 0, 24),
-    ['c', 0.0045, 0.22, 0.024, by - 0.044, 0.3, 'K', 0.004], ['c', 0.0045, 0.22, -0.024, by - 0.044, 0.3, 'K', 0.004],
+    ['c', 0.0045, 0.22, 0.024, by - 0.044, 0.3, 'K', 0.004, 'bipod'], ['c', 0.0045, 0.22, -0.024, by - 0.044, 0.3, 'K', 0.004, 'bipod'],
     ...grip({ y: 0.022, z: 0.016, col: 'W' }), ...guard({ y: 0.022, z: 0.01, col: 'G' }),
     P([[-0.08, 0.078], [-0.36, 0.05, 0.01], [-0.36, -0.04, 0.006], [-0.34, -0.046, 0.01], [-0.14, 0.0, 0.03], [-0.08, 0.026]], 0.036, 'W'),
   ];

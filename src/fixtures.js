@@ -66,7 +66,7 @@ export class Fixtures {
       tex.wrapS = THREE.RepeatWrapping; tex.magFilter = tex.minFilter = THREE.LinearFilter; tex.needsUpdate = true;
       const mat = (t.stone && this.env.stoneMat ? this.env.stoneMat : bark).clone(); mat.flatShading = true;
       if (mat.map) { mat.map = mat.map.clone(); mat.map.wrapS = mat.map.wrapT = THREE.RepeatWrapping; mat.map.repeat.set(t.stone ? 1.4 : 1, t.stone ? t.h / 2 : 1); mat.map.needsUpdate = true; }
-      const heart = t.stone ? 'vec3(0.62, 0.56, 0.46)' : 'vec3(0.4, 0.29, 0.17)';
+      const heart = t.stone ? 'diffuseColor.rgb * 0.82' : 'vec3(0.4, 0.29, 0.17)';   // (stone's the same stuff all through: just shaded in the gouge; a tree's pale heartwood shows)
       mat.onBeforeCompile = (sh) => {
         sh.uniforms.uDent = { value: tex }; sh.uniforms.uF = { value: F };
         sh.vertexShader = 'uniform sampler2D uDent; uniform float uF; varying float vDent;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>

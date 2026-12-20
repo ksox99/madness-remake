@@ -18,7 +18,7 @@ import { Deform } from './deform.js';
 import { PDA } from './pda.js';
 import { WeaponRadial } from './radial.js';
 const _fr = new THREE.Vector3(), _ff = new THREE.Vector3(), _fd = new THREE.Vector3(), _fp = new THREE.Vector3(), _fu = new THREE.Vector3();
-const _rv1 = new THREE.Vector3(), _rv2 = new THREE.Vector3(), _rm = new THREE.Matrix4();
+const _rv1 = new THREE.Vector3(), _rv2 = new THREE.Vector3(), _rv3 = new THREE.Vector3(), _rv4 = new THREE.Vector3(), _rm = new THREE.Matrix4();
 import { Audio, SOUND_LIST, MIX_CHANNELS } from './audio.js';
 const BLEED_LOUD = 0.6;   // a body bleeding this fast (see Character.totalBleedRate) is heard at full
 const BLEED_BAD = 0.25;   // ...and this fast, it's a bad wound, heard pouring out
@@ -1497,7 +1497,7 @@ class Game {
       const kick = 0.011 * k * (0.6 + 0.4 * Math.random());
       if (this.edgeAim) this.fpKick = Math.min(0.35, (this.fpKick || 0) + kick); else this.look.aimPitch += kick;
       this.look.aimYaw += (Math.random() - 0.5) * 0.008 * k;
-      this.camPunchV.y += 1.3 * k; this.camPunchV.x += (Math.random() - 0.5) * 0.8 * k;
+      { const kc = k * (1 - 0.6 * (this.bipod || 0)); this.camPunchV.y += 1.3 * kc; this.camPunchV.x += (Math.random() - 0.5) * 0.8 * kc; }
       // the view model takes it hard: slammed back into the shoulder, muzzle flipping up, a twist
       // to one side; a stiff spring snaps it back
       const kk = Math.min(1.8, k / 2.2) * (1 - (this.adsK?.kick ?? 0.2) * this.ads), V = this.vmKick || (this.vmKick = { b: 0, u: 0, p: 0, s: 0, vb: 0, vu: 0, vp: 0, vs: 0 });
@@ -2075,7 +2075,8 @@ class Game {
     }
     hand.copy(this.fpEye).addScaledVector(d, hd).addScaledVector(r, hr).addScaledVector(u, hu);
     // walking bob
-    const bob = Math.min(1, pl.rootVel.length() / 4) * (pl.airborne ? 0 : 1) * (1 - AK.bob * ads);
+    const bob = Math.min(1, pl.rootVel.length() / 4) * (pl.airborne ? 0 : 1) * (1 - AK.bob * ads) * (1 - (this.bipod || 0));
+    const lockB = 1 - (this.bipod || 0);   // (rested on a bipod the gun's set down: no bob, sway, drift or roll, little kick)
     // (strides lengthen as you run: the step rate tops out at about three a second)
     const oldBob = this.fpBobT || 0;
     this.fpBobT = oldBob + dt * Math.min(pl.rootVel.length(), 4.6) * 2.1;
@@ -2126,7 +2127,8 @@ class Game {
       const relief = scope ? 0.18 : 0.17, room = scope ? 0.008 : Math.max(0.004, relief - 0.03 - Math.abs(opt.y) * Math.max(0, Math.sin(kp)));
       kb = Math.min(V.b, THREE.MathUtils.lerp(0.2, room, ads));
     }
-    hand.addScaledVector(d, -kb).addScaledVector(u, V.u);
+    { const kk = 1 - 0.8 * (this.bipod || 0); kb *= kk; kp *= kk; }
+    hand.addScaledVector(d, -kb).addScaledVector(u, V.u * lockB);
     const va = _v2.copy(d).multiplyScalar(Math.cos(kp)).addScaledVector(u, Math.sin(kp)).addScaledVector(r, V.s).normalize();
     // a gun whose stock would stand up in the view on the sights (the shotguns): tipped nose-up about
     // its front sight and let down to match, so the bead stays on the aim and the butt drops out of sight
@@ -2247,6 +2249,22 @@ class Game {
         S.lh = { kind: 'single', p: Math.min(1, Math.max(0, (RL.t - st) / w.singleT)), done: RL.rack };
         if (RL.rack) S.lh = null;   // (the bolt or pump's worked: see boltA)
       }
+      // (the magazine's gone from the gun from when it drops till the fresh one goes in, and back if the
+      // reload's cut short)
+      { const out = !!(RL && RL.kind === 'mag' && RL.dropped && RL.t < RL.T * 0.64), gm = pl.gunMesh;
+        if (out !== !!this._magHid || gm !== this._magGun) { this._magHid = out; this._magGun = gm; gm?.traverse(o => { if (o.name === 'mag') o.visible = !out; }); } }
+      // the bipod's legs swing down off the barrel and splay as it's set on a ledge, run out a little
+      // longer, and fold back up under it when it's lifted off
+      { const gm = pl.gunMesh;
+        if (gm !== this._bpGun) { this._bpGun = gm; this._bpLegs = []; gm?.traverse(o => { if (o.name === 'bipod') this._bpLegs.push(o); }); }
+        if (this._bpLegs.length) {
+          const x = Math.max(0, Math.min(1, (this.bipod || 0) * 1.25)), e = x * x * (3 - 2 * x), ext = Math.max(0, Math.min(1, (this.bipod || 0) * 2 - 1));
+          for (const hg of this._bpLegs) {
+            hg.rotation.x = -1.68 * e; hg.rotation.z = 0.3 * hg.userData.side * e;
+            const leg = hg.children[0], k = 1 + 0.3 * ext * ext * (3 - 2 * ext);
+            if (leg) { leg.scale.y = k; leg.position.z = -hg.userData.l / 2 * k; }
+          }
+        } }
       if (pl.boltA != null) {   // working the action: a short cant, hand to the handle, back, forward
         pl.boltA += dt / (w.bolt ? 0.55 : 0.4);
         if (pl.boltA >= 1 || !w.magSize) pl.boltA = null;
@@ -2271,7 +2289,7 @@ class Game {
       SW.y = L.yaw; SW.p = L.pitch;
       const ks = 1 - Math.exp(-dt * 10);
       SW.vy += (clampN(ry, -8, 8) - SW.vy) * ks; SW.vp += (clampN(rp, -8, 8) - SW.vp) * ks;
-      const calm = 1 - (opt ? 0.35 : 0.8) * ads, kr = 1 - Math.exp(-dt * 7);
+      const calm = (1 - (opt ? 0.35 : 0.8) * ads) * lockB, kr = 1 - Math.exp(-dt * 7);
       SW.roll += (clampN(SW.vy * 0.07, -0.3, 0.3) * calm - SW.roll) * kr;
       SW.ox += (clampN(SW.vy * 0.012, -0.05, 0.05) * calm - SW.ox) * kr;
       SW.oy += (clampN(-SW.vp * 0.01, -0.04, 0.04) * calm - SW.oy) * kr;
@@ -2281,7 +2299,7 @@ class Game {
       va.addScaledVector(r, SW.ox * 0.6).addScaledVector(u, SW.oy * 0.6);
       // held up to the eye, nothing's perfectly still: a slow drift with the breathing, more on the move
       if (opt && ads > 0.01) {
-        const bt = (this.breathT = (this.breathT || 0) + dt), mv = 1 + 2.5 * Math.min(1, pl.rootVel.length() / 4);
+        const bt = (this.breathT = (this.breathT || 0) + dt), mv = (1 + 2.5 * Math.min(1, pl.rootVel.length() / 4)) * (1 - 0.85 * (this.bipod || 0));
         va.addScaledVector(r, (Math.sin(bt * 0.83) * 0.0035 + Math.sin(bt * 2.1 + 1) * 0.0012) * ads * mv)
           .addScaledVector(u, (Math.sin(bt * 1.27 + 0.5) * 0.004 + Math.sin(bt * 0.41) * 0.002) * ads * mv);
       }
@@ -2306,7 +2324,7 @@ class Game {
       if (Math.abs(wrapA(LZ.y - ay)) > lim) { LZ.y = ay + Math.sign(wrapA(LZ.y - ay)) * lim; LZ.vy *= 0.5; }
       if (Math.abs(LZ.p - ap) > lim) { LZ.p = ap + Math.sign(LZ.p - ap) * lim; LZ.vp *= 0.5; }
       if (!Number.isFinite(LZ.y + LZ.p + LZ.vy + LZ.vp + LZ.mx + LZ.mz + LZ.vmx + LZ.vmz)) Object.assign(LZ, { y: ay, p: ap, vy: 0, vp: 0, mx: rv.x, mz: rv.z, vmx: 0, vmz: 0 });
-      const loose = (0.3 - 0.1 * ads) * (1 - 0.75 * (this.bipod || 0)),   // (a third tighter up on the sights)
+      const loose = (0.3 - 0.1 * ads) * lockB,   // (a third tighter up on the sights; none of it on a bipod)
         ey = wrapA(LZ.y - ay) * loose, ep = (LZ.p - ap) * loose;
       va.addScaledVector(r, -ey * Math.cos(ap)).addScaledVector(u, ep).normalize();
       // the body's lag: where the hands are, behind where the body's going
@@ -2316,6 +2334,7 @@ class Game {
       va.addScaledVector(r, side * 0.8 * loose).normalize();
       pl.fpRoll = (pl.fpRoll || 0) + clampN(-LZ.vy * 0.15 - side * 3.5, -0.6, 0.6) * loose;   // (it rolls into a fast turn, sights up or not)
     }
+    if (this.bipod) pl.fpRoll = (pl.fpRoll || 0) * lockB;
     // changing guns: down and in out of sight, then the new one comes up from there
     if (this.swap) {
       const S = this.swap, k = !S.set ? S.t / S.down : 1 - (S.t - S.down) / (S.T - S.down), e = Math.max(0, Math.min(1, k)), es = e * e * (3 - 2 * e);
@@ -2328,7 +2347,7 @@ class Game {
     if (w && !w.melee) {
       const reach = Math.max(0, _v.subVectors(hand, this.fpEye).dot(va)) + (w.len || 0.4) * (twoH ? 0.75 : 0.9) + 0.06;
       const wh = this.env.raycast(this.fpEye, va, reach + 0.4);
-      const want = wh ? clampN((reach - wh.t) / 0.32 + 0.15, 0, 1) : 0;
+      const want = (wh ? clampN((reach - wh.t) / 0.32 + 0.15, 0, 1) : 0) * lockB;   // (on a bipod it's resting on the ledge it would bump)
       const W0 = this.fpWall || 0;
       this.fpWall = W0 + (want - W0) * Math.min(1, dt * (want > W0 ? 12 : 7));
       const e = this.fpWall * this.fpWall * (3 - 2 * this.fpWall);
@@ -2595,6 +2614,9 @@ class Game {
     const lean = this.leanAmt || 0, tip = (this.leanShown || 0) * 0.2 * 0.19 * sc;
     const bx = pl.root.x + right.x * lean * 0.9, bz = pl.root.z + right.z * lean * 0.9, by = shY - 0.06 * Math.abs(this.leanShown || 0);
     const a = pl.fpAim;
+    // a handgun canted over takes the wrists and elbows round with it (a rifle's support hand is out on
+    // the barrel's own line, so its arms follow already)
+    const one = !w.twoHanded && !w.melee, rollK = one ? (pl.fpRoll || 0) : 0;
     const ik = (si, ei, hi, l1, l2, side) => {
       const S = p[si].p, Hh = p[hi].p, E = p[ei].p;
       _fd.subVectors(Hh, S);
@@ -2606,6 +2628,7 @@ class Game {
       const x = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - x * x));
       // elbows hang down and a little out
       _fp.set(0, -1, 0).addScaledVector(right, 0.55 * side).addScaledVector(fwd, -0.2);
+      if (rollK) _fp.applyAxisAngle(a, rollK * 0.9);
       _fp.addScaledVector(_fd, -_fp.dot(_fd));
       if (_fp.lengthSq() < 1e-6) _fp.copy(right).multiplyScalar(side);
       _fp.normalize();
@@ -2622,9 +2645,11 @@ class Game {
     const both = freeL && (w.twoHanded || (w.melee ? pl.twoHandMelee : pl.twoHand) || (pl.focus || 0) > 0.3);
     const up = _fu.crossVectors(right, a).normalize();   // the gun's own up
     const LH = p[P.LHA].p;
+    // (the support hand cups the grip from below and to the side: it goes round with the cant)
+    const upR = _rv3.copy(up).applyAxisAngle(a, rollK), rtR = _rv4.crossVectors(a, upR).normalize();
     if (both && w.melee) LH.copy(pl.fpHand).addScaledVector(a, w.invisible ? -0.04 * sc : -0.1 * sc).addScaledVector(right, -0.04 * sc);
     else if (both && w.twoHanded) LH.copy(pl.fpHand).addScaledVector(a, 0.28 * sc).addScaledVector(up, -0.025 * sc);
-    else if (both) LH.copy(pl.fpHand).addScaledVector(a, 0.03 * sc).addScaledVector(up, -0.035 * sc).addScaledVector(right, -0.03 * sc);
+    else if (both) LH.copy(pl.fpHand).addScaledVector(a, 0.03 * sc).addScaledVector(upR, -0.035 * sc).addScaledVector(rtR, -0.03 * sc);
     else LH.copy(p[P.LSH].p).addScaledVector(fwd, 0.12 * sc).addScaledVector(right, 0.03 * sc).add(_fd.set(0, -(pl._armLen[2] + pl._armLen[3]) * 0.85, 0));
     // mantling: the off hand plants on the edge, left of where you're going over
     const M = pl.mantle, me = this.mantleA?.e || 0;
