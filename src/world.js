@@ -310,7 +310,7 @@ function house(B, cx, cz, rot, w, d, y, o = {}) {
       const dc = z0 + t + 1 + rnd() * (d - 2 * t - 2);
       B.box(xm - 0.1, fy, z0 + t, xm + 0.1, top, dc - 0.5, 'plaster'); B.box(xm - 0.1, fy, dc + 0.5, xm + 0.1, top, z1 - t, 'plaster');
       B.box(xm - 0.1, fy + 2.15, dc - 0.5, xm + 0.1, top, dc + 0.5, 'plaster');
-      rooms.push([x0 + t, xm - 0.1, fy], [xm + 0.1, x1 - t, fy]);
+      rooms.push([x0 + t, xm - 0.1, fy, xm, dc], [xm + 0.1, x1 - t, fy, xm, dc]);
     } else rooms.push([x0 + t, x1 - t, fy]);
     // the next floor up: boards, with a hole over the flight and a rail along it
     if (k < floors - 1) {
@@ -347,8 +347,10 @@ function house(B, cx, cz, rot, w, d, y, o = {}) {
   }
   // furniture along the walls of each room, kept out of the doorways and off the stairs
   const prop = (kind, lx, py, lz, sc = 1) => { const [x, z] = B.tx(lx, lz); B.props?.push({ kind, x, y: py, z, ry: rnd() * 6.3, s: sc }); };
-  for (const [ra, rb, fy] of rooms) {
+  for (const [ra, rb, fy, dxm, ddc] of rooms) {
     const keep = [];
+    // (the doorway through the dividing wall: clear for a pace and a half either side of it)
+    if (dxm != null) keep.push([dxm - 1.6, ddc - 0.95, dxm + 1.6, ddc + 0.95]);
     for (const [side, c] of doors) if (fy === y0) keep.push(side === 's' ? [c - 1, z1 - 1.6, c + 1, z1] : side === 'n' ? [c - 1, z0, c + 1, z0 + 1.6] : side === 'w' ? [x0, c - 1, x0 + 1.6, c + 1] : [x1 - 1.6, c - 1, x1, c + 1]);
     for (const [side, c, ow, wy] of wins) if (wy === fy) { const h = ow / 2 + 0.3; keep.push(side === 's' ? [c - h, z1 - 1.3, c + h, z1] : side === 'n' ? [c - h, z0, c + h, z0 + 1.3] : side === 'w' ? [x0, c - h, x0 + 1.3, c + h] : [x1 - 1.3, c - h, x1, c + h]); }
     if (inStair) keep.push([x0, sz0 - 1.2, x0 + t + sw + 0.8, z1]);

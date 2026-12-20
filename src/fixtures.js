@@ -8,6 +8,18 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _v = new THREE.Vector3(), _s = new THREE.Vector3(), _p = new THREE.Vector3();
 const DOOR_T = 0.05;   // a door's thickness
 
+// a hole shot in a door: dark in the middle, a ring of torn pale wood round it
+let _holeMat = null;
+function holeMat() {
+  if (_holeMat) return _holeMat;
+  const cv = document.createElement('canvas'); cv.width = cv.height = 64; const x = cv.getContext('2d');
+  for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2, r = 14 + Math.random() * 14; x.strokeStyle = `rgba(${190 + Math.random() * 40},${150 + Math.random() * 30},${100 + Math.random() * 30},0.85)`; x.lineWidth = 2 + Math.random() * 3; x.beginPath(); x.moveTo(32, 32); x.lineTo(32 + Math.cos(a) * r, 32 + Math.sin(a) * r); x.stroke(); }
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 12); g.addColorStop(0, 'rgba(8,5,3,1)'); g.addColorStop(0.75, 'rgba(25,15,8,1)'); g.addColorStop(1, 'rgba(40,25,12,0)');
+  x.fillStyle = g; x.beginPath(); x.arc(32, 32, 12, 0, Math.PI * 2); x.fill();
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+  return (_holeMat = new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+}
+
 export class Fixtures {
   constructor(game, env) {
     this.game = game; this.env = env;
@@ -36,9 +48,10 @@ export class Fixtures {
       for (const D of this.doors) {
         const piv = new THREE.Group(), slab = new THREE.Mesh(new THREE.BoxGeometry(D.W, D.H, DOOR_T), dm);
         slab.position.set(D.W / 2, D.H / 2, 0); slab.castShadow = true; slab.receiveShadow = true; piv.add(slab);
+        D.parts = [slab]; D.knobs = []; D.mat = dm;
         // two cross rails, a knob each side
-        for (const y of [0.45, D.H - 0.45]) { const r = new THREE.Mesh(new THREE.BoxGeometry(D.W - 0.1, 0.12, DOOR_T + 0.02), dm); r.position.set(D.W / 2, y, 0); piv.add(r); }
-        for (const z of [-1, 1]) { const k = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), km); k.position.set(D.W - 0.09, 1.0, z * (DOOR_T / 2 + 0.03)); piv.add(k); }
+        for (const y of [0.45, D.H - 0.45]) { const r = new THREE.Mesh(new THREE.BoxGeometry(D.W - 0.1, 0.12, DOOR_T + 0.02), dm); r.position.set(D.W / 2, y, 0); piv.add(r); D.parts.push(r); }
+        for (const z of [-1, 1]) { const k = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), km); k.position.set(D.W - 0.09, 1.0, z * (DOOR_T / 2 + 0.03)); piv.add(k); D.knobs.push(k); }
         piv.position.set(D.hx, D.y, D.hz);
         D.piv = piv; grp.add(piv);
         // the turn of the slab shut (along u), and the quarter turn from there to open outward (along n)
@@ -330,7 +343,7 @@ export class Fixtures {
   doorNear(p, r, dir) {
     let best = null, bd = r;
     for (const D of this.doors) {
-      if (Math.abs(p.y - D.y - 1) > 1.6) continue;
+      if (D.broken || Math.abs(p.y - D.y - 1) > 1.6) continue;
       const mx = D.hx + D.ux * D.W / 2, mz = D.hz + D.uz * D.W / 2, d = Math.hypot(mx - p.x, mz - p.z);
       if (d >= bd) continue;
       if (dir && d > 0.1 && ((mx - p.x) * dir.x + (mz - p.z) * dir.z) / d < 0.25) continue;
@@ -341,13 +354,166 @@ export class Fixtures {
   // a round into a door: a heavy one (or a shotgun's whole charge) knocks a shut one swinging open the
   // way it was going; an open one rocks back on its hinge, harder the heavier the round
   shove(D, dir, e) {
+    if (D.broken) return;
     if (!D.target) {
       if (e < 55 || Math.random() > (e - 40) / 80) return;
       this.swing(D, Math.sign(dir.x * D.nx + dir.z * D.nz) || 1, Math.min(1, 0.4 + e / 200));
     } else D.a -= Math.sign(D.target) * Math.min(0.45, e / 350);
   }
   // F at a door: shut an open one, kick a shut one open away from you
+  // ---------------------------------------------------------------- doors shot up
+  // the first round into a door swaps its slab and rails for a copy cut into irregular cells (the rails
+  // thicker rows of it). Rounds leave holes in both faces; each wears the cell it lands in and its
+  // neighbours, and a cell that gives is knocked out in splinters (rounds and eyes then go through
+  // the gap). Shot away far enough, or blown apart, the rest of it goes.
+  doorGrid(D) {
+    if (D.grid) return D.grid;
+    const W = D.W, H = D.H, nc = Math.max(3, Math.round(W / 0.13));
+    const xs = []; for (let i = 0; i <= nc; i++) xs.push(i * W / nc);
+    const rails = [0.39, 0.51, H - 0.51, H - 0.39], marks = [0, ...rails, H], ys = [0];
+    for (let k = 0; k < marks.length - 1; k++) { const a = marks[k], b = marks[k + 1], n = Math.max(1, Math.round((b - a) / 0.13)); for (let j = 1; j <= n; j++) ys.push(a + (b - a) * j / n); }
+    const nr = ys.length - 1, fix = (j) => j === 0 || j === nr || rails.some(r => Math.abs(r - ys[j]) < 1e-6);
+    const P = [];
+    for (let i = 0; i <= nc; i++) { P.push([]); for (let j = 0; j <= nr; j++) {
+      const x = xs[i] + (i > 0 && i < nc ? rand(-0.32, 0.32) * W / nc : 0);
+      const y = ys[j] + (fix(j) ? 0 : rand(-0.3, 0.3) * Math.min(ys[j] - ys[j - 1], ys[j + 1] - ys[j]));
+      P[i].push([x, y]);
+    } }
+    const rail = []; for (let j = 0; j < nr; j++) { const m = (ys[j] + ys[j + 1]) / 2; rail.push((m > rails[0] && m < rails[1]) || (m > rails[2] && m < rails[3])); }
+    const mat = D.mat.clone(); mat.vertexColors = true;
+    const mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat); mesh.castShadow = true; mesh.receiveShadow = true;
+    for (const m of D.parts) D.piv.remove(m);
+    D.piv.add(mesh);
+    const hm = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), holeMat(), 160); hm.count = 0; hm.frustumCulled = false; hm.renderOrder = 1; D.piv.add(hm);
+    D.grid = { nc, nr, xs, ys, P, rail, alive: new Uint8Array(nc * nr).fill(1), hp: new Float32Array(nc * nr).fill(70), gone: 0, mesh, hm, holes: [] };
+    this.doorBuild(D);
+    return D.grid;
+  }
+  doorBuild(D) {
+    const G = D.grid, { nc, nr, P, rail, alive } = G, W = D.W, H = D.H;
+    const pos = [], nor = [], uv = [], col = [];
+    const T = (j) => (rail[j] ? DOOR_T + 0.02 : DOOR_T) / 2;
+    const on = (i, j) => i >= 0 && j >= 0 && i < nc && j < nr && alive[i * nr + j];
+    const put = (x, y, z, n, k, u, v) => { pos.push(x, y, z); nor.push(n[0], n[1], n[2]); uv.push(u, v); col.push(k, k, k); };
+    for (let i = 0; i < nc; i++) for (let j = 0; j < nr; j++) {
+      if (!alive[i * nr + j]) continue;
+      const c = [P[i][j], P[i + 1][j], P[i + 1][j + 1], P[i][j + 1]], h = T(j);
+      for (const sg of [1, -1]) {
+        const o = sg > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2];
+        for (const q of o) put(c[q][0], c[q][1], sg * h, [0, 0, sg], 1, c[q][0] / W, c[q][1] / H);
+      }
+      // the sides: round the outside of the door, along a gap shot through it, and where a rail stands proud
+      const nb = [[i, j - 1], [i + 1, j], [i, j + 1], [i - 1, j]];
+      for (let e = 0; e < 4; e++) {
+        const [ni, nj] = nb[e], border = ni < 0 || nj < 0 || ni >= nc || nj >= nr, other = on(ni, nj);
+        if (other && T(nj) >= h) continue;
+        const a = c[e], b = c[(e + 1) % 4];
+        let nx = b[1] - a[1], ny = -(b[0] - a[0]); const l = Math.hypot(nx, ny) || 1; nx /= l; ny /= l;
+        const k = border || other ? 1 : 1.25, n = [nx, ny, 0], h0 = other ? T(nj) : -h;
+        // (a gap: the whole thickness; a rail's proud step: just the part standing out, each face)
+        const spans = other ? [[T(nj), h], [-h, -T(nj)]] : [[-h, h]];
+        for (const [z0, z1] of spans) {
+          const L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          put(a[0], a[1], z1, n, k, 0, z1 * 10); put(a[0], a[1], z0, n, k, 0, z0 * 10); put(b[0], b[1], z0, n, k, L, z0 * 10);
+          put(a[0], a[1], z1, n, k, 0, z1 * 10); put(b[0], b[1], z0, n, k, L, z0 * 10); put(b[0], b[1], z1, n, k, L, z1 * 10);
+        }
+        void h0;
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+    G.mesh.geometry.dispose(); G.mesh.geometry = g;
+    // a winding that faces backwards on the side quads is fixed by drawing both sides
+    G.mesh.material.side = THREE.DoubleSide;
+  }
+  // which cell a point on the door is in (local x, y), or -1
+  doorCell(D, x, y) {
+    const G = D.grid; if (x < 0 || y < 0 || x > D.W || y > D.H) return -1;
+    let i = 0; while (i < G.nc - 1 && x > G.xs[i + 1]) i++;
+    let j = 0; while (j < G.nr - 1 && y > G.ys[j + 1]) j++;
+    return i * G.nr + j;
+  }
+  // is there a gap shot through door D where p (world) is on it
+  doorGap(D, p) {
+    if (D.broken) return true;
+    if (!D.grid) return false;
+    D.piv.updateMatrixWorld(); const l = D.piv.worldToLocal(_v.copy(p)), c = this.doorCell(D, l.x, l.y);
+    return c >= 0 && !D.grid.alive[c];
+  }
+  // a round into door D at p (world; or at uv: {u, v} over it), going along dir, with this much in it.
+  // Returns 'gap' when it went through a hole that's already there
+  doorHit(D, p, dir, e, uv = null) {
+    if (D.broken) return 'gap';
+    const G = this.doorGrid(D);
+    D.piv.updateMatrixWorld();
+    const l = uv ? _v.set(uv.u * D.W, uv.v * D.H, 0) : D.piv.worldToLocal(_v.copy(p));
+    const c = this.doorCell(D, l.x, l.y);
+    if (c < 0) return null;
+    if (!G.alive[c]) return 'gap';
+    // the holes, in and out (unless it's a blast)
+    if (!uv) {
+      const t = (G.rail[c % G.nr] ? DOOR_T + 0.02 : DOOR_T) / 2 + 0.002, sz = Math.min(0.09, 0.022 + e * 0.0005) * rand(0.85, 1.2);
+      for (const sg of [1, -1]) {
+        if (G.hm.count >= 160) { G.holes.shift(); this.doorHoles(D); }
+        G.holes.push({ x: l.x, y: l.y, z: sg * t, s: sz * (sg * (D.piv.worldToLocal(_s.copy(p).add(dir)).z - l.z) > 0 ? 1.35 : 1), r: rand(0, 6.3), c });
+      }
+      this.doorHoles(D);
+    }
+    // the wear: the cell it hit, a share to the ones round it
+    const { nc, nr } = G, i0 = Math.floor(c / nr), j0 = c % nr;
+    for (let i = i0 - 1; i <= i0 + 1; i++) for (let j = j0 - 1; j <= j0 + 1; j++) {
+      if (i < 0 || j < 0 || i >= nc || j >= nr) continue;
+      const k = i * nr + j; if (!G.alive[k]) continue;
+      G.hp[k] -= e * (k === c ? 1 : 0.3) * (G.rail[j] ? 0.7 : 1);
+      if (G.hp[k] <= 0) this.doorKnock(D, k, dir);
+    }
+    if (G.dirty) { G.dirty = false; this.doorBuild(D); this.doorHoles(D); }
+    if (G.gone > nc * nr * 0.45) this.doorBreak(D, dir, 1);
+    return null;
+  }
+  doorHoles(D) {
+    const G = D.grid, hm = G.hm; let n = 0;
+    for (const h of G.holes) {
+      if (!G.alive[h.c]) continue;
+      _q.setFromAxisAngle(_v.set(0, 0, 1), h.r); if (h.z < 0) _q.premultiply(new THREE.Quaternion().setFromAxisAngle(_s.set(0, 1, 0), Math.PI));
+      _m.compose(_p.set(h.x, h.y, h.z), _q, _s.set(h.s, h.s, 1)); hm.setMatrixAt(n++, _m);
+    }
+    hm.count = n; hm.instanceMatrix.needsUpdate = true;
+  }
+  // a cell gives: out in splinters and dust
+  doorKnock(D, k, dir) {
+    const G = D.grid, i = Math.floor(k / G.nr), j = k % G.nr;
+    G.alive[k] = 0; G.gone++; G.dirty = true;
+    const c = [G.P[i][j], G.P[i + 1][j], G.P[i + 1][j + 1], G.P[i][j + 1]], cx = (c[0][0] + c[1][0] + c[2][0] + c[3][0]) / 4, cy = (c[0][1] + c[1][1] + c[2][1] + c[3][1]) / 4;
+    const w = D.piv.localToWorld(new THREE.Vector3(cx, cy, 0)), col = D.mat.color?.getHex?.() ?? 0x5a3d22;
+    this.game.debris?.burst('splinter', w, null, dir, 3 + Math.floor(Math.random() * 3), 0.09, col, 3.5);
+    if (Math.random() < 0.5) this.game.fx?.dustAt?.(w, dir.clone().multiplyScalar(0.8), rand(0.6, 1), 0.15, 0x8a6a48, 0.35);
+    this.game.audio?.play('thud', 0.3, w);
+    // the knob goes with its cell
+    if (D.knobs.length && this.doorCell(D, D.W - 0.09, 1.0) === k) { for (const kb of D.knobs) { D.piv.remove(kb); this.game.debris?.add('metal', w, _v.copy(dir).multiplyScalar(2).setY(1), 0.05, 0x8a7a50); } D.knobs = []; }
+  }
+  // the door gone: what's left of it flies apart, the doorway clear
+  doorBreak(D, dir, force = 1) {
+    if (D.broken) return;
+    this.doorGrid(D);
+    const G = D.grid; D.broken = true;
+    D.piv.updateMatrixWorld();
+    let n = 0;
+    for (let k = 0; k < G.alive.length; k++) {
+      if (!G.alive[k] || (n++ % 2)) continue;
+      const i = Math.floor(k / G.nr), j = k % G.nr, c = G.P[i][j];
+      const w = D.piv.localToWorld(new THREE.Vector3(c[0] + 0.06, c[1] + 0.06, 0));
+      this.game.debris?.add('splinter', w, _v.copy(dir).multiplyScalar(rand(1, 4) * force).add(_s.set(rand(-1, 1), rand(0, 2), rand(-1, 1))), rand(0.12, 0.3), D.mat.color?.getHex?.() ?? 0x5a3d22);
+    }
+    for (let q = 0; q < 5; q++) this.game.fx?.dustAt?.(D.piv.localToWorld(new THREE.Vector3(rand(0, D.W), rand(0, D.H), 0)), _v.copy(dir).multiplyScalar(0.6), rand(0.8, 1.4), 0.3, 0x8a6a48, 0.4);
+    this.game.audio?.play('smack', 0.8, D.piv.localToWorld(new THREE.Vector3(D.W / 2, 1, 0)));
+    D.piv.visible = false;
+    const b = D.box; this.env.unfile(b); b.min.set(D.hx, -1e4, D.hz); b.max.set(D.hx, -1e4, D.hz);
+  }
+
   use(D, from) {
+    if (D.broken) return;
     if (D.target) { this.swing(D, 0); return; }
     const r = this.rel(D, from.x, from.z);
     this.swing(D, r.off > 0 ? -1 : 1, 0.9);
@@ -380,6 +546,15 @@ export class Fixtures {
       const mx = D.hx + D.ux * D.W / 2, mz = D.hz + D.uz * D.W / 2;
       if (Math.hypot(mx - p.x, mz - p.z) > r * 1.2 || Math.abs(p.y - D.y - 1) > r) continue;
       const side = -Math.sign(this.rel(D, p.x, p.z).off) || 1;
+      if (D.broken) continue;
+      // close to it: torn up, or blown to bits (the nearer, the more)
+      const dd = Math.hypot(mx - p.x, D.y + 1 - p.y, mz - p.z);
+      if (dd < r * 0.9) {
+        const k = 1 - dd / (r * 0.9), dir = _v.set(mx - p.x, 0, mz - p.z).normalize().clone();
+        if (k > 0.55) { this.doorBreak(D, dir, 1 + k * 2); continue; }
+        for (let q = 0; q < 4 + k * 14; q++) this.doorHit(D, null, dir, 60 + k * 120, { u: rand(0.05, 0.95), v: Math.max(0.03, Math.min(0.97, (p.y - D.y) / D.H + rand(-0.35, 0.35))) });
+        if (D.broken) continue;
+      }
       if (D.target !== side) { D.target = side; this.place(D); D.a = D.a * 0.3 + side * 0.7; }
     }
   }
@@ -389,6 +564,7 @@ export class Fixtures {
     if (!this.doors.length) return;
     const chars = this.game.characters;
     for (const D of this.doors) {
+      if (D.broken) continue;
       // anyone walking into a shut one pushes it open, away from them
       if (!D.target) {
         for (const c of chars) {

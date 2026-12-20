@@ -888,7 +888,13 @@ export class Gunfire {
         continue;
       }
       if (envHit) {
-        // a door: a heavy enough round knocks a shut one swinging (the way it went), an open one rocks
+        // a door: holed in and out, the wood round it worn and knocked out in splinters under sustained
+        // fire (see Fixtures.doorHit); a gap already shot through it lets the round straight on
+        if (envHit.box?.door && game.fixtures?.doorHit) {
+          const r = game.fixtures.doorHit(envHit.box.door, _end, d, wpn.dmg * (1 + 0.3 * (wpn.pen || 0)));
+          if (r === 'gap') { const tt = (envHit.tOut > envHit.t ? envHit.tOut : envHit.t + 0.1) + 0.01; remaining -= tt; if (remaining <= 0) return null; o = o.clone().addScaledVector(d, tt); continue; }
+        }
+        // a heavy enough round knocks a shut one swinging (the way it went), an open one rocks
         if (envHit.box?.door && game.fixtures?.shove) game.fixtures.shove(envHit.box.door, d, wpn.dmg * (1 + 0.3 * (wpn.pen || 0)) * (wpn.pellets > 1 ? wpn.pellets * 0.5 : 1));
         // a tree low down: the round knocks a chunk of it in (no hole, no crater: the chunk is the hole)
         const treeHit = envHit.box?.tree && game.fixtures?.chipTree(envHit.box, _end, d, Math.max(0.4, wpn.dmg * (1 + 0.3 * (wpn.pen || 0)) / 35));
