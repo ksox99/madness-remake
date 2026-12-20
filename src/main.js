@@ -473,9 +473,11 @@ class Game {
     pl.boltNeeded = false; pl.boltA = null; pl.reload = null;
     this.weaponIdx = i;
     // the change takes time: the old one goes down out of view, the new one comes up (a handgun's
-    // quick, a long gun a second, something heavy two). It's swapped in the hands at the bottom
-    const nw = WEAPONS[this.inventory[i]], T = nw.cat === 'heavy' || (nw.cat === 'explosives' && nw.twoHanded) ? 2 : nw.cat === 'pistols' || nw.melee || !nw.twoHanded ? 0.5 : 1;
-    const S = this.swap, down = Math.min(0.4, T * 0.35);
+    // quick, a long gun half a second, something heavy a second). It's swapped in the hands at the bottom
+    const nw = WEAPONS[this.inventory[i]], T = nw.cat === 'heavy' || (nw.cat === 'explosives' && nw.twoHanded) ? 1 : nw.cat === 'pistols' || nw.melee || !nw.twoHanded ? 0.25 : 0.5;
+    const S = this.swap, down = Math.min(0.2, T * 0.35);
+    // the old one lowered (the same sound as coming off the sights) with a rattle of kit
+    if (!S || S.set) { this.aimSndT = performance.now(); this.audio.play('unaim', 1); this.audio.play('gear', 0.7); }
     // (changing your mind on the way down: it carries on down from where it is)
     this.swap = { t: S && !S.set ? S.t * down / S.down : 0, T, down, key: this.inventory[i], set: false };
     this.updateWeaponHud();
@@ -484,7 +486,7 @@ class Game {
     const S = this.swap, pl = this.player;
     if (!S || !pl) return;
     S.t += dt;
-    if (!S.set && S.t >= S.down) { S.set = true; if (pl.alive) pl.setWeapon(WEAPONS[S.key]); }
+    if (!S.set && S.t >= S.down) { S.set = true; if (pl.alive) { pl.setWeapon(WEAPONS[S.key]); this.audio.play('aim', 1); this.audio.play('gear', 0.8); } }
     pl.cooldown = Math.max(pl.cooldown, S.T - S.t);   // (nothing fires till it's up)
     if (S.t >= S.T) this.swap = null;
   }
