@@ -760,7 +760,7 @@ export class Gunfire {
     const game = this.game;
     // (your own shot is always yours: never placed out in the world, however far the muzzle sits
     // from your ear, or a long gun at the hip flips between the two from shot to shot)
-    game.audio.play(wpn.sound, shooter.isPlayer ? 1 : 0.55, shooter.isPlayer ? null : origin);
+    game.audio.play(wpn.sound, shooter.isPlayer ? 1 : 0.55, shooter.isPlayer ? null : origin, gunVoice(wpn));
     // (your own, right in front of the camera in first person, is drawn smaller)
     const fk = wpn.silenced ? 0.15 : wpn.pellets > 1 ? 1.7 : wpn.dmg > 45 ? 1.6 : wpn.weight > 1.5 ? 1.35 : 1.1;
     const own = shooter.isPlayer && game.fp;
@@ -986,4 +986,26 @@ function makeFlashTexture(v) {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+// each gun's own sound: the same every shot, different from every other gun. From what it is (the
+// round it fires, how fast it cycles, how long its barrel is) and, for the rest, a fixed roll of the
+// dice seeded by its name, so two rifles of the same kind still don't sound the same
+export function gunVoice(w) {
+  if (w._gv) return w._gv;
+  let h = 2166136261; for (const ch of w.name || '') { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); }
+  const r = () => { h ^= h << 13; h ^= h >>> 17; h ^= h << 5; return ((h >>> 0) % 10000) / 10000; };
+  const cl = (v, a, b) => Math.max(a, Math.min(b, v));
+  const dmg = w.dmg || 30, cyc = w.cd || 0.2, bl = w.len || 0.4;
+  const big = cl((dmg - 30) / 40, -0.6, 1.2);   // (the round: bigger is deeper and fatter)
+  return (w._gv = {
+    lo: cl(1 - 0.18 * big, 0.75, 1.25) * (0.86 + 0.28 * r()),
+    body: cl(1 + 0.2 * big, 0.8, 1.35) * (0.9 + 0.2 * r()),
+    bright: (bl < 0.4 ? 1.12 : bl > 0.8 ? 0.86 : 1) * (0.78 + 0.44 * r()),   // (a short barrel barks brighter)
+    snap: 0.85 + 0.35 * r(),
+    len: (cyc < 0.08 ? 0.8 : cyc > 0.4 ? 1.15 : 1) * (0.8 + 0.4 * r()),
+    tail: 0.8 + 0.45 * r(),
+    bark: 420 + 1500 * r(), barkG: 0.25 + 0.35 * r(),
+    mech: r() < 0.6 ? 2200 + 3000 * r() : 0, mechT: 0.01 + 0.04 * r(),   // (the action cycling, on some)
+  });
 }

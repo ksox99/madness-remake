@@ -565,6 +565,12 @@ export class Audio {
   }
   // a gunshot: snap, a deep shove of air, a ragged distorted blast and the room's tail
   shot(t, k, { snap = 1, body = 1, lo = 120, bright = 2600, len = 0.18, tail = 0.45 }) {
+    // each gun's own voice (see gunVoice in weapons.js): its boom pitched, its blast brighter or
+    // darker, longer or shorter, and a ring of its own in the middle, so no two sound alike
+    const V = this.gv;
+    if (V) { snap *= V.snap; body *= V.body; lo *= V.lo; bright *= V.bright; len *= V.len; tail *= V.tail;
+      this.burst(t + 0.002, len * 0.9, V.bark, 5, V.barkG * body * k, 'bandpass', this.grit);
+      if (V.mech) this.burst(t + 0.012 + V.mechT, 0.025, V.mech, 6, 0.18 * k, 'bandpass'); }
     this.crack(t, 1.4 * snap * k, bright * 1.3);
     this.thump(t, 0.09 + len * 0.3, lo, lo * 0.3, 1.3 * body * k);
     this.burst(t, len, bright, 0.6, 1.1 * body * k, 'lowpass', this.grit, bright * 0.25);
@@ -797,7 +803,8 @@ export class Audio {
   play2(name, v, pos, extra) {
     // every sound but a gunshot comes out a hair higher or lower each time (about 3% either way)
     this.pr = GUN_SET.has(name) ? 1 : 1 + (Math.random() - 0.5) * 0.06;
-    try { return this.play3(name, v, pos, extra); } finally { this.pr = 1; }
+    this.gv = GUN_SET.has(name) && extra?.bark ? extra : null;
+    try { return this.play3(name, v, pos, extra); } finally { this.pr = 1; this.gv = null; }
   }
   play3(name, v, pos, extra) {
     const t = this.ctx.currentTime + (this.tDelay || 0), k = v * (this.noVol ? 1 : this.vol(pos));
@@ -888,7 +895,7 @@ export class Audio {
       case 'switch':
         if (!this.seg('handling_holster', t, 0.3 * k)) break;
         this.cloth(t + 0.02, 0.18 * k, 0.3); break;
-      case 'silenced': this.crack(t, 0.25 * k, 2500); this.burst(t, 0.07, 1400, 1.5, 0.4 * k, 'bandpass'); this.thump(t, 0.05, 220, 100, 0.25 * k); break;
+      case 'silenced': if (this.gv) this.burst(t, 0.05, this.gv.bark * 1.4, 4, 0.2 * k, 'bandpass'); this.crack(t, 0.25 * k, 2500); this.burst(t, 0.07, 1400, 1.5, 0.4 * k, 'bandpass'); this.thump(t, 0.05, 220, 100, 0.25 * k); break;
       case 'magnum': this.shot(t, k, { snap: 1.4, body: 1.5, lo: 100, bright: 2200, len: 0.28, tail: 0.8 }); break;
       case 'heavy': this.shot(t, k, { snap: 1.1, body: 1.15, lo: 125, bright: 2400, len: 0.18, tail: 0.55 }); break;
       case 'minigun': this.shot(t, k, { snap: 0.8, body: 0.7, lo: 160, bright: 2800, len: 0.06, tail: 0.25 }); break;
