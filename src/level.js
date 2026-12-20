@@ -333,7 +333,7 @@ function instanced(group, geo, mat, list, shadow = false) {
 // A walled space you can cross in any direction: perimeter doors enemies come through, cover
 // scattered across the floor and a few raised platforms with steps up to them. Everything solid is
 // a plain box, so the same collision, blood and AI line-of-sight code works everywhere.
-export function generateArena(scene, wave = 1, theme = null) {
+export function generateArena(scene, wave = 1, theme = null, opts = {}) {
   if (!THEMES.includes(theme)) theme = THEMES[Math.floor(Math.random() * THEMES.length)];
   const outdoor = OUTDOOR.has(theme), wild = theme === 'forest' || theme === 'jungle';
   const R = (a, b) => a + Math.random() * (b - a);
@@ -342,9 +342,10 @@ export function generateArena(scene, wave = 1, theme = null) {
   // doorways, an L; a long gallery now and then. Size and height vary too.
   const LAYOUTS = theme === 'street' ? ['gallery', 'gallery', 'hall', 'cross', 'ring', 'L']
     : theme === 'backrooms' ? ['rooms', 'rooms', 'hall', 'cross', 'ring'] : ['hall', 'cross', 'ring', 'rooms', 'L', 'gallery'];
-  const layout = pick(LAYOUTS);
+  const layout = opts.empty ? 'hall' : pick(LAYOUTS);
   let hx, hz;
   if (layout === 'gallery') { hx = Math.round(R(22, 26)); hz = Math.round(R(8, 10)); }
+  else if (opts.empty) { hx = 20; hz = 16; }
   else if (layout === 'hall') { hx = Math.round(R(13, 20)); hz = Math.round(R(11, 17)); }
   else { hx = Math.round(R(17, 23)); hz = Math.round(R(14, 19)); }
   const height = theme === 'backrooms' ? Math.round(R(3.2, 3.8) * 10) / 10 : theme === 'street' ? 14 : theme === 'desert' ? 4.6
@@ -540,6 +541,7 @@ export function generateArena(scene, wave = 1, theme = null) {
     return !placed.some(p => x0 < p.x1 + gap && x1 > p.x0 - gap && z0 < p.z1 + gap && z1 > p.z0 - gap);
   };
   const tryPlace = (w, d, make, gap) => {
+    if (opts.empty) return false;   // (the experimental room: nothing but what's set out below)
     for (let i = 0; i < 40; i++) {
       const rot = Math.random() < 0.5, W = rot ? d : w, Dd = rot ? w : d;
       const cx = R(-hx + W / 2 + 1.2, hx - W / 2 - 1.2), cz = R(-hz + Dd / 2 + 1.2, hz - Dd / 2 - 1.2);
@@ -842,6 +844,19 @@ export function generateArena(scene, wave = 1, theme = null) {
     const tw = towers[Math.floor(rnd() * towers.length)];
     mesh(new THREE.CylinderGeometry(1.6, 1.6, 3, 12), wtm, tw[0], tw[8] + 2.6, tw[2], false);
     mesh(new THREE.ConeGeometry(1.75, 1.2, 12), wtm, tw[0], tw[8] + 4.7, tw[2], false);
+  }
+
+  if (opts.empty) {
+    // the experimental room's fixtures: a wall standing on its own (both sides to shoot blood onto),
+    // a chest-high block, a waist-high barrier, and a deck with steps up to it
+    add(-8, -4, 6, 3.2, 0.4, wallMat(6, 1));
+    add(4, -6, 1.6, 1.15, 1.6, blockMat);
+    add(-2, 3, 3, 0.8, 0.5, blockMat);
+    const b = add(10, -9, 5, 0.25, 4, deckMat, 2.05, { deck: true });
+    b.mesh.material = [trimMat, trimMat, deckMat, deckMat, trimMat, trimMat];
+    for (const [lx, lz] of [[-1, -1], [-1, 1], [1, -1], [1, 1]]) mesh(new THREE.BoxGeometry(0.16, 2.05, 0.16), legMat, 10 + lx * 2.35, 1.025, -9 + lz * 1.85);
+    for (let k = 0; k < 7; k++) add(7.33 - k * 0.32, -9, 0.32, 0.3 * (7 - k), 1.6, stepMat, 0, { stair: true });
+    spot(10, -9, 5, 4, 2.3);
   }
 
   const env = new Env(hx, hz, height, boxes);

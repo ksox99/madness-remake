@@ -46,8 +46,18 @@
   button{font:inherit;font-size:18px;letter-spacing:6px;padding:12px 34px;background:#9b0b14;color:#fff;border:0;cursor:pointer}
   button:hover{background:#c0141f}
   .lbl2{letter-spacing:6px;color:#d4a017;font-size:12px;margin-bottom:8px}
-  #maps{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-bottom:12px;max-width:max(560px,calc(100vw - 640px))}
-  .mapt{box-sizing:border-box;width:clamp(90px,calc((100vw - 820px) / 8),180px);cursor:pointer;border:2px solid #2b2f35;background:#0d0e10;transition:border-color .1s}
+  #modes{display:flex;gap:12px;justify-content:center;margin-bottom:clamp(10px,3vh,24px)}
+  .modet{width:clamp(150px,18vw,250px)} .modet span{font-size:13px;letter-spacing:4px}
+  .modet i{display:block;font-style:normal;font-size:10px;letter-spacing:1px;color:#7d786e;text-align:center;padding:0 8px 8px;line-height:1.4}
+  #mapblock{display:flex;flex-direction:column;align-items:center;margin-bottom:clamp(8px,2.5vh,22px)}
+  #modenote{font-size:12px;letter-spacing:2px;color:#9a958a;margin:4px 0 26px;text-align:center;max-width:720px;line-height:1.8}
+  #modenote b{color:#d4a017;font-weight:normal}
+  .ctl{columns:2 430px;column-gap:48px;text-align:left;width:min(910px,92vw)}
+  .ctlg{display:grid;grid-template-columns:130px 1fr;gap:5px 14px;font-size:13px;align-content:start;break-inside:avoid;margin-bottom:20px}
+  .ctlg .lbl2{grid-column:1/-1;margin:0 0 4px;border-bottom:1px solid #2b2f35;padding-bottom:4px}
+  .ctlg b{color:#d4a017;text-align:right;font-weight:normal;white-space:nowrap} .ctlg span{color:#c9c3b2}
+  #maps{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-bottom:12px;max-width:calc(100vw - 40px)}
+  .mapt{box-sizing:border-box;width:clamp(90px,calc((100vw - 200px) / 8),170px);cursor:pointer;border:2px solid #2b2f35;background:#0d0e10;transition:border-color .1s}
   .mapt img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;filter:saturate(.75) brightness(.8)}
   .mapt span{display:block;font-size:11px;letter-spacing:3px;padding:5px 0;text-align:center;color:#9a958a}
   .mapt:hover{border-color:#6a6050} .mapt:hover img{filter:none}
@@ -57,7 +67,9 @@
   #teams .trow{display:flex;gap:10px;justify-content:center;width:100%}
   .teamt{width:clamp(110px,min(calc((100vw - 790px) / 5.5),20vh),220px)}
   @media (max-height:820px){.teamt img{display:none}}
-  #teams .blurb{width:100%;text-align:center;font-size:11px;letter-spacing:2px;color:#9a958a}
+  #teamrow{display:flex;gap:18px;justify-content:center}
+  #teamrow .teamt{width:clamp(200px,24vw,320px)} #teamrow .teamt img{display:block} #teamrow .teamt span{font-size:15px;letter-spacing:5px}
+  #teamrow .teamt i{display:block;font-style:normal;font-size:11px;letter-spacing:1px;color:#9a958a;text-align:center;padding:0 12px 12px;line-height:1.6}
   #gameover{display:none}
   #gameover h2{font-size:56px;letter-spacing:16px;margin:0;color:#c0141f}
   #paused{display:none}
@@ -161,36 +173,63 @@
 <svg id="xhair" xmlns="http://www.w3.org/2000/svg"></svg>
 <div id="fade"></div>
 
+<div class="overlay" id="controls" style="display:none"><h2 style="letter-spacing:14px;margin:0 0 18px">CONTROLS</h2>
+  <div class="ctl">
+    <div class="ctlg"><div class="lbl2">ON FOOT</div>
+      <b>W A S D</b><span>move</span>
+      <b>SPACE</b><span>jump</span>
+      <b>CTRL</b><span>crouch</span>
+      <b>HOLD SHIFT</b><span>sprint (ten seconds of it, five to get it back)</span>
+      <b>Q / E</b><span>lean left / right</span>
+      <b>MEDKITS</b><span>walk over one to heal</span>
+    </div>
+    <div class="ctlg"><div class="lbl2">FIGHTING</div>
+      <b>MOUSE</b><span>the gun moves first, the view follows</span>
+      <b>LEFT CLICK</b><span>fire · melee: swing (blades stab, blunt weapons cut across)</span>
+      <b>HOLD RIGHT CLICK</b><span>raise the sights</span>
+      <b>MIDDLE CLICK</b><span>let go with your off hand, or take hold again</span>
+      <b>R</b><span>reload (an empty gun reloads by itself)</span>
+      <b>F</b><span>hit them with your gun</span>
+      <b>1–9 / SCROLL</b><span>switch weapons</span>
+      <b>G</b><span>pick up a weapon, or its ammo</span>
+    </div>
+    <div class="ctlg"><div class="lbl2">VEHICLES</div>
+      <b>F</b><span>get on or off</span>
+      <b>V</b><span>camera: far, middle, close, first person</span>
+      <b>QUAD</b><span>W/S gas, brake, reverse · A/D steer · SPACE handbrake</span>
+      <b>MINICOPTER</b><span>mouse pitch and roll · W/S up, down · A/D turn · hold RMB to look</span>
+      <b>PARACHUTE</b><span>SPACE open, cut away · A/D turn · W dive · S flare</span>
+    </div>
+    <div class="ctlg"><div class="lbl2">OTHER</div>
+      <b>M</b><span>the map (on a PDA: scroll to zoom)</span>
+      <b>K / J</b><span>crosshair · screen shake on or off</span>
+      <b>N</b><span>next music track (folder under OPTIONS · MUSIC)</span>
+      <b>P / ESC</b><span>pause</span>
+    </div>
+    <div class="ctlg"><div class="lbl2">EXPERIMENTAL</div>
+      <b>B</b><span>weapon wheel</span>
+      <b>T</b><span>an enemy where you look</span>
+      <b>SHIFT + T</b><span>a dummy that stands still</span>
+      <b>X</b><span>clear away the bodies and the blood</span>
+    </div>
+  </div>
+  <button id="ctlclose" style="margin-top:22px">BACK</button>
+</div>
+<div class="overlay" id="teampick" style="display:none"><div class="lbl2" id="teammap" style="letter-spacing:10px;font-size:14px"></div>
+  <h2 style="letter-spacing:14px;margin:4px 0 22px">CHOOSE YOUR SIDE</h2>
+  <div id="teamrow"></div></div>
 <div class="overlay" id="title">
   <h1>BLEED<span>OUT</span></h1>
   <div class="sub">ACTIVE RAGDOLLS · ARTERIAL PHYSICS · NO MERCY</div>
   <div id="buildid" style="position:fixed;right:12px;bottom:8px;font-size:10px;letter-spacing:2px;opacity:.35"></div>
-  <div class="keys">
-    <b>WASD · SPACE · CTRL</b><span>move · jump · crouch</span>
-    <b>MOUSE</b><span>the gun moves first, the view follows · click to fire</span>
-    <b>HOLD RIGHT CLICK</b><span>raise the sights</span>
-    <b>MELEE</b><span>click to swing (blades stab, blunt weapons cut across)</span>
-    <b>MIDDLE CLICK</b><span>let go with your off hand, or take hold again</span>
-    <b>1–9 / SCROLL</b><span>switch weapons</span>
-    <b>R</b><span>reload (empty guns reload by themselves)</span>
-    <b>G</b><span>pick up a weapon, or its ammo</span>
-    <b>MEDKITS</b><span>walk over one to heal</span>
-    <b>HOLD SHIFT</b><span>sprint: ten seconds of it, five to get it back</span>
-    <b>Q / E</b><span>lean left / right</span>
-    <b>F</b><span>hit them with your gun · get on or off a vehicle</span>
-    <b>K / J</b><span>crosshair · screen shake on/off</span>
-    <b>N</b><span>next music track (folder under OPTIONS · MUSIC)</span>
-    <b>M</b><span>the map (on a PDA: scroll to zoom)</span>
-        <b>QUAD</b><span>W/S gas, brake, reverse · A/D steer · SPACE handbrake</span>
-    <b>MINICOPTER</b><span>mouse pitch, roll · W/S up, down · A/D turn · hold RMB look</span>
-    <b>PARACHUTE</b><span>in the air: SPACE open, cut away · A/D turn · W dive · S flare</span>
-    <b>V</b><span>vehicle camera: far, middle, close, first person</span>
-    <b>P / ESC</b><span>pause</span>
+  <div class="lbl2">MODE</div>
+  <div id="modes"></div>
+  <div id="mapblock">
+    <div class="lbl2">MAP</div>
+    <div id="maps"></div>
   </div>
-  <div class="lbl2">MAP</div>
-  <div id="maps"></div>
-  <div id="teams"></div>
-  <div style="display:flex;gap:16px"><button id="start">START</button><button id="optbtn" class="alt">OPTIONS</button><button id="sfxbtn" class="alt">SOUND TEST</button><button id="exit" class="alt">EXIT GAME</button></div>
+  <div id="modenote"></div>
+  <div style="display:flex;gap:16px"><button id="start">START</button><button id="ctlbtn" class="alt">CONTROLS</button><button id="optbtn" class="alt">OPTIONS</button><button id="sfxbtn" class="alt">SOUND TEST</button><button id="exit" class="alt">EXIT GAME</button></div>
 </div>
 <div class="overlay" id="sfxroom" style="display:none"><h2 style="letter-spacing:12px;margin:0 0 6px">SOUND TEST</h2>
   <div class="lbl" style="opacity:.7;margin-bottom:12px">click a sound to play it · click again for another take (most are randomised) · press a key 1-0 to replay the last one</div>

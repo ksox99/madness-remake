@@ -13,6 +13,7 @@ import { ArenaBrain } from './ai.js';
 import { Vehicle, VehicleCam, collideVehicles } from './vehicles.js';
 import { Deform } from './deform.js';
 import { PDA } from './pda.js';
+import { WeaponRadial } from './radial.js';
 const _fr = new THREE.Vector3(), _ff = new THREE.Vector3(), _fd = new THREE.Vector3(), _fp = new THREE.Vector3(), _fu = new THREE.Vector3();
 const _rv1 = new THREE.Vector3(), _rv2 = new THREE.Vector3(), _rm = new THREE.Matrix4();
 import { Audio, SOUND_LIST, MIX_CHANNELS } from './audio.js';
@@ -80,6 +81,9 @@ class Game {
     this.view = Object.assign({ laser: true, reticle: true, shake: true, shadows: true, quality: 1, dot: 8, xcolor: 1, xsize: 0.5, xdyn: true, xhollow: true, censor: true, res: 1080, manualBolt: false, mblur: true, fov: ultra ? 65 : 80, vmfov: 75 }, JSON.parse(localStorage.getItem('bleedout.view') || '{}'));
     // (the censor is on out of the box: settings saved before that changed get it switched on once)
     if (!this.view.censorV2) { this.view.censor = true; this.view.censorV2 = true; }
+    // the open map used to be one of the maps; it's its own mode now
+    if (this.view.map === 'open') { this.view.mode = 'open'; this.view.map = 'random'; }
+    if (!['arena', 'open', 'exp'].includes(this.view.mode)) this.view.mode = 'arena';
     for (const key of ['reticle', 'shake', 'shadows', 'mblur']) $('view' + key).addEventListener('click', () => this.toggleView(key));
     // resolution (what's rendered, scaled to fill the window), frame limiter, vsync, fps counter
     {
@@ -114,9 +118,17 @@ class Game {
     $('manualbolt').addEventListener('click', () => { this.view.manualBolt = !this.view.manualBolt; saveView(); });
     $('invfly').addEventListener('click', () => { this.view.invFly = !this.view.invFly; saveView(); });
     // the map (title screen only): a picture of each, or random; then the side, where the map has them
-    for (const m of ['random', ...THEMES, 'open']) {
+    // the mode first: arena (waves, a map per run), open world (free roam), experimental (a bare room,
+    // any weapon, enemies where you want them)
+    for (const [m, name, img, blurb] of [['arena', 'ARENA', 'random', 'waves of them, a new map each time you clear one'], ['open', 'OPEN WORLD', 'open', 'a mile of desert: roam, drive, fly, find them'], ['exp', 'EXPERIMENTAL', 'facility', 'a bare room: any weapon, enemies where you look']]) {
+      const el = document.createElement('div'); el.className = 'mapt modet'; el.dataset.mode = m;
+      el.innerHTML = `<img src="assets/maps/${img}.jpg" alt=""><span>${name}</span><i>${blurb}</i>`;
+      el.addEventListener('click', () => { this.view.mode = m; saveView(); });
+      $('modes').appendChild(el);
+    }
+    for (const m of ['random', ...THEMES]) {
       const el = document.createElement('div'); el.className = 'mapt'; el.dataset.map = m;
-      el.innerHTML = `<img src="assets/maps/${m}.jpg" alt=""><span>${m === 'random' ? 'RANDOM' : m === 'open' ? 'OPEN DESERT' : THEME_NAMES[m]}</span>`;
+      el.innerHTML = `<img src="assets/maps/${m}.jpg" alt=""><span>${m === 'random' ? 'RANDOM' : THEME_NAMES[m]}</span>`;
       el.addEventListener('click', () => { this.view.map = m; this.view.team = 0; saveView(); });
       $('maps').appendChild(el);
     }
@@ -127,6 +139,7 @@ class Game {
     $('fovvm').addEventListener('input', (e) => { this.view.vmfov = +e.target.value; saveView(); });
     this.renderView();
     this.setupOptions();
+    this.radial = new WeaponRadial((k) => this.expGive(k));
     this.gunfire = new Gunfire(this);
     this.fx = new Effects(this);
     this.characters = [];
@@ -220,6 +233,7 @@ class Game {
       if (e.movementX < 0) mv.l -= e.movementX; else mv.r += e.movementX;
       if (e.movementY < 0) mv.u -= e.movementY; else mv.d += e.movementY;
       if (this.skipMove > 0) { this.skipMove--; if (locked) return; }   // (the jump of a re-centred pointer)
+      if (locked && this.radial?.open) { this.radial.move(e.movementX, e.movementY); return; }   // (the weapon wheel has the mouse)
       if (locked) { const sn = (this.view.sens ?? 0.8) / 0.8; this.lookDX += e.movementX * sn; this.lookDY += e.movementY * sn; }
       else if (this.running && !this.paused) { const sn = (this.view.sens ?? 0.8) / 0.8; this.freeDX += (e.movementX || 0) * sn; this.freeDY += (e.movementY || 0) * sn; }   // (sensitivity: 80%, the default, is how it's always been)
       else this.mousePx.set(e.clientX, e.clientY);
@@ -237,7 +251,7 @@ class Game {
       if (this.relocking) return;   // the desktop shell is putting the pointer back in the middle
       this.logEvent('mouse released');
       this.lockLostAt = performance.now();
-      if (this.running && !this.paused && !this.over) this.setPaused(true);
+      if (this.running && !this.paused && !this.over && !this.picking) this.setPaused(true);
     });
     document.addEventListener('pointerlockerror', () => this.logEvent('mouse lock refused'));
     // the desktop shell's watchdog: the hidden pointer has crept to the edge of the screen (where the
@@ -257,7 +271,9 @@ class Game {
     };
     window.__bleedoutRelock = () => { this.lockMouse(); return true; };
     c.addEventListener('mousedown', (e) => {
+      if (this.picking) return;
       if (this.running && !this.paused && !this.edgeAim && document.pointerLockElement !== c) { this.lockMouse(); return; }
+      if (this.radial?.open) { this.radial.click(e.button); return; }
       if (e.button === 0) { this.mouseDown = true; this.firedThisPress = false; } if (e.button === 2) this.focusHeld = true; if (e.button === 1) { e.preventDefault(); this.toggleTwoHand(); } });
     window.addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseDown = false; if (e.button === 2) this.focusHeld = false; });
     c.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -295,6 +311,7 @@ class Game {
 
   setPaused(on) {
     if (!this.running) on = false;
+    if (on) this.radial?.show(false);
     this.paused = on;
     if (on) this.audio.setWind?.(0);
     $('paused').style.display = on ? 'flex' : 'none';
@@ -331,12 +348,37 @@ class Game {
     this.setFP(true);
     this.lockMouse();
     this.reset();
-    this.announce(this.startLine());
+    if (!this.picking) this.announce(this.startLine());
   }
-  startLine() { if (this.env.open) return `OPEN DESERT · FREE ROAM${this.factions ? ` · ${this.factions.player.name}` : ''}`; return `${THEME_NAMES[this.env.theme] || ''}${this.factions ? ` · ${this.factions.player.name} vs ${this.factions.enemy.name}` : ''} · WAVE ${this.wave}`; }
+  // the start of an arena match on a map with sides: the game holds while you pick yours (the map's
+  // known by now, random or not), then the run starts over on the same map as that side
+  teamPick() {
+    const F = FACTIONS[this.env.theme], T = $('teampick'), row = $('teamrow');
+    this.picking = true;
+    if (document.pointerLockElement) document.exitPointerLock?.();
+    $('teammap').textContent = THEME_NAMES[this.env.theme] || '';
+    row.innerHTML = '';
+    F.forEach((f, i) => {
+      const foes = (f.vs ? [].concat(f.vs).map(id => F.find(o => o.id === id)) : F.filter(o => o !== f)).map(o => o.name).join(' or ');
+      const bt = document.createElement('div'); bt.className = 'mapt teamt';
+      bt.innerHTML = `<img src="assets/teams/${f.id}.jpg" alt=""><span>${f.name}</span><i>${f.blurb}<br>against ${foes}</i>`;
+      bt.addEventListener('click', () => {
+        T.style.display = 'none'; this.picking = false;
+        this.view.team = i; localStorage.setItem('bleedout.view', JSON.stringify(this.view));
+        this.reset(true);
+        this.lockMouse();
+        this.announce(this.startLine());
+      });
+      row.appendChild(bt);
+    });
+    T.style.display = 'flex';
+  }
+  startLine() { if (this.env.experimental) return 'EXPERIMENTAL · B WEAPONS · T SPAWN'; if (this.env.open) return `OPEN DESERT · FREE ROAM${this.factions ? ` · ${this.factions.player.name}` : ''}`; return `${THEME_NAMES[this.env.theme] || ''}${this.factions ? ` · ${this.factions.player.name} vs ${this.factions.enemy.name}` : ''} · WAVE ${this.wave}`; }
   // the next run's map: the one picked in the menu, or a random one that isn't the last one
   pickTheme() {
-    if (THEMES.includes(this.view.map) || this.view.map === 'open') return this.view.map;
+    if (this.view.mode === 'open') return 'open';
+    if (this.view.mode === 'exp') return 'exp';
+    if (THEMES.includes(this.view.map)) return this.view.map;
     const opts = THEMES.filter(t => t !== this.env?.theme);
     return opts[Math.floor(Math.random() * opts.length)];
   }
@@ -369,7 +411,8 @@ class Game {
     if (k === 'f3') { this.perfOn = !this.perfOn; $('perf').style.display = this.perfOn ? 'block' : 'none'; return; }
     if (!this.running) { if (k === 'enter') this.begin(); return; }
     const pl = this.player;
-    if (k === 'r' && this.over) { this.reset(); this.announce(this.startLine()); return; }
+    if (this.picking) return;   // (choosing a side: the game's waiting)
+    if (k === 'r' && this.over) { this.reset(); if (!this.picking) this.announce(this.startLine()); return; }
     if (k === 'k') { this.toggleView('reticle'); return; }
     if (k === 'j') { this.toggleView('shake'); return; }
     if (k === 'n') { if (this.music.pos < 0) this.music.play(0); else this.music.next(); return; }
@@ -379,6 +422,11 @@ class Game {
       this.setPaused(!this.paused); return;
     }
     if (!pl || !pl.alive) return;
+    if (this.env.experimental && !pl.seat) {
+      if (k === 'b') { this.radial.show(!this.radial.open); this.mouseDown = false; this.focusHeld = false; return; }
+      if (k === 't') { this.expSpawn(!!this.keys.shift); return; }
+      if (k === 'x') { this.expClear(); return; }
+    }
     // vehicles: F gets on (or rights one that's over) and off; V changes the camera
     if (pl.seat) { if (k === 'f') this.leaveVehicle(pl); else if (k === 'v') this.vcam.cycle(); return; }
     if (k === 'f') { const v = this.nearestVehicle(); if (v) { if (v.upright() < 0.5) this.flipVehicle(v); else this.enterVehicle(v); return; } }
@@ -404,7 +452,7 @@ class Game {
   }
 
   // ------------------------------------------------------------ game state
-  reset() {
+  reset(keepLevel = false) {
     this.stamina = 1; this.blown = false;
     for (const c of this.characters) c.dispose();
     this.characters = []; this.brains = [];
@@ -419,9 +467,11 @@ class Game {
     this.vehicles = []; this.pda?.close();
     this.clearMedkits();
     this.fx.reset();
-    if (this.running) { const th = this.pickTheme(); this.setLevel(th === 'open' ? generateWorld(this.scene) : generateArena(this.scene, 1, th)); }
+    this.radial?.show(false);
+    this.picking = false; $('teampick').style.display = 'none';
+    if (this.running && !keepLevel) { const th = this.pickTheme(); this.setLevel(th === 'open' ? generateWorld(this.scene) : th === 'exp' ? generateArena(this.scene, 1, 'facility', { empty: true }) : generateArena(this.scene, 1, th)); if (th === 'exp') this.env.experimental = true; }
     // forest, jungle and desert have sides: you're on the team picked, they're on the other
-    this.factions = this.running ? factionsFor(this.env.theme, this.view.team ?? 0) : null;
+    this.factions = this.running && !this.env.experimental ? factionsFor(this.env.theme, this.view.team ?? 0) : null;
     this.inventory = [...(this.factions?.player.start.filter(k => WEAPONS[k]) || ARENA_ARSENAL)];
     this.ammo = {};   // the player's rounds, per weapon: { mag: in the gun, res: spare }
     this.blood.reset();
@@ -438,7 +488,9 @@ class Game {
     this.look = { yaw: 0, pitch: 0, aimYaw: 0, aimPitch: 0 }; this.fpEyeY = null; this.thirdPerson = false; this.vmKick = null; this.fpSwing = null; this.fpBash = null; this.leanP = 0; this.leanShown = 0; this.fpHeat = 0; this.fpPunch = null; this.fpFiring = 0;
     this.characters.push(this.player);
     $('gameover').style.display = 'none';
-    if (this.running) { if (this.env.open) this.setupOpen(); else { this.queueWave(1); this.placePickups(); } }
+    // an arena map with sides: pick yours first (asked once a match, before anything's started)
+    if (this.running && !keepLevel && !this.env.open && !this.env.experimental && FACTIONS[this.env.theme]) { this.teamPick(); this.updateWeaponHud(); return; }
+    if (this.running) { if (this.env.open) this.setupOpen(); else if (!this.env.experimental) { this.queueWave(1); this.placePickups(); } }
     this.updateWeaponHud();
   }
 
@@ -1024,6 +1076,46 @@ class Game {
     }
   }
 
+  // ---- experimental mode
+  // the weapon picked off the wheel: into your hands (in the slot you're on, if all nine are full), and
+  // all the rounds you could want
+  expGive(key) {
+    const pl = this.player; if (!pl || !pl.alive || !WEAPONS[key]) return;
+    let i = this.inventory.indexOf(key);
+    if (i < 0) { if (this.inventory.length < 9) { this.inventory.push(key); i = this.inventory.length - 1; } else { i = Math.max(0, this.weaponIdx); this.inventory[i] = key; this.weaponIdx = -1; } }
+    const A = this.ammoOf(key), w = WEAPONS[key]; A.mag = w.magSize || 0; if (!w.noReload) A.res = (w.magSize || 0) * 30;
+    if (i === this.weaponIdx) this.weaponIdx = -1;
+    this.switchWeapon(i);
+    this.msg(w.name);
+  }
+  // someone where the crosshair is: on the floor (or the deck) it points at, stood back off any wall
+  expSpawn(dummy) {
+    const pl = this.player, eye = this.fpEye || pl.root, L = this.look;
+    const d = _v2.set(-Math.sin(L.aimYaw) * Math.cos(L.aimPitch), Math.sin(L.aimPitch), -Math.cos(L.aimYaw) * Math.cos(L.aimPitch));
+    const h = this.env.raycast(eye, d, 40);
+    let t = h ? h.t : 40;
+    const flat = Math.hypot(d.x, d.z) || 1;
+    if (h && h.kind !== 'floor' && Math.abs(h.normal.y) < 0.5) t = Math.max(0.5, t - 0.6 / flat);   // (a wall: a step back from it)
+    let x = eye.x + d.x * t, z = eye.z + d.z * t;
+    const env = this.env, m = 0.8;
+    x = Math.max(-env.hx + m, Math.min(env.hx - m, x)); z = Math.max(-env.hz + m, Math.min(env.hz - m, z));
+    if (Math.hypot(x - pl.root.x, z - pl.root.z) < 1.2) { x = pl.root.x + d.x / flat * 1.5; z = pl.root.z + d.z / flat * 1.5; }
+    const top = h && h.normal.y > 0.5 ? eye.y + d.y * t + 0.3 : 4;
+    let y = env.groundAt(x, z, top);
+    // inside something? walk it back toward you till it's clear
+    for (let k = 0; k < 20 && env.insideBox(x, y + 1, z); k++) { x -= d.x / flat * 0.3; z -= d.z / flat * 0.3; y = env.groundAt(x, z, top); }
+    this.spawnArena('drone', null, { x, y, z });
+    const c = this.characters.at(-1);
+    if (dummy) { this.brains = this.brains.filter(b => b.c !== c); c.dummy = true; }
+  }
+  // clear away everyone but you, and the blood
+  expClear() {
+    for (const c of this.characters) if (!c.isPlayer) c.dispose();
+    this.characters = this.characters.filter(c => c.isPlayer); this.brains = [];
+    this.blood.reset();
+    this.msg('CLEARED');
+  }
+
   threats() {
     let n = 0;
     for (const c of this.characters) {
@@ -1591,24 +1683,11 @@ class Game {
     $('invfly').textContent = `INVERT FLIGHT: ${this.view.invFly ? 'ON' : 'OFF'}`;
     const map = THEMES.includes(this.view.map) ? this.view.map : 'random';
     for (const el of $('maps').children) el.classList.toggle('sel', el.dataset.map === map);
-    // the sides: named for the map picked; on a random map it's side A or B of whichever comes up
-    const F = FACTIONS[map], tm = (this.view.team ?? 0) % (F?.length || 2), T = $('teams');
-    T.innerHTML = '';
-    const opts = F ? F.map((f, i) => [i, f.name, f.id]) : map === 'random' ? [[0, 'SIDE A', 'sideA'], [1, 'SIDE B', 'sideB']] : [];
-    if (opts.length) {
-      const l = document.createElement('div'); l.className = 'lbl2'; l.textContent = 'TEAM'; T.appendChild(l);
-      const row = document.createElement('div'); row.className = 'trow'; T.appendChild(row);
-      for (const [i, name, img] of opts) {
-        const bt = document.createElement('div'); bt.className = 'mapt teamt' + (i === tm ? ' sel' : '');
-        bt.innerHTML = `<img src="assets/teams/${img}.jpg" alt=""><span>${name}</span>`;
-        bt.addEventListener('click', () => { this.view.team = i; localStorage.setItem('bleedout.view', JSON.stringify(this.view)); this.renderView(); });
-        row.appendChild(bt);
-      }
-      const bl = document.createElement('div'); bl.className = 'blurb';
-      const foes = F && (F[tm].vs ? [].concat(F[tm].vs).map(id => F.find(f => f.id === id)) : F.filter(f => f !== F[tm]));
-      bl.textContent = F ? `${F[tm].blurb} · against ${foes.map(f => f.name).join(' or ')}` : 'on forest, jungle and desert: the first or second side';
-      T.appendChild(bl);
-    }
+    for (const el of $('modes').children) el.classList.toggle('sel', el.dataset.mode === this.view.mode);
+    $('mapblock').style.display = this.view.mode === 'arena' ? '' : 'none';
+    $('modenote').style.display = this.view.mode === 'arena' ? 'none' : '';
+    $('modenote').innerHTML = this.view.mode === 'exp' ? '<b>B</b> weapon wheel · <b>T</b> an enemy where you look · <b>SHIFT+T</b> a dummy that stands still · <b>X</b> clear the bodies'
+      : 'the open desert: towns, outposts and compounds, a quad or a minicopter about them, guards posted here and there';
     $('fovcamval').textContent = `${this.view.fov}°`; $('fovvmval').textContent = `${this.view.vmfov}°`;
     $('rscaleval').textContent = `${Math.round((this.view.quality ?? 1) * 100)}%`;
     const d = $('dot'); d.style.width = d.style.height = `${this.view.dot}px`;
@@ -1641,6 +1720,10 @@ class Game {
       if (ch === 'master') { const sp = document.createElement('div'); sp.style.height = '8px'; rows.appendChild(sp); }
     }
     $('optbtn').addEventListener('click', () => this.showOptions(true));
+    const ctl = (on) => { $('controls').style.display = on ? 'flex' : 'none'; $('title').style.display = on ? 'none' : 'flex'; };
+    $('ctlbtn').addEventListener('click', () => ctl(true));
+    $('ctlclose').addEventListener('click', () => ctl(false));
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('controls').style.display !== 'none') ctl(false); });
     $('popt').addEventListener('click', () => this.showOptions(true));
     $('optclose').addEventListener('click', () => this.showOptions(false));
   }
@@ -2235,7 +2318,7 @@ class Game {
         if (now - F.t > 500) { $('fpsc').textContent = `${Math.round(F.n * 1000 / (now - F.t))} FPS  ${(1000 * (now - F.t) / F.n / 1000).toFixed(1)} ms  worst ${F.worst.toFixed(0)}`; F.t = now; F.n = 0; F.worst = 0; } } }
     const real = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
-    if (!this.running || this.paused) { this.windBuild = 0; if (!this.sfxOpen) this.audio.setWind?.(0); this.audio.chute?.(false); this.audio.flameLoop?.(false); this.audio.bleedTick?.(); this.audio.moveTick?.(); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
+    if (!this.running || this.paused || this.picking) { this.windBuild = 0; if (!this.sfxOpen) this.audio.setWind?.(0); this.audio.chute?.(false); this.audio.flameLoop?.(false); this.audio.bleedTick?.(); this.audio.moveTick?.(); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
     // slow motion
     const pl = this.player;
     const target = 1;   // (no slow motion: you die at full speed)
@@ -2311,6 +2394,7 @@ class Game {
 
     // waves (the open map has none: just who's posted about the places, see updateOpen)
     if (this.env.open) this.updateOpen(dt);
+    else if (this.env.experimental) { /* (no waves: you bring them in yourself) */ }
     else if (this.spawnQueue.length) {
       this.spawnTimer -= dt;
       const alive = this.characters.filter(c => !c.isPlayer && c.alive && c.conscious).length;
@@ -3186,7 +3270,7 @@ class Game {
     $('hpval').textContent = `${Math.max(0, Math.ceil(frac * 100))}%`;
     $('hr').textContent = pl.alive ? Math.round(pl.hr) : '--';
     $('lowhp').textContent = pl.alive && frac < 0.25 ? 'FIND A MEDKIT' : '';
-    $('wave').textContent = this.env.open ? this.compassLine() : `WAVE ${this.wave}`;
+    $('wave').textContent = this.env.open ? this.compassLine() : this.env.experimental ? 'EXPERIMENTAL' : `WAVE ${this.wave}`;
     $('kills').textContent = `${this.stats.kills} KILLS`;
     $('threats').textContent = `${this.threats()} HOSTILE`;
     const np = pl.alive && pl.state === 'active' ? this.nearestPickup() : null;
