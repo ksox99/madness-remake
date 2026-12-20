@@ -259,6 +259,7 @@ export class Effects {
     const game = this.game, R = 3.4 * Math.sqrt(power);
     // side-on the blast fills the lane (depth counts for little); in the round it's a sphere
     const zk = game.env.arena ? 1 : 0.35, zd = game.env.arena ? 1 : 0.3;
+    game.fixtures?.blast(pos, R);
     game.audio.play('explode', 1, pos);
     this.light(pos, 40 * power, 0.35);
     // fireball + smoke + sparks

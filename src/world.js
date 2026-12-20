@@ -216,7 +216,14 @@ function house(B, cx, cz, rot, w, d, y, o = {}) {
   // which walls get a door: the front (south, +z) always, the others now and then
   const doorSides = new Set(['s']); if (rnd() < 0.5) doorSides.add(rnd() < 0.5 ? 'n' : (rnd() < 0.5 ? 'e' : 'w'));
   if (outStair) doorSides.delete('n');
-  const doors = [];
+  const doors = [], wins = [];
+  // glass in the windows: most of a town house's, few of a mud hut's (and anything can be shot out)
+  const glassP = wall === 'adobe' ? 0.15 : wall === 'concrete' ? 0.75 : 0.55;
+  // the outside of an opening, kept clear of whatever's put round the house later (palms, cars, crates)
+  const keepOut = (side, c, half, deep) => {
+    const r = side === 's' ? [c - half, z1, c + half, z1 + deep] : side === 'n' ? [c - half, z0 - deep, c + half, z0] : side === 'w' ? [x0 - deep, c - half, x0, c + half] : [x1, c - half, x1 + deep, c + half];
+    B.clear?.push(B.world(r[0], r[1], r[2], r[3]));
+  };
   for (let k = 0; k < floors; k++) {
     const fy = y0 + k * H, top = fy + H;
     const runOf = (side) => {   // openings along one wall: [centre, width, bottom, top]
@@ -227,7 +234,7 @@ function house(B, cx, cz, rot, w, d, y, o = {}) {
         let c = -L / 2 + 0.6 + step * (i + 0.5) + (rnd() - 0.5) * step * 0.25;
         // keep clear of the stairs (inside along the west wall, outside along the south)
         if (outStair && side === 'n' && k === 0) continue;   // (the flight's in front of them)
-        ops.push([c, 1.0, fy + 1.0, fy + 2.1]);
+        ops.push([c, 1.0, fy + 0.8, fy + 2.3]);
       }
       if (k === 0 && doorSides.has(side)) {
         let c = ops.length ? ops[Math.floor(ops.length / 2)][0] : 0;
@@ -239,12 +246,32 @@ function house(B, cx, cz, rot, w, d, y, o = {}) {
       }
       return ops.sort((a, b) => a[0] - b[0]);
     };
-    const run = (along, f0, f1, a0, a1, ops) => {
+    const run = (along, f0, f1, a0, a1, ops, side) => {
       let cur = a0;
-      const solid = (a, b, ya, yb) => { if (b - a < 0.02 || yb - ya < 0.02) return; if (along === 'x') B.box(a, ya, f0, b, yb, f1, wall); else B.box(f0, ya, a, f1, yb, b, wall); };
+      const solid = (a, b, ya, yb, fl) => { if (b - a < 0.02 || yb - ya < 0.02) return; if (along === 'x') B.box(a, ya, f0, b, yb, f1, wall, fl); else B.box(f0, ya, a, f1, yb, b, wall, fl); };
+      const fm = (f0 + f1) / 2, out = f1 > 0 ? 1 : -1;
+      // a local point/direction along the wall (a) and across it (f), to the world
+      const L = (a, f) => along === 'x' ? B.tx(a, f) : B.tx(f, a);
+      const dirW = (a, f) => { const [p, q] = L(a, f), [o, r] = L(0, 0); return [p - o, q - r]; };
       for (const [c, ow, ob, ot] of ops) {
-        const s = Math.max(a0, c - ow / 2), e = Math.min(a1, c + ow / 2);
-        solid(cur, s, fy, top); solid(s, e, fy, ob); solid(s, e, ot, top);
+        const s = Math.max(a0, c - ow / 2), e = Math.min(a1, c + ow / 2), win = ob > fy + 0.1;
+        solid(cur, s, fy, top); solid(s, e, fy, ob, win ? { sill: true } : undefined); solid(s, e, ot, top);
+        if (win) {
+          wins.push([side, c, ow, fy]);
+          if (k === 0) keepOut(side, c, ow / 2 + 0.35, 1.6);
+          // the pane: a thin sheet in the middle of the wall
+          if (rnd() < glassP) {
+            const g = along === 'x' ? B.ghost(s, ob, fm - 0.01, e, ot, fm + 0.01, { glass: true, resist: 8, mat: 'glass' }) : B.ghost(fm - 0.01, ob, s, fm + 0.01, ot, e, { glass: true, resist: 8, mat: 'glass' });
+            B.panes?.push({ box: g });
+          }
+        } else if (B.doors) {
+          // a door on hinges at one side of the doorway: shut, or standing open in or out
+          keepOut(side, c, 1.1, 2.6);
+          const hingeAtS = rnd() < 0.5, ha = hingeAtS ? s + 0.03 : e - 0.03, [hx, hz] = L(ha, fm), [ux, uz] = dirW(hingeAtS ? 1 : -1, 0), [nx, nz] = dirW(0, out);
+          const r = rnd();
+          B.doors.push({ hx, hz, y: fy + 0.005, ux, uz, nx, nz, W: e - s - 0.06, H: ot - fy - 0.05, open: r < 0.5 ? 0 : r < 0.85 ? -1 : 1,
+            box: B.ghostW(0, 0, 0, 0, 0, 0, { resist: 60, mat: 'wood' }) });
+        }
         // a wooden frame round it, standing proud of the wall outside
         const fr = 0.06;
         if (along === 'x') { const zo = f1 > 0 ? f1 : f0 - fr, zi = f1 > 0 ? f1 + fr : f0; B.vbox(s - 0.08, ot, zo, e + 0.08, ot + 0.1, zi, trim); if (ob > fy + 0.1) B.vbox(s - 0.05, ob - 0.06, zo, e + 0.05, ob, zi, trim); }
@@ -253,16 +280,27 @@ function house(B, cx, cz, rot, w, d, y, o = {}) {
       }
       solid(cur, a1, fy, top);
     };
-    run('x', z1 - t, z1, x0, x1, runOf('s'));
-    run('x', z0, z0 + t, x0, x1, runOf('n').map(q => q));
-    run('z', x0, x0 + t, z0 + t, z1 - t, inStair ? runOf('w').filter(q => q[0] < sz0 - 0.6 || q[3] - q[2] < 1.5) : runOf('w'));
-    run('z', x1 - t, x1, z0 + t, z1 - t, runOf('e'));
+    const opsS = runOf('s'), opsN = runOf('n');
+    run('x', z1 - t, z1, x0, x1, opsS, 's');
+    run('x', z0, z0 + t, x0, x1, opsN, 'n');
+    run('z', x0, x0 + t, z0 + t, z1 - t, inStair ? runOf('w').filter(q => q[0] < sz0 - 0.6 || q[3] - q[2] < 1.5) : runOf('w'), 'w');
+    run('z', x1 - t, x1, z0 + t, z1 - t, runOf('e'), 'e');
     // the floor inside: tiles on the ground floor, boards upstairs
     if (k === 0) B.vbox(x0 + t, y0, z0 + t, x1 - t, y0 + 0.01, z1 - t, o.floorMat || 'tile');
     // a dividing wall (with a doorway) across bigger houses
     const iw = x1 - x0 - 2 * t;
+    // (it mustn't meet the front or back wall across a window or a doorway: try along a bit)
+    let xm = null;
     if (iw > 6.5) {
-      const xm = x0 + t + (inStair ? Math.max(sw + 1.8, iw * 0.45) : iw * 0.5), dc = z0 + t + 1 + rnd() * (d - 2 * t - 2);
+      const base = x0 + t + (inStair ? Math.max(sw + 1.8, iw * 0.45) : iw * 0.5), lo = x0 + t + (inStair ? sw + 1.8 : 1.6), hi = x1 - t - 1.6;
+      for (const off of [0, 0.5, -0.5, 1, -1, 1.5, -1.5, 2, -2]) {
+        const x = base + off;
+        if (x < lo || x > hi || opsS.concat(opsN).some(q => Math.abs(q[0] - x) < q[1] / 2 + 0.3)) continue;
+        xm = x; break;
+      }
+    }
+    if (xm != null) {
+      const dc = z0 + t + 1 + rnd() * (d - 2 * t - 2);
       B.box(xm - 0.1, fy, z0 + t, xm + 0.1, top, dc - 0.5, 'plaster'); B.box(xm - 0.1, fy, dc + 0.5, xm + 0.1, top, z1 - t, 'plaster');
       B.box(xm - 0.1, fy + 2.15, dc - 0.5, xm + 0.1, top, dc + 0.5, 'plaster');
       rooms.push([x0 + t, xm - 0.1, fy], [xm + 0.1, x1 - t, fy]);
@@ -304,6 +342,7 @@ function house(B, cx, cz, rot, w, d, y, o = {}) {
   for (const [ra, rb, fy] of rooms) {
     const keep = [];
     for (const [side, c] of doors) if (fy === y0) keep.push(side === 's' ? [c - 1, z1 - 1.6, c + 1, z1] : side === 'n' ? [c - 1, z0, c + 1, z0 + 1.6] : side === 'w' ? [x0, c - 1, x0 + 1.6, c + 1] : [x1 - 1.6, c - 1, x1, c + 1]);
+    for (const [side, c, ow, wy] of wins) if (wy === fy) { const h = ow / 2 + 0.3; keep.push(side === 's' ? [c - h, z1 - 1.3, c + h, z1] : side === 'n' ? [c - h, z0, c + h, z0 + 1.3] : side === 'w' ? [x0, c - h, x0 + 1.3, c + h] : [x1 - 1.3, c - h, x1, c + h]); }
     if (inStair) keep.push([x0, sz0 - 1.2, x0 + t + sw + 0.8, z1]);
     if (fy > y0) keep.push([x0, sz0 - 1.4, x0 + t + sw + 0.8, sz0 + sRun + 0.4]);
     const free = (a, b, c, e) => !keep.some(k => a < k[2] && c > k[0] && b < k[3] && e > k[1]);
@@ -494,13 +533,16 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
     reed: { m: std({ color: 0x6a7a3a, roughness: 1 }), s: 1, shadow: false },
   };
   const B = new Builder(boxes, group, mats);
-  B.nav = [];
+  B.nav = []; B.panes = []; B.doors = []; B.clear = [];
+  // somewhere outdoor clutter can go: not in front of a door or a window (see house())
+  const clearAt = (x0, z0, x1, z1) => !B.clear.some(r => x0 < r[2] && x1 > r[0] && z0 < r[3] && z1 > r[1]);
   const posts = [];   // {x, y, z, poi}
   const loot = [];
 
   // a palm: trunk leaning a little, a crown of fronds
   const palm = (x, z, y, k = 1) => {
     const lean = R(-0.15, 0.15), ry = R(0, 6);
+    if (!clearAt(x - 1, z - 1, x + 1, z + 1)) return;
     B.ghostW(x - 0.25, y, z - 0.25, x + 0.25, y + 6 * k, z + 0.25);
     B.addGeo(new THREE.CylinderGeometry(0.15 * k, 0.26 * k, 7 * k, 7), 'bark', x, y + 3.5 * k, z, ry, 1, 1, 1, lean);
     const top = new THREE.Vector3(0, 7 * k, 0).applyEuler(new THREE.Euler(lean, ry, 0, 'YXZ'));
@@ -511,14 +553,15 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
   const car = (x, z, y, along, burnt) => {
     const S = (a, b) => along ? [a, b] : [b, a];
     const [bw, bd] = S(4.3, 1.85), key = burnt ? 'char' : 'paint';
+    if (!clearAt(x - bw / 2, z - bd / 2, x + bw / 2, z + bd / 2)) return;
     B.boxW(x - bw / 2, y + 0.28, z - bd / 2, x + bw / 2, y + 1.0, z + bd / 2, key, { deck: true });
     B.ghostW(x - bw / 2, y, z - bd / 2, x + bw / 2, y + 0.28, z + bd / 2);
     const [cw, cd] = S(2.2, 1.6);
     B.boxW(x - cw / 2, y + 1.0, z - cd / 2, x + cw / 2, y + 1.5, z + cd / 2, burnt ? 'char' : 'glass', { deck: true });
     for (const a of [-1, 1]) for (const b of [-1, 1]) { const [wx, wz] = S(a * 1.35, b * 0.84); B.addGeo(new THREE.CylinderGeometry(0.33, 0.33, 0.24, 12), burnt ? 'rust' : 'dark', x + wx, y + 0.33, z + wz, along ? 0 : Math.PI / 2, 1, 1, 1, Math.PI / 2); }
   };
-  const sandbags = (x0, z0, x1, z1, y, h = 1.0) => B.boxW(Math.min(x0, x1), y - 0.3, Math.min(z0, z1), Math.max(x0, x1), y + h, Math.max(z0, z1), 'sandbag', { deck: true }, 1);
-  const crates = (x, z, y) => { for (let i = 0, n = 1 + Math.floor(rng() * 3); i < n; i++) { const s = R(0.7, 1.1), ox = x + R(-0.8, 0.8), oz = z + R(-0.8, 0.8); B.boxW(ox - s / 2, y, oz - s / 2, ox + s / 2, y + s, oz + s / 2, 'wood', { deck: true }); } };
+  const sandbags = (x0, z0, x1, z1, y, h = 1.0) => clearAt(Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1)) && B.boxW(Math.min(x0, x1), y - 0.3, Math.min(z0, z1), Math.max(x0, x1), y + h, Math.max(z0, z1), 'sandbag', { deck: true }, 1);
+  const crates = (x, z, y) => { for (let i = 0, n = 1 + Math.floor(rng() * 3); i < n; i++) { const s = R(0.7, 1.1), ox = x + R(-0.8, 0.8), oz = z + R(-0.8, 0.8); if (clearAt(ox - s / 2, oz - s / 2, ox + s / 2, oz + s / 2)) B.boxW(ox - s / 2, y, oz - s / 2, ox + s / 2, y + s, oz + s / 2, 'wood', { deck: true }); } };
   // a guard tower: legs, a deck with a sandbag rim, a flight up to it
   const tower = (x, z, y, hgt = 4.5) => {
     for (const [a, b] of [[-1.4, -1.4], [1.3, -1.4], [-1.4, 1.3], [1.3, 1.3]]) B.boxW(x + a, y - 0.3, z + b, x + a + 0.12, y + hgt, z + b + 0.12, 'darkwood');
@@ -562,6 +605,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
       for (let i = 0; i < 3; i++) {   // market stalls: a counter under a cloth awning
         const a = i * 2.1 + R(0, 0.5), [sx, sz] = B.tx(Math.cos(a) * 7, Math.sin(a) * 7), along = rng() < 0.5;
         const [aw, ad] = along ? [2.4, 1.2] : [1.2, 2.4];
+        if (!clearAt(sx - aw / 2 - 0.4, sz - ad / 2 - 0.4, sx + aw / 2 + 0.4, sz + ad / 2 + 0.4)) continue;
         B.boxW(sx - aw / 2, py, sz - ad / 2, sx + aw / 2, py + 0.9, sz + ad / 2, 'wood', { deck: true });
         for (const [a2, b2] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) B.boxW(sx + a2 * (aw / 2 + 0.2) - 0.04, py, sz + b2 * (ad / 2 + 0.2) - 0.04, sx + a2 * (aw / 2 + 0.2) + 0.04, py + 2.3, sz + b2 * (ad / 2 + 0.2) + 0.04, 'darkwood');
         B.vboxW(sx - aw / 2 - 0.3, py + 2.3, sz - ad / 2 - 0.3, sx + aw / 2 + 0.3, py + 2.33, sz + ad / 2 + 0.3, ['clothR', 'clothB', 'clothC'][i], 0);
@@ -587,12 +631,12 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
     } else if (p.kind === 'oasis') {
       // a pool in the hollow, palms round it, reeds, tents and a mud hut
       const wy = py - 1.2;
+      { const a = R(0, 6.3); house(B, px + Math.cos(a) * 33, pz + Math.sin(a) * 33, Math.floor(rng() * 4), 5.5, 5, terrain.heightAt(px + Math.cos(a) * 33, pz + Math.sin(a) * 33), { wall: 'adobe', roof: false }).posts.forEach(post); }
       B.addGeo(new THREE.CircleGeometry(19, 40), 'water', px, wy, pz, 0, 1, 1, 1, -Math.PI / 2);
       for (let i = 0; i < 18; i++) { const a = R(0, 6.3), r = R(20, 34); const x = px + Math.cos(a) * r, z = pz + Math.sin(a) * r; palm(x, z, terrain.heightAt(x, z) - 0.1, R(0.85, 1.3)); }
       const reed = new THREE.ConeGeometry(0.05, 1, 4);
       for (let i = 0; i < 140; i++) { const a = R(0, 6.3), r = R(12, 17); const x = px + Math.cos(a) * r, z = pz + Math.sin(a) * r; B.addGeo(reed, 'reed', x, terrain.heightAt(x, z) + 0.45, z, R(0, 6), 1, R(0.7, 1.6), 1, R(-0.2, 0.2), R(-0.2, 0.2)); }
       for (let i = 0; i < 3; i++) { const a = i * 2.1 + R(0, 0.6), x = px + Math.cos(a) * 30, z = pz + Math.sin(a) * 30; tent(B, x, z, terrain.heightAt(x, z), rng() * Math.PI); }
-      { const a = R(0, 6.3); house(B, px + Math.cos(a) * 33, pz + Math.sin(a) * 33, Math.floor(rng() * 4), 5.5, 5, terrain.heightAt(px + Math.cos(a) * 33, pz + Math.sin(a) * 33), { wall: 'adobe', roof: false }).posts.forEach(post); }
       loot.push({ x: px + 24, y: terrain.heightAt(px + 24, pz), z: pz });
     } else if (p.kind === 'gas') {
       // a canopy over the pumps, the shop behind, a sign on a pole
@@ -719,6 +763,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
   function tent(B, x, z, y, a) {
     // a ridge tent of dark cloth on poles, open at the front: walk in under it
     const L = 4.5, W = 3.6, h = 2.3, ca = Math.cos(a), sa = Math.sin(a);
+    if (B.clear?.some(r => x - 2.6 < r[2] && x + 2.6 > r[0] && z - 2.6 < r[3] && z + 2.6 > r[1])) return;
     const phi = Math.atan2(W / 2, h), panel = new THREE.PlaneGeometry(L, Math.hypot(W / 2, h));
     for (const s of [-1, 1]) B.addGeo(panel, 'clothK', x + s * W / 4 * sa, y + h / 2, z + s * W / 4 * ca, a, 1, 1, 1, -s * phi, 0);
     B.addGeo(new THREE.BoxGeometry(0.06, h, 0.06), 'darkwood', x + ca * L / 2, y + h / 2, z - sa * L / 2);
@@ -887,6 +932,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
   env.buildGrid(8);
   env.arena = true; env.open = true;
   env.theme = 'desert'; env.outdoor = true; env.floorTex = sand; env.floorTile = TILE;
+  env.panes = B.panes; env.doors = B.doors; env.doorMat = mats.darkwood.m;
   env.spawns = []; env.lamps = []; env.spots = []; env.nav = B.nav.map(n => new THREE.Vector3(n.x, n.y, n.z)); env.features = []; env.stepFeatures = () => {};
   env.layout = 'open'; env.group = group; env.viewFar = 720;
   env.start = start; env.startFace = face;

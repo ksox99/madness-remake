@@ -109,6 +109,21 @@ export class Env {
       let a = this.grid.get(k); if (!a) this.grid.set(k, a = []); a.push(b);
     }
   }
+  // take a box out of the cells it was filed in (before it moves: see move)
+  unfile(b) {
+    if (!this.grid) return;
+    const c = this.cell, i0 = Math.floor(b.min.x / c), i1 = Math.floor(b.max.x / c), j0 = Math.floor(b.min.z / c), j1 = Math.floor(b.max.z / c);
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      const a = this.grid.get((i + 4096) * 8192 + (j + 4096)), k = a ? a.indexOf(b) : -1;
+      if (k >= 0) a.splice(k, 1);
+    }
+  }
+  // a box that moves (a door swinging): new corners, filed again where it now is
+  move(b, x0, y0, z0, x1, y1, z1) {
+    this.unfile(b);
+    b.min.set(x0, y0, z0); b.max.set(x1, y1, z1);
+    if (this.grid) this.file(b);
+  }
   // the boxes that could touch a circle of radius r round (x, z) (a few buffers take turns, so one
   // query can be made inside another's loop)
   near(x, z, r = 0.5) {
@@ -350,7 +365,8 @@ export class Env {
   }
 
   // Ray against floor, walls and boxes. Returns {t, kind, wall, normal} or null
-  raycast(o, d, maxT = 200) {
+  // (see: a line of sight, which goes through glass)
+  raycast(o, d, maxT = 200, see = false) {
     let best = null;
     const consider = (t, kind, nx, ny, nz, wall = -1, box = null, tOut = 0) => {
       if (t > 1e-4 && t < maxT && (!best || t < best.t)) best = { t, kind, wall, normal: new THREE.Vector3(nx, ny, nz), box, tOut };
@@ -370,6 +386,7 @@ export class Env {
     if (d.x < -1e-6) consider((-hx - o.x) / d.x, 'wall', 1, 0, 0, 2);
     if (d.x > 1e-6) consider((hx - o.x) / d.x, 'wall', -1, 0, 0, 3);
     for (const b of this.alongRay(o, d, best ? best.t : maxT)) {
+      if (see && b.glass) continue;
       let tmin = -Infinity, tmax = Infinity, axis = -1, sign = 0;
       for (let a = 0; a < 3; a++) {
         const oa = a === 0 ? o.x : a === 1 ? o.y : o.z;

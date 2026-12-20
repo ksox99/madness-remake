@@ -26,13 +26,13 @@ export class ArenaBrain {
   }
   hasLOS(from, to) {
     _d.subVectors(to, from); const dist = _d.length(); _d.multiplyScalar(1 / dist);
-    return !this.game.env.raycast(from, _d, dist);
+    return !this.game.env.raycast(from, _d, dist, true);
   }
   // steer toward `want` (xz unit vector), swinging round anything waist-high in the way
   steer(want, out) {
     const c = this.c, env = this.game.env;
     _e.set(c.root.x, c.rootY + 0.7, c.root.z);
-    const blocked = (dx, dz) => { _d.set(dx, 0, dz); const h = env.raycast(_e, _d, 1.3); return !!h; };
+    const blocked = (dx, dz) => { _d.set(dx, 0, dz); const h = env.raycast(_e, _d, 1.3); return !!h && !h.box?.door; };   // (a shut door isn't in the way: walked into, it opens)
     if (this.detourT > 0) {
       this.detourT -= 1 / 60;
       const a = Math.atan2(want.x, want.z) + this.detour;

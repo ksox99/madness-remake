@@ -864,6 +864,13 @@ export class Gunfire {
       }
       _end.copy(o).addScaledVector(d, maxT);
       this.addTracer(o, _end, shooter.isPlayer);
+      // a window: the pane goes, the round hardly slowed
+      if (envHit?.box?.glass) {
+        game.fixtures?.shatter(envHit.box, _end.clone(), d, Math.min(1.6, 0.6 + wpn.dmg / 60));
+        remaining -= envHit.t; if (remaining <= 0) return null;
+        o = _end.clone().addScaledVector(d, 0.03); energy *= 0.97;
+        continue;
+      }
       if (envHit) {
         game.blood.bulletHole(envHit, _end);
         if (envHit.kind === 'floor' && game.deform?.on) game.deform.dent(_end.x, _end.z, 0.055, 0.035, 0.7);   // (a little hole kicked in the sand)

@@ -1252,6 +1252,15 @@ export class Character {
         if (a > t0) { t0 = a; nx = ax === 0 ? -Math.sign(d) : 0; nz = ax === 1 ? -Math.sign(d) : 0; }
         t1 = Math.min(t1, c);
       }
+      // a window's sill: over it and through, if there's no glass in the way, down the far side
+      if (b.sill) {
+        if (!(t0 <= t1) || t0 < -0.15 || t0 > reach || -(nx * dx + nz * dz) < 0.6) continue;
+        const mx = x + dx * (t0 + t1) / 2, mz = z + dz * (t0 + t1) / 2;
+        if (env.near(mx, mz, 0.2).some(o => o !== b && mx > o.min.x - 0.05 && mx < o.max.x + 0.05 && mz > o.min.z - 0.05 && mz < o.max.z + 0.05 && o.min.y < b.max.y + 0.9 && o.max.y > b.max.y + 0.02)) continue;
+        const over = t1 - t0 + 0.55, lx = x + dx * (t0 + over), lz = z + dz * (t0 + over);
+        if (!best || t0 < best.t) best = { t: t0, ex: x + dx * t0, ez: z + dz * t0, top: b.max.y, dx, dz, over, vault: true, land: env.groundAt(lx, lz, b.max.y + 0.3) };
+        continue;
+      }
       if (!(t0 <= t1) || t0 < -0.15 || t0 > reach || t1 - t0 < 0.25) continue;
       if (-(nx * dx + nz * dz) < 0.45) continue;   // (too glancing a line: you'd slide along it)
       // room to stand up there?
@@ -1262,7 +1271,7 @@ export class Character {
     return best;
   }
   startMantle(ledge) {
-    this.mantle = { t: 0, T: 0.55 + Math.max(0, ledge.top - this.rootY - 0.8) * 0.25, x0: this.root.x, z0: this.root.z, y0: this.rootY, ex: ledge.ex, ez: ledge.ez, top: ledge.top, dx: ledge.dx, dz: ledge.dz, over: ledge.over ?? 0.4 };
+    this.mantle = { t: 0, T: ledge.vault ? 0.75 : 0.55 + Math.max(0, ledge.top - this.rootY - 0.8) * 0.25, x0: this.root.x, z0: this.root.z, y0: this.rootY, ex: ledge.ex, ez: ledge.ez, top: ledge.top, dx: ledge.dx, dz: ledge.dz, over: ledge.over ?? 0.4, vault: ledge.vault, land: ledge.land };
     this.airborne = false; this.vy = 0; this.rootVel.set(0, 0, 0); this.wallSliding = false;
     this.endRappel();   // a planted rope stays in hand while F is held
     this.game.audio.play('thud', 0.2, this.root);
@@ -1271,14 +1280,27 @@ export class Character {
     const m = this.mantle, p = this.particles, sc = this.sc;
     m.t += dt;
     const u = clamp(m.t / m.T, 0, 1);
-    const rise = clamp(u / 0.65, 0, 1), over = clamp((u - 0.45) / 0.55, 0, 1);
     const ease = (x) => x * x * (3 - 2 * x);
-    this.rootY = m.y0 + (m.top - m.y0) * ease(rise);
-    this.root.x = m.x0 + (m.ex + m.dx * m.over - m.x0) * ease(over);
-    if (this.game.env.arena) this.root.z = m.z0 + (m.ez + m.dz * m.over - m.z0) * ease(over);
-    this.computeStandingTargets(dt, 0.55 * (1 - over * 0.8), 1.2);
+    let rise, over;
+    if (m.vault) {
+      // a vault: up onto the sill, ducked low, and on through without stopping, down the far side
+      rise = clamp(u / 0.4, 0, 1); over = clamp((u - 0.12) / 0.88, 0, 1);
+      const fall = clamp((u - 0.55) / 0.45, 0, 1), peak = m.top + 0.05;
+      const drop = m.land < peak - 1.4;   // (out of an upstairs window: over the sill, then it's a fall)
+      this.rootY = u < 0.55 ? m.y0 + (peak - m.y0) * ease(rise) : drop ? peak : peak + (m.land - peak) * (fall * fall);
+      this.root.x = m.x0 + (m.ex + m.dx * m.over - m.x0) * ease(over);
+      this.root.z = m.z0 + (m.ez + m.dz * m.over - m.z0) * ease(over);
+      this.computeStandingTargets(dt, 0.75, 1.2);
+      if (drop && u > 0.7) { this.mantle = null; this.airborne = true; this.vy = 0; this.rootVel.set(m.dx * 2.2, 0, m.dz * 2.2); this.peakY = this.rootY; this.airJumps = 1; return; }
+    } else {
+      rise = clamp(u / 0.65, 0, 1); over = clamp((u - 0.45) / 0.55, 0, 1);
+      this.rootY = m.y0 + (m.top - m.y0) * ease(rise);
+      this.root.x = m.x0 + (m.ex + m.dx * m.over - m.x0) * ease(over);
+      if (this.game.env.arena) this.root.z = m.z0 + (m.ez + m.dz * m.over - m.z0) * ease(over);
+      this.computeStandingTargets(dt, 0.55 * (1 - over * 0.8), 1.2);
+    }
     // hands planted on the edge while hauling up
-    if (u < 0.8) {
+    if (u < (m.vault ? 0.5 : 0.8)) {
       for (const [hi, ei, sg] of [[P.LHA, P.LEL, 1], [P.RHA, P.REL, -1]]) {
         if (p[hi].detached) continue;
         p[hi].t.set(m.ex + m.dx * 0.08 - m.dz * sg * 0.14, m.top + 0.06, m.ez + m.dz * 0.08 + (m.dz ? m.dx * sg * 0.14 : this.root.z - m.ez + sg * 0.14));
@@ -1288,7 +1310,7 @@ export class Character {
     }
     // help the body up: a lift on the torso during the haul
     if (rise < 1) for (const i of [P.PELV, P.NECK, P.LHIP, P.RHIP]) p[i].addVel(m.dx * 0.4 * dt * 10, 4 * dt * 10 * (1 - rise), m.dz * 0.4 * dt * 10);
-    if (u >= 1) { this.mantle = null; this.rootY = m.top; this.airJumps = 1; this.landT = 0.08; }
+    if (u >= 1) { this.mantle = null; this.rootY = m.vault ? m.land : m.top; this.airJumps = 1; this.landT = 0.08; }
   }
 
   // ---------------- the rope ----------------

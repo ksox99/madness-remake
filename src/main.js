@@ -9,6 +9,8 @@ import { FACTIONS, factionsFor } from './factions.js';
 import { BUILD } from './version.js';
 import { Gunfire, WEAPONS, sightPic, BIPOD_GUNS, HIP_GUNS, pickupKey, weaponTag, enemyLoadout, pickupLoadout, makeWeaponMesh, SCOPE } from './weapons.js';
 import { Effects } from './effects.js';
+import { Debris } from './debris.js';
+import { Fixtures } from './fixtures.js';
 import { ArenaBrain } from './ai.js';
 import { Vehicle, VehicleCam, collideVehicles } from './vehicles.js';
 import { Deform } from './deform.js';
@@ -44,6 +46,7 @@ const FP_SENS = 0.0021, FP_DZ_X = 0.08, FP_DZ_Y = 0.05, FP_FOV = 74, FP_FOV_ADS 
 const ARENA_ARSENAL = ['pistol', 'shotgun', 'm16'];
 const CENSOR_MAX = 24;   // most bodies (and severed pieces) the censor will cover at once
 const _v3c = new THREE.Vector3();
+const _fw = new THREE.Vector3(), _fe = new THREE.Vector3();
 // first-person crosshair colours (the pause menu cycles through them)
 const XHAIR_COLORS = [['BLACK', '#000000'], ['WHITE', '#ffffff'], ['RED', '#ff2d2d'], ['GREEN', '#3cff3c'], ['CYAN', '#2ee8ff'], ['YELLOW', '#ffe23a'], ['MAGENTA', '#ff3cf0'], ['ORANGE', '#ff8a1e']];
 
@@ -147,6 +150,7 @@ class Game {
     this.radial.has = (k) => this.inventory?.includes(k);
     this.gunfire = new Gunfire(this);
     this.fx = new Effects(this);
+    this.debris = new Debris(this);
     this.characters = [];
     this.vehicles = []; this.vcam = new VehicleCam(); this.deform = new Deform(); this.freeDX = 0; this.freeDY = 0;
     this.brains = [];
@@ -440,7 +444,15 @@ class Game {
     if (k.length === 1 && k >= '1' && k <= '9') this.switchWeapon(+k - 1);
     if (k === ' ') pl.jump();
     if (k === 'g') this.tryPickup();
-    if (k === 'f') this.startBash(pl);
+    if (k === 'f') {
+      // at a door: shut it, or kick it open; at a window: the glass goes
+      const fw = _fw.set(-Math.sin(this.look?.yaw || 0), 0, -Math.cos(this.look?.yaw || 0)), eye = _fe.set(pl.root.x, pl.rootY + 1.2, pl.root.z);
+      const D = this.fixtures?.doorNear(eye, 1.7, fw);
+      if (D) { this.fixtures.use(D, pl.root); return; }
+      const pn = this.fixtures?.paneNear(eye, 1.3, fw);
+      this.startBash(pl);
+      if (pn) setTimeout(() => this.fixtures?.shatter(pn.box, _fe.set(pl.root.x + fw.x * 0.8, pl.rootY + 1.2, pl.root.z + fw.z * 0.8).clone(), fw.clone(), 1.3), 120);
+    }
   }
 
 
@@ -471,7 +483,7 @@ class Game {
     for (const v of this.vehicles || []) v.dispose();
     this.vehicles = []; this.pda?.close();
     this.clearMedkits();
-    this.fx.reset();
+    this.fx.reset(); this.debris.reset();
     this.radial?.show(false);
     this.picking = false; $('teampick').style.display = 'none';
     if (this.running && !keepLevel) { const th = this.pickTheme(); this.setLevel(th === 'open' ? generateWorld(this.scene) : th === 'exp' ? generateArena(this.scene, 1, 'facility', { empty: true }) : generateArena(this.scene, 1, th)); if (th === 'exp') this.env.experimental = true; }
@@ -928,6 +940,7 @@ class Game {
     this.poolLamps(env); this.cheapenLevel(env);
     this.deform.setLevel(env);
     this.blood = new BloodSystem(this.scene, env);
+    this.fixtures = new Fixtures(this, env);
     this.audio.setRoom(env);
     this.camera.far = env.viewFar || 120; this.camera.updateProjectionMatrix();
     this.resize();
@@ -2457,6 +2470,7 @@ class Game {
     this.blood.update(dt, this.camera);
     this.perfAcc.physics += tB - tP; this.perfAcc.blood += performance.now() - tB;
     this.gunfire.update(dt);
+    this.fixtures?.update(dt); this.debris.update(dt);
     this.fx.update(dt);
     this.updateTriggers(dt);
     this.updateLoose(dt); this.updateCasings(dt); this.updateBloodSounds(dt);
