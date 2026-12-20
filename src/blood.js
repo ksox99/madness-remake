@@ -102,20 +102,44 @@ class PaintLayer {
       tile.dirty = true;
     }
   }
+  // the same, onto the tiles' roughness instead (white: matte): soot is dry, blood is wet, and both are
+  // painted on one layer. A tile gets a roughness map the first time anything's painted on it here,
+  // filled with the layer's own roughness, and the material's roughness goes to 1 to read it
+  paintMatte(u, v, radius, draw) {
+    const ppm = this.ppm;
+    const x0 = (u - radius) * ppm, x1 = (u + radius) * ppm, y0 = (v - radius) * ppm, y1 = (v + radius) * ppm;
+    const i0 = Math.max(0, Math.floor(x0 / this.tileW)), i1 = Math.min(this.cols - 1, Math.floor(x1 / this.tileW));
+    const j0 = Math.max(0, Math.floor(y0 / this.tileH)), j1 = Math.min(this.rows - 1, Math.floor(y1 / this.tileH));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const tile = this.tile(i, j), mat = tile.mesh?.material;
+      if (!mat) continue;
+      if (!tile.rc) {
+        const c = tile.rc = document.createElement('canvas'); c.width = this.tileW; c.height = this.tileH;
+        tile.rctx = c.getContext('2d'); const g = Math.round((mat.roughness ?? 0.5) * 255);
+        tile.rbase = `rgb(${g},${g},${g})`; tile.rctx.fillStyle = tile.rbase; tile.rctx.fillRect(0, 0, c.width, c.height);
+        tile.rtex = new THREE.CanvasTexture(c);
+        mat.roughnessMap = tile.rtex; mat.roughness = 1; mat.needsUpdate = true;
+      }
+      tile.rctx.setTransform(ppm, 0, 0, ppm, -i * this.tileW, -j * this.tileH);
+      draw(tile.rctx);
+      tile.rdirty = true;
+    }
+  }
   // Send changed tiles to the GPU. A tile is re-uploaded whole (and its mipmaps rebuilt), so with
   // bodies bleeding everywhere this was megabytes a frame: now each tile goes at most every
   // ~0.1 s, and only `budget` tiles per call (the longest-waiting first). Returns how many went.
   flush(budget = 2, now = performance.now()) {
     let sent = 0;
-    const due = this.tiles.filter(t => t.dirty && now - t.sent > 100).sort((a, b) => a.sent - b.sent);
+    const due = this.tiles.filter(t => (t.dirty || t.rdirty) && now - t.sent > 100).sort((a, b) => a.sent - b.sent);
     for (const t of due) {
       if (sent >= budget) break;
       t.tex.needsUpdate = true; t.dirty = false; t.sent = now; sent++;
+      if (t.rdirty) { t.rtex.needsUpdate = true; t.rdirty = false; }
       if (t.mesh) t.mesh.visible = true;
     }
     return sent;
   }
-  clear() { for (const t of this.tiles) { t.ctx.setTransform(1, 0, 0, 1, 0, 0); t.ctx.clearRect(0, 0, t.c.width, t.c.height); t.tex.needsUpdate = true; if (t.mesh) t.mesh.visible = false; } }
+  clear() { for (const t of this.tiles) { t.ctx.setTransform(1, 0, 0, 1, 0, 0); t.ctx.clearRect(0, 0, t.c.width, t.c.height); t.tex.needsUpdate = true; if (t.rctx) { t.rctx.setTransform(1, 0, 0, 1, 0, 0); t.rctx.fillStyle = t.rbase; t.rctx.fillRect(0, 0, t.rc.width, t.rc.height); t.rtex.needsUpdate = true; } if (t.mesh) t.mesh.visible = false; } }
 }
 
 // a blood plane covers a whole stretch of floor or wall but is mostly empty: alphaTest throws the
@@ -598,24 +622,30 @@ export class BloodSystem {
 
   // blast scorch: a soot burst on the floor under the explosion, and on the back wall behind it
   scorch(pos, r) {
-    const soot = (ctx, u, v, rr) => {
+    // (the streaks' angles are drawn once, so the matte pass covers exactly the soot)
+    const soot = (ctx, u, v, rr, A, white) => {
+      const c = white ? '255,255,255' : null;
       const g = ctx.createRadialGradient(u, v, 0, u, v, rr);
-      g.addColorStop(0, 'rgba(8,7,6,0.85)'); g.addColorStop(0.5, 'rgba(14,12,10,0.5)'); g.addColorStop(1, 'rgba(20,18,16,0)');
+      g.addColorStop(0, white ? `rgba(${c},1)` : 'rgba(8,7,6,0.85)'); g.addColorStop(0.5, white ? `rgba(${c},0.8)` : 'rgba(14,12,10,0.5)'); g.addColorStop(1, white ? `rgba(${c},0)` : 'rgba(20,18,16,0)');
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(u, v, rr, 0, Math.PI * 2); ctx.fill();
-      for (let k = 0; k < 10; k++) { // streaks radiating out
-        const a = Math.random() * Math.PI * 2, l = rr * (0.8 + Math.random() * 0.6);
-        ctx.strokeStyle = 'rgba(10,9,8,0.35)'; ctx.lineWidth = rr * 0.06;
-        ctx.beginPath(); ctx.moveTo(u, v); ctx.lineTo(u + Math.cos(a) * l, v + Math.sin(a) * l); ctx.stroke();
+      for (const [a, l] of A) { // streaks radiating out
+        ctx.strokeStyle = white ? `rgba(${c},0.6)` : 'rgba(10,9,8,0.35)'; ctx.lineWidth = rr * 0.06;
+        ctx.beginPath(); ctx.moveTo(u, v); ctx.lineTo(u + Math.cos(a) * l * rr, v + Math.sin(a) * l * rr); ctx.stroke();
       }
     };
+    const both = (L, u, v, rr) => {
+      const A = []; for (let k = 0; k < 10; k++) A.push([Math.random() * Math.PI * 2, 0.8 + Math.random() * 0.6]);
+      L.paint(u, v, rr * 1.5, (ctx) => soot(ctx, u, v, rr, A, false));
+      L.paintMatte(u, v, rr * 1.5, (ctx) => soot(ctx, u, v, rr, A, true));
+    };
     const fr = r * Math.max(0, 1 - pos.y / (r * 2.5));
-    if (fr > 0.1) { const u = pos.x + this.hx, v = pos.z + this.hz; this.floor.paint(u, v, fr * 1.5, (ctx) => soot(ctx, u, v, fr)); }
+    if (fr > 0.1) { const u = pos.x + this.hx, v = pos.z + this.hz; both(this.floor, u, v, fr); }
     const wr = r * Math.max(0, 1 - (pos.z + this.hz) / (r * 2.2));
-    if (wr > 0.1 && this.walls[0]) { const [u, v] = this.wallUV(0, pos.x, pos.y, pos.z); this.walls[0].paint(u, v, wr * 1.5, (ctx) => soot(ctx, u, v, wr)); }
+    if (wr > 0.1 && this.walls[0]) { const [u, v] = this.wallUV(0, pos.x, pos.y, pos.z); both(this.walls[0], u, v, wr); }
     for (const w of [2, 3]) {
       const d = w === 2 ? pos.x + this.hx : this.hx - pos.x;
       const er = r * Math.max(0, 1 - d / (r * 2));
-      if (er > 0.1 && this.walls[w]) { const [u, v] = this.wallUV(w, pos.x, pos.y, pos.z); this.walls[w].paint(u, v, er * 1.5, (ctx) => soot(ctx, u, v, er)); }
+      if (er > 0.1 && this.walls[w]) { const [u, v] = this.wallUV(w, pos.x, pos.y, pos.z); both(this.walls[w], u, v, er); }
     }
     // the heat cooks off nearby wet blood
     if (this.wetPatches) { const a = this.wetPatch(pos.x, pos.z, false); if (a) a[this._wi] *= 0.3; }

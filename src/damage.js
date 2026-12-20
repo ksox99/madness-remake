@@ -60,6 +60,11 @@ function craterMaps() {
   const H = new Float32Array(W * W), A = new Float32Array(W * W);
   for (let t = 0; t < 4; t++) {
     const ox = (t % 2) * S, oy = (t >> 1) * S, cx = S / 2, R0 = S * 0.33;
+    // (value noise on a fresh random lattice per tile: lumps with no pattern to them)
+    const NL = 64, lat = new Float32Array(NL * NL).map(() => Math.random());
+    const L = (i, j) => lat[((j % NL + NL) % NL) * NL + ((i % NL + NL) % NL)];
+    const vn = (x, y) => { const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+      return (L(i, j) * (1 - sx) + L(i + 1, j) * sx) * (1 - sy) + (L(i, j + 1) * (1 - sx) + L(i + 1, j + 1) * sx) * sy; };
     // the pit: several bowls knocked out round the strike, each with its own lumpy, jagged outline
     // (a few big waves round it and fine teeth), overlapping into one irregular hole
     const bowls = [];
@@ -81,7 +86,7 @@ function craterMaps() {
         if (r < 1) depth = Math.max(depth, Math.pow(1 - r * r, 0.6) * (0.5 + 0.5 * bw.s / R0));
       }
       // broken facets: the floor of it isn't smooth
-      depth *= 0.8 + 0.2 * (Math.sin(x * 0.31 + y * 0.17) * Math.sin(y * 0.27 - x * 0.11) * 0.5 + 0.5 + (Math.random() - 0.5) * 0.3);
+      depth *= 0.78 + 0.22 * (vn(x / 9, y / 9) * 0.65 + vn(x / 4, y / 4) * 0.35) + (Math.random() - 0.5) * 0.04;
       const k = (oy + y) * W + ox + x;
       H[k] = 1 - Math.min(1, depth);
       // footprint: solid inside, a faint crushed halo just beyond the edge (speckled)
@@ -159,7 +164,7 @@ export class Damage {
     this.aOff = new THREE.InstancedBufferAttribute(new Float32Array(N * 2), 2); geo.setAttribute('aOff', this.aOff);
     this.craters = new THREE.InstancedMesh(geo, craterMat(), N);
     this.craters.setColorAt(0, _c.set(1, 1, 1));
-    this.craters.count = 0; this.craters.frustumCulled = false; this.craters.receiveShadow = true; this.craters.renderOrder = 1;
+    this.craters.count = 0; this.craters.frustumCulled = false; this.craters.receiveShadow = true; this.craters.renderOrder = 2;   // (over the painted soot and blood: a pit isn't stained over flat)
     game.scene.add(this.craters);
     this.cn = 0;
   }
@@ -278,12 +283,21 @@ export class Damage {
       for (const ax of ['x', 'y', 'z']) if (Math.abs(n[ax]) < 0.5) { const lo = p[ax] - B.min[ax], hi = B.max[ax] - p[ax]; if (lo < -0.01 || hi < -0.01) return; m = Math.min(m, lo, hi); }
       size = Math.min(size, 2 * m + 0.06); if (size < 0.06) return;
     }
+    // no pit floating in a bigger pit: one landing inside a bigger crater is already part of it; a
+    // bigger one swallows the smaller ones it covers (they're taken out, not left as layers on top)
+    const C = this.cAt || (this.cAt = []), rr = size * 0.45;
+    for (let k = 0; k < C.length; k++) {
+      const c = C[k]; if (!c || c.dead) continue;
+      const d2 = p.distanceToSquared(c);
+      if (c.sz >= size * 0.9 && d2 < (c.sz * 0.4) ** 2) return;
+      if (c.sz < size && Math.sqrt(d2) + c.sz * 0.35 < rr) { c.dead = true; _m.makeScale(0, 0, 0); this.craters.setMatrixAt(k, _m); }
+    }
     _q.setFromUnitVectors(_z, n).multiply(_q2.setFromAxisAngle(_z, Math.random() * Math.PI * 2));
     _m.compose(_v.copy(p).addScaledVector(n, 0.006 + this.cn % 7 * 0.0004), _q, _s.set(size * rand(0.8, 1.25), size * rand(0.8, 1.25), size));
     const i = this.cn % this.N; this.cn++;
     this.craters.setMatrixAt(i, _m);
     // where it is (for inCrater), and the bullet holes it swallows
-    const r = size * 0.4; (this.cAt || (this.cAt = []))[i] = Object.assign(p.clone(), { r2: r * r });
+    const r = size * 0.4; C[i] = Object.assign(p.clone(), { r2: r * r, sz: size });
     this.game.blood?.clearHoles?.(p, r);
     const tile = Math.floor(Math.random() * 4); this.aOff.setXY(i, (tile % 2) * 0.5, (tile >> 1) * 0.5); this.aOff.needsUpdate = true;
     this.craters.setColorAt(i, _c.setHex(col).multiplyScalar(B ? 1.12 : 0.8));
