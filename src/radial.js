@@ -1,7 +1,7 @@
 // The experimental room's weapon wheel: a ring of categories, then a ring of that category's weapons.
 // It's steered by the direction the mouse is pushed (the pointer stays captured), so it never fights
 // the look: while it's open the view holds still and the mouse only picks.
-import { CATEGORIES, WEAPONS } from './weapons.js';
+import { CATEGORIES, WEAPONS, MELEE_OFF } from './weapons.js';
 
 const R_OUT = 230, R_IN = 70;
 
@@ -19,7 +19,7 @@ export class WeaponRadial {
     this.svg = el.querySelector('#radsvg'); this.mid = el.querySelector('#radmid');
   }
   items() {
-    if (!this.cat) return CATEGORIES.map(c => ({ label: c.label, cat: c }));
+    if (!this.cat) return CATEGORIES.filter(c => !(MELEE_OFF && c.id === 'melee')).map(c => ({ label: c.label, cat: c }));
     return this.cat.keys.filter(k => WEAPONS[k] && k !== 'urinal2' && k !== 'urinal3').map(k => ({ label: WEAPONS[k].name, key: k }));
   }
   show(on) {

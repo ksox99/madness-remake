@@ -2288,6 +2288,7 @@ export class Character {
     const speed = this.tipVel.length();
     // a charged stun gun only has to touch: pressed into someone is enough
     const zap = w.stun && !(this.stunT > 0);
+    if (!w.melee && !zap) return;   // (a gun swung into someone does nothing for now: no butt strokes till melee is redone)
     if (speed < (zap ? 0.6 : w.melee ? 3.2 : 4.5) || !this.alive || !this.conscious) return;
     const hit = sweepHit(base, tip, this.game.characters, (v) => v === this || this.meleeHits.has(v));
     if (!hit) return;

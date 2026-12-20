@@ -454,13 +454,12 @@ class Game {
     if (k === ' ') pl.jump();
     if (k === 'g') this.tryPickup();
     if (k === 'f') {
-      // at a door: shut it, or kick it open; at a window: the glass goes
+      // F is use: a vehicle (above), a door (shut it, or kick it open), a weapon lying there
       const fw = _fw.set(-Math.sin(this.look?.yaw || 0), 0, -Math.cos(this.look?.yaw || 0)), eye = _fe.set(pl.root.x, pl.rootY + 1.2, pl.root.z);
       const D = this.fixtures?.doorNear(eye, 1.7, fw);
       if (D) { this.fixtures.use(D, pl.root); return; }
-      const pn = this.fixtures?.paneNear(eye, 1.3, fw);
-      this.startBash(pl);
-      if (pn) setTimeout(() => this.fixtures?.shatter(pn.box, _fe.set(pl.root.x + fw.x * 0.8, pl.rootY + 1.2, pl.root.z + fw.z * 0.8).clone(), fw.clone(), 1.3), 120);
+      // (no rifle butt or melee for now: F is use. Nothing else to use: a weapon on the ground)
+      this.tryPickup();
     }
   }
 
@@ -2016,7 +2015,20 @@ class Game {
     pl.aiming = true;
     // the eye: over the feet, at standing (or crouched) height, a little forward of the neck
     const eyeH = 1.62 * pl.sc * (1 - 0.3 * (pl.crouchAmt || 0));
-    const ey = pl.rootY + eyeH;
+    let ey = pl.rootY + eyeH;
+    // never up into whatever's overhead (a window's top going through it in a vault, a low ceiling
+    // in a mantle): the head ducks under it
+    if (pl.mantle) {
+      const fo = 0.1 + 0.15 * Math.max(0, -L.pitch), ox = pl.root.x - Math.sin(L.yaw) * fo, oz = pl.root.z - Math.cos(L.yaw) * fo;
+      // (the boxes over the head, near enough: the ray cast walks the ground's grid, so not straight up)
+      let cap = Infinity; const r = 0.42, y0 = pl.rootY + 0.25;   // (a good way round: it ducks on the way in, not once already under)
+      for (const B of this.env.near(ox, oz, r + 0.05)) {
+        if (B.min.y <= y0 || B.min.y > y0 + eyeH + 0.2 || ox < B.min.x - r || ox > B.max.x + r || oz < B.min.z - r || oz > B.max.z + r) continue;
+        cap = Math.min(cap, B.min.y - 0.14);
+      }
+      if (cap < ey) ey = Math.max(pl.rootY + 0.3, cap);
+      this.fpEyeY = this.fpEyeY == null ? ey : Math.min(this.fpEyeY, ey + 0.02);   // (no lag up into it)
+    }
     this.fpEyeY = this.fpEyeY == null || Math.abs(this.fpEyeY - ey) > 1.5 ? ey : this.fpEyeY + (ey - this.fpEyeY) * Math.min(1, dt * 16);
     // looking down, the eye slides forward over the chest (the way RDR2 does it) so you see your
     // legs and feet rather than the inside of your own shoulders

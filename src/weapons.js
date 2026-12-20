@@ -246,9 +246,12 @@ export const CATEGORIES = [
   { id: 'melee', label: 'MELEE', keys: ['fists', 'bat', 'knife', 'baton', 'axe', 'urinal', 'urinal2', 'urinal3'] },
   { id: 'special', label: 'SPECIAL', keys: ['railgun', 'jetpack'] },
 ];
+// melee weapons are out for now (to be redone): none in the menus, nobody carries one, none lying about
+export const MELEE_OFF = true;
+const noMelee = (k) => !(MELEE_OFF && WEAPONS[k]?.melee);
 // everything in experimental mode (the cracked urinal stages only exist by breaking one)
-export const ALL_WEAPONS = CATEGORIES.flatMap(c => c.keys).filter(k => k !== 'urinal2' && k !== 'urinal3');
-export const PLAYER_ARSENAL = ['pistol', 'shotgun', 'm16', 'knife', 'bat'];
+export const ALL_WEAPONS = CATEGORIES.flatMap(c => c.keys).filter(k => k !== 'urinal2' && k !== 'urinal3' && noMelee(k));
+export const PLAYER_ARSENAL = ['pistol', 'shotgun', 'm16', 'knife', 'bat'].filter(noMelee);
 export function pickupKey(def) { return def.key; }
 export function weaponTag(w) {
   if (w.stun) return 'STUN · CONTACT, RECHARGES';
@@ -267,9 +270,9 @@ const THEME_ARMS = {
   backrooms: { drone: ['pistol', 'glock', 'knife', 'bat', 'urinal', 'm1911'], enforcer: ['shotgun', 'smg', 'ump', 'mini14', 'm4', 'saiga'] },
 };
 export function enemyLoadout(kind, wave, theme, faction) {
-  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  const pick = (a) => { a = a.filter(noMelee); return a[Math.floor(Math.random() * a.length)]; };
   // a side carries its own guns (rockets only from wave 4)
-  const fa = faction?.arms[kind]?.filter(k => WEAPONS[k] && (k !== 'rpg' || wave >= 4));
+  const fa = faction?.arms[kind]?.filter(k => WEAPONS[k] && noMelee(k) && (k !== 'rpg' || wave >= 4));
   if (fa?.length && Math.random() < 0.85) return pick(fa);
   const local = !fa?.length && THEME_ARMS[theme]?.[kind];
   if (local && Math.random() < 0.5) { const k = pick(local); if (WEAPONS[k]) return k; }
@@ -281,7 +284,7 @@ export function enemyLoadout(kind, wave, theme, faction) {
 }
 // weapons lying around a wave-mode map: better stuff turns up in later waves
 export function pickupLoadout(wave) {
-  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  const pick = (a) => { a = a.filter(k => typeof k !== 'string' || noMelee(k)); return a[Math.floor(Math.random() * a.length)]; };
   const pools = [
     [0, ['pistol', 'glock', 'm1911', 'fiveseven', 'silenced', 'knife', 'bat', 'baton', 'uzi', 'urinal', 'luger', 'p38', 'c96', 'sten', 'm3grease']],
     [2, ['deagle', 'revolver', 'webley', 'automag', 'smg', 'ump', 'shotgun', 'ithaca', 'trench97', 'axe', 'sks', 'mini14', 'ar15', 'aks74u', 'm1carbine', 'mp40', 'thompson', 'ppsh', 'obrez', 'mosin', 'kar98k', 'smle']],

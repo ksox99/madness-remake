@@ -415,6 +415,13 @@ const xyz = (B, lx, lz) => { const [x, z] = B.tx(lx, lz); return { x, z }; };
 // lets most rounds through, adobe only a big one, brick and concrete next to nothing
 const RESIST = { plaster: 75, plasterT: 75, plasterB: 75, adobe: 180, concrete: 900, tile: 300, wood: 60, darkwood: 80, metal: 250, rust: 250,
   sandbag: 500, hesco: 800, rock: 1500, stone: 600, paint: 150, glass: 8, dark: 200, char: 100, bark: 150, clothR: 4, clothB: 4, clothC: 4, clothK: 4 };
+// a surface turned to face the other way (the inside of a tube): winding reversed, normals flipped
+function insideOut(g) {
+  const n = g.index ? g.toNonIndexed() : g, P = n.attributes.position, N = n.attributes.normal, U = n.attributes.uv;
+  for (let i = 0; i < P.count; i += 3) for (const A of [P, N, U]) { if (!A) continue; for (let c = 0; c < A.itemSize; c++) { const t = A.array[(i + 1) * A.itemSize + c]; A.array[(i + 1) * A.itemSize + c] = A.array[(i + 2) * A.itemSize + c]; A.array[(i + 2) * A.itemSize + c] = t; } }
+  for (let i = 0; i < N.array.length; i++) N.array[i] = -N.array[i];
+  return n;
+}
 export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
   const rng = mulberry(seed);
   const noise = makeNoise(rng);
@@ -625,8 +632,12 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9)) {
       }
       const [wx, wz] = B.tx(0, 0);
       B.ghostW(wx - 0.9, py, wz - 0.9, wx + 0.9, py + 0.9, wz + 0.9);
+      // a wall with some thickness: its outside, the inside facing in, the rim across the top, and a
+      // dark floor down inside (not a lid at the top: you can look into it)
       B.addGeo(new THREE.CylinderGeometry(0.9, 0.95, 0.9, 16, 1, true), 'stone', wx, py + 0.45, wz);
-      B.addGeo(new THREE.CircleGeometry(0.85, 16), 'dark', wx, py + 0.6, wz, 0, 1, 1, 1, -Math.PI / 2);
+      B.addGeo(insideOut(new THREE.CylinderGeometry(0.7, 0.7, 0.9, 16, 1, true)), 'stone', wx, py + 0.45, wz);
+      B.addGeo(new THREE.RingGeometry(0.7, 0.9, 16, 1), 'stone', wx, py + 0.9, wz, 0, 1, 1, 1, -Math.PI / 2);
+      B.addGeo(new THREE.CircleGeometry(0.71, 16), 'dark', wx, py + 0.03, wz, 0, 1, 1, 1, -Math.PI / 2);
       for (let i = 0; i < 3; i++) {   // market stalls: a counter under a cloth awning
         const a = i * 2.1 + R(0, 0.5), [sx, sz] = B.tx(Math.cos(a) * 7, Math.sin(a) * 7), along = rng() < 0.5;
         const [aw, ad] = along ? [2.4, 1.2] : [1.2, 2.4];
