@@ -1533,7 +1533,7 @@ export class Character {
       const reach = 0.53 * sc * (1 - 0.1 * foc);
       const kf = 1 + 0.35 * foc;
       // both hands on it: by choice (middle click), while focusing, or because it needs two
-      const freeL = armOk(0) && !this.clutch && !(this.game.grab && this.game.grab.by === this);
+      const freeL = armOk(0) && !(this.clutch && this.clutchTime > 0) && !(this.game.grab && this.game.grab.by === this);
       const both = freeL && (w.twoHanded || this.twoHand || foc > 0.3);
       // the player's hand goes straight for the cursor, measured from where the shoulder really is
       // (not where the pose wants it), so the body's sway doesn't drag the hand around
@@ -2447,7 +2447,10 @@ export class Character {
       if (arterial) rate *= 3.2;
       if (wpn.blunt) { arterial = false; rate *= 0.25; }
       const entry = this.addWound(bone, ws, phi, rate, arterial);
-      if (this.alive && this.conscious && !steady) { this.clutch = entry; this.clutchTime = 1.4; }
+      // (a long gun: half the time the support hand stays on it; otherwise it grabs the wound a
+      // moment and then goes back to the gun, eased over by the arm blend below)
+      const longGun = this.hasGun && this.weapon?.twoHanded;
+      if (this.alive && this.conscious && !steady && (!longGun || Math.random() < 0.5)) { this.clutch = entry; this.clutchTime = longGun ? 0.7 + Math.random() * 0.5 : 1.4; }
       // exit wound for through-and-through shots
       if (!wpn.blunt && (wpn.pen > 0 || dmg >= 22 || region === 'larm' || region === 'rarm' || region === 'neck')) {
         this.addWound(bone, bone.kind === 'head' ? 1 - ws : ws, phi + Math.PI, rate * 0.7, arterial);
@@ -2603,7 +2606,7 @@ export class Character {
       if (fpBody) {
         const arm = bone ? bone.region === 'larm' || bone.region === 'rarm' : this.armPiece(m);
         const upper = bone ? bone.name === 'lUpperArm' || bone.name === 'rUpperArm' : this.elbowPiece(m);
-        m.visible = arm && !(upper && this.game.look.pitch < -0.55);
+        m.visible = arm;
       } else if (!m.visible) m.visible = true;
       let bl = 0;
       if (bone) {
