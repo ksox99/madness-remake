@@ -568,6 +568,10 @@ function sightLine(g) {
 // behind it (the rear sight, a receiver, a drum) to just clear it. Held level at its highest point, a
 // gun whose rear sight stands taller than its front one hides the front one behind it.
 // Returns { y, fz, tilt } (the front sight's tip, where it is along the gun, the tip in radians), or null.
+// machine guns that rest on a bipod (on the sights without one they're pointed, not sighted), and
+// the heavies carried at the hip on a sling
+export const BIPOD_GUNS = new Set(['m60', 'mg42', 'bar', 'lewis', 'rpk']);
+export const HIP_GUNS = new Set(['minigun', 'flamegun']);
 const NO_SIGHTS = new Set(['minigun', 'flamegun', 'railgun', 'gl', 'rpg', 'jetpack', 'm79', 'bomb']);
 function sightPicture(g, minZ = 0.1) {
   g.updateMatrixWorld(true);
@@ -786,7 +790,7 @@ export class Gunfire {
     if (own && fk >= 0.3) this.fpFlash(fk);
     // focusing (held right click) tightens the spread
     // (in first person your own spread also blooms with movement and sustained fire)
-    const spread = (wpn.spread + (shooter.isPlayer ? 0 : 0.02)) * (1 - 0.55 * (shooter.focus || 0)) + (own ? shooter.extraSpread || 0 : 0);
+    const spread = ((wpn.spread + (shooter.isPlayer ? 0 : 0.02)) * (1 - 0.55 * (shooter.focus || 0)) + (own ? shooter.extraSpread || 0 : 0)) * (own ? 1 - 0.6 * (game.bipod || 0) : 1);   // (rested on a bipod: tight)
     const arena = game.env.arena;
     for (let k = 0; k < wpn.pellets; k++) {
       if (arena) {

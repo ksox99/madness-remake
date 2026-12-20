@@ -7,7 +7,7 @@ import { generateArena, disposeLevel, THEMES, THEME_NAMES } from './level.js';
 import { generateWorld } from './world.js';
 import { FACTIONS, factionsFor } from './factions.js';
 import { BUILD } from './version.js';
-import { Gunfire, WEAPONS, sightPic, pickupKey, weaponTag, enemyLoadout, pickupLoadout, makeWeaponMesh, SCOPE } from './weapons.js';
+import { Gunfire, WEAPONS, sightPic, BIPOD_GUNS, HIP_GUNS, pickupKey, weaponTag, enemyLoadout, pickupLoadout, makeWeaponMesh, SCOPE } from './weapons.js';
 import { Effects } from './effects.js';
 import { ArenaBrain } from './ai.js';
 import { Vehicle, VehicleCam, collideVehicles } from './vehicles.js';
@@ -1435,6 +1435,7 @@ class Game {
     const kz = arena ? -dir.z : 0;
     if (c.isPlayer && this.fp) {
       // first person: the muzzle climbs (the sights ride up and settle) and the view jolts a little
+      if (this.bipod > 0) k *= 1 - 0.72 * this.bipod;   // (rested on a bipod, the ledge takes most of it)
       const kick = 0.011 * k * (0.6 + 0.4 * Math.random());
       if (this.edgeAim) this.fpKick = Math.min(0.35, (this.fpKick || 0) + kick); else this.look.aimPitch += kick;
       this.look.aimYaw += (Math.random() - 0.5) * 0.008 * k;
@@ -1915,6 +1916,24 @@ class Game {
     this.sprinting = !!(k.shift && moving && pl.state === 'active' && !(pl.tasedT > 0) && !this.blown);
     this.stamina = Math.max(0, Math.min(1, this.stamina + (this.sprinting ? -dt / 10 : dt / 5)));
     this.sprintAmt = (this.sprintAmt || 0) + ((this.sprinting ? 1 : 0) - (this.sprintAmt || 0)) * Math.min(1, dt * 7);
+    // a bipod: a machine gun up on the sights, standing on solid ground, facing a ledge at about
+    // chest height within reach, rests its legs on it (eased in and out; shown on the hold below)
+    {
+      const W = pl.weapon; let rest = null;
+      if (W && BIPOD_GUNS.has(W.key) && this.focusHeld && !this.sprinting && !pl.airborne && pl.state === 'active' && Math.hypot(pl.rootVel.x, pl.rootVel.z) < 2.6) {
+        const fx = -Math.sin(L.yaw), fz = -Math.cos(L.yaw);
+        for (const dist of [0.42, 0.58, 0.74, 0.9]) {
+          const x = this.fpEye.x + fx * dist, z = this.fpEye.z + fz * dist;
+          const top = this.env.groundAt(x, z, this.fpEye.y - 0.1);
+          if (top - pl.rootY > 0.5 && top < this.fpEye.y - 0.12 && top > this.fpEye.y - 0.62) { rest = top; break; }
+        }
+      }
+      const was = (this.bipod || 0) > 0.5;
+      this.bipod = Math.max(0, Math.min(1, (this.bipod || 0) + (rest != null ? 1 : -1) * dt / 0.25));
+      if (!was && this.bipod > 0.5) this.audio.play('gear', 0.9);
+      if (was && this.bipod <= 0.5) this.audio.play('gear', 0.5);
+      this.bipodY = rest ?? this.bipodY;
+    }
     const canAds = !!(!this.sprinting && this.focusHeld && pl.state === 'active' && pl.hasGun && !pl.weapon.melee && !pl.reload);   // (a real true or false: undefined here once read as a change every frame, and the gun's lowering sound streamed out as a roar)
     if (canAds !== !!this.adsWas) { this.adsWas = canAds; if (pl.hasGun && !pl.weapon?.melee && performance.now() - (this.aimSndT || 0) > 150) { this.aimSndT = performance.now(); this.audio.play(canAds ? 'aim' : 'unaim', 1); } }
     // raising and lowering the gun: four tenths of a second, eased in and out (no snap)
@@ -1989,6 +2008,12 @@ class Game {
     // (a long gun comes right up to the cheek, the rear sight a hand's width from the eye, both sights
     // dead in the middle of the view; a handgun's held out at arm's length)
     else { hd = THREE.MathUtils.lerp(hd, twoH ? 0.24 : 0.6, ads); hr = THREE.MathUtils.lerp(hr, 0, ads); hu = THREE.MathUtils.lerp(hu, -(pl.weapon?.sightY ?? (pl.weapon && sightPic(pl.weapon))?.y ?? (twoH ? pl.weapon?.sightAuto ?? 0.095 : 0.045)), ads); }   // (a gun with tall sights says how high: sightY)
+    // the heavies carried at the hip on a sling (the minigun, the flamethrower): down at the waist off
+    // to the right; aiming brings it up to the chest, square, and you look along over the top of it
+    if (pl.weapon && HIP_GUNS.has(pl.weapon.key)) {
+      const top = pl.weapon.sightAuto ?? 0.1;
+      hd = THREE.MathUtils.lerp(0.42, 0.36, ads); hr = THREE.MathUtils.lerp(0.15, 0.08, ads); hu = THREE.MathUtils.lerp(-0.35, -(top + 0.09), ads);
+    }
     hand.copy(this.fpEye).addScaledVector(d, hd).addScaledVector(r, hr).addScaledVector(u, hu);
     // walking bob
     const bob = Math.min(1, pl.rootVel.length() / 4) * (pl.airborne ? 0 : 1) * (1 - AK.bob * ads);
@@ -2049,7 +2074,11 @@ class Game {
     // (worked out from the model for the rest: see sightPicture in weapons.js, tipped as much as it takes
     // for the front sight to show over the rear one)
     this.fpTiltA = 0;
-    { const W = pl.weapon, tilt = W?.adsTilt ?? (W && sightPic(W))?.tilt; if (tilt && !opt && ads > 0) { const t = tilt * ads; this.fpTiltA = t; va.addScaledVector(u, t).normalize(); hand.addScaledVector(u, -t * (W.adsFz ?? W.sightPic?.fz ?? W.len)); } }
+    { const W = pl.weapon; let tilt = W?.adsTilt ?? (W && sightPic(W))?.tilt;
+      // (a machine gun off its bipod: pointed over its front sight, the butt down out of the way, like
+      // the problem guns; rested on one, the proper sight picture)
+      if (W && BIPOD_GUNS.has(W.key)) { const off = 1 - (this.bipod || 0); tilt = (tilt || 0) + 0.07 * off; hand.addScaledVector(r, 0.025 * off * ads).addScaledVector(u, -0.02 * off * ads); }
+      if (tilt && !opt && ads > 0) { const t = tilt * ads; this.fpTiltA = t; va.addScaledVector(u, t).normalize(); hand.addScaledVector(u, -t * (W.adsFz ?? W.sightPic?.fz ?? W.len * 0.9)); } }
     // jumping and landing: the gun's weight lags the body: pressed down on the way up, floating on the
     // way down, and a dip and a bounce or two when you land
     {
@@ -2218,7 +2247,7 @@ class Game {
       if (Math.abs(wrapA(LZ.y - ay)) > lim) { LZ.y = ay + Math.sign(wrapA(LZ.y - ay)) * lim; LZ.vy *= 0.5; }
       if (Math.abs(LZ.p - ap) > lim) { LZ.p = ap + Math.sign(LZ.p - ap) * lim; LZ.vp *= 0.5; }
       if (!Number.isFinite(LZ.y + LZ.p + LZ.vy + LZ.vp + LZ.mx + LZ.mz + LZ.vmx + LZ.vmz)) Object.assign(LZ, { y: ay, p: ap, vy: 0, vp: 0, mx: rv.x, mz: rv.z, vmx: 0, vmz: 0 });
-      const loose = 0.3 - 0.1 * ads,   // (a third tighter up on the sights)
+      const loose = (0.3 - 0.1 * ads) * (1 - 0.75 * (this.bipod || 0)),   // (a third tighter up on the sights)
         ey = wrapA(LZ.y - ay) * loose, ep = (LZ.p - ap) * loose;
       va.addScaledVector(r, -ey * Math.cos(ap)).addScaledVector(u, ep).normalize();
       // the body's lag: where the hands are, behind where the body's going

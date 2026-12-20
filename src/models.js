@@ -593,7 +593,7 @@ export function beltGun(o = {}) {
     P([[-0.02, 0.09], [0.15, 0.09], [0.15, 0.1, 0.004], [-0.01, 0.104, 0.006]], 0.052, c),      // feed cover
     ['b', 0.012, 0.014, 0.03, -0.034, 0.05, 0.16, 'K'],                                         // charging handle (right)
     // the rear sight: a leaf standing up at the back of the receiver (the front post's tip is level with its notch)
-    ['b', 0.03, 0.012, 0.03, 0, 0.096, -0.06, 'K'], ...notch(-0.06, 0.108),
+    ['b', 0.03, 0.018, 0.03, 0, 0.099, -0.06, 'K'], ...notch(-0.06, 0.108),
     // the ammunition box on the left, the belt running up into the feed
     P([[0.04, -0.01], [0.16, -0.01], [0.16, -0.1, 0.006], [0.04, -0.1, 0.006]], 0.06, o.box || 'O', 0.065),
     ['b', 0.03, 0.05, 0.05, 0.04, 0.03, 0.08, 'Y'],
