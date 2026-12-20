@@ -352,6 +352,7 @@ export class Hub {
     const st = home === 'airport' && env.airport ? env.airport.jet.board : home === 'exit' ? this.exitSpot(0) : null;
     if (st) g.player.teleport(st.x, env.groundAt(st.x, st.z, 1e4), st.z);
     C.home = 'warehouse';
+    this.parkCurb(10);
     // a few cars about the streets
     for (let i = 0; i < 4; i++) this.addTraffic();
     this.refreshMarks();
@@ -361,6 +362,15 @@ export class Hub {
   exitSpot(off = 0) {
     const T = this.game.env.town, L = T.lines, x = T.x + L[L.length - 1] + 40 + off, z = T.z + L[Math.floor(L.length / 2)] + 2.1;
     return { x, z, yaw: Math.PI / 2 };
+  }
+  // cars parked at the curbs downtown: real ones, keys in (it's that kind of town)
+  parkCurb(n) {
+    const g = this.game, T = g.env.town; if (!T?.curb) return;
+    for (const c of T.curb.slice().sort(() => Math.random() - 0.5).slice(0, n)) {
+      if (g.vehicles.some(v => Math.hypot(v.pos.x - c.x, v.pos.z - c.z) < 5)) continue;
+      const v = new (g.VehicleClass)(g, Math.random() < 0.6 ? 'sedan' : 'suv', c.x, g.env.groundAt(c.x, c.z, 1e4), c.z, c.yaw + (Math.random() < 0.5 ? 0 : Math.PI));
+      g.vehicles.push(v);
+    }
   }
   addTraffic() {
     const g = this.game, T = g.env.town, L = T.lines, n = L.length;
@@ -470,6 +480,7 @@ export class Hub {
       this.obj.exit = { x: st.x, z: st.z, y: pl.rootY, label: 'ROAD HOME' };
       const v = g.placeVehicle('suv', { x: st.x, z: st.z }, 4); if (v) { v.mine = true; this.myCar = v; }
     }
+    if (env.town) this.parkCurb(8);
     this.assaultT = rand(70, 120);
     this.refreshMarks();
   }

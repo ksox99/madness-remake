@@ -5,7 +5,7 @@
 // street lamps. Returns where things are: the street grid (for traffic), the sidewalks (for people
 // walking), the places that matter, and where you start.
 import * as THREE from 'three';
-import { buildCar, CAR_PAINT } from './vehicles.js';
+import { wreckCar } from './wrecks.js';
 
 export const BLK = 66;          // street to street
 const AS = 4;                   // half the asphalt
@@ -71,15 +71,10 @@ function town(C) {
   const nav = [];   // sidewalk waypoints
   const parked = [];
   // a parked car (a shell: not driveable), on the street or a drive
-  const parkCar = (x, z, yaw, style) => {
-    const built = buildCar(pick(CAR_PAINT), style || (rng() < 0.7 ? 'sedan' : 'suv'));
-    const m = built.root; m.position.set(x, y + 0.42, z); m.rotation.y = yaw; group.add(m);
-    m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
-    const along = Math.abs(Math.sin(yaw)) > 0.7, hx = along ? 2.2 : 0.88, hz = along ? 0.88 : 2.2;
-    B.ghostW(x - hx, y, z - hz, x + hx, y + 1.5, z + hz, { mat: 'paint', resist: 150 });
-    for (const s of [-1, 1]) for (const f of [-1, 1]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.22, 12), new THREE.MeshStandardMaterial({ color: 0x151515, roughness: 0.9 })); w.rotation.z = Math.PI / 2; const lx = s * 0.74, lz = f * 1.32; w.position.set(x + Math.cos(yaw) * lx + Math.sin(yaw) * lz, y + 0.33, z - Math.sin(yaw) * lx + Math.cos(yaw) * lz); w.rotation.y = yaw; group.add(w); }
-    parked.push({ x, z });
-  };
+  // a car left in a drive: up on blocks or rusting (wrecks.js); the ones at the curbs downtown are
+  // real, driveable cars (put there by the game: see Hub.parkCurb)
+  const parkCar = (x, z, yaw) => { wreckCar(group, B, x, y, z, yaw, rng() < 0.6 ? 'blocks' : 'rust', rng); parked.push({ x, z }); };
+  const curb = [];
   // a building along one side of a block: side 's' faces +z, 'n' -z, 'e' +x, 'w' -x
   const ROT = { s: 0, e: 1, n: 2, w: 3 };
   const onSide = (b, side, along, w, d, setback, o) => {
@@ -172,7 +167,7 @@ function town(C) {
           if (a + lot / 2 + dside + 1.5 < a1 + lot) {
             const [d0x, d0z, d1x, d1z] = B.world(dside - 1.4, bld.d / 2 - 1, dside + 1.4, bld.d / 2 + 7.5);
             B.vboxW(d0x, y + 0.012, d0z, d1x, y + 0.02, d1z, 'walk', 61);
-            if (rng() < (rough ? 0.3 : 0.45)) { const c = B.tx(dside, bld.d / 2 + 3.4); parkCar(c[0], c[1], bld.rot * Math.PI / 2 + (rng() < 0.5 ? 0 : Math.PI)); }
+            if (rng() < (rough ? 0.35 : 0.15)) { const c = B.tx(dside, bld.d / 2 + 3.4); parkCar(c[0], c[1], bld.rot * Math.PI / 2 + (rng() < 0.5 ? 0 : Math.PI)); }
           }
           if (rng() < 0.7) { const t = B.tx(-bld.w / 2 - 1, bld.d / 2 + 4); palm(t[0], t[1], y, R(0.8, 1.15)); }
           if (rough && rng() < 0.4) { const c = B.tx(R(-3, 3), bld.d / 2 + 4); crates(c[0], c[1], y); }
@@ -194,12 +189,12 @@ function town(C) {
   for (const b of blocks.filter(q => q.type === 'downtown')) for (let k = 0; k < 3; k++) {
     const side = pick(['s', 'n', 'e', 'w']), a = R(-18, 18);
     const [x, z, yaw] = side === 's' ? [b.cx + a, b.z1 + SW + 1.4, Math.PI / 2] : side === 'n' ? [b.cx + a, b.z0 - SW - 1.4, -Math.PI / 2] : side === 'e' ? [b.x1 + SW + 1.4, b.cz + a, Math.PI] : [b.x0 - SW - 1.4, b.cz + a, 0];
-    const [wx, wz] = W(x, z); parkCar(wx, wz, yaw);
+    const [wx, wz] = W(x, z); curb.push({ x: wx, z: wz, yaw });
   }
   B.frame(0, 0, 0);
   // the start (home): inside the warehouse beside your car
   const start = hub && places.warehouse ? places.warehouse.in : null;
-  return { x: px, z: pz, y, posts, lines: lines.map(l => l), cx: px, cz: pz, half: L1 + AS, places, nav, parked, start, blocks: blocks.map(b => ({ x0: px + b.x0, z0: pz + b.z0, x1: px + b.x1, z1: pz + b.z1, type: b.type })) };
+  return { x: px, z: pz, y, posts, curb, lines: lines.map(l => l), cx: px, cz: pz, half: L1 + AS, places, nav, parked, start, blocks: blocks.map(b => ({ x0: px + b.x0, z0: pz + b.z0, x1: px + b.x1, z1: pz + b.z1, type: b.type })) };
 }
 
 // ---- the airfield: a runway, an apron, a hangar, a tower, a little terminal; a private jet and a

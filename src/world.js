@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { Env } from './physics.js';
 import { buildTown } from './town.js';
+import { wreckCar } from './wrecks.js';
 import { grassTex, litterTex, canvasTex, grain, blots, tex, sandTex, adobeTex, plankTex, sandbagTex, hescoTex, barkTex, concreteTexture, rockGeo } from './level.js';
 
 export const WORLD_HALF = 805;         // metres from the middle to the edge (a mile across)
@@ -694,15 +695,11 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     for (let i = 0; i < 8; i++) B.addGeo(fr, 'frond', x + top.x, y + top.y, z + top.z, i * Math.PI / 4 + R(0, 0.3), k, k, k, 0.35 + R(0, 0.25));
   };
   // a car (or the burnt-out shell of one)
+  // a car that's going nowhere: up on blocks, rusted out, or burnt (wrecks.js)
   const car = (x, z, y, along, burnt) => {
-    const S = (a, b) => along ? [a, b] : [b, a];
-    const [bw, bd] = S(4.3, 1.85), key = burnt ? 'char' : 'paint';
+    const [bw, bd] = along ? [4.5, 1.9] : [1.9, 4.5];
     if (!clearAt(x - bw / 2, z - bd / 2, x + bw / 2, z + bd / 2)) return;
-    B.boxW(x - bw / 2, y + 0.28, z - bd / 2, x + bw / 2, y + 1.0, z + bd / 2, key, { deck: true });
-    B.ghostW(x - bw / 2, y, z - bd / 2, x + bw / 2, y + 0.28, z + bd / 2);
-    const [cw, cd] = S(2.2, 1.6);
-    B.boxW(x - cw / 2, y + 1.0, z - cd / 2, x + cw / 2, y + 1.5, z + cd / 2, burnt ? 'char' : 'glass', { deck: true });
-    for (const a of [-1, 1]) for (const b of [-1, 1]) { const [wx, wz] = S(a * 1.35, b * 0.84); B.addGeo(new THREE.CylinderGeometry(0.33, 0.33, 0.24, 12), burnt ? 'rust' : 'dark', x + wx, y + 0.33, z + wz, along ? 0 : Math.PI / 2, 1, 1, 1, Math.PI / 2); }
+    wreckCar(group, B, x, y, z, (along ? Math.PI / 2 : 0) + (rng() < 0.5 ? Math.PI : 0), burnt ? 'burnt' : rng() < 0.5 ? 'blocks' : 'rust', rng);
   };
   const sandbags = (x0, z0, x1, z1, y, h = 1.0) => clearAt(Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1)) && B.boxW(Math.min(x0, x1), y - 0.3, Math.min(z0, z1), Math.max(x0, x1), y + h, Math.max(z0, z1), 'sandbag', { deck: true }, 1);
   const crates = (x, z, y) => { for (let i = 0, n = 1 + Math.floor(rng() * 3); i < n; i++) { const s = R(0.7, 1.1), ox = x + R(-0.8, 0.8), oz = z + R(-0.8, 0.8); if (clearAt(ox - s / 2, oz - s / 2, ox + s / 2, oz + s / 2)) B.boxW(ox - s / 2, y, oz - s / 2, ox + s / 2, y + s, oz + s / 2, 'wood', { deck: true }); } };
