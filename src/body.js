@@ -213,7 +213,7 @@ export class Character {
     this.embed = null;
     this.tipVel = new THREE.Vector3();
 
-    this.outfit = pickOutfit(kind, game.env?.theme, game.factions && (kind === 'player' ? game.factions.player : game.factions.enemy));
+    this.outfit = (kind !== 'player' && game.dressNext) || pickOutfit(kind, game.env?.theme, game.factions && (kind === 'player' ? game.factions.player : game.factions.enemy));
     this.buildMeshes();
   }
 
@@ -1908,7 +1908,7 @@ export class Character {
     // down for good (a leg gone or dead, or too much blood lost: neither ever comes back), and awake:
     // once, a two-in-five chance they groan (it plays out whatever happens to them after)
     if (!this.isPlayer && !this.groanRolled && this.alive && this.conscious && !(legsOk && this.blood > 0.7 * this.bloodMax)) {
-      this.groanRolled = true;
+      this.groanRolled = true; this.game.onDownForGood?.(this);
       if (Math.random() < GROAN_CHANCE) { this.groaned = true; this.game.audio.play('groan', 1, this.pelvis); }
     }
     if (legsOk && this.blood > 0.7 * this.bloodMax && this.shock < 30 && this.shockT <= 0 && (this.downTime > this.getupDelay || (this.getupMash >= 0.999 && this.downTime > 0.35)) && !this.grabbedBy && this.alive) {
@@ -3064,7 +3064,7 @@ function pickOutfit(kind, theme, faction) {
     o.gloves = 0x4a3526;
   }
   if (faction) { faction.dress(o, kind, false); return o; }
-  return themeOutfit(o, kind, theme);
+  return themeOutfit(o, kind, theme === 'hub' || theme === 'smalltown' ? 'street' : theme);
 }
 // the clothes for the map: woodland camo in the forest, tiger stripe in the jungle, khaki and
 // shemaghs in the desert, hoodies and jeans in New York, hazmat suits in the backrooms

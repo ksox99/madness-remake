@@ -1,0 +1,663 @@
+// Home, and the work. In town: the people who give you jobs (your government contact in the
+// warehouse, the mayor, the sheriff, a gang boss, a dealer), the shops (guns and ammo, a general
+// store), townsfolk walking the sidewalks, a few cars about the streets. A job is taken by talking to
+// whoever's giving it (F); it's done somewhere else: flown in from the airfield (land at the start,
+// the ride leaves, finish the job, get to the landing zone for the ride home), driven to down the
+// highway out of town, or here in town. Paid when you're home.
+import * as THREE from 'three';
+import { Character } from './body.js';
+import { WEAPONS } from './weapons.js';
+import { ITEMS, Grid, BOX_N, registerItem, ammoClass, AMMO_ITEM, slotOf, gunItem } from './career.js';
+import { makeTransportHeli } from './town.js';
+
+const $ = (id) => document.getElementById(id);
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const money = (n) => '$' + Math.round(n).toLocaleString('en-US');
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const _v = new THREE.Vector3();
+
+// ---- guns for sale, and what they cost
+export const GUN_PRICES = {
+  glock: 450, m1911: 500, pistol: 380, revolver: 650, fiveseven: 900, deagle: 1200,
+  shotgun: 600, ithaca: 700, saiga: 1800, uzi: 1100, ump: 1600, ar15: 1400, mini14: 1200, sks: 900,
+  m4: 2600, hk416: 3200, mk18: 2900, scarl: 3400, ak47: 1800, akm: 1900, m14: 2400, mosin: 700,
+  kar98k: 900, svd: 3800, rpk: 4200, m249: 6500,
+};
+
+// ---- who gives work, and what sort
+export const GIVERS = {
+  contact: { name: 'THE CONTACT', title: 'Government', hello: ['You\'re late. Sit down.', 'Got something that needs doing quietly.', 'Wheels up when you\'re ready.'], air: 1 },
+  mayor: { name: 'MAYOR HALE', title: 'City Hall', hello: ['This conversation never happened.', 'I have a problem only a private citizen can solve.', 'Discretion is the whole point.'], air: 0.6 },
+  sheriff: { name: 'SHERIFF DUNN', title: 'Police', hello: ['Can\'t do this one with a badge on.', 'County\'s going to hell. Help me out.', 'Off the books. You understand.'], air: 0 },
+  boss: { name: 'BIG RAY', title: 'East Side', hello: ['You looking for work or trouble?', 'The block don\'t run itself.', 'Talk quick.'], air: 0 },
+  dealer: { name: 'TWITCH', title: 'Supplier', hello: ['Man, keep it down. What you need?', 'I got a thing, if you\'re cool.', 'Yo. Business.'], air: 0 },
+};
+const FETCH = [
+  ['drugs', 'BRICK OF PRODUCT', 'PRD', '#e8e8e0'], ['ledger', 'LEDGER', 'LDG', '#6a3a22'], ['drive', 'HARD DRIVE', 'HDD', '#3a3a44'],
+  ['necklace', 'DIAMOND NECKLACE', 'NCK', '#c8e0f0'], ['idol', 'JADE IDOL', 'IDL', '#3a8a5a'], ['pistolg', 'GOLD-PLATED PISTOL', 'GLD', '#d4a017'],
+  ['gnome', 'GARDEN GNOME', 'GNM', '#c83a2a'], ['tape', 'VHS TAPE', 'VHS', '#1a1a1a'], ['bowling', 'BOWLING TROPHY', 'TRP', '#c8a83a'], ['urn', 'GRANDMA\'S URN', 'URN', '#5a6a7a'],
+];
+const TARGETS = ['a cartel accountant', 'a defector', 'an arms broker', 'a militia captain', 'a rival enforcer', 'a crooked judge\'s fixer', 'a smuggler', 'a warlord\'s nephew'];
+
+// a job offer: who, what, where, how you get there, what it pays
+export function makeOffer(giver, career) {
+  const G = GIVERS[giver], rnd = Math.random;
+  let travel = rnd() < G.air ? 'air' : 'road';
+  let type = pick(giver === 'boss' ? ['war', 'war', 'kill'] : giver === 'dealer' ? ['fetch', 'fetch', 'kill'] : giver === 'sheriff' ? ['raid', 'kill', 'clear'] : ['kill', 'fetch', 'clear', 'raid']);
+  if (type === 'war') travel = 'local';
+  const theme = travel === 'air' ? pick(['desert', 'forest', 'jungle']) : travel === 'road' ? pick(['forest', 'smalltown']) : 'hub';
+  const o = { id: Math.random().toString(36).slice(2, 9), giver, type, travel, theme, seed: Math.floor(rnd() * 2 ** 31), ride: travel === 'air' ? (rnd() < 0.5 ? 'jet' : 'heli') : null };
+  const where = { desert: 'out in the desert', forest: 'up in the woods', jungle: 'down in the jungle', smalltown: 'a town up the highway', hub: 'here in town' }[theme];
+  const lvl = 1 + (career?.done?.length || 0) * 0.08;
+  if (type === 'kill') { o.who = pick(TARGETS); o.title = 'ASSASSINATION'; o.text = `Take out ${o.who}, holed up ${where}. Guarded.`; o.pay = 1600; }
+  if (type === 'fetch') { const f = pick(FETCH); o.item = { id: 'job_' + o.id, base: f[0], name: f[1], tag: f[2], col: f[3] }; o.title = 'RETRIEVAL'; o.text = `Bring back the ${f[1].toLowerCase()}. It's ${where}, in a case they're sitting on.`; o.pay = 1200; }
+  if (type === 'raid') { o.title = 'RAID'; o.text = `There's a crew holed up in a settlement ${where}. Clear every last one out.`; o.pay = 2000; }
+  if (type === 'clear') { o.n = 3; o.title = 'CLEAR OUTPOSTS'; o.text = `Three armed posts ${where}. Wipe out the force at each.`; o.pay = 2800; }
+  if (type === 'war') { o.war = pick(['take', 'hold']); o.title = o.war === 'take' ? 'GANG WAR · TAKE THE BLOCK' : 'GANG WAR · HOLD THE BLOCK'; o.text = o.war === 'take' ? 'The Southside crew moved onto our block. Put them in the ground.' : 'They\'re coming for the block tonight. Three carloads. Hold it.'; o.pay = 1400; }
+  o.pay = Math.round(o.pay * lvl * rand(0.85, 1.2) / 50) * 50;
+  o.how = travel === 'air' ? `FLY · ${o.ride === 'jet' ? 'PRIVATE JET' : 'HELICOPTER'} FROM THE AIRFIELD` : travel === 'road' ? 'DRIVE · TAKE THE HIGHWAY OUT OF TOWN' : 'LOCAL';
+  return o;
+}
+
+// ---- townsfolk (and the people who give you work): walk the sidewalks; stand where they stand;
+// scatter when there's shooting
+export class CivBrain {
+  constructor(c, game, o = {}) {
+    this.c = c; this.game = game; this.mode = o.mode || 'walk'; this.nav = o.nav || null;
+    this.home = o.home || { x: c.root.x, z: c.root.z, h: c.heading };
+    this.goal = null; this.fear = 0; this.hp0 = c.hp; this.from = null; this.stuck = 0; this.last = { x: c.root.x, z: c.root.z }; this.t = 0;
+  }
+  scare(x, z, t = rand(10, 18)) { this.fear = Math.max(this.fear, t); this.from = { x, z }; if (this.c.npc) this.c.npc.spooked = true; }
+  update(dt) {
+    const c = this.c, g = this.game, pl = g.player;
+    c.aiming = false;
+    if (!c.alive || !c.conscious || !c.standing) { c.moveIntent.set(0, 0, 0); return; }
+    const S = g.shotAt;
+    if (S && performance.now() - S.t < 600 && Math.hypot(S.x - c.root.x, S.z - c.root.z) < 55) this.scare(S.x, S.z);
+    if (c.hp < this.hp0 - 0.5) { this.hp0 = c.hp; if (pl) this.scare(pl.root.x, pl.root.z, 25); }
+    if (this.fear > 0) {
+      this.fear -= dt;
+      let dx = c.root.x - this.from.x, dz = c.root.z - this.from.z; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
+      // (round whatever's in the way)
+      this.t += dt; const wob = Math.sin(this.t * 0.7 + c.id) * 0.5;
+      const a = Math.atan2(dx, dz) + wob + (this.stuck > 0.6 ? 1.4 : 0);
+      c.moveIntent.set(Math.sin(a), 0, Math.cos(a)); c.speed = 4.2; c.wantHeading = a;
+      this.checkStuck(dt);
+      if (this.fear <= 0) this.goal = null;
+      return;
+    }
+    if (this.mode === 'stand') {
+      c.moveIntent.set(0, 0, 0);
+      const dh = Math.hypot(this.home.x - c.root.x, this.home.z - c.root.z);
+      if (dh > 1.2) { const a = Math.atan2(this.home.x - c.root.x, this.home.z - c.root.z); c.moveIntent.set(Math.sin(a), 0, Math.cos(a)); c.speed = 1.3; c.wantHeading = a; return; }
+      if (pl && Math.hypot(pl.root.x - c.root.x, pl.root.z - c.root.z) < 7) c.wantHeading = Math.atan2(pl.root.x - c.root.x, pl.root.z - c.root.z);
+      else c.wantHeading = this.home.h;
+      return;
+    }
+    // walking: corner to corner along the sidewalks (and across at the corners)
+    const nav = this.nav; if (!nav?.length) { c.moveIntent.set(0, 0, 0); return; }
+    if (!this.goal || Math.hypot(this.goal.x - c.root.x, this.goal.z - c.root.z) < 0.8 || this.stuck > 2.5) {
+      const here = this.goal || nav.reduce((b, p) => Math.hypot(p.x - c.root.x, p.z - c.root.z) < Math.hypot(b.x - c.root.x, b.z - c.root.z) ? p : b, nav[0]);
+      const next = nav.filter(p => p !== here && p !== this.prev && (Math.abs(p.x - here.x) < 0.6 || Math.abs(p.z - here.z) < 0.6) && Math.hypot(p.x - here.x, p.z - here.z) < 70);
+      this.prev = this.goal ? here : null;
+      this.goal = next.length ? pick(next) : here; this.stuck = 0;
+      if (this.goal === here && !this.prev) { this.goal = { x: here.x, z: here.z }; }
+    }
+    const a = Math.atan2(this.goal.x - c.root.x, this.goal.z - c.root.z);
+    c.moveIntent.set(Math.sin(a), 0, Math.cos(a)); c.speed = 1.25; c.wantHeading = a;
+    this.checkStuck(dt);
+  }
+  checkStuck(dt) {
+    const c = this.c, m = Math.hypot(c.root.x - this.last.x, c.root.z - this.last.z);
+    this.last.x = c.root.x; this.last.z = c.root.z;
+    this.stuck = m < dt * 0.3 ? this.stuck + dt : Math.max(0, this.stuck - dt);
+  }
+}
+
+// ---- a car with somebody else at the wheel: traffic about the town's streets, or a carload of
+// hostiles coming for you (they pull up close and pile out)
+export class DriverBrain {
+  constructor(v, game, o) {
+    this.v = v; this.game = game; this.o = o; this.mode = o.mode;   // 'traffic' | 'assault'
+    this.stuckT = 0; this.hp0 = v.hp; this.done = false;
+    if (o.mode === 'traffic') { this.dir = o.dir; this.at = o.at; this.pickNext(); }
+    // somebody in the driver's seat
+    const S = v.def.seat?.pelvis || [0.36, 0.2, -0.28], col = o.mode === 'assault' ? 0x3a3a30 : pick([0x2a2c30, 0x5a5e62, 0x6a1e1e, 0x3a4a2a, 0xa8732a, 0x34445e]);
+    const d = this.dummy = new THREE.Group();
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.36, 4, 8), new THREE.MeshStandardMaterial({ color: col, roughness: 0.9 })); torso.position.set(0, 0.38, 0); d.add(torso);
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), new THREE.MeshStandardMaterial({ color: 0xe0d8c8, roughness: 0.7 })); head.position.set(0, 0.78, 0.02); d.add(head);
+    d.position.set(S[0], S[1], S[2]); v.mesh.add(d);
+  }
+  // traffic: on to the next corner, keeping to the right; at each, left, right or on (rarely back)
+  pickNext() {
+    const T = this.o.town, L = T.lines, n = L.length;
+    const [i, j] = this.at; let dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([a, b]) => i + a >= 0 && i + a < n && j + b >= 0 && j + b < n);
+    const fwd = dirs.filter(d => !(d[0] === -this.dir[0] && d[1] === -this.dir[1]));
+    if (fwd.length) dirs = fwd;
+    this.dir = pick(dirs); this.at = [i + this.dir[0], j + this.dir[1]];
+    const rx = -this.dir[1], rz = this.dir[0];   // (the right-hand side of the street, going that way: (dx, dz) turned a quarter left in x-z, z being south)
+    this.goal = { x: T.x + L[this.at[0]] - rx * 2.1, z: T.z + L[this.at[1]] - rz * 2.1 };
+  }
+  bail() {
+    if (this.done) return; this.done = true;
+    const g = this.game, v = this.v;
+    v.ai = null; v.input.thr = 0; v.input.brake = 1; v.input.steer = 0;
+    v.mesh.remove(this.dummy);
+    const e = v.def.exit || [1.2, 0, 0];
+    const crew = this.o.crew || 1;
+    for (let k = 0; k < crew; k++) {
+      const w = v.toWorld(_v.set(e[0] * (k % 2 ? -1 : 1), 0, e[2] - Math.floor(k / 2) * 1.2), new THREE.Vector3());
+      const y = g.env.groundAt(w.x, w.z, v.pos.y + 1.5);
+      if (this.mode === 'assault') g.hub.spawnHostile(pick(['drone', 'drone', 'enforcer']), { x: w.x, y, z: w.z }, this.o.gang);
+      else { const c = g.hub.spawnCiv({ x: w.x, y, z: w.z }); g.brains[g.brains.length - 1].scare(g.player.root.x, g.player.root.z, 30); void c; }
+    }
+  }
+  update(dt) {
+    const v = this.v, g = this.game, pl = g.player, I = v.input;
+    if (v.dead) { this.bail(); return; }
+    if (v.rider) { this.bail(); return; }
+    // (hit, shot at, rammed: they're out of there)
+    if (v.hp < this.hp0 - 4 || (this.mode === 'traffic' && g.shotAt && performance.now() - g.shotAt.t < 500 && Math.hypot(g.shotAt.x - v.pos.x, g.shotAt.z - v.pos.z) < 30)) {
+      if (this.mode === 'traffic') { this.panicT = (this.panicT || 0) + 1; }
+      this.hp0 = v.hp;
+      if (this.mode === 'assault' || v.hp < v.def.hp * 0.6) { this.bail(); return; }
+    }
+    const fwd = v.axis(2, _v), sp = v.vel.dot(fwd);
+    let gx, gz, want;
+    if (this.mode === 'assault') {
+      gx = pl.root.x; gz = pl.root.z;
+      const d = Math.hypot(gx - v.pos.x, gz - v.pos.z);
+      if (d < 28) { I.thr = 0; I.brake = 1; I.steer = 0; if (Math.abs(sp) < 1.5) this.bail(); return; }
+      want = d < 60 ? 9 : 17;
+      // (not getting any closer: wedged on something, or lost: out on foot)
+      this.progT = (this.progT || 0) + dt;
+      if (this.progT > 6) { if (this.progD != null && this.progD - d < 3) { this.bail(); return; } this.progT = 0; this.progD = d; }
+    } else {
+      if (Math.hypot(this.goal.x - v.pos.x, this.goal.z - v.pos.z) < 6) this.pickNext();
+      gx = this.goal.x; gz = this.goal.z;
+      const d = Math.hypot(gx - v.pos.x, gz - v.pos.z);
+      want = d < 18 ? 5.5 : 11;
+      if (this.panicT) want = 16;
+      // (somebody in the road ahead: stop for them)
+      for (const c of g.characters) {
+        if (!c.alive || c.seat) continue;
+        const dx = c.root.x - v.pos.x, dz = c.root.z - v.pos.z, ahead = dx * fwd.x + dz * fwd.z, side = Math.abs(dx * fwd.z - dz * fwd.x);
+        if (ahead > 0 && ahead < 11 && side < 1.8) { want = 0; break; }
+      }
+      for (const o of g.vehicles) {
+        if (o === v) continue;
+        const dx = o.pos.x - v.pos.x, dz = o.pos.z - v.pos.z, ahead = dx * fwd.x + dz * fwd.z, side = Math.abs(dx * fwd.z - dz * fwd.x);
+        if (ahead > 0 && ahead < 10 && side < 2) { want = Math.min(want, 0); break; }
+      }
+      if (pl.seat && pl.seat !== v) { const o = pl.seat, dx = o.pos.x - v.pos.x, dz = o.pos.z - v.pos.z, ahead = dx * fwd.x + dz * fwd.z, side = Math.abs(dx * fwd.z - dz * fwd.x); if (ahead > 0 && ahead < 12 && side < 2.2) want = 0; }
+    }
+    // steer for the goal, ease off for the turn
+    const ang = Math.atan2(gx - v.pos.x, gz - v.pos.z) - Math.atan2(fwd.x, fwd.z);
+    const a = Math.atan2(Math.sin(ang), Math.cos(ang));
+    I.steer = clamp(a * 1.6, -1, 1) * STEER_SIGN;
+    if (Math.abs(a) > 0.6) want = Math.min(want, 5);
+    I.hand = 0;
+    if (sp < want - 0.5) { I.thr = clamp((want - sp) / 4, 0.25, 1); I.brake = 0; }
+    else if (sp > want + 1) { I.thr = 0; I.brake = clamp((sp - want) / 5, 0.2, 1); }
+    else { I.thr = 0.15; I.brake = 0; }
+    if (want === 0) { I.thr = 0; I.brake = 1; }
+    // wedged on something: back off and try again
+    if (want > 2 && Math.abs(sp) < 0.6) this.stuckT += dt; else this.stuckT = Math.max(0, this.stuckT - dt);
+    if (this.stuckT > 2.5) { this.reverseT = 1.6; this.stuckT = 0; }
+    if (this.reverseT > 0) { this.reverseT -= dt; I.thr = -0.7; I.brake = 0; I.steer = -I.steer; }
+    if (this.mode === 'assault' && this.reverseT <= 0 && this.stuckT > 1.5 && Math.hypot(pl.root.x - v.pos.x, pl.root.z - v.pos.z) < 90) this.bail();
+  }
+}
+export let STEER_SIGN = 1;
+
+// ---- talking: a panel with who it is, what they've got for you, and (at the shops) what's for sale
+export class Talk {
+  constructor(game) {
+    this.game = game; this.open = false;
+    const css = document.createElement('style');
+    css.textContent = `
+#talk{position:fixed;inset:0;display:none;z-index:46;background:rgba(6,7,8,.72);align-items:center;justify-content:center;font-family:"Courier New",monospace;color:#e6e1d5}
+#talk.on{display:flex}
+#talk .pan{background:rgba(16,17,20,.96);border:1px solid #2f3238;padding:18px 22px;width:620px;max-height:86vh;overflow:auto}
+#talk h2{margin:0;font-size:16px;letter-spacing:6px;color:#d4a017;font-weight:normal}
+#talk h4{margin:2px 0 12px;font-size:10px;letter-spacing:4px;color:#7e796e;font-weight:normal}
+#talk .say{font-size:13px;line-height:1.6;margin-bottom:14px;color:#c9c3b2;font-style:italic}
+#talk .job{border:1px solid #33363c;background:#0c0d0f;padding:10px 12px;margin:8px 0}
+#talk .job b{letter-spacing:3px;font-weight:normal;color:#e6e1d5}
+#talk .job .pay{float:right;color:#7dcf7a;letter-spacing:2px}
+#talk .job p{margin:6px 0;font-size:12px;color:#b8b2a2;line-height:1.5}
+#talk .job small{font-size:10px;letter-spacing:2px;color:#7e796e}
+#talk .btn{font-size:11px;letter-spacing:3px;padding:7px 12px;margin:8px 8px 0 0;background:#2b2f35;color:#e6e1d5;border:0;cursor:pointer;font-family:inherit}
+#talk .btn:hover{background:#3c424a}
+#talk .btn.go{background:#4a3a10;color:#f0d890}
+#talk .btn.go:hover{background:#6a5418}
+#talk .btn[disabled]{opacity:.35;cursor:default}
+#talk .gun{display:flex;align-items:center;gap:10px;border-bottom:1px solid #22252a;padding:5px 0;font-size:12px;letter-spacing:2px}
+#talk .gun span{flex:1}
+#talk .gun i{font-style:normal;color:#7dcf7a;width:80px;text-align:right}
+#talk .cash{float:right;color:#7dcf7a;font-size:14px;letter-spacing:3px}`;
+    document.head.appendChild(css);
+    const el = this.el = document.createElement('div'); el.id = 'talk';
+    el.innerHTML = '<div class="pan" id="talkp"></div>';
+    document.body.appendChild(el);
+    el.addEventListener('mousedown', (e) => { if (e.target === el) this.close(); });
+  }
+  show(npc) {
+    const g = this.game;
+    this.npc = npc; this.open = true; this.el.classList.add('on'); this.tab = 'main';
+    if (document.pointerLockElement) document.exitPointerLock?.();
+    g.audio.play('switch', 0.5);
+    this.render();
+  }
+  close() {
+    if (!this.open) return;
+    this.open = false; this.el.classList.remove('on');
+    const g = this.game; g.keys = {}; g.mouseDown = false; g.focusHeld = false;
+    if (g.running && !g.paused && !g.inv.open) g.lockMouse();
+  }
+  render() {
+    const g = this.game, C = g.career, n = this.npc, H = g.hub, p = $('talkp');
+    const btn = (label, fn, cls = '', dis = false) => { const b = document.createElement('button'); b.className = 'btn ' + cls; b.textContent = label; b.disabled = dis; b.onclick = () => { fn(); }; return b; };
+    p.innerHTML = `<span class="cash">${money(C.cash)}</span><h2>${n.name}</h2><h4>${n.title}</h4><div class="say">"${n.line}"</div>`;
+    if (this.tab === 'guns') {
+      p.insertAdjacentHTML('beforeend', '<h4>FIREARMS · A GUN TAKES A FREE SLOT, OR IS LEFT ON THE COUNTER FOR YOU TO SWAP IN</h4>');
+      for (const k of n.guns) {
+        const w = WEAPONS[k]; if (!w) continue;
+        const row = document.createElement('div'); row.className = 'gun';
+        row.innerHTML = `<span>${w.name} <small style="color:#7e796e">${slotOf(w) === 'long' ? 'LONGARM' : 'SIDEARM'} · ${(ammoClass(w) || '').toUpperCase()}</small></span><i>${money(GUN_PRICES[k])}</i>`;
+        const own = g.inventory.includes(k);
+        row.appendChild(btn(own ? 'OWNED' : 'BUY', () => { H.buyGun(k); this.render(); }, '', own || C.cash < GUN_PRICES[k]));
+        p.appendChild(row);
+      }
+      p.appendChild(btn('BACK', () => { this.tab = 'main'; this.render(); }));
+      return;
+    }
+    // the job they've got going with you, or what they're offering
+    const job = C.job;
+    if (job && job.giver === n.role) {
+      p.insertAdjacentHTML('beforeend', `<div class="job"><b>${job.title}</b><span class="pay">${money(job.pay)}</span><p>${job.text}</p><small>${job.how} · IN PROGRESS</small></div>`);
+      p.appendChild(btn('CALL IT OFF', () => { C.job = null; C.save(g); H.refreshMarks(); g.msg('JOB DROPPED'); this.render(); }));
+    } else if (n.role in GIVERS) {
+      const offers = H.offersFor(n.role);
+      if (!offers.length) p.insertAdjacentHTML('beforeend', '<div class="say">Nothing right now. Come back tomorrow.</div>');
+      for (const o of offers) {
+        const d = document.createElement('div'); d.className = 'job';
+        d.innerHTML = `<b>${o.title}</b><span class="pay">${money(o.pay)}</span><p>${o.text}</p><small>${o.how}</small><br>`;
+        d.appendChild(btn(job ? 'FINISH YOUR OTHER JOB FIRST' : 'TAKE THE JOB', () => { H.accept(o); this.close(); }, 'go', !!job));
+        p.appendChild(d);
+      }
+    }
+    if (n.shop) p.appendChild(btn(n.shop === 'guns' ? 'AMMO & PLATES' : 'BROWSE THE SHELVES', () => { this.close(); H.openShop(n.shop); }, 'go'));
+    if (n.guns) p.appendChild(btn('FIREARMS', () => { this.tab = 'guns'; this.render(); }, 'go'));
+    p.appendChild(btn('LEAVE', () => this.close()));
+  }
+}
+
+// ---- the whole of it: setting up home or the job's ground, and keeping track
+export class Hub {
+  constructor(game) { this.game = game; this.npcs = []; this.cars = []; this.marks = []; this.ride = null; }
+  get C() { return this.game.career; }
+  // ---- people
+  spawnPerson(kind, at, heading, wpn, dress) {
+    const g = this.game, env = g.env;
+    g.dressNext = dress || null;
+    const c = new Character(g, kind, at.x, at.z, heading, wpn || WEAPONS.fists);
+    g.dressNext = null;
+    c.teleport(at.x, at.y ?? env.groundAt(at.x, at.z, 1e4), at.z);
+    c.speed = 1.3; c.physCapable = true; c.physical = false; c.laneZ = at.z; c.aiming = false;
+    g.characters.push(c);
+    return c;
+  }
+  spawnCiv(at, o = {}) {
+    const g = this.game, c = this.spawnPerson('drone', at, o.h ?? rand(0, 6.28), null, o.dress || civDress());
+    c.civ = true; if (o.npc) c.npc = o.npc;
+    g.brains.push(new CivBrain(c, g, { mode: o.mode || 'walk', nav: g.env.town?.nav, home: o.home }));
+    return c;
+  }
+  spawnHostile(kind, at, gang) {
+    const g = this.game, pl = g.player;
+    g.spawnArena(kind, gang ? WEAPONS[pick(['glock', 'uzi', 'm1911', 'shotgun', 'ak47', 'revolver'])] : null, at);
+    const c = g.characters[g.characters.length - 1];
+    if (gang) { /* (the clothes: see civDress) */ }
+    c.heading = c.wantHeading = Math.atan2(pl.root.x - at.x, pl.root.z - at.z);
+    return c;
+  }
+  // ---- setting up home
+  setupHub() {
+    const g = this.game, env = g.env, T = env.town, C = this.C, P = T.places;
+    this.npcs = []; this.cars = []; this.ride = null; this.trafficT = 0;
+    const face = (pl, from) => Math.atan2(pl.out.x - from.x, pl.out.z - from.z);
+    const giver = (role, at, h, dress, extra = {}) => {
+      if (!at) return;
+      const G = GIVERS[role] || {};
+      const c = this.spawnCiv(at, { mode: 'stand', h, home: { x: at.x, z: at.z, h }, dress, npc: { role, name: extra.name || G.name, title: extra.title || G.title, line: pick(extra.hello || G.hello), ...extra } });
+      this.npcs.push(c);
+    };
+    if (P.warehouse) giver('contact', P.warehouse.contact, P.warehouse.rot * Math.PI / 2 + Math.PI, { shirt: 0x22252a, pants: 0x22252a, shades: true });
+    if (P.gunshop) giver('gunsmith', P.gunshop.in, face(P.gunshop, P.gunshop), { shirt: 0x5a4a2a, pants: 0x34445e, cap: 0x2a3a2a }, { name: 'EARL', title: 'Guns & Ammo', hello: ['Cash only.', 'Look, don\'t touch.', 'Background check\'s in the back. Ha.'], shop: 'guns', guns: Object.keys(GUN_PRICES).filter(k => WEAPONS[k]) });
+    if (P.store) giver('clerk', P.store.in, face(P.store, P.store), { shirt: 0x8a1e1e, pants: 0x2b2f38 }, { name: 'DOTTIE', title: 'General Store', hello: ['Morning, hon.', 'Find everything all right?', 'We close at six.'], shop: 'store' });
+    if (P.police) giver('sheriff', P.police.out, face(P.police, P.police), { shirt: 0x1e2a44, pants: 0x1e2a44, cap: 0x14243a, shades: true });
+    if (P.cityhall) giver('mayor', P.cityhall.out, face(P.cityhall, P.cityhall), { shirt: 0x2a2c34, pants: 0x2a2c34 });
+    if (P.bar) giver('boss', P.bar.out, face(P.bar, P.bar), { shirt: 0x1a1614, pants: 0x1c1c1e, chain: true, bandana: 0x9b2d20 });
+    if (P.dealer) giver('dealer', P.dealer.out, face(P.dealer, P.dealer), { shirt: 0x3a4a2a, pants: 0x34445e, hood: 0x3a4a2a });
+    // townsfolk on the sidewalks
+    const nav = T.nav;
+    for (let i = 0; i < 18; i++) { const p = pick(nav); this.spawnCiv({ x: p.x + rand(-0.5, 0.5), y: p.y, z: p.z + rand(-0.5, 0.5) }); }
+    // your car: at the warehouse (or wherever you came back to)
+    const home = C.home || 'warehouse';
+    const carAt = home === 'exit' ? this.exitSpot(4) : home === 'airport' && env.airport ? { x: env.airport.jet.board.x + 12, z: env.airport.jet.board.z + 14, yaw: 0 } : P.warehouse?.car;
+    if (carAt) { const v = new (g.VehicleClass)(g, 'suv', carAt.x, env.groundAt(carAt.x, carAt.z, 1e4), carAt.z, carAt.yaw ?? 0); v.mine = true; g.vehicles.push(v); this.myCar = v; }
+    // and where you start: home in the warehouse, off the plane at the airfield, or back down the highway
+    const st = home === 'airport' && env.airport ? env.airport.jet.board : home === 'exit' ? this.exitSpot(0) : null;
+    if (st) g.player.teleport(st.x, env.groundAt(st.x, st.z, 1e4), st.z);
+    C.home = 'warehouse';
+    // a few cars about the streets
+    for (let i = 0; i < 4; i++) this.addTraffic();
+    this.refreshMarks();
+    // a job in town: under way the moment you're home
+    if (C.job?.travel === 'local') this.startLocal();
+  }
+  exitSpot(off = 0) {
+    const T = this.game.env.town, L = T.lines, x = T.x + L[L.length - 1] + 40 + off, z = T.z + L[Math.floor(L.length / 2)] + 2.1;
+    return { x, z, yaw: Math.PI / 2 };
+  }
+  addTraffic() {
+    const g = this.game, T = g.env.town, L = T.lines, n = L.length;
+    for (let tries = 0; tries < 10; tries++) {
+      const i = Math.floor(Math.random() * n), j = Math.floor(Math.random() * n), dir = pick([[1, 0], [-1, 0], [0, 1], [0, -1]]);
+      const x = T.x + L[i], z = T.z + L[j];
+      if (Math.hypot(x - g.player.root.x, z - g.player.root.z) < 40) continue;
+      if (g.vehicles.some(v => Math.hypot(v.pos.x - x, v.pos.z - z) < 14)) continue;
+      const v = new (g.VehicleClass)(g, Math.random() < 0.6 ? 'sedan' : 'suv', x, g.env.groundAt(x, z, 1e4), z, Math.atan2(dir[0], dir[1]));
+      g.vehicles.push(v);
+      v.ai = new DriverBrain(v, g, { mode: 'traffic', town: T, at: [i, j], dir });
+      this.cars.push(v);
+      return v;
+    }
+  }
+  // ---- jobs
+  offersFor(role) {
+    const C = this.C; C.offers = C.offers || {};
+    if (!C.offers[role] || C.offers[role].day !== C.day) C.offers[role] = { day: C.day, list: Array.from({ length: role === 'contact' ? 3 : 2 }, () => makeOffer(role, C)) };
+    return C.offers[role].list;
+  }
+  accept(o) {
+    const g = this.game, C = this.C;
+    C.job = { ...o, state: 'go' };
+    for (const k in C.offers) C.offers[k].list = C.offers[k].list.filter(q => q.id !== o.id);
+    C.save(g);
+    g.audio.play('magin', 0.5);
+    g.announce(`${o.title} · ${o.how}`);
+    this.refreshMarks();
+    if (o.travel === 'local') this.startLocal();
+  }
+  refreshMarks() {
+    const g = this.game, env = g.env, C = this.C, M = [];
+    if (env.town && !g.mission) {
+      for (const c of this.npcs) if (c.alive && c.npc && c.npc.role in GIVERS) M.push({ x: c.root.x, z: c.root.z, col: C.job?.giver === c.npc.role ? '#7dcf7a' : '#ffcf4a', label: c.npc.name });
+      if (C.job?.travel === 'air' && env.airport) M.push({ x: env.airport.x, z: env.airport.z, col: '#5aa8ff', label: 'AIRFIELD' });
+      if (C.job?.travel === 'road') { const e = this.exitSpot(); M.push({ x: e.x, z: e.z, col: '#5aa8ff', label: 'HIGHWAY' }); }
+      if (C.job?.travel === 'local' && env.town.places.gang) { const p = env.town.places.gang; M.push({ x: p.x, z: p.z, col: '#ff4a3a', label: 'THE BLOCK' }); }
+    }
+    if (g.mission) for (const m of this.objMarks()) M.push(m);
+    g.marks = M;
+  }
+  // ---- travel: off to the job (the job's ground is built from its seed), and home again
+  depart() {
+    const g = this.game, C = this.C, job = C.job; if (!job) return;
+    g.mission = job; job.state = 'field'; C.save(g);
+    this.fade(job.travel === 'air' ? `${job.ride === 'jet' ? 'WHEELS UP' : 'DUSTOFF'} · ${job.title}` : `ON THE ROAD · ${job.title}`, () => { g.reset(); g.announce(job.title); });
+  }
+  goHome(paid) {
+    const g = this.game, C = this.C, job = C.job;
+    if (paid && job) {
+      C.cash += job.pay; C.done.push(job.id); C.rep[job.giver] = (C.rep[job.giver] || 0) + 1;
+      if (job.item) C.bag.take(job.item.id, 1);
+    }
+    C.home = job?.travel === 'air' ? 'airport' : job?.travel === 'road' ? 'exit' : 'warehouse';
+    C.job = paid ? null : job; if (C.job) C.job.state = 'go';
+    C.day++;
+    g.mission = null;
+    C.save(g);
+    this.fade(paid ? `JOB DONE · +${money(job.pay)}` : 'BACK HOME', () => { g.reset(); g.announce(paid ? `PAID ${money(job.pay)}` : 'HOME'); });
+  }
+  fade(text, fn) {
+    const el = $('blackout'), g = this.game;
+    el.style.display = 'block'; el.style.opacity = 1; el.textContent = text; el.style.cssText += ';display:flex;align-items:center;justify-content:center;color:#d4a017;font:16px "Courier New",monospace;letter-spacing:6px';
+    g.travelling = true;
+    setTimeout(() => { fn(); setTimeout(() => { el.style.display = 'none'; el.textContent = ''; g.travelling = false; }, 400); }, 60);
+  }
+  // ---- on the job's ground
+  setupMission() {
+    const g = this.game, env = g.env, job = g.mission, pl = g.player;
+    this.npcs = []; this.cars = []; this.obj = { done: false, pois: [], t: 0 };
+    const st = { x: pl.root.x, z: pl.root.z };
+    const far = (p) => Math.hypot(p.x - st.x, p.z - st.z);
+    const pois = env.pois.filter(p => p.kind !== 'town' && p.kind !== 'airport' && far(p) > 220);
+    const guard = (p, n) => {
+      let G = g.garrisons.find(q => q.poi === p);
+      if (!G) { G = { poi: p, at: [], made: false, alert: false, chars: [] }; g.garrisons.push(G); }
+      const spots = (p.posts || []).slice().sort(() => Math.random() - 0.5);
+      G.at = [];
+      for (let i = 0; i < n; i++) { if (spots[i]) G.at.push(spots[i]); else { const a = Math.random() * 6.28, d = rand(4, p.r * 0.6), x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d; G.at.push({ x, y: env.groundAt(x, z, 1e4), z }); } }
+      return G;
+    };
+    const pickP = (kinds) => { const a = pois.filter(p => kinds.includes(p.kind)); return pick(a.length ? a : pois); };
+    if (job.type === 'kill') { const p = pickP(['compound', 'village', 'farm', 'camp', 'cabins']); this.obj.pois = [p]; this.obj.G = guard(p, 6); this.obj.target = null; }
+    if (job.type === 'fetch') {
+      const p = pickP(['compound', 'outpost', 'village', 'farm', 'cabins', 'ruins']); this.obj.pois = [p]; guard(p, 5);
+      registerItem(job.item.id, { name: job.item.name, tag: job.item.tag, col: job.item.col, desc: `What you came for. ${GIVERS[job.giver]?.name || ''} wants it.` });
+      const s = g.floorSpot(p, 2, Math.min(18, p.r * 0.5)) || { x: p.x, y: env.groundAt(p.x, p.z, 1e4), z: p.z };
+      const grid = new Grid(BOX_N); grid.add(job.item.id, 1);
+      this.obj.box = g.addContainer('stash', s.x, s.y, s.z, Math.random() * 6.28, grid, Math.floor(rand(40, 160)));
+      this.obj.box.name = 'LOCKED CASE';
+    }
+    if (job.type === 'raid') { const p = pickP(['village', 'cabins', 'farm', 'compound']); this.obj.pois = [p]; this.obj.Gs = [guard(p, 9)]; }
+    if (job.type === 'clear') {
+      const list = pois.filter(p => ['outpost', 'camp', 'checkpoint', 'compound', 'crash'].includes(p.kind)).sort(() => Math.random() - 0.5);
+      while (list.length < 3 && pois.length) { const q = pick(pois); if (!list.includes(q)) list.push(q); }
+      this.obj.pois = list.slice(0, job.n || 3); this.obj.Gs = this.obj.pois.map(p => guard(p, 5));
+    }
+    // the way home: the landing zone (flown in) or the road back (driven)
+    if (job.travel === 'air') {
+      const lz = pois.filter(p => far(p) > 350).sort(() => Math.random() - 0.5)[0];
+      let x, z;
+      if (lz) { const a = Math.random() * 6.28; x = lz.x + Math.cos(a) * (lz.r + 40); z = lz.z + Math.sin(a) * (lz.r + 40); } else { x = -st.x * 0.8; z = -st.z * 0.8; }
+      this.obj.exit = { x, z, y: env.groundAt(x, z, 1e4), label: 'LZ' };
+      this.insertRide(st);
+    } else {
+      this.obj.exit = { x: st.x, z: st.z, y: pl.rootY, label: 'ROAD HOME' };
+      const v = g.placeVehicle('suv', { x: st.x, z: st.z }, 4); if (v) { v.mine = true; this.myCar = v; }
+    }
+    this.assaultT = rand(70, 120);
+    this.refreshMarks();
+  }
+  // the ride in: it sets you down and lifts off again
+  insertRide(at) {
+    const g = this.game, env = g.env, m = makeTransportHeli();
+    const x = at.x + 9, z = at.z + 4; m.position.set(x, env.groundAt(x, z, 1e4), z); m.rotation.y = rand(0, 6.28);
+    g.scene.add(m); this.ride = { m, t: 0, y0: m.position.y, mode: 'leave' };
+  }
+  pickupRide() {
+    const g = this.game, env = g.env, E = this.obj.exit, m = makeTransportHeli();
+    m.position.set(E.x, E.y + 70, E.z); g.scene.add(m);
+    if (this.ride) g.scene.remove(this.ride.m);
+    this.ride = { m, t: 0, y0: E.y, mode: 'land' };
+  }
+  objMarks() {
+    const o = this.obj, M = []; if (!o) return M;
+    if (!o.done) {
+      for (const p of o.pois) { const cleared = o.Gs && o.Gs[o.pois.indexOf(p)] && this.cleared(o.Gs[o.pois.indexOf(p)]); if (!cleared) M.push({ x: p.x, z: p.z, col: '#ff4a3a', label: 'TARGET' }); }
+      if (o.target?.alive) M.push({ x: o.target.root.x, z: o.target.root.z, col: '#ff2a1a' });
+    }
+    if (o.exit && (o.done || this.game.mission?.travel === 'road')) M.push({ x: o.exit.x, z: o.exit.z, col: o.done ? '#7dcf7a' : '#5aa8ff', label: o.exit.label });
+    return M;
+  }
+  cleared(G) { return G.made && G.chars.length && G.chars.every(c => !c.alive || !c.conscious); }
+  objectiveLine() {
+    const g = this.game, job = g.mission || this.C?.job, o = this.obj; if (!job) return '';
+    if (!g.mission) {
+      if (job.travel === 'air') return `${job.title} · GET TO THE AIRFIELD`;
+      if (job.travel === 'road') return `${job.title} · TAKE THE HIGHWAY EAST`;
+      if (job.travel === 'local' && o?.war) return this.warLine();
+      return job.title;
+    }
+    if (o?.done) return job.travel === 'air' ? 'DONE · GET TO THE LZ' : 'DONE · HEAD FOR THE ROAD HOME';
+    if (job.type === 'kill') return `KILL ${job.who?.toUpperCase() || 'THE TARGET'}`;
+    if (job.type === 'fetch') return `FIND THE ${job.item.name}`;
+    if (job.type === 'raid') { const n = o?.Gs?.[0]?.made ? o.Gs[0].chars.filter(c => c.alive && c.conscious).length : 0; return `CLEAR THE SETTLEMENT${n ? ` · ${n} LEFT` : ''}`; }
+    if (job.type === 'clear') return `CLEAR THE OUTPOSTS · ${o?.Gs ? o.Gs.filter(G => this.cleared(G)).length : 0}/${o?.pois.length || 3}`;
+    return job.title;
+  }
+  // ---- a job in town: the gang war
+  startLocal() {
+    const g = this.game, P = g.env.town?.places, job = this.C.job; if (!P?.gang) return;
+    const b = P.gang, gang = job.war;
+    this.obj = { war: gang, waves: gang === 'hold' ? 3 : 0, wave: 0, chars: [], t: gang === 'hold' ? 25 : 0, done: false, local: true };
+    if (gang === 'take') for (let i = 0; i < 9; i++) {
+      const s = g.floorSpot(b, 3, b.r * 0.85) || { x: b.x, y: g.env.groundAt(b.x, b.z, 1e4), z: b.z };
+      this.obj.chars.push(this.spawnHostile(pick(['drone', 'drone', 'brute']), s, true));
+      const br = g.brains[g.brains.length - 1]; br.guard = this.obj.G || (this.obj.G = { poi: { x: b.x, z: b.z, r: b.r }, at: [], made: true, alert: false, chars: this.obj.chars });
+    }
+    g.marks = g.marks || [];
+  }
+  warLine() {
+    const o = this.obj;
+    if (o.war === 'take') return `TAKE THE BLOCK · ${o.chars.filter(c => c.alive && c.conscious).length} LEFT`;
+    return o.wave < o.waves ? `HOLD THE BLOCK · CARLOAD ${o.wave + 1} OF ${o.waves}${o.t > 0 ? ` IN ${Math.ceil(o.t)}` : ''}` : `HOLD THE BLOCK · ${o.chars.filter(c => c.alive && c.conscious).length} LEFT`;
+  }
+  // a carload of them, from off down the road
+  sendCar(to, gang) {
+    const g = this.game, pl = g.player;
+    for (let k = 0; k < 20; k++) {
+      const a = Math.random() * 6.28, d = rand(170, 240), x = to.x + Math.cos(a) * d, z = to.z + Math.sin(a) * d;
+      if (Math.abs(x) > 760 || Math.abs(z) > 760) continue;
+      const v = g.placeVehicle(gang ? (Math.random() < 0.5 ? 'sedan' : 'suv') : (Math.random() < 0.5 ? 'technical' : 'truck'), { x, z }, 0);
+      if (!v) continue;
+      v.ai = new DriverBrain(v, g, { mode: 'assault', crew: gang ? 4 : 3, gang });
+      this.cars.push(v); void pl;
+      return v;
+    }
+    return null;
+  }
+  // ---- buying
+  openShop(kind) {
+    const g = this.game, grid = new Grid(BOX_N);
+    if (kind === 'guns') { for (const c of ['pistol', 'magnum', 'rifle', 'shell', 'belt']) { const id = AMMO_ITEM[c]; grid.add(id, ITEMS[id].box * 2); } grid.add('plate', 6); grid.add('ammo_grenade', 4); }
+    else { for (const [id, n] of [['injector', 4], ['mre', 6], ['beans', 8], ['jerky', 12], ['bar', 16], ['water', 12], ['cola', 12], ['cigs', 10], ['lighter', 3]]) grid.add(id, n); }
+    g.inv.show({ name: kind === 'guns' ? 'GUNS & AMMO' : 'GENERAL STORE', grid, shop: true, cash: 0 });
+  }
+  buyGun(k) {
+    const g = this.game, C = this.C, w = WEAPONS[k], price = GUN_PRICES[k];
+    if (!w || C.cash < price) return;
+    C.cash -= price;
+    if (!g.giveGun(k)) { g.dropStack(gunItem(k), 1); g.msg(`NO FREE SLOT · ${w.name} LEFT ON THE COUNTER (F)`); }
+    const cls = ammoClass(w); if (cls) C.bag.add(AMMO_ITEM[cls], w.magSize || 0);
+    g.audio.play('magin', 0.6);
+    C.save(g);
+  }
+  // ---- what's near enough to use (F): someone to talk to, a ride, the highway
+  useTarget() {
+    const g = this.game, pl = g.player, C = this.C; if (!pl?.alive) return null;
+    const yaw = g.look?.yaw || 0, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    let best = null, bd = 2.6;
+    for (const c of this.npcs) {
+      if (!c.alive || !c.conscious || !c.npc || c.npc.spooked) continue;
+      const dx = c.root.x - pl.root.x, dz = c.root.z - pl.root.z, d = Math.hypot(dx, dz);
+      if (d < bd && (d < 1 || (dx * fx + dz * fz) / d > 0.3)) { bd = d; best = { kind: 'talk', c, label: `TALK TO ${c.npc.name}` }; }
+    }
+    if (best) return best;
+    const env = g.env, job = C?.job;
+    if (!g.mission && job?.travel === 'air' && env.airport) {
+      const B = job.ride === 'jet' ? env.airport.jet.board : env.airport.heli.board;
+      if (Math.hypot(B.x - pl.root.x, B.z - pl.root.z) < 5) return { kind: 'depart', label: job.ride === 'jet' ? 'BOARD THE JET' : 'BOARD THE HELICOPTER' };
+    }
+    if (g.mission && this.obj?.done && this.ride?.mode === 'wait' && Math.hypot(this.ride.m.position.x - pl.root.x, this.ride.m.position.z - pl.root.z) < 6) return { kind: 'home', label: 'BOARD · HEAD HOME' };
+    return null;
+  }
+  use() {
+    const t = this.useTarget(); if (!t) return false;
+    if (t.kind === 'talk') { this.game.talk.show(t.c.npc); return true; }
+    if (t.kind === 'depart') { this.depart(); return true; }
+    if (t.kind === 'home') { this.goHome(true); return true; }
+    return false;
+  }
+  // ---- each frame
+  update(dt) {
+    const g = this.game, pl = g.player, env = g.env, C = this.C; if (!pl || g.travelling) return;
+    for (const v of g.vehicles) v.ai?.update(dt);
+    // the ride: lifting off after it set you down; coming in for you at the LZ
+    const R = this.ride;
+    if (R) {
+      R.t += dt; const m = R.m;
+      if (m.userData.rotor) m.userData.rotor.rotation.y += dt * 28; if (m.userData.tail) m.userData.tail.rotation.x += dt * 40;
+      if (R.mode === 'leave') { const k = Math.max(0, R.t - 3); m.position.y = R.y0 + k * k * 1.2; m.position.x += dt * k * 4; if (R.t > 25) { g.scene.remove(m); this.ride = null; } }
+      if (R.mode === 'land') { m.position.y = Math.max(R.y0, m.position.y - dt * 9); if (m.position.y <= R.y0 + 0.01) R.mode = 'wait'; }
+      if (R.t > 0.1 && R.mode !== 'wait') g.audio.rotorAt?.(m.position, 1);
+    }
+    // home: the highway out of town takes you to the job
+    if (!g.mission && env.town) {
+      const job = C.job;
+      if (job?.travel === 'road') { const e = this.exitSpot(); if (Math.hypot(e.x - pl.root.x, e.z - pl.root.z) < 9 || (pl.seat && Math.hypot(e.x - pl.seat.pos.x, e.z - pl.seat.pos.z) < 10)) { this.depart(); return; } }
+      // traffic: the odd car more if some have been left stranded
+      this.trafficT -= dt;
+      if (this.trafficT <= 0) { this.trafficT = 8; if (this.cars.filter(v => v.ai && !v.dead).length < 4) this.addTraffic(); }
+      // the gang war
+      const o = this.obj;
+      if (o?.local && !o.done && job?.travel === 'local') {
+        const b = env.town.places.gang;
+        if (o.war === 'hold') {
+          if (o.wave < o.waves) { o.t -= dt; if (o.t <= 0) { this.sendCar(b, true); o.wave++; o.t = 40; } }
+          o.chars = g.characters.filter(c => !c.isPlayer && !c.civ && c.alive);
+          if (o.wave >= o.waves && o.t < 25 && !o.chars.some(c => c.conscious) && !this.cars.some(v => v.ai?.mode === 'assault')) this.finishLocal();
+        } else if (o.chars.every(c => !c.alive || !c.conscious)) this.finishLocal();
+      }
+    }
+    // on the job: is it done, is the ride here, are they coming for you
+    if (g.mission && this.obj) {
+      const o = this.obj, job = g.mission;
+      if (!o.done) {
+        if (job.type === 'kill') {
+          if (!o.target && o.G?.made) { const s = o.G.at[0] || o.pois[0]; o.target = this.spawnHostile('brute', { x: s.x + 1, y: s.y, z: s.z + 1 }, false); const br = g.brains[g.brains.length - 1]; br.guard = o.G; o.G.chars.push(o.target); }
+          if (o.target && (!o.target.alive || !o.target.conscious && o.target.hp <= 0)) this.complete('TARGET DOWN');
+        }
+        if (job.type === 'fetch' && C.bag.count(job.item.id) > 0) this.complete(`GOT THE ${job.item.name}`);
+        if ((job.type === 'raid' || job.type === 'clear') && o.Gs.every(G => this.cleared(G))) this.complete(job.type === 'raid' ? 'SETTLEMENT CLEARED' : 'ALL POSTS CLEARED');
+        // a carload of them now and then
+        this.assaultT -= dt;
+        if (this.assaultT <= 0) { this.assaultT = rand(100, 160); if (this.cars.filter(v => v.ai && !v.dead).length < 2) this.sendCar(pl.root, false); }
+      } else {
+        const E = o.exit, d = Math.hypot(E.x - pl.root.x, E.z - pl.root.z);
+        if (job.travel === 'air') { if (d < 60 && (!this.ride || this.ride.mode === 'leave')) this.pickupRide(); }
+        else if (d < 10 || (pl.seat && Math.hypot(E.x - pl.seat.pos.x, E.z - pl.seat.pos.z) < 12)) this.goHome(true);
+      }
+      o.t += dt; if (o.t > 1) { o.t = 0; this.refreshMarks(); }
+    } else if (env.town && !g.mission) { this.markT = (this.markT || 0) - dt; if (this.markT <= 0) { this.markT = 1; this.refreshMarks(); } }
+  }
+  complete(text) {
+    const g = this.game; this.obj.done = true;
+    g.announce(`${text} · ${g.mission.travel === 'air' ? 'GET TO THE LZ' : 'HEAD FOR THE ROAD HOME'}`);
+    g.audio.play('magin', 0.7);
+    this.refreshMarks();
+  }
+  finishLocal() {
+    const g = this.game, C = this.C, job = C.job; this.obj.done = true;
+    C.cash += job.pay; C.done.push(job.id); C.rep[job.giver] = (C.rep[job.giver] || 0) + 1; C.job = null; C.day++;
+    C.save(g);
+    g.announce(`THE BLOCK IS OURS · PAID ${money(job.pay)}`);
+    g.audio.play('magin', 0.7);
+    this.refreshMarks();
+  }
+}
+
+// what people in town wear
+export function civDress() {
+  const o = {};
+  o.shirt = pick([0x2a2c30, 0x5a5e62, 0x1e2a44, 0x6a1e1e, 0x3a4a2a, 0x8a8a86, 0xa8732a, 0x7a2b22, 0x2e4a5a, 0xc9b27c, 0x6e3b5c]);
+  o.pants = pick([0x34445e, 0x2b2f38, 0x4a5568, 0x1c1c1e, 0x6a5a40, 0x3a3428]);
+  const r = Math.random();
+  if (r < 0.25) o.cap = pick([0x2a3a2a, 0x8a1e1e, 0x1e2a44, 0xc9b27c]); else if (r < 0.32) o.beanie = pick([0x3a3a3a, 0x6a1e1e]); else if (r < 0.38) o.fedora = 0x3a3028;
+  if (Math.random() < 0.15) o.shades = true;
+  return o;
+}

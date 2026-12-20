@@ -33,7 +33,7 @@
   #weapons b{color:#d4a017;margin-right:6px}
   #state{top:46%;left:50%;transform:translateX(-50%);font-size:14px;letter-spacing:4px;color:#ffcf4a}
   #msgs{top:64%;left:50%;transform:translateX(-50%);text-align:center;font-size:16px;letter-spacing:5px;color:#ff6655;font-weight:bold}
-  #announce{top:22%;left:50%;transform:translateX(-50%);font-size:48px;letter-spacing:14px;font-weight:bold;opacity:0;color:#e6e1d5}
+  #announce{top:22%;left:50%;transform:translateX(-50%);font-size:40px;text-align:center;max-width:90vw;letter-spacing:14px;font-weight:bold;opacity:0;color:#e6e1d5}
   #announce.show{animation:ann 2.2s ease-out}
   @keyframes ann{0%{opacity:0;letter-spacing:30px}15%{opacity:1;letter-spacing:14px}75%{opacity:1}100%{opacity:0}}
   #vignette{position:fixed;inset:0;pointer-events:none;opacity:0;background:radial-gradient(ellipse at center,rgba(0,0,0,0) 45%,rgba(120,0,8,.75) 100%)}
@@ -115,7 +115,8 @@
 <pre id="perf" style="position:fixed;left:12px;top:110px;margin:0;padding:8px 10px;background:rgba(0,0,0,.6);color:#9fe0a0;font:11px/1.45 monospace;display:none;pointer-events:none;z-index:50"></pre>
 <div id="vignette"></div>
 
-<div class="hud" id="tl"><div class="t">BLEEDOUT</div><div id="wallet" style="color:#7dcf7a"></div><div id="wave"></div><div id="kills"></div><div id="threats"></div></div>
+<div class="hud" id="tl"><div class="t">BLEEDOUT</div><div id="wallet" style="color:#7dcf7a"></div><div id="wave"></div><div id="kills"></div><div id="threats"></div><div id="objective" style="color:#d4a017;margin-top:6px"></div></div>
+<div class="hud" id="usehint" style="bottom:26%;left:50%;transform:translateX(-50%);font-size:13px;letter-spacing:4px;color:#e6e1d5;text-shadow:0 1px 3px #000"></div>
 <div class="hud" id="vitals">
   <div class="lbl">HEALTH <span id="hpval" style="float:right;color:#e6e1d5"></span></div>
   <div class="bar"><div id="hpbar"></div></div>

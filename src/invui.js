@@ -88,7 +88,9 @@ export class InvUI {
 
   // a thing dropped on a cell: move it, merge it onto a stack of the same, or swap the two
   moveTo(src, dst) {
+    if (src.where === 'slot' && dst.where === 'box') { this.stowGun(src.key, dst.i); return; }
     if (src.where === 'slot' || dst.where === 'slot') return;
+    { const a = this.stackAt(src); if (a && ITEMS[a.id].kind === 'weapon' && dst.where === 'bag') { this.takeGun(src); return; } }
     const A = this.gridOf(src.where), B = this.gridOf(dst.where); if (!A || !B) return;
     const a = A.cells[src.i], b = B.cells[dst.i]; if (!a || (A === B && src.i === dst.i)) return;
     if (!this.pay(src, dst, a.n)) return;
@@ -99,6 +101,7 @@ export class InvUI {
   // across, to the first place it fits (shift click)
   quick(src) {
     const s = this.stackAt(src); if (!s) return;
+    if (ITEMS[s.id].kind === 'weapon') { if (src.where === 'box') this.takeGun(src); return; }
     const to = src.where === 'bag' ? 'box' : 'bag', G = this.gridOf(to); if (!G) return;
     if (!this.pay(src, { where: to }, s.n)) return;
     const left = G.add(s.id, s.n);
@@ -127,6 +130,7 @@ export class InvUI {
     const g = this.game;
     if (src.where === 'slot') return;
     const s = this.stackAt(src); if (!s) return;
+    if (ITEMS[s.id].kind === 'weapon') { if (src.where === 'box') this.takeGun(src); return; }
     if (this.box?.shop && src.where === 'box') { g.msg('BUY IT FIRST'); return; }
     if (g.useItem(s.id)) { s.n--; if (!s.n) this.gridOf(src.where).cells[src.i] = null; }
   }
@@ -139,10 +143,32 @@ export class InvUI {
     g.dropStack(s.id, s.n);
     this.gridOf(src.where).cells[src.i] = null;
   }
+  // ---- guns: out of a container into a free slot; onto a full slot, swapped (yours goes back where
+  // that one was); out of the loadout into a container
+  takeGun(src, swapKey) {
+    const g = this.game, s = this.stackAt(src); if (!s) return;
+    if (this.box?.shop) { g.msg('BUY IT FIRST'); return; }
+    const key = ITEMS[s.id].key;
+    if (swapKey) {
+      g.dropSlotWeapon(swapKey, { add: () => {} });
+      this.gridOf(src.where).cells[src.i] = { id: 'gun_' + swapKey, n: 1 };
+      g.giveGun(key, this.box);
+      return;
+    }
+    if (g.slotVictim(key) && !g.inventory.includes(key)) { g.msg('NO FREE SLOT · DRAG IT ONTO ONE TO SWAP'); return; }
+    if (g.giveGun(key, this.box)) this.gridOf(src.where).cells[src.i] = null;
+  }
+  stowGun(key, i) {
+    const g = this.game; if (!this.box || this.box.shop) return;
+    if (this.box.grid.cells[i]) i = this.box.grid.cells.findIndex(c => !c); if (i < 0) { g.msg('NO ROOM'); return; }
+    g.dropSlotWeapon(key, { add: () => {} });
+    this.box.grid.cells[i] = { id: 'gun_' + key, n: 1 };
+  }
   // ---- drawing
   itemHTML(c, shop) {
     const it = ITEMS[c.id];
     const priceTag = shop ? `<span class="price">${it.kind === 'ammo' ? money(Math.ceil(it.price * c.n)) : money(it.price)}</span>` : '';
+    if (it.kind === 'weapon') { const ic = this.game.weaponIcon(WEAPONS[it.key]); return `<div class="it" draggable="true" style="background:linear-gradient(160deg,#3a3c40,#141518)">${ic ? `<img src="${ic}" style="width:56px;height:30px;object-fit:contain" alt="">` : ''}<span style="font-size:8px">${it.tag}</span></div>`; }
     return `<div class="it" draggable="true" style="background:linear-gradient(160deg,${it.col},#1a1b1e)">${priceTag}${it.tag}${c.n > 1 ? `<b>${c.n}</b>` : ''}</div>`;
   }
   render() {
@@ -164,9 +190,11 @@ export class InvUI {
         d.addEventListener('mouseenter', () => this.info(`<b>${w.name}</b><br>${A ? `${A.mag} loaded, ${A.res} spare. ` : ''}Double click to take it in hand; drag to DROP to leave it.`));
       } else d.innerHTML = `<span class="lab">${lab} ${n + 1}</span><div class="nm" style="color:#4a4c52">EMPTY</div>`;
       // (a slot dropped on another of the same kind: they swap places in the order)
-      d.addEventListener('dragover', (e) => { if (this.drag?.where === 'slot') { e.preventDefault(); d.classList.add('ov'); } });
+      d.addEventListener('dragover', (e) => { if (this.drag?.where === 'slot' || (this.drag?.where === 'box' && ITEMS[this.stackAt(this.drag)?.id]?.kind === 'weapon')) { e.preventDefault(); d.classList.add('ov'); } });
       d.addEventListener('dragleave', () => d.classList.remove('ov'));
-      d.addEventListener('drop', (e) => { e.preventDefault(); d.classList.remove('ov'); if (this.drag?.where === 'slot' && k && this.drag.key !== k && slotOf(WEAPONS[this.drag.key]) === slot) g.swapWeapons(this.drag.key, k); this.drag = null; this.render(); });
+      d.addEventListener('drop', (e) => { e.preventDefault(); d.classList.remove('ov'); if (this.drag?.where === 'slot' && k && this.drag.key !== k && slotOf(WEAPONS[this.drag.key]) === slot) g.swapWeapons(this.drag.key, k);
+        else if (this.drag?.where === 'box') { const it = ITEMS[this.stackAt(this.drag)?.id]; if (it?.kind === 'weapon' && slotOf(WEAPONS[it.key]) === slot) this.takeGun(this.drag, k && k !== it.key ? k : null); }
+        this.drag = null; this.render(); });
       sl.appendChild(d);
     }
     // vitals and wallet
@@ -200,7 +228,7 @@ export class InvUI {
         });
         e.addEventListener('mouseenter', () => this.info(`<b>${it.name}</b>${c.n > 1 ? ` × ${c.n}` : ''}<br>${it.desc || (it.kind === 'ammo' ? 'Spare rounds: every gun that takes them draws from here.' : it.kind === 'valuable' ? `Worth about ${money(it.value)} to a buyer.` : it.kind === 'mission' ? 'For the job.' : '')}${shop && where === 'box' ? `<br>${money(Math.ceil(it.price * (it.kind === 'ammo' ? c.n : 1)))}` : ''}`));
       }
-      d.addEventListener('dragover', (e) => { if (this.drag && this.drag.where !== 'slot') { e.preventDefault(); d.classList.add('ov'); } });
+      d.addEventListener('dragover', (e) => { if (this.drag && (this.drag.where !== 'slot' || (where === 'box' && this.box && !this.box.shop))) { e.preventDefault(); d.classList.add('ov'); } });
       d.addEventListener('dragleave', () => d.classList.remove('ov'));
       d.addEventListener('drop', (e) => { e.preventDefault(); d.classList.remove('ov'); if (this.drag) this.moveTo(this.drag, { where, i }); this.drag = null; this.render(); });
       host.appendChild(d);

@@ -17,8 +17,10 @@ import { ArenaBrain } from './ai.js';
 import { Vehicle, VehicleCam, collideVehicles } from './vehicles.js';
 import { Deform } from './deform.js';
 import { PDA } from './pda.js';
+import { gunItem } from './career.js';
 import { Career, ITEMS, Grid, slotOf, SLOT_CAP, SLOT_ORDER, ammoClass, AMMO_ITEM, rollLoot, BOX_KINDS, BOX_N, ARMOR_MAX } from './career.js';
 import { InvUI } from './invui.js';
+import { Hub, Talk } from './hub.js';
 import { WeaponRadial } from './radial.js';
 const _fr = new THREE.Vector3(), _ff = new THREE.Vector3(), _fd = new THREE.Vector3(), _fp = new THREE.Vector3(), _fu = new THREE.Vector3();
 const _rv1 = new THREE.Vector3(), _rv2 = new THREE.Vector3(), _rv3 = new THREE.Vector3(), _rv4 = new THREE.Vector3(), _rm = new THREE.Matrix4();
@@ -80,7 +82,7 @@ class Game {
     this.bloodEnv(this.env); this.blood = new BloodSystem(this.scene, this.env);
     this.audio = new Audio();
     this.pda = new PDA(this);
-    this.inv = new InvUI(this);
+    this.inv = new InvUI(this); this.talk = new Talk(this); this.hub = new Hub(this); this.VehicleClass = Vehicle;
     this.music = new Music(this.audio);
     // display toggles (remembered): crosshair, shake, shadows, censor...
     // defaults (until changed in the menu): a white hollow crosshair at half size, an 8 px dot, and a
@@ -265,7 +267,7 @@ class Game {
         return;
       }
       if (this.relocking) return;   // the desktop shell is putting the pointer back in the middle
-      if (this.inv?.open) return;   // (let go for the inventory)
+      if (this.inv?.open || this.talk?.open) return;   // (let go for the inventory)
       this.logEvent('mouse released');
       this.lockLostAt = performance.now();
       if (this.running && !this.paused && !this.over && !this.picking) this.setPaused(true);
@@ -293,7 +295,7 @@ class Game {
     window.__bleedoutRelock = () => { this.lockMouse(); return true; };
     c.addEventListener('mousedown', (e) => {
       if (this.picking) return;
-      if (this.inv?.open) return;
+      if (this.inv?.open || this.talk?.open) return;
       if (this.running && !this.paused && !this.edgeAim && document.pointerLockElement !== c) { this.lockMouse(); return; }
       if (this.radial?.open) { this.radial.click(e.button); return; }
       if (e.button === 0) { this.mouseDown = true; this.firedThisPress = false; } if (e.button === 2) this.focusHeld = true; if (e.button === 1) { e.preventDefault(); this.toggleTwoHand(); } });
@@ -327,7 +329,7 @@ class Game {
     $('exit').addEventListener('click', exitGame); $('pexit').addEventListener('click', exitGame);
     this.setupSoundRoom();
     // clicking out of the window pauses instead of running on unseen
-    window.addEventListener('blur', () => { if (this.running && !this.over && !this.inv?.open) this.setPaused(true); });
+    window.addEventListener('blur', () => { if (this.running && !this.over && !this.inv?.open && !this.talk?.open) this.setPaused(true); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.running && !this.over) this.setPaused(true); });
   }
 
@@ -440,6 +442,7 @@ class Game {
     if (k === 'k') { this.toggleView('reticle'); return; }
     if (k === 'j') { this.toggleView('shake'); return; }
     if (k === 'n') { if (this.music.pos < 0) this.music.play(0); else this.music.next(); return; }
+    if (this.talk.open) { if (k === 'escape' || k === 'f') this.talk.close(); return; }
     if (this.inv.open) { if (k === 'escape' || k === 'i' || k === 'tab') this.inv.close(); return; }   // (the inventory has the mouse)
     if (k === 'm') { this.pda.toggle(); return; }
     if ((k === 'i' || k === 'tab') && pl?.alive && !this.over && !pl.seat && this.rules) { this.pda.close(); this.radial?.show(false); this.inv.show(this.nearestContainer()); return; }
@@ -472,6 +475,7 @@ class Game {
     if (k === 'f') {
       // F is use: a vehicle (above), a door (shut it, or kick it open), a weapon lying there
       const fw = _fw.set(-Math.sin(this.look?.yaw || 0), 0, -Math.cos(this.look?.yaw || 0)), eye = _fe.set(pl.root.x, pl.rootY + 1.2, pl.root.z);
+      if (this.env.open && this.hub.use()) return;
       const D = this.fixtures?.doorNear(eye, 1.7, fw);
       if (D) { this.fixtures.use(D, pl.root); return; }
       const box = this.nearestContainer(); if (box) { this.search(box); return; }
@@ -526,7 +530,7 @@ class Game {
     this.fx.reset(); this.debris.reset(); this.glass.reset(); this.damage.reset();
     this.radial?.show(false);
     this.picking = false; $('teampick').style.display = 'none';
-    if (this.running && !keepLevel) { const th = this.pickTheme(); if (th === 'open') this.career = Career.load() || new Career(); this.setLevel(th === 'open' ? generateWorld(this.scene, this.career.seed, { theme: this.mission?.theme || 'hub' }) : th === 'exp' ? generateArena(this.scene, 1, 'facility', { empty: true }) : generateArena(this.scene, 1, th)); if (th === 'exp') this.env.experimental = true; }
+    if (this.running && !keepLevel) { const th = this.pickTheme(); if (th === 'open') this.career = Career.load() || new Career(); this.setLevel(th === 'open' ? generateWorld(this.scene, this.mission ? this.mission.seed : this.career.seed, { theme: this.mission?.theme || 'hub' }) : th === 'exp' ? generateArena(this.scene, 1, 'facility', { empty: true }) : generateArena(this.scene, 1, th)); if (th === 'exp') this.env.experimental = true; }
     // forest, jungle and desert have sides: you're on the team picked, they're on the other
     this.factions = this.running && !this.env.experimental ? factionsFor(this.env.theme, this.view.team ?? 0) : null;
     this.inventory = [...(this.factions?.player.start.filter(k => WEAPONS[k]) || ARENA_ARSENAL)];
@@ -537,7 +541,7 @@ class Game {
     // fresh kit each time
     if (this.running && this.env.open) {
       if (!this.career || this.career.temp) this.career = Career.load() || new Career();
-      if (!this.career.weapons?.length) { this.career.starter(this.fitSlots(this.inventory)); this.career.save(); }
+      if (!this.career.weapons?.length) { this.career.starter(this.fitSlots(['ar15', 'glock', 'knife'].filter(k => WEAPONS[k]))); this.career.save(); }
       this.inventory = this.career.weapons.filter(k => WEAPONS[k]);
       for (const k of this.inventory) { const w = WEAPONS[k]; if (w.magSize) this.ammoOf(k).mag = Math.min(w.magSize, this.career.mags[k] ?? w.magSize); }
     } else {
@@ -561,7 +565,9 @@ class Game {
     $('gameover').style.display = 'none';
     // an arena map with sides: pick yours first (asked once a match, before anything's started)
     if (this.running && !keepLevel && !this.env.open && !this.env.experimental && FACTIONS[this.env.theme]) { this.teamPick(); this.updateWeaponHud(); return; }
-    if (this.running) { if (this.env.open) this.setupOpen(); else if (!this.env.experimental) { this.queueWave(1); this.placePickups(); } }
+    if (this.hub.ride) { this.scene.remove(this.hub.ride.m); this.hub.ride = null; }
+    this.hub.obj = null; this.hub.npcs = []; this.hub.cars = []; this.marks = [];
+    if (this.running) { if (this.env.open) { this.setupOpen(); if (this.mission) this.hub.setupMission(); else if (this.env.town?.places?.warehouse) this.hub.setupHub(); } else if (!this.env.experimental) { this.queueWave(1); this.placePickups(); } }
     this.updateWeaponHud();
   }
 
@@ -569,11 +575,14 @@ class Game {
   // a mile of map isn't simulating people nobody can see); each place has a gun and a medkit lying about
   setupOpen() {
     this.garrisons = [];
-    const env = this.env, pl = this.player;
+    const env = this.env, pl = this.player, home = !!env.town?.places?.warehouse && !this.mission;
     for (const p of env.pois) {
       const near = Math.hypot(p.x - pl.root.x, p.z - pl.root.z) < p.r + 60;
-      if (Math.random() < (near ? 0.25 : 0.55)) {
-        const n = 2 + Math.floor(Math.random() * (p.kind === 'compound' || p.kind === 'village' ? 4 : 2));
+      if (p.kind === 'town' || p.kind === 'airport') continue;
+      // (a minicopter: hardly ever, and somewhere well guarded)
+      const copter = !home && p.kind === 'compound' && !near && Math.random() < 0.08;
+      if (!home && (copter || Math.random() < (near ? 0.15 : this.mission ? 0.35 : 0.55))) {
+        const n = 2 + Math.floor(Math.random() * (p.kind === 'compound' || p.kind === 'village' ? 4 : 2)) + (copter ? 5 : 0);
         const spots = (p.posts || []).slice().sort(() => Math.random() - 0.5);
         const at = [];
         for (let i = 0; i < n; i++) {
@@ -587,14 +596,12 @@ class Game {
       // pickups: plain ones about the villages and fuel stops, technicals at the armed places
       if ((p.kind === 'gas' || p.kind === 'village' || p.kind === 'compound') && Math.random() < 0.55) this.placeVehicle('truck', p, p.r * 0.7);
       if ((p.kind === 'checkpoint' || p.kind === 'camp' || p.kind === 'outpost' || p.kind === 'compound') && Math.random() < 0.6) this.placeVehicle('technical', p, p.r * 0.7);
-      if ((p.kind === 'outpost' || p.kind === 'compound') && Math.random() < 0.7) this.placeVehicle('heli', p, p.r * 0.6);
-      for (const s of env.loot.filter(l => Math.hypot(l.x - p.x, l.z - p.z) < p.r + 10).slice(0, 1)) {
-        const key = pickupLoadout(1 + Math.floor(Math.random() * 6)), w = WEAPONS[key];
-        const mesh = makeWeaponMesh(w); this.scene.add(mesh);
-        const y = env.groundAt(s.x, s.z, s.y + 1.5);
-        const pr = new Prop(this, w, mesh, new THREE.Vector3(s.x - w.len / 2, y + 0.08, s.z), new THREE.Vector3(1, 0, 0));
-        pr.float = { x: s.x, y, z: s.z, t: Math.random() * 6 };
-        this.addProp(pr);
+      if (copter) this.placeVehicle('heli', p, p.r * 0.5);
+      for (const s of env.loot.filter(l => !home && Math.hypot(l.x - p.x, l.z - p.z) < p.r + 10).slice(0, 1)) {
+        const key = pickupLoadout(1 + Math.floor(Math.random() * 6)), L = rollLoot('guncase');
+        if (ITEMS[gunItem(key)]) L.grid.add(gunItem(key), 1);
+        const q = this.floorSpot(s, 0, 4) || { x: s.x, y: env.groundAt(s.x, s.z, s.y + 1.5), z: s.z };
+        this.addContainer('guncase', q.x, q.y, q.z, Math.random() * 6.28, L.grid, L.cash);
         const m = env.randomSpot(2, 30, s); this.addItemPickup(Math.random() < 0.6 ? 'injector' : 'plate', 1, m.x, m.y, m.z);
       }
       // things to go through: crates and lockers at the armed places, coolers and cabinets where people live
@@ -604,10 +611,10 @@ class Game {
       }
     }
     // and one of each a short walk from where you start
-    this.placeVehicle('quad', { x: pl.root.x, z: pl.root.z }, 7);
-    this.placeVehicle('heli', { x: pl.root.x, z: pl.root.z }, 16);
-    this.placeVehicle('truck', { x: pl.root.x, z: pl.root.z }, 10);
-    this.placeVehicle('technical', { x: pl.root.x, z: pl.root.z }, 13);
+    if (!home && !this.mission) {
+      this.placeVehicle('quad', { x: pl.root.x, z: pl.root.z }, 7);
+      this.placeVehicle('truck', { x: pl.root.x, z: pl.root.z }, 10);
+    }
     this.announce(this.startLine());
   }
   // a vehicle parked on open, fairly level ground about `from`, at least minD off
@@ -733,7 +740,7 @@ class Game {
   updateVehicles(dt) {
     const pl = this.player, dfm = this.deform.on ? this.deform : null;
     for (const v of this.vehicles) {
-      if (!v.rider) { const I = v.input; I.thr = 0; I.steer = 0; I.hand = 0; I.pitch = 0; I.roll = 0; I.yaw = 0; I.lift = 0; I.brake = 1; }
+      if (!v.rider && !v.ai) { const I = v.input; I.thr = 0; I.steer = 0; I.hand = 0; I.pitch = 0; I.roll = 0; I.yaw = 0; I.lift = 0; I.brake = 1; }
       // the knocks: damage and dents; the blades striking anything snap off
       v.takeHits();
       if (v.rotorStrike) {
@@ -957,7 +964,7 @@ class Game {
       }
       // gone far off with nobody stirred up: they're put away again (the dead stay where they fell)
       if (g.made && !g.alert && d > g.poi.r + 260 && g.chars.every(c => c.alive)) {
-        for (const c of g.chars) { c.dispose(); this.characters.splice(this.characters.indexOf(c), 1); this.brains = this.brains.filter(b => b.c !== c); }
+        for (const c of g.chars) { c.dispose(); this.containers = this.containers.filter(k => k.body !== c); this.characters.splice(this.characters.indexOf(c), 1); this.brains = this.brains.filter(b => b.c !== c); }
         g.chars = []; g.made = false;
       }
     }
@@ -1235,17 +1242,35 @@ class Game {
     return pr;
   }
   // out of the loadout and onto the ground
-  dropSlotWeapon(key) {
+  dropSlotWeapon(key, into) {
     const i = this.inventory.indexOf(key), pl = this.player; if (i < 0 || !pl?.alive) return;
     const w = WEAPONS[key], A = this.ammo[key];
-    this.spawnWeaponProp(key, A ? A.mag : 0, null).rounds = A ? A.mag : 0;
+    // (what was in it goes back with the spares)
+    const cls = ammoClass(w); if (A && cls && !w.noReload && A.mag > 0 && this.rules) this.career.bag.add(AMMO_ITEM[cls], A.mag);
+    if (this.env.open || into) { if (into) into.add(gunItem(key), 1); else this.dropStack(gunItem(key), 1); }
+    else this.spawnWeaponProp(key, A ? A.mag : 0, null).rounds = A ? A.mag : 0;
     const held = i === this.weaponIdx;
     this.inventory.splice(i, 1); delete this.ammo[key];
     if (held) { this.weaponIdx = -1; this.swap = null; pl.reload = null; pl.setWeapon(WEAPONS.fists); }
     else if (this.weaponIdx > i) this.weaponIdx--;
     this.audio.play('gear', 0.7, pl.root);
-    this.msg(`DROPPED ${w.name}`);
+    if (!into) this.msg(`DROPPED ${w.name}`);
     this.updateWeaponHud();
+  }
+  // a gun into the loadout (out of a body, a case, the shop): loaded, and in your hands
+  giveGun(key, from) {
+    const w = WEAPONS[key]; if (!w) return false;
+    if (this.inventory.includes(key)) { const cls = ammoClass(w); if (cls && w.magSize) this.career.bag.add(AMMO_ITEM[cls], w.magSize); this.msg(`+${w.magSize || 0} ${w.name} ROUNDS`); return true; }
+    if (this.slotVictim(key)) return false;
+    this.inventory.push(key);
+    if (w.magSize) { delete this.ammo[key]; this.ammoOf(key).mag = w.magSize; }
+    this.sortInventory();
+    // (off a body: the gun it dropped is the one you took)
+    if (from?.body) { for (const pr of this.props.filter(q => q.thrower === from.body)) { pr.release?.(); this.props.splice(this.props.indexOf(pr), 1); this.scene.remove(pr.mesh); } if (from.body.gunMesh) from.body.gunMesh.visible = false; if (from.body.alive) { from.body.hasGun = false; from.body.setWeapon?.(WEAPONS.fists); } }
+    this.audio.play('magin', 0.6, this.player?.root);
+    this.msg(`TOOK ${w.name}`);
+    this.updateWeaponHud();
+    return true;
   }
   // two of a kind trade places in the order (which is 1, which is 2)
   swapWeapons(a, b) {
@@ -1322,6 +1347,7 @@ class Game {
     else if (kind === 'medbox') { box(0.5, 0.36, 0.3, M(0xe8e4da)); box(0.24, 0.07, 0.01, M(0xc8101c), 0, 0.145, 0.151); box(0.07, 0.24, 0.01, M(0xc8101c), 0, 0.06, 0.151); }
     else if (kind === 'cooler') { box(0.62, 0.38, 0.4, M(0x2a5aa8)); box(0.64, 0.08, 0.42, M(0xe8e8e8), 0, 0.34); }
     else if (kind === 'cabinet') { box(0.8, 1.1, 0.45, M(0x6a6e72, { metalness: 0.4, roughness: 0.6 })); box(0.02, 0.9, 0.01, M(0x2a2c30), 0, 0.1, 0.226); }
+    else if (kind === 'guncase') { box(1.15, 0.16, 0.4, M(0x1e2022, { roughness: 0.5 })); box(1.17, 0.03, 0.42, M(0x2a2c2e), 0, 0.15); for (const x of [-0.3, 0.3]) box(0.08, 0.05, 0.02, M(0x9a9a90, { metalness: 0.6 }), x, 0.08, 0.205); }
     else if (kind === 'stash') { box(0.45, 0.3, 0.28, M(0x3a3a30)); box(0.3, 0.05, 0.05, M(0x2a2a24), 0, 0.3); }
     return g;
   }
@@ -1501,7 +1527,7 @@ class Game {
   threats() {
     let n = 0;
     for (const c of this.characters) {
-      if (c.isPlayer || !c.alive || !c.conscious) continue;
+      if (c.isPlayer || c.civ || !c.alive || !c.conscious) continue;
       const canGetUp = !c.legOut[0] && !c.legOut[1] && c.blood > 0.7 * c.bloodMax && !c.severed.size;
       if (c.standing || c.state === 'falling' || (c.state === 'down' && (c.downPlan === 'shoot' && c.hasGun || canGetUp))) n++;
     }
@@ -2024,6 +2050,7 @@ class Game {
     return best;
   }
   tryPickup() {
+    if (this.env.open) return false;   // (open world: guns come off bodies and out of cases, not off the ground)
     const pl = this.player;
     const best = this.nearestPickup();
     if (!best) return false;
@@ -2079,13 +2106,23 @@ class Game {
     }
     this.stats.kills++;
     // a body to go through (the career's rules): a few things in the pockets, spares for their gun
-    if (this.rules && this.containers) { const cls = ammoClass(c.weapon), L = rollLoot('body', cls && !c.weapon?.noReload ? [[AMMO_ITEM[cls], 0.7]] : []); const k = this.addContainer('body', 0, 0, 0, 0, L.grid, L.cash); k.body = c; k.name = 'BODY'; }
+    this.bodyContainer(c);
     // now and then they leave a medkit behind (wave mode)
     if (Math.random() < MEDKIT_DROP) this.addMedkit(c.root.x, this.env.groundAt(c.root.x, c.root.z, c.rootY + 0.5), rand(-0.3, 0.3));
     if (cause === 'blood loss') this.msg('BLED OUT');
     if (cause === 'burned') this.msg('BURNED ALIVE');
     if (cause === 'blast') this.msg('BLOWN APART');
   }
+  // someone down to be gone through: dead, or down for good and groaning (searched alive, too)
+  bodyContainer(c) {
+    if (!this.rules || !this.containers || c.isPlayer || c.civ) return null;
+    let k = this.containers.find(q => q.body === c); if (k) { if (!c.alive) k.name = 'BODY'; return k; }
+    const cls = ammoClass(c.weapon), L = rollLoot('body', cls && !c.weapon?.noReload ? [[AMMO_ITEM[cls], 0.7]] : []);
+    const gk = c.weapon && c.weapon !== WEAPONS.fists && pickupKey(c.weapon), gi = gk && gunItem(gk); if (gi && ITEMS[gi]) L.grid.add(gi, 1);
+    k = this.addContainer('body', 0, 0, 0, 0, L.grid, L.cash); k.body = c; k.name = c.alive ? 'WOUNDED' : 'BODY';
+    return k;
+  }
+  onDownForGood(c) { if (this.env?.open) this.bodyContainer(c); }
   onFallDamage(c, excess) {
     if (c.isPlayer) { this.hurt = Math.min(1, this.hurt + 0.3 + excess * 0.15); this.shake = Math.max(this.shake, 0.3 + excess * 0.1); this.msg(excess > 2.2 ? 'HARD LANDING' : 'FALL DAMAGE'); }
     this.audio.play('impact', 1, c.pelvis);
@@ -2820,7 +2857,7 @@ class Game {
       const dead = chars.filter(c => !c.isPlayer && !c.alive && c !== this.player?.embed?.victim);
       if (dead.length > 15) {
         dead.sort((a, b) => (this.onScreen(a, 0.1) - this.onScreen(b, 0.1)) || (a.diedAt || 0) - (b.diedAt || 0));
-        for (const c of dead.slice(0, dead.length - 15)) { c.dispose(); this.characters.splice(this.characters.indexOf(c), 1); this.brains = this.brains.filter(b => b.c !== c && b.char !== c && b.body !== c); }
+        for (const c of dead.slice(0, dead.length - 15)) { c.dispose(); this.containers = this.containers.filter(k => k.body !== c); this.characters.splice(this.characters.indexOf(c), 1); this.brains = this.brains.filter(b => b.c !== c && b.char !== c && b.body !== c); }
       }
     }
     const pl = this.player;
@@ -2854,7 +2891,7 @@ class Game {
         if (now - F.t > 500) { $('fpsc').textContent = `${Math.round(F.n * 1000 / (now - F.t))} FPS  ${(1000 * (now - F.t) / F.n / 1000).toFixed(1)} ms  worst ${F.worst.toFixed(0)}`; F.t = now; F.n = 0; F.worst = 0; } } }
     const real = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
-    if (!this.running || this.paused || this.picking || this.inv?.open) { this.windBuild = 0; if (!this.sfxOpen) this.audio.setWind?.(0); this.audio.chute?.(false); this.audio.flameLoop?.(false); this.audio.bleedTick?.(); this.audio.moveTick?.(); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
+    if (!this.running || this.paused || this.picking || this.inv?.open || this.talk?.open || this.travelling) { this.windBuild = 0; if (!this.sfxOpen) this.audio.setWind?.(0); this.audio.chute?.(false); this.audio.flameLoop?.(false); this.audio.bleedTick?.(); this.audio.moveTick?.(); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
     // slow motion
     const pl = this.player;
     const target = 1;   // (no slow motion: you die at full speed)
@@ -2930,7 +2967,7 @@ class Game {
     this.updatePickups(dt);
 
     // waves (the open map has none: just who's posted about the places, see updateOpen)
-    if (this.env.open) this.updateOpen(dt);
+    if (this.env.open) { this.updateOpen(dt); this.hub.update(dt); }
     else if (this.env.experimental) { /* (no waves: you bring them in yourself) */ }
     else if (this.spawnQueue.length) {
       this.spawnTimer -= dt;
@@ -3841,18 +3878,23 @@ class Game {
       $('armorrow').style.display = on ? '' : 'none';
       if (on) { const a = C.armor / ARMOR_MAX; $('arbar').style.width = `${(a * 100).toFixed(1)}%`; $('arval').textContent = Math.ceil(C.armor); }
       const wl = on && this.env.open ? `$${Math.round(C.cash).toLocaleString('en-US')}` : ''; if ($('wallet')._t !== wl) { $('wallet')._t = wl; $('wallet').textContent = wl; }
-      // the minimap: heading up, a few times a second
+      // the minimap: heading up, every frame
       const mm = $('minimap'), show = this.env.open && this.running && !this.over;
       mm.style.display = show ? 'block' : 'none';
-      if (show && (this._mmT = (this._mmT || 0) + real) > 0.08) { this._mmT = 0; this.pda.mini(mm); }
+      if (show) this.pda.mini(mm);
       // (the career's kept as you go: every minute you're alive out there)
       if (on && this.env.open && pl.alive && !this.over && (this._saveT = (this._saveT || 0) + real) > 60) { this._saveT = 0; C.save(this); }
     }
     $('lowhp').textContent = pl.alive && frac < 0.25 ? 'FIND A MEDKIT' : '';
+    if (this.env.open) {
+      const ob = this.hub.objectiveLine(), u = this.hub.useTarget(), ul = u && !this.player?.seat ? `F · ${u.label}` : '';
+      if ($('objective')._t !== ob) { $('objective')._t = ob; $('objective').textContent = ob; }
+      if ($('usehint')._t !== ul) { $('usehint')._t = ul; $('usehint').textContent = ul; }
+    } else if ($('objective')._t) { $('objective')._t = ''; $('objective').textContent = ''; $('usehint').textContent = ''; $('usehint')._t = ''; }
     $('wave').textContent = this.env.open ? this.compassLine() : this.env.experimental ? 'EXPERIMENTAL' : `WAVE ${this.wave}`;
     $('kills').textContent = `${this.stats.kills} KILLS`;
     $('threats').textContent = `${this.threats()} HOSTILE`;
-    const np = pl.alive && pl.state === 'active' ? this.nearestPickup() : null;
+    const np = pl.alive && pl.state === 'active' && !this.env.open ? this.nearestPickup() : null;
     const nv = !np && pl.alive && pl.state === 'active' ? this.nearestVehicle() : null;
     const chuteHint = pl.alive && pl.state === 'active' && pl.airborne && !pl.seat && !pl.jetpack && (pl.chute || pl.chuteHeight() > 6);
     $('prompt').style.display = np || nv || pl.seat || chuteHint ? 'block' : 'none';

@@ -59,6 +59,12 @@ export const AMMO_ITEM = {};
 for (const it of Object.values(ITEMS)) if (it.kind === 'ammo') AMMO_ITEM[it.cls] = it.id;
 
 // mission items are made up as jobs are: registered here so the bag can show them
+// a gun as a thing in a container: gun_<key> (taking it puts it straight into a free loadout slot)
+export const gunItem = (key) => 'gun_' + key;
+for (const [k, w] of Object.entries(WEAPONS)) {
+  if (!slotOf(w) || w.invisible || k === 'fists') continue;
+  ITEMS['gun_' + k] = { id: 'gun_' + k, name: w.name, tag: w.name.replace(/[^A-Z0-9-]/g, '').slice(0, 5), kind: 'weapon', key: k, stack: 1, col: '#4a4c50', value: 60, desc: 'Drag it onto a loadout slot (or take it into a free one).' };
+}
 export function registerItem(id, def) { ITEMS[id] = { stack: 1, kind: 'mission', col: '#d4a017', ...def, id }; return ITEMS[id]; }
 
 const R = (a, b) => a + Math.random() * (b - a);
@@ -96,6 +102,7 @@ export const BOX_KINDS = {
   cabinet: { name: 'CABINET', loot: () => [['beans', 0.6], ['cigs', 0.4], ['phone', 0.25], ['cash', 0.5], ['lighter', 0.2], ['ammo_pistol', 0.3], ['bar', 0.4]] },
   body: { name: 'BODY', loot: () => [['cash', 0.6], ['cigs', 0.35], ['phone', 0.15], ['jerky', 0.2], ['water', 0.2], ['injector', 0.06], ['plate', 0.05], ['chain', 0.06]] },
   stash: { name: 'DROPPED', loot: () => [] },
+  guncase: { name: 'GUN CASE', loot: () => [[pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell']), 1], [pick(['ammo_rifle', 'ammo_pistol', 'ammo_magnum']), 0.5], ['plate', 0.2]] },
 };
 // fill a grid from a kind's table (cash goes in as money: returned separately)
 export function rollLoot(kind, extra = []) {
@@ -113,6 +120,7 @@ const KEY = 'bleedout.career';
 export class Career {
   constructor(data) {
     const d = data || {};
+    if (d.job?.item) registerItem(d.job.item.id, { name: d.job.item.name, tag: d.job.item.tag, col: d.job.item.col, desc: 'What you came for.' });
     this.seed = d.seed ?? Math.floor(Math.random() * 2 ** 31);
     this.cash = d.cash ?? 400;
     this.bag = Grid.from(BAG_N, d.bag);
@@ -122,6 +130,11 @@ export class Career {
     this.day = d.day ?? 1;
     this.done = d.done || [];              // jobs finished
     this.rep = d.rep || {};
+    this.job = d.job || null;             // the job taken (and not yet paid)
+    this.offers = d.offers || {};         // what each giver's offering today
+    this.home = d.home || 'warehouse';    // where you turn up in town next
+    // (anything in the bag that's not in the catalogue any more: gone)
+    this.bag.cells = this.bag.cells.map(c => c && ITEMS[c.id] ? c : null);
   }
   static load() { try { const s = localStorage.getItem(KEY); return s ? new Career(JSON.parse(s)) : null; } catch { return null; } }
   static wipe() { try { localStorage.removeItem(KEY); } catch {} }
@@ -130,7 +143,7 @@ export class Career {
       this.weapons = [...game.inventory];
       this.mags = {}; for (const k of game.inventory) { const A = game.ammo[k]; if (A) this.mags[k] = A.mag; }
     }
-    try { localStorage.setItem(KEY, JSON.stringify({ seed: this.seed, cash: this.cash, bag: this.bag.cells, armor: this.armor, weapons: this.weapons, mags: this.mags, day: this.day, done: this.done, rep: this.rep })); } catch {}
+    try { localStorage.setItem(KEY, JSON.stringify({ seed: this.seed, cash: this.cash, bag: this.bag.cells, armor: this.armor, weapons: this.weapons, mags: this.mags, day: this.day, done: this.done, rep: this.rep, job: this.job, offers: this.offers, home: this.home })); } catch {}
   }
   // a fresh start: a pistol, a carbine, a few rounds, a couple of injectors and a plate
   starter(keys) {
