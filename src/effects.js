@@ -36,7 +36,7 @@ class PointPool {
     });
     this.points = new THREE.Points(g, this.mat);
     this.points.frustumCulled = false;
-    this.points.renderOrder = additive ? 3 : 2;
+    this.points.renderOrder = additive ? 4 : 3;   // (after the craters, glass and decals, so dust in front of a pit isn't painted over by it)
     scene.add(this.points);
   }
   add(o) { if (this.items.length >= this.N) this.items.shift(); this.items.push(o); return o; }

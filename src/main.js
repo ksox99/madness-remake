@@ -9,6 +9,7 @@ import { FACTIONS, factionsFor } from './factions.js';
 import { BUILD } from './version.js';
 import { Gunfire, WEAPONS, sightPic, BIPOD_GUNS, HIP_GUNS, pickupKey, weaponTag, enemyLoadout, pickupLoadout, makeWeaponMesh, SCOPE } from './weapons.js';
 import { Effects } from './effects.js';
+import { GlassShards } from './glass.js';
 import { Debris } from './debris.js';
 import { Fixtures } from './fixtures.js';
 import { Damage } from './damage.js';
@@ -151,7 +152,7 @@ class Game {
     this.radial.has = (k) => this.inventory?.includes(k);
     this.gunfire = new Gunfire(this);
     this.fx = new Effects(this);
-    this.debris = new Debris(this);
+    this.debris = new Debris(this); this.glass = new GlassShards(this);
     this.damage = new Damage(this);
     this.characters = [];
     this.vehicles = []; this.vcam = new VehicleCam(); this.deform = new Deform(); this.freeDX = 0; this.freeDY = 0;
@@ -506,7 +507,7 @@ class Game {
     for (const v of this.vehicles || []) v.dispose();
     this.vehicles = []; this.pda?.close();
     this.clearMedkits();
-    this.fx.reset(); this.debris.reset(); this.damage.reset();
+    this.fx.reset(); this.debris.reset(); this.glass.reset(); this.damage.reset();
     this.radial?.show(false);
     this.picking = false; $('teampick').style.display = 'none';
     if (this.running && !keepLevel) { const th = this.pickTheme(); this.setLevel(th === 'open' ? generateWorld(this.scene) : th === 'exp' ? generateArena(this.scene, 1, 'facility', { empty: true }) : generateArena(this.scene, 1, th)); if (th === 'exp') this.env.experimental = true; }
@@ -2544,7 +2545,7 @@ class Game {
     this.blood.update(dt, this.camera);
     this.perfAcc.physics += tB - tP; this.perfAcc.blood += performance.now() - tB;
     this.gunfire.update(dt);
-    this.fixtures?.update(dt); this.debris.update(dt);
+    this.fixtures?.update(dt); this.debris.update(dt); this.glass.update(dt);
     this.fx.update(dt);
     this.updateTriggers(dt);
     this.updateLoose(dt); this.updateCasings(dt); this.updateBloodSounds(dt);

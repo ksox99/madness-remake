@@ -4,6 +4,7 @@ const BLOOD_SOUNDS = true;   // blood you can hear (all recorded: see the blood_
 // every sound play() knows, for the sound test room on the title screen
 // recorded foley (assets/sfx/<name>.ogg), each one long take: where each sound in it starts, how
 // long it runs, and its peak level (dB), so any one can be picked out and brought to a common level
+const GLASS_BITS = [[0.81,0.42,-9.5],[1.23,0.15,-22.8],[1.42,0.15,-26.0],[12.12,0.4,-17.2],[14.03,0.26,-14.0],[15.22,0.42,-14.8],[15.88,0.52,-8.3],[16.86,1.05,-10.5],[18.20,0.28,-14.2],[18.61,0.15,-27.9],[20.48,0.55,-10.9],[3.01,0.15,-36.2],[9.58,0.15,-34.9]];
 const SFX_SEGS = {
   chute_open: [[0, 9, -0.5]], chute_flap: [[0, 11.9, -0.8]], wind: [[0, 11.4, -3.0]],
   handling_pistol: [[0.036,0.14,-16.0],[0.161,0.14,-19.1],[0.316,0.135,-30.5],[0.441,0.14,-31.8],[0.691,0.125,-32.7],[1.366,0.14,-16.3],[1.491,0.145,-14.1],[1.621,0.2,-17.4],[1.806,0.105,-15.9],[1.941,0.105,-24.4],[2.136,0.155,-18.1],[2.276,0.12,-8.6],[3.441,0.14,-25.5],[3.716,0.165,-31.4],[4.361,0.14,-8.9],[4.486,0.085,-8.8]],
@@ -18,6 +19,9 @@ const SFX_SEGS = {
   shotgun_first: [[0, 0.53, 0.5]],
   // a round off a plate carrier: three recorded dings (a hit plate, a hammer on steel, a clang)
   armor_ding: [[0, 0.638, -0.5], [0.788, 1.0, 0], [2.022, 1.2, -0.7]],
+  // a pane going: the big breaks out of a take of glass being smashed (its smaller bits, the pieces
+  // landing and crunching, are GLASS_BITS, out of the same take)
+  glass: [[0.10,0.85,-0.5],[2.27,0.6,-4.4],[3.53,0.9,-3.5],[5.40,0.75,-0.7],[6.87,1.4,1.0],[8.81,0.9,0.1],[10.28,0.45,-1.2],[10.95,0.7,-3.8],[12.85,0.8,-1.5],[14.65,0.65,-1.0],[19.46,0.45,-6.1]],
   shotgun_next: [[0, 0.83, 0.6]],
   bolt: [[0, 0.88, -1.5]],              // a bolt worked, up-back-forward-down (whole)
   garand_ping: [[0, 1.18, 0]],
@@ -89,7 +93,7 @@ for (const [cat, names] of Object.entries({
   foley: ['gear', 'heart'],
   steps: ['footrun', 'footwalk'],
   voice: ['groan'],
-  world: ['ric', 'chip', 'beep', 'ignite', 'jet', 'shatter'],
+  world: ['ric', 'chip', 'beep', 'ignite', 'jet', 'shatter', 'glassbits', 'glassstep'],
 })) for (const n of names) CAT_OF[n] = cat;
 export const MIX_CHANNELS = [['master', 'MASTER'], ['gun', 'GUNFIRE'], ['boom', 'EXPLOSIONS'], ['gore', 'HITS'], ['blood', 'BLOOD'], ['handling', 'WEAPON HANDLING'], ['foley', 'GEAR'], ['steps', 'FOOTSTEPS'], ['voice', 'VOICES'], ['casings', 'CASINGS'], ['world', 'WORLD (RICOCHETS, GLASS)'], ['wind', 'WIND']];
 // how loud a sound is from this far away (1 at a metre, about half at a metre plus 'reach', then
@@ -109,7 +113,7 @@ export const SOUND_LIST = {
   'VOICES': ['groan'],
   'BLOOD': ['splash', 'drip', 'spurt', 'pool'].flatMap(k => [k + ':hard', k + ':cloth']).concat(['loop:spurt:hard', 'loop:spurt:cloth', 'loop:pour:hard', 'loop:pour:cloth']),
   'RICOCHETS (ric picks one at random; the numbers are each recording)': ['ric', ...Array.from({ length: 14 }, (_, i) => 'ric:' + i)],
-  'WORLD': ['footrun', 'jet', 'slam', 'explode', 'shatter', 'beep', 'heart'],
+  'WORLD': ['footrun', 'jet', 'slam', 'explode', 'shatter', 'glassbits', 'glassstep', 'beep', 'heart'],
 };
 export class Audio {
   constructor() {
@@ -931,9 +935,21 @@ export class Audio {
       case 'beep': this.tone(t, 0.08, 1850, 1850, 0.22 * k, 'square'); break;
       case 'explode': this.crack(t, 1.6 * k, 1500); this.thump(t, 0.9, 75, 20, 2.0 * k); this.burst(t, 1.4, 1400, 0.4, 1.8 * k, 'lowpass', this.grit, 150); this.burst(t, 0.3, 2500, 0.5, 1.0 * k); this.crunch(t + 0.03, 0.5, 1800, 0.5 * k, 18); break;
       case 'shatter':
+        // (recorded: one of the breaks, a little different in pitch each time, and the pieces coming down after it)
+        if (this.seg('glass', t, 0.9 * k, { rate: 0.9 + Math.random() * 0.2, fadeOut: 0.3 })) {
+          for (let i = 0; i < 2; i++) this.seg('glass', t + 0.35 + Math.random() * 0.5, 0.3 * k, { at: GLASS_BITS[Math.floor(Math.random() * GLASS_BITS.length)], rate: 0.95 + Math.random() * 0.15, fadeOut: 0.15 });
+          break;
+        }
         this.burst(t, 0.25, 4500, 1.5, 0.9 * k, 'highpass'); this.tone(t, 0.15, 160, 60, 0.5 * k);
         for (let i = 0; i < 7; i++) this.clink(t + 0.02 + Math.random() * 0.25, 0.2 * k, 1800 + Math.random() * 1600);   // pieces landing
         break;
+      // a piece of glass landing (or breaking again), and broken glass underfoot
+      case 'glassbits': case 'glassstep': {
+        const step = name === 'glassstep', at = GLASS_BITS[Math.floor(Math.random() * GLASS_BITS.length)];
+        if (this.seg('glass', t, (step ? 0.3 : 0.45) * k, { at: step ? [at[0], Math.min(at[1], 0.22), at[2]] : at, rate: (step ? 1.1 : 1) + Math.random() * 0.2, fadeOut: step ? 0.1 : 0.15 })) break;
+        for (let i = 0; i < (step ? 2 : 3); i++) this.clink(t + Math.random() * 0.08, 0.12 * k, 2200 + Math.random() * 1800);
+        break;
+      }
     }
   }
 }

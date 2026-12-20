@@ -265,11 +265,14 @@ export class Fixtures {
     const L = alongX ? sx : sz, nx = alongX ? 0 : 1, nz = alongX ? 1 : 0;
     // the blow's side: which way through the pane
     const sg = dir ? Math.sign(dir.x * nx + dir.z * nz) || 1 : 1;
+    const bmin = b.min.clone(), bmax = b.max.clone();
     // out of the world: no more collision, no more drawing
     this.env.unfile(b); b.min.set(cx, -1e4, cz); b.max.set(cx, -1e4, cz); b.glass = false;
     _m.compose(_p.set(0, -1e4, 0), _q.identity(), _s.set(0, 0, 0)); this.paneMesh.setMatrixAt(pn.i, _m); this.paneMesh.instanceMatrix.needsUpdate = true;
     // the shards: all over the pane, flying out through it (fast near where it was hit), some just dropping
-    const n = Math.min(70, Math.round(18 + L * sy * 22)), D = game.debris;
+    // the pane itself in pieces (see glass.js), and a little glitter with them
+    const made = game.glass ? game.glass.shatter(bmin, bmax, at, dir, force) : 0;
+    const n = made ? Math.min(16, Math.round(5 + L * sy * 5)) : Math.min(70, Math.round(18 + L * sy * 22)), D = game.debris;
     for (let i = 0; i < n; i++) {
       const u = rand(-0.5, 0.5) * L, y = cy + rand(-0.5, 0.5) * sy;
       _p.set(alongX ? cx + u : cx, y, alongX ? cz : cz + u);
