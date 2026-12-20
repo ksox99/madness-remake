@@ -618,7 +618,7 @@ class Game {
       if (!s) continue;
       const n = env.terrain ? env.terrain.normalAt(s.x, s.z) : _up;
       if (n.y < (i < 60 ? 0.96 : 0.9) || Math.abs(s.y - env.floorAt(s.x, s.z)) > 0.05) continue;
-      const r = kind === 'heli' ? 4 : kind === 'truck' || kind === 'technical' ? 2.8 : 1.6;   // (room for the blades; a truck's length)
+      const r = kind === 'heli' ? 4 : kind === 'truck' || kind === 'technical' || kind === 'suv' || kind === 'sedan' ? 2.8 : 1.6;   // (room for the blades; a truck's length)
       if (env.near(s.x, s.z, r).some(b => b.max.x > s.x - r && b.min.x < s.x + r && b.max.z > s.z - r && b.min.z < s.z + r && b.max.y > s.y + 0.1 && b.min.y < s.y + 2.5)) continue;
       if (this.vehicles.some(v => Math.hypot(v.pos.x - s.x, v.pos.z - s.z) < r + 4)) continue;
       const v = new Vehicle(this, kind, s.x, s.y, s.z, Math.random() * Math.PI * 2);
@@ -873,8 +873,14 @@ class Game {
         }
       }
     }
+    // a skid is a real slide, not a turn: the tyres going sideways hard (a spin, a slide out), or the
+    // handbrake hauled on at speed. An ordinary corner, however quick, is quiet
     const sp = v.vel.length(), avg = n ? slide / n : 0;
-    const skid = n && sp > 3 ? clampN((avg - 1.8) / 5, 0, 1) : 0;
+    let side = 0; for (const w of v.wheels) if (w.contact && !w.gone) side = Math.max(side, Math.abs(w.vS || 0));
+    const spin = Math.abs(v.w.y);   // (yaw rate)
+    let skid = n && sp > 5 ? clampN((side - 4.5) / 5, 0, 1) * clampN((side / sp - 0.3) / 0.25, 0, 1) : 0;
+    if (n && v.input.hand > 0.5 && sp > 9) skid = Math.max(skid, clampN((sp - 9) / 10, 0, 1) * clampN((avg - 1.2) / 3, 0, 1));
+    if (n && spin > 1.6 && sp > 5) skid = Math.max(skid, clampN((spin - 1.6) / 1.5, 0, 1) * clampN((side - 2.5) / 4, 0, 1));
     if (far && !(v.tireOn)) return;
     v.tireOn = !far;
     if (far) { A.tiresStop?.(v.id); return; }

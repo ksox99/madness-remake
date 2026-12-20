@@ -257,8 +257,9 @@ function reach(a, c, l1, l2, pole, out) {
 export class Vehicle {
   constructor(game, kind, x, y, z, yaw) {
     this.game = game; this.kind = kind; this.id = `veh${Vehicle.n = (Vehicle.n || 0) + 1}`;
-    const truck = kind === 'truck' || kind === 'technical';
-    const D = this.def = kind === 'heli' ? HELI : truck ? TRUCK : QUAD;
+    const car = kind === 'suv' || kind === 'sedan', truck = kind === 'truck' || kind === 'technical' || car;
+    const D = this.def = kind === 'heli' ? HELI : kind === 'suv' ? CAR : kind === 'sedan' ? SEDAN : truck ? TRUCK : QUAD;
+    this.car = car;
     this.truck = truck;
     // (a technical: which gun's on the post, where it's pointing (in the truck's frame), how hot it's run)
     if (kind === 'technical') { this.gunKey = TECH_GUN.guns[Math.floor(Math.random() * TECH_GUN.guns.length)]; this.tYaw = 0; this.tPitch = 0; this.gunCd = 0; this.heat = 0; this.gunner = null; }
@@ -278,7 +279,8 @@ export class Vehicle {
     this.colPts = this.hull.slice();
     for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) this.colPts.push(new THREE.Vector3(sx * this.boxH.x, sy * this.boxH.y, sz * this.boxH.z).add(this.boxC));
     this.radius = this.boxH.length() + this.boxC.length();
-    const built = kind === 'heli' ? buildCopter() : truck ? buildTruck(TRUCK_PAINT[Math.floor(Math.random() * TRUCK_PAINT.length)], this.gunKey, k => makeWeaponMesh(WEAPONS[k])) : buildQuad();
+    this.paint = this.paint ?? (car ? CAR_PAINT[Math.floor(Math.random() * CAR_PAINT.length)] : null);
+    const built = kind === 'heli' ? buildCopter() : car ? buildCar(this.paint, kind) : truck ? buildTruck(TRUCK_PAINT[Math.floor(Math.random() * TRUCK_PAINT.length)], this.gunKey, k => makeWeaponMesh(WEAPONS[k])) : buildQuad();
     this.mesh = built.root; this.parts = built;
     this.wheelMeshes = this.wheels.map(w => { const m = wheelMesh(w.r, w.w, mats(), kind === 'quad'); this.mesh.add(m); return m; });
     game.scene.add(this.mesh);
@@ -979,6 +981,107 @@ const TRUCK = {
   solids: [[0, 0.12, 1.6, 0.87, 0.34, 0.82], [0, 0.44, 0.0, 0.85, 0.66, 0.8], [0, -0.1, -1.63, 0.6, 0.12, 0.82], [0.735, 0.12, -1.63, 0.135, 0.34, 0.83], [-0.735, 0.12, -1.63, 0.135, 0.34, 0.83], [0, 0.12, -2.43, 0.6, 0.34, 0.03]],
   box: { c: [0, 0.1, -0.02], h: [0.87, 0.36, 2.48] }, box2: { c: [0, 0.76, 0.0], h: [0.8, 0.32, 0.8] }, hp: 420, engine: [0, 0.2, 1.6], dentMax: 0.22,
 };
+// ---- road cars: a boxy compact SUV (yours: the early-2000s kind with the spare on the back door) and
+// a plain four-door sedan for traffic. Same running gear as the pickup, a closed body over it
+const CAR_PAINT = [0x6a1a1e, 0x1e3a5a, 0x2e4a32, 0xb8b8b0, 0x3a3c40, 0xd8d4c8, 0x7a6a4a, 0x14161a, 0x4a5a6a, 0x8a2a14];
+function buildCar(color, style) {
+  const suv = style === 'suv';
+  const base = mats(), paint = std(color, { roughness: 0.38, metalness: 0.3 });
+  const M = { ...base, paint, tail: std(0x9a1010, { emissive: 0x300000 }), rev: std(0xdcdcdc, { emissive: 0x101010, roughness: 0.2 }), chrome: std(0xc8ccd0, { roughness: 0.22, metalness: 0.9 }), trim: std(0x1b1c1e, { roughness: 0.6, metalness: 0.1 }), clad: std(suv ? 0x55585c : 0x1b1c1e, { roughness: 0.8 }), amber: std(0xd88a20, { emissive: 0x301800 }) };
+  const K = new Kit(M), root = new THREE.Group();
+  const WY = -0.28, WR = 0.43, ZF = 1.32, ZR = -1.3, YB = -0.18;
+  const zF = suv ? 2.12 : 2.3, zR = suv ? -2.12 : -2.3, belt = suv ? 0.47 : 0.42, roofY = suv ? 1.14 : 0.98;
+  // sides: one panel each, front to back, with the arches cut in; the grey cladding along the bottom (SUV)
+  const side = [[zF - 0.04, YB], [zF, 0.2], [zF - 0.1, 0.36], [1.2, belt - 0.02], [zR + 0.12, belt], [zR + 0.02, belt - 0.1], [zR, YB + 0.05], [zR + 0.04, YB], ...arch(ZR, WY, WR, YB), [-0.85, YB], ...arch(ZF, WY, WR, YB)];
+  for (const s of [-1, 1]) {
+    K.add(slab(side, 0.2, 0.03), 'paint', _v.set(s * 0.77, 0, 0));
+    K.path(arch(ZF, WY, WR + 0.03, YB).map(([z, y]) => [s * 0.875, y, z]), 0.03, 'clad');
+    K.path(arch(ZR, WY, WR + 0.03, YB).map(([z, y]) => [s * 0.875, y, z]), 0.03, 'clad');
+    if (suv) K.box(0.03, 0.12, ZF - ZR - 2 * WR - 0.1, 'clad', s * 0.875, -0.1, (ZF + ZR) / 2);
+    K.box(0.01, 0.55, 0.012, 'trim', s * 0.872, 0.15, 0.82).box(0.01, 0.55, 0.012, 'trim', s * 0.872, 0.15, -0.3).box(0.01, 0.5, 0.012, 'trim', s * 0.872, 0.17, -1.2);
+    K.box(0.02, 0.03, 0.12, 'chrome', s * 0.878, 0.33, 0.55).box(0.02, 0.03, 0.12, 'chrome', s * 0.878, 0.33, -0.55);
+    K.box(0.05, 0.11, 0.16, 'trim', s * 0.93, 0.6, 0.85);
+    // lamps: tall tail lamps up the back corners (SUV), low ones on the sedan's boot
+    if (suv) K.box(0.1, 0.42, 0.04, 'tail', s * 0.72, 0.62, zR - 0.01).box(0.1, 0.08, 0.041, 'rev', s * 0.72, 0.36, zR - 0.01);
+    else K.box(0.3, 0.12, 0.04, 'tail', s * 0.6, 0.34, zR - 0.01).box(0.12, 0.06, 0.041, 'rev', s * 0.33, 0.34, zR - 0.01);
+    K.box(0.32, 0.13, 0.04, 'lamp', s * 0.56, 0.26, zF - 0.06).box(0.1, 0.1, 0.04, 'amber', s * 0.78, 0.25, zF - 0.1);
+  }
+  // the bonnet, the front and back ends, the bumpers (their own pieces)
+  K.add(slab([[zF + 0.02, YB], [zF + 0.04, 0.22], [zF - 0.06, 0.38], [1.5, belt - 0.01], [0.95, belt + 0.01], [0.95, YB]], 1.28, 0.03), 'paint');
+  K.box(0.7, 0.14, 0.04, 'trim', 0, 0.22, zF + 0.03).box(0.1, 0.06, 0.02, 'chrome', 0, 0.23, zF + 0.055);
+  const bumpF = new THREE.Group(), bumpR = new THREE.Group();
+  new Kit(M).box(1.66, 0.2, 0.14, 'clad', 0, -0.07, zF + 0.06).build(bumpF);
+  new Kit(M).box(1.66, 0.2, 0.14, 'clad', 0, -0.07, zR - 0.06).box(0.32, 0.15, 0.012, 'gauge', 0, suv ? 0.12 : -0.05, zR - 0.135).build(bumpR);
+  bumpF.userData.end = 1; bumpR.userData.end = -1;
+  // the cabin: floor, roof, pillars; the back (a tailgate with the spare on it, or a boot)
+  K.box(1.4, 0.05, 2.6, 'trim', 0, -0.16, -0.3);
+  const roofZ0 = suv ? 0.42 : 0.3, roofZ1 = suv ? zR + 0.08 : -0.95;
+  K.add(slab([[roofZ0 + 0.06, roofY - 0.06], [roofZ0, roofY], [roofZ1 + 0.05, roofY + 0.01], [roofZ1, roofY - 0.06]], 1.48, 0.03), 'paint');
+  if (suv) for (const x of [-0.45, 0.45]) K.box(0.04, 0.04, 1.9, 'trim', x, roofY + 0.04, (roofZ0 + roofZ1) / 2);   // roof rails
+  for (const s of [-1, 1]) {
+    K.tube([s * 0.8, belt, 0.95], [s * 0.74, roofY - 0.02, roofZ0], 0.035, 'paint');   // A
+    K.tube([s * 0.79, belt, -0.33], [s * 0.75, roofY - 0.02, -0.33], 0.045, 'trim');   // B
+    if (suv) { K.tube([s * 0.79, belt, -1.25], [s * 0.75, roofY - 0.02, -1.25], 0.05, 'paint'); K.box(0.08, roofY - belt, 0.14, 'paint', s * 0.76, (belt + roofY) / 2, zR + 0.1); }   // C, D
+    else K.tube([s * 0.79, belt, -1.45], [s * 0.74, roofY - 0.02, roofZ1], 0.06, 'paint');   // C, sloping to the boot
+  }
+  if (suv) {
+    K.box(1.4, belt + 0.12, 0.05, 'paint', 0, (belt + YB) / 2 + 0.05, zR + 0.03);   // the tailgate's lower half
+    K.add(new THREE.CylinderGeometry(0.33, 0.33, 0.22, 16), 'rubber', _v.set(0, 0.42, zR - 0.15), [Math.PI / 2, 0, 0]);   // the spare, on the back door
+    K.add(new THREE.CylinderGeometry(0.34, 0.34, 0.06, 16), 'clad', _v.set(0, 0.42, zR - 0.27), [Math.PI / 2, 0, 0]);
+  } else {
+    K.add(slab([[-1.45, belt], [-1.6, belt + 0.06], [zR + 0.05, belt + 0.06], [zR, belt - 0.05], [zR, YB], [-1.45, YB]], 1.48, 0.03), 'paint');   // the boot
+  }
+  // inside: two front seats, the back bench, the dash
+  for (const s of [-1, 1]) {
+    K.add(slab([[0.12, -0.14], [0.16, 0.08], [0.1, 0.13], [-0.36, 0.12], [-0.42, -0.14]], 0.5, 0.04), 'seat', _v.set(s * 0.38, 0, 0));
+    K.add(slab([[-0.32, 0.08], [-0.47, 0.72], [-0.39, 0.76], [-0.22, 0.1]], 0.48, 0.04), 'seat', _v.set(s * 0.38, 0, 0));
+  }
+  K.add(slab([[-0.75, -0.14], [-0.75, 0.12], [-1.2, 0.12], [-1.25, -0.14]], 1.3, 0.04), 'seat').add(slab([[-1.15, 0.08], [-1.3, 0.7], [-1.22, 0.74], [-1.05, 0.1]], 1.3, 0.04), 'seat');
+  K.add(slab([[0.9, 0.42], [0.86, 0.53], [0.6, 0.56], [0.48, 0.5], [0.5, 0.22], [0.78, 0.08]], 1.5, 0.02), 'trim');
+  for (const x of [0.31, 0.45]) K.add(new THREE.CylinderGeometry(0.045, 0.045, 0.01, 12), 'gauge', _v.set(x, 0.52, 0.53), [Math.PI / 2 - 0.5, 0, 0]);
+  // underneath
+  for (const z of [1.6, -1.6]) K.tube([-0.6, WY, z * 0.82], [0.6, WY, z * 0.82], 0.04, 'frame');
+  K.path([[-0.3, -0.3, 1.2], [-0.35, -0.33, -1.0], [-0.55, -0.31, zR + 0.05]], 0.028, 'steel');
+  K.build(root);
+  root.add(bumpF, bumpR);
+  // the glass
+  const GM = base.glass.clone(); GM.side = THREE.DoubleSide; GM.depthWrite = false;
+  const panes = [];
+  const pane = (g, name) => { const m = new THREE.Mesh(g, GM); m.name = name; m.renderOrder = 3; g.computeBoundingBox(); m.userData.box = g.boundingBox.clone().expandByScalar(0.08); root.add(m); panes.push(m); };
+  const wsH = Math.hypot(0.95 - roofZ0, roofY - belt);
+  pane(new THREE.PlaneGeometry(1.46, wsH).rotateX(-Math.atan2(0.95 - roofZ0, roofY - belt)).translate(0, (belt + roofY) / 2, (0.95 + roofZ0) / 2), 'windscreen');
+  if (suv) pane(new THREE.PlaneGeometry(1.3, roofY - belt - 0.12).translate(0, (belt + roofY) / 2 + 0.02, zR + 0.04), 'backlight');
+  else { const h2 = Math.hypot(roofZ1 + 1.6, roofY - belt - 0.06); pane(new THREE.PlaneGeometry(1.3, h2).rotateX(Math.atan2(roofZ1 + 1.6, roofY - belt - 0.06)).translate(0, (belt + 0.06 + roofY) / 2, (roofZ1 - 1.6) / 2), 'backlight'); }
+  for (const sx of [-1, 1]) {
+    const sh = new THREE.Shape(); [[0.93, belt + 0.01], [roofZ0 + 0.03, roofY - 0.04], [-0.33, roofY - 0.04], [-0.33, belt + 0.01]].forEach(([z, y], i) => i ? sh.lineTo(z, y) : sh.moveTo(z, y));
+    pane(new THREE.ShapeGeometry(sh).rotateY(-Math.PI / 2).translate(sx * 0.79, 0, 0), sx > 0 ? 'door L' : 'door R');
+    const sh2 = new THREE.Shape(); (suv ? [[-0.36, belt + 0.01], [-0.36, roofY - 0.04], [zR + 0.18, roofY - 0.04], [zR + 0.18, belt + 0.01]] : [[-0.36, belt + 0.01], [-0.36, roofY - 0.04], [roofZ1 + 0.05, roofY - 0.05], [-1.42, belt + 0.03]]).forEach(([z, y], i) => i ? sh2.lineTo(z, y) : sh2.moveTo(z, y));
+    pane(new THREE.ShapeGeometry(sh2).rotateY(-Math.PI / 2).translate(sx * 0.785, 0, 0), sx > 0 ? 'rear L' : 'rear R');
+  }
+  const wheel = new THREE.Group(); wheel.position.set(...CAR.seat.wheel.c); wheel.rotation.x = CAR.seat.wheel.tilt;
+  const SK = new Kit(M);
+  SK.add(new THREE.TorusGeometry(0.17, 0.016, 6, 22), 'trim').box(0.32, 0.025, 0.02, 'trim', 0, 0, 0).box(0.025, 0.16, 0.02, 'trim', 0, -0.08, 0);
+  SK.add(new THREE.CylinderGeometry(0.05, 0.05, 0.05, 10), 'trim', _v.set(0, 0, 0.02), [Math.PI / 2, 0, 0]);
+  SK.build(wheel); root.add(wheel);
+  return { root, wheel, panes, bumpers: [bumpF, bumpR], tailLamp: M.tail, rev: M.rev };
+}
+const CAR = {
+  ...TRUCK, name: 'SUV', mass: 1400, inertia: [2200, 2500, 700], power: 70000, maxForce: 9000, vmax: 38, steer: 0.58,
+  wheels: TRUCK.wheels.map((w, i) => ({ ...w, at: [w.at[0] > 0 ? 0.74 : -0.74, -0.06, i < 2 ? 1.32 : -1.3], r: 0.34, drive: i < 2 ? 0.3 : 0.2, k: 40000, c: 2600 })),
+  hull: [[0.85, -0.22, 2.2], [-0.85, -0.22, 2.2], [0.85, -0.22, -2.2], [-0.85, -0.22, -2.2], [0.85, 0.42, 2.1], [-0.85, 0.42, 2.1], [0.85, 0.45, -2.15], [-0.85, 0.45, -2.15],
+    [0.76, 1.14, 0.4], [-0.76, 1.14, 0.4], [0.76, 1.14, -2.0], [-0.76, 1.14, -2.0], [0, 1.16, -0.8], [0, -0.3, 0], [0, -0.3, 1.4], [0, -0.3, -1.4]],
+  seat: { ...TRUCK.seat, pelvis: [0.38, 0.22, -0.08], feet: [[0.46, -0.1, 0.68], [0.3, -0.1, 0.7]], wheel: { c: [0.38, 0.55, 0.36], tilt: 0.45 } },
+  eye: [0.38, 0.88, -0.02], exit: [1.45, 0, 0.1], exit2: [1.45, 0, -0.9], pbox: [0.9, 1.2, 2.3],
+  solids: [[0, 0.12, 1.55, 0.87, 0.34, 0.62], [0, 0.6, -0.65, 0.85, 0.56, 1.45]],
+  box: { c: [0, 0.12, 0], h: [0.87, 0.36, 2.2] }, box2: { c: [0, 0.82, -0.75], h: [0.8, 0.34, 1.35] }, hp: 380, engine: [0, 0.2, 1.6],
+};
+const SEDAN = {
+  ...CAR, name: 'SEDAN', mass: 1300, vmax: 40, wheels: CAR.wheels.map((w, i) => ({ ...w, at: [w.at[0], -0.08, i < 2 ? 1.38 : -1.36], r: 0.32 })),
+  hull: CAR.hull.map(([x, y, z]) => [x, y > 1 ? 0.98 : y, y > 1 ? Math.max(-0.95, Math.min(0.3, z)) : z * 1.05]),
+  solids: [[0, 0.12, 1.6, 0.87, 0.34, 0.7], [0, 0.55, -0.35, 0.85, 0.45, 0.85], [0, 0.12, -1.85, 0.87, 0.34, 0.45]],
+  box: { c: [0, 0.1, 0], h: [0.87, 0.34, 2.3] }, box2: { c: [0, 0.72, -0.3], h: [0.8, 0.27, 0.8] }, hp: 340,
+};
+export { CAR_PAINT };
 // the technical's gun: where it pivots, how far it swings, where the gunner's hands and eye go (in the
 // gun's own frame: pitch group, barrel along z)
 const TECH_GUN = { pivot: [0, 1.26, -1.3], eye: [0, 0.27, -0.78], rh: [0, -0.12, -0.19], lh: [0.07, -0.05, 0.1], muzzle: 0.85, guns: ['m249', 'm60', 'mg42', 'm249'] };

@@ -737,9 +737,19 @@ export class Audio {
       const lvl = name === want ? sk : 0;
       if (!L) {
         if (lvl < 0.02 || !S[name]) continue;
-        const n = c.createBufferSource(); n.buffer = S[name]; n.loop = true; n.loopStart = 0; n.loopEnd = Math.min(S[name].duration, SFX_SEGS[name][0][1]); n.keep = true;
-        const g = c.createGain(); g.gain.value = 0; n.connect(g); g.connect(e.out); n.start(t, Math.random() * n.loopEnd * 0.8);
-        L = e.skid[name] = { n, g };
+        // (the short dirt one loops; the long tarmac screech plays once through per skid, from near its
+        // start, and is let go when the skid ends: no screech going round and round)
+        const once = name === 'skid_hard', n = c.createBufferSource(); n.buffer = S[name]; n.keep = true;
+        const end = Math.min(S[name].duration, SFX_SEGS[name][0][1]);
+        if (!once) { n.loop = true; n.loopStart = 0; n.loopEnd = end; }
+        const g = c.createGain(); g.gain.value = 0; n.connect(g); g.connect(e.out); n.start(t, once ? Math.random() * 0.6 : Math.random() * end * 0.8, once ? end : undefined);
+        L = e.skid[name] = { n, g, once, quiet: 0 };
+        if (once) n.onended = () => { if (e.skid[name] === L) L.done = true; };
+      }
+      if (L.once) {
+        L.quiet = lvl < 0.02 ? L.quiet + 1 : 0;
+        if (L.quiet > 12) { T(L.g.gain, 0, 0.08); try { L.n.stop(t + 0.4); } catch {} e.skid[name] = null; continue; }
+        if (L.done) continue;   // (played out while still sliding: it stays quiet till this skid's over)
       }
       T(L.g.gain, lvl * (name === 'skid_hard' ? 0.85 : 1.0) * hv, lvl > 0 ? 0.05 : 0.12);
       T(L.n.playbackRate, (s.heavy ? 0.85 : 1) * (0.9 + 0.2 * sk));
@@ -757,7 +767,7 @@ export class Audio {
   tiresStop(id) {
     const e = this.tyres?.get(id); if (!e) return;
     this.tyres.delete(id); e.out.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
-    setTimeout(() => { for (const n of [...e.srcs, ...Object.values(e.skid).map(L => L.n)]) try { n.stop(); } catch {} e.out.disconnect(); }, 600);
+    setTimeout(() => { for (const n of [...e.srcs, ...Object.values(e.skid).filter(Boolean).map(L => L.n)]) try { n.stop(); } catch {} e.out.disconnect(); }, 600);
   }
   // a vehicle's engine, kept running and updated every frame: s = { kind: 'quad' | 'heli', on, rpm
   // (0..1), load (0..1), rotor (0..1, the minicopter's blades), pos, inside (you're on it) }
@@ -1018,7 +1028,7 @@ export class Audio {
   }
   playAt(name, v, pos, extra, d) {
     const c = this.ctx, now = c.currentTime;
-    const reach = GUN_SET.has(name) ? 14 : name === 'explode' || name === 'slam' || name === 'crash' ? 22 : name === 'bodyfall' ? 9 : BLOOD_SET.has(name) ? BLOOD_REACH : 4;
+    const reach = GUN_SET.has(name) ? 14 : name === 'crash' ? 45 : name === 'explode' || name === 'slam' ? 22 : name === 'bodyfall' ? 9 : BLOOD_SET.has(name) ? BLOOD_REACH : 4;
     const hold = name === 'groan' ? 22 : 5;   // (a groan runs up to twenty seconds: nothing may cut it short)
     const S = this.spatial(pos, now, reach, hold); if (!S) return;
     // its own little drive (the crunch the master bus would give it) and its own share of the room
@@ -1104,8 +1114,9 @@ export class Audio {
         // the recorded knocks, light, medium or heavy as hard as it hit (extra.tier, or by the force);
         // the bigger ones with the frame creaking and groaning after
         const tier = extra?.tier || (s < 0.45 ? 'l' : s < 1.0 ? 'm' : 'h');
-        if (this.seg('crash_' + tier, t, Math.min(1.25, 0.45 + 0.6 * s), { rate: 0.9 + R() * 0.16, fadeOut: 0.6 })) {
-          if (tier !== 'l' && R() < (tier === 'h' ? 0.85 : 0.45)) this.seg('creak', t + 0.06 + R() * 0.2, (tier === 'h' ? 0.4 : 0.25) * Math.min(1, s), { slice: 0.5 + 0.5 * s, fadeIn: 0.05, rate: 0.8 + R() * 0.3 });
+        if (this.seg('crash_' + tier, t, Math.min(3.4, 1.7 + 1.3 * s) * (tier === 'h' ? 1.15 : 1), { rate: 0.9 + R() * 0.16, fadeOut: 0.6 })) {
+          this.thump(t, 0.35 + 0.4 * s, 70 + R() * 25, 22, 1.2 + 1.2 * s);   // (the weight of it, under the recording)
+          if (tier !== 'l' && R() < (tier === 'h' ? 0.85 : 0.45)) this.seg('creak', t + 0.06 + R() * 0.2, (tier === 'h' ? 1.0 : 0.65) * Math.min(1, s + 0.3), { slice: 0.5 + 0.5 * s, fadeIn: 0.05, rate: 0.8 + R() * 0.3 });
           if (tier === 'h' && big > 0.25 && R() < 0.5) this.seg('glass', t + 0.015, 0.35 * big, { at: GLASS_BITS[Math.floor(R() * GLASS_BITS.length)], rate: 0.9 + R() * 0.2, fadeOut: 0.15 });
           break;
         }
