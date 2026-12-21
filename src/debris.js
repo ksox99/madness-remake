@@ -26,7 +26,7 @@ const KINDS = {
   chunk:   { geo: chunkGeo, mat: () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }), max: 600, life: 22, b: 0.3, f: 0.6, drag: 0.15 },
   splinter: { geo: () => new THREE.BoxGeometry(0.12, 0.12, 1), mat: () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9 }), max: 300, life: 18, b: 0.35, f: 0.6, drag: 0.5 },
   paper:   { geo: sheetGeo, mat: () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, side: THREE.DoubleSide }), max: 400, life: 30, b: 0.05, f: 0.4, drag: 4.5, flat: true },
-  metal:   { geo: () => new THREE.BoxGeometry(1, 0.15, 0.7), mat: () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0.7 }), max: 200, life: 20, b: 0.4, f: 0.6, drag: 0.2, flat: true },
+  metal:   { geo: () => new THREE.BoxGeometry(1, 0.15, 0.7), mat: () => new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0.7 }), max: 500, life: 20, b: 0.4, f: 0.6, drag: 0.2, flat: true },
 };
 
 export class Debris {

@@ -133,12 +133,15 @@ function town(C) {
     }
   }
   // ---- sidewalks round every block (a curb's height up off the street); street lamps on the corners
-  const nav = [];
+  const nav = [], lamps = [];
   for (const b of blocks) {
     for (const [a, c, d, e] of [[b.ox0, b.oz0, b.ox1, b.oz0 + SW], [b.ox0, b.oz1 - SW, b.ox1, b.oz1], [b.ox0, b.oz0 + SW, b.ox0 + SW, b.oz1 - SW], [b.ox1 - SW, b.oz0 + SW, b.ox1, b.oz1 - SW]]) { const [wa, wb] = W(a, c), [wc, wd] = W(d, e); drape(B, 'walk', wa, wb, wc, wd, 0.13); }
     for (const [cx, cz] of [[b.ox0 + 0.6, b.oz0 + 0.6], [b.ox1 - 0.6, b.oz1 - 0.6]]) {
-      const [lx, lz] = W(cx, cz), ly = G(cx, cz) + 0.1; B.boxW(lx - 0.08, ly - 0.3, lz - 0.08, lx + 0.08, ly + 6.5, lz + 0.08, 'steel', {}, 1);
-      B.addGeo(new THREE.BoxGeometry(0.5, 0.18, 0.3), 'white', lx, ly + 6.5, lz);
+      // (drawn and knocked down by the game: see lamps.js. Here, just where it stands and what it is)
+      const [lx, lz] = W(cx, cz), ly = G(cx, cz) + 0.1;
+      const box = B.ghostW(lx - 0.08, ly - 0.3, lz - 0.08, lx + 0.08, ly + 6.5, lz + 0.08, { mat: 'steel', resist: 900 });
+      lamps.push({ x: lx, z: lz, y: ly, box, li: B.lights ? B.lights.length : -1, yaw: Math.atan2(cx - (b.ox0 + b.ox1) / 2, cz - (b.oz0 + b.oz1) / 2) });
+      box.lamp = lamps[lamps.length - 1];
       B.lights?.push({ x: lx, y: ly + 6.36, z: lz, c: 0xffd9a0, r: 16 });
     }
     for (const [a, c] of [[b.ox0 + 1.1, b.oz0 + 1.1], [b.ox1 - 1.1, b.oz0 + 1.1], [b.ox0 + 1.1, b.oz1 - 1.1], [b.ox1 - 1.1, b.oz1 - 1.1]]) { const [x, z] = W(a, c); nav.push({ x, z, y: G(a, c) + 0.13 }); }
@@ -351,7 +354,7 @@ function town(C) {
   const streets = segs.map(([a, b]) => [{ x: a.x, z: a.z }, { x: b.x, z: b.z }]);
   streets.push([{ x: east.x, z: east.z }, { x: east.x + exitLen, z: east.z }]);
   for (const l of lanes) streets.push(l.map(q => ({ x: q.x, z: q.z })));
-  return { x: px, z: pz, y, posts, curb, nodes: [...nodes.values()], exit, lanes, streets, cx: px, cz: pz, half, places, nav, parked, start, blocks: blocks.map(b => ({ x0: px + b.x0, z0: pz + b.z0, x1: px + b.x1, z1: pz + b.z1, type: b.type })) };
+  return { x: px, z: pz, y, lamps, posts, curb, nodes: [...nodes.values()], exit, lanes, streets, cx: px, cz: pz, half, places, nav, parked, start, blocks: blocks.map(b => ({ x0: px + b.x0, z0: pz + b.z0, x1: px + b.x1, z1: pz + b.z1, type: b.type })) };
 }
 
 function airport(C) {

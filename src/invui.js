@@ -12,6 +12,18 @@ const money = (n) => '$' + Math.round(n).toLocaleString('en-US');
 export class InvUI {
   constructor(game) {
     this.game = game; this.open = false; this.box = null; this.drag = null;
+    // R turns a gun: the one being dragged (dropped turned), or the one under the cursor, in place
+    const turn = (e) => {
+      if (!this.open || e.code !== 'KeyR' || e.repeat) return;
+      if (this.drag && this.drag.where !== 'slot') { this.drag.r = !this.drag.r; this.game.audio.play('switch', 0.25); e.preventDefault(); return; }
+      const H = this.hover; if (!H) return;
+      const G = this.gridOf(H.where), si = G?.owner(H.i); if (si == null || si < 0) return;
+      const c = G.cells[si]; const [w0, h0] = Grid.size(c.id); if (w0 === h0) return;
+      if (this.box?.shop && H.where === 'box') return;
+      this.moveTo({ where: H.where, i: si, r: true }, { where: H.where, i: si });
+      this.render(); e.preventDefault();
+    };
+    window.addEventListener('keydown', turn, true);
     const css = document.createElement('style');
     css.textContent = `
 #inv{position:fixed;inset:0;display:none;z-index:45;background:rgba(6,7,8,.78);align-items:center;justify-content:center;font-family:"Courier New",monospace;color:#e6e1d5}
@@ -106,9 +118,13 @@ export class InvUI {
     if (src.where === 'slot' || dst.where === 'slot') return;
     const A = this.gridOf(src.where), B = this.gridOf(dst.where); if (!A || !B) return;
     const si = A.owner(src.i); if (si < 0) return;
-    const a = A.cells[si], [wa, ha] = Grid.size(a.id);
+    const a = A.cells[si];
+    // (turned with R on the way)
+    const r0 = a.r; if (src.r) { if (a.r) delete a.r; else a.r = 1; }
+    const [wa, ha] = Grid.dims(a);
+    const undo = () => { if (r0) a.r = r0; else delete a.r; };
     const bi = B.owner(dst.i), b = bi >= 0 ? B.cells[bi] : null;
-    if (A === B && bi === si) return;
+    if (A === B && bi === si && !src.r) return;
     // onto a stack of the same: top it up
     if (b && b.id === a.id && b.n < ITEMS[a.id].stack) {
       const k = Math.min(a.n, ITEMS[a.id].stack - b.n);
@@ -120,11 +136,12 @@ export class InvUI {
     // into the room there (what's being moved doesn't count against itself)
     let ok = B.fits(dst.i, wa, ha, A === B ? si : -1);
     if (ok) {
-      if (!this.pay(src, dst, a.n)) return;
+      if (!this.pay(src, dst, a.n)) { undo(); return; }
       A.clearAt(si); B.place(dst.i, a);
       g.audio.play('switch', 0.3); return;
     }
     // two small things: swap them
+    undo();
     if (b && wa === 1 && ha === 1 && Grid.size(b.id).join() === '1,1') {
       if (!this.pay(src, dst, a.n)) return;
       if (!this.pay({ where: dst.where, i: bi }, src, b.n)) return;
@@ -266,7 +283,7 @@ export class InvUI {
   itemHTML(c, shop, w = 1, h = 1) {
     const it = ITEMS[c.id];
     const priceTag = shop ? `<span class="price">${it.kind === 'ammo' ? money(Math.ceil(it.price * c.n)) : money(it.price)}</span>` : '';
-    if (it.kind === 'weapon') { const ic = this.game.weaponIcon(WEAPONS[it.key]), pw = w * 67 - 14, ph = h * 67 - 26; return `<div class="it" draggable="true" style="background:linear-gradient(160deg,#3a3c40,#141518)">${shop ? `<span class="price">${money(it.price)}</span>` : ''}${ic ? `<img src="${ic}" style="width:${pw}px;height:${ph}px;object-fit:contain;pointer-events:none" alt="">` : ''}<span class="tg">${it.tag}</span></div>`; }
+    if (it.kind === 'weapon') { const ic = this.game.weaponIcon(WEAPONS[it.key]), pw = (c.r ? h : w) * 67 - 14, ph = (c.r ? w : h) * 67 - 26; return `<div class="it" draggable="true" style="background:linear-gradient(160deg,#3a3c40,#141518)">${shop ? `<span class="price">${money(it.price)}</span>` : ''}${ic ? `<img src="${ic}" style="width:${pw}px;height:${ph}px;min-width:${pw}px;object-fit:contain;pointer-events:none;${c.r ? 'transform:rotate(90deg)' : ''}" alt="">` : ''}<span class="tg">${it.tag}</span></div>`; }
     const ic = itemIcon(it);
     return `<div class="it" draggable="true" style="background:radial-gradient(circle at 50% 40%,${it.col}55,#121316 75%)">${priceTag}<img src="${ic}" style="width:52px;height:52px;pointer-events:none" alt=""><span class="tg">${it.tag}</span>${c.n > 1 ? `<b>${c.n}</b>` : ''}</div>`;
   }
@@ -342,13 +359,15 @@ export class InvUI {
     G.cells.forEach((c, i) => {
       if (c && c.ref != null) return;   // (covered by a big thing: drawn with it)
       const d = document.createElement('div'); d.className = 'cell';
-      const [w, h] = c ? Grid.size(c.id) : [1, 1];
+      const [w, h] = c ? Grid.dims(c) : [1, 1];
       d.style.gridColumn = `${i % C + 1} / span ${w}`; d.style.gridRow = `${Math.floor(i / C) + 1} / span ${h}`;
       if (w > 1 || h > 1) { d.style.width = `${w * 62 + (w - 1) * 5}px`; d.style.height = `${h * 62 + (h - 1) * 5}px`; }
       if (c) {
         d.innerHTML = this.itemHTML(c, shop, w, h);
         const it = ITEMS[c.id], e = d.firstChild;
         e.addEventListener('dragstart', () => { this.closeMenu(); this.drag = { where, i }; });
+        e.addEventListener('mouseleave', () => { if (this.hover?.i === i && this.hover.where === where) this.hover = null; });
+        e.addEventListener('mouseover', () => { this.hover = { where, i }; });
         e.addEventListener('dblclick', () => { this.useFrom({ where, i }); this.render(); });
         e.addEventListener('mousedown', (ev) => {
           if (ev.button === 2) { ev.stopPropagation(); this.menu({ where, i }, ev.clientX, ev.clientY); }

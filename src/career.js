@@ -116,6 +116,8 @@ export class Grid {
   // covers the cells to its right and below, each holding {ref: that top left cell}
   constructor(n, cols = 6) { this.n = n; this.cols = cols; this.cells = new Array(n).fill(null); }
   static size(id) { return ITEMS[id]?.size || [1, 1]; }
+  // the cells a thing in the grid takes, turned or not (r: a long gun stood on end)
+  static dims(cell) { const [w, h] = Grid.size(cell.id); return cell.r ? [h, w] : [w, h]; }
   // the top left cell of whatever covers cell i (-1: nothing)
   owner(i) { const c = this.cells[i]; return !c ? -1 : c.ref != null ? c.ref : i; }
   at(i) { const o = this.owner(i); return o < 0 ? null : this.cells[o]; }
@@ -129,7 +131,7 @@ export class Grid {
   // the first place a thing of this kind fits (-1: none)
   spot(id) { const [w, h] = Grid.size(id); for (let i = 0; i < this.n; i++) if (this.fits(i, w, h)) return i; return -1; }
   place(i, cell) {
-    const [w, h] = Grid.size(cell.id), C = this.cols, x = i % C, y = Math.floor(i / C);
+    const [w, h] = Grid.dims(cell), C = this.cols, x = i % C, y = Math.floor(i / C);
     for (let b = 0; b < h; b++) for (let a = 0; a < w; a++) this.cells[(y + b) * C + x + a] = { ref: i };
     this.cells[i] = cell;
   }
@@ -160,8 +162,8 @@ export class Grid {
     const g = new Grid(n), late = [];
     (cells || []).slice(0, n).forEach((c, i) => {
       if (!c || !ITEMS[c.id]) return;
-      const [w, h] = Grid.size(c.id);
-      if (g.fits(i, w, h)) g.place(i, { id: c.id, n: c.n }); else late.push(c);
+      const [w, h] = Grid.dims(c);
+      if (g.fits(i, w, h)) g.place(i, c.r ? { id: c.id, n: c.n, r: 1 } : { id: c.id, n: c.n }); else late.push(c);
     });
     for (const c of late) g.add(c.id, c.n);
     return g;

@@ -96,9 +96,9 @@ export class NightLights {
     if (on > 0.01 && (this.t > (this.sortT || 0) || !this.near.length)) {
       this.sortT = this.t + 0.5;
       const p = cam.position;
-      this.near = this.lit.map(L => [L, (L.x - p.x) ** 2 + (L.y - p.y) ** 2 * 2 + (L.z - p.z) ** 2]).filter(a => a[1] < 70 * 70).sort((a, b) => a[1] - b[1]).slice(0, POOL).map(a => a[0]);
+      this.near = this.lit.filter(L => L.on).map(L => [L, (L.x - p.x) ** 2 + (L.y - p.y) ** 2 * 2 + (L.z - p.z) ** 2]).filter(a => a[1] < 70 * 70).sort((a, b) => a[1] - b[1]).slice(0, POOL).map(a => a[0]);
       // (where a real light's doing the work, its disc is turned down so the two don't add up)
-      const A = this.dk.array; A.fill(1); for (const L of this.near) A[L.di] = 0.3; this.dk.needsUpdate = true;
+      const A = this.dk.array; for (const L of this.lit) A[L.di] = L.on ? 1 : 0; for (const L of this.near) A[L.di] = 0.3; this.dk.needsUpdate = true;
     }
     this.pool.forEach((l, i) => {
       const L = on > 0.01 ? this.near[i] : null;
@@ -115,6 +115,14 @@ export class NightLights {
       if (i === this.rr) l.shadow.needsUpdate = true;
       else if (movers) for (const m of movers) if ((m.x - L.x) ** 2 + (m.z - L.z) ** 2 < (l.distance + 3) ** 2) { l.shadow.needsUpdate = true; break; }
     });
+  }
+  // a lamp knocked down (or shot out): dark from now on
+  kill(i) {
+    const L = this.list[i]; if (!L || !L.on) return;
+    L.on = false;
+    const S = this.points.geometry.attributes.size; S.array[i] = 0; S.needsUpdate = true;
+    if (L.di != null) { this.dk.array[L.di] = 0; this.dk.needsUpdate = true; }
+    this.sortT = 0; this.near = this.near.filter(n => n !== L);
   }
   dispose() {
     this.scene.remove(this.points); this.points.geometry.dispose(); this.mat.dispose();

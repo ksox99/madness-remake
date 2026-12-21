@@ -526,6 +526,8 @@ export class Vehicle {
       if (p.y < gy) { pen = gy - p.y; if (env.terrain) n.copy(env.terrain.normalAt(p.x, p.z)); else n.set(0, 1, 0); pen *= n.y; }
       for (const b of env.near(p.x, p.z, 0.05)) {
         if (p.x < b.min.x || p.x > b.max.x || p.y < b.min.y || p.y > b.max.y || p.z < b.min.z || p.z > b.max.z) continue;
+        // (a street lamp met at speed: snapped off, not a wall)
+        if (b.lamp && env.breakLamp && this.kind !== 'heli' && this.vel.length() > 3.5) { env.breakLamp(b, this, p); continue; }
         const d = [p.x - b.min.x, b.max.x - p.x, p.y - b.min.y, b.max.y - p.y, p.z - b.min.z, b.max.z - p.z];
         let mi = 0; for (let i = 1; i < 6; i++) if (d[i] < d[mi]) mi = i;
         if (d[mi] > pen) { pen = d[mi]; n.set(mi === 0 ? -1 : mi === 1 ? 1 : 0, mi === 2 ? -1 : mi === 3 ? 1 : 0, mi === 4 ? -1 : mi === 5 ? 1 : 0); }
@@ -581,6 +583,7 @@ export class Vehicle {
     let big = 0;
     for (const b of env.near(C.x, C.z, Math.hypot(hx, hz) + 0.3)) {
       if (b.max.y < yLo + 0.38 || b.min.y > yHi || b.noVeh) continue;
+      if (b.lamp && env.breakLamp && this.vel.length() > 3.5) { const bxc = (b.min.x + b.max.x) / 2, bzc = (b.min.z + b.max.z) / 2; if (Math.abs((bxc - C.x) * R.x + (bzc - C.z) * R.z) < hx + 0.1 && Math.abs((bxc - C.x) * F.x + (bzc - C.z) * F.z) < hz + 0.1) env.breakLamp(b, this, new THREE.Vector3(bxc, C.y, bzc)); continue; }
       const bx = (b.min.x + b.max.x) / 2, bz = (b.min.z + b.max.z) / 2, wx = (b.max.x - b.min.x) / 2, wz = (b.max.z - b.min.z) / 2;
       // (which way it came in from matters: at speed a thin post is well inside by the time it's found,
       // and its shallowest way out is then sideways or straight on through. So the sides it was still
@@ -693,11 +696,27 @@ export class Vehicle {
     const now = performance.now(); if (now - (this._fxT || 0) < 60 && s < 1) return; this._fxT = now;
     G.gunfire?.spark(p, n, Math.round(6 + 10 * s), 0.8 + 0.4 * s, 1 + 0.3 * s);
     const cols = this.skin.map(m => m.material?.color).filter(Boolean);
-    for (let i = 0, N = Math.round(2 + 5 * s); i < N; i++) {
-      const v = n.clone().multiplyScalar(rand(1, 3.5) * (0.6 + 0.5 * s)).add(new THREE.Vector3(rand(-1.5, 1.5), rand(0.5, 2.5), rand(-1.5, 1.5)));
-      v.addScaledVector(this.vel, 0.5);
+    for (let i = 0, N = Math.round(4 + 16 * s); i < N; i++) {
+      const v = n.clone().multiplyScalar(rand(1, 4.5) * (0.6 + 0.5 * s)).add(new THREE.Vector3(rand(-2, 2), rand(0.5, 3.5), rand(-2, 2)));
+      v.addScaledVector(this.vel, 0.6);
       const c = cols.length ? cols[Math.floor(Math.random() * cols.length)] : 0x555555;
-      D?.add(Math.random() < 0.6 ? 'metal' : 'chunk', p, v, rand(0.03, 0.08) * (0.8 + 0.3 * s), c);
+      const q = Math.random();
+      D?.add(q < 0.55 ? 'metal' : q < 0.8 ? 'chunk' : 'splinter', p, v, rand(0.03, 0.1) * (0.8 + 0.4 * s), q < 0.8 ? c : 0x1c1c1e);
+    }
+    // a big one: real pieces of it, torn panel and trim and lamp, out on their own, tumbling and lying
+    // in the road after
+    if (dv > 7.5 && this.kind !== 'heli') {
+      const M = this._bitMats || (this._bitMats = { body: new THREE.MeshStandardMaterial({ color: cols[0] || 0x777777, roughness: 0.45, metalness: 0.5 }), trim: new THREE.MeshStandardMaterial({ color: 0x1a1a1c, roughness: 0.8 }), lamp: new THREE.MeshStandardMaterial({ color: 0xd84a2a, roughness: 0.3, transparent: true, opacity: 0.85 }), chrome: new THREE.MeshStandardMaterial({ color: 0xc8c8c8, roughness: 0.2, metalness: 0.9 }) });
+      const N = Math.min(8, Math.round(1 + (dv - 7.5) * 0.6));
+      for (let i = 0; i < N; i++) {
+        const k = Math.random(), mat = k < 0.55 ? M.body : k < 0.8 ? M.trim : k < 0.92 ? M.lamp : M.chrome;
+        const w = rand(0.12, 0.45), d = rand(0.08, 0.35), t = k < 0.55 ? 0.012 : rand(0.02, 0.06);
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w, t, d), mat); m.castShadow = true;
+        const h = new THREE.Group(); h.add(m); h.position.copy(p).addScaledVector(n, 0.1).add(new THREE.Vector3(rand(-0.2, 0.2), rand(0, 0.25), rand(-0.2, 0.2)));
+        h.rotation.set(rand(0, 6), rand(0, 6), rand(0, 6)); G.scene.add(h);
+        const v = n.clone().multiplyScalar(rand(1.5, 5)).addScaledVector(this.vel, rand(0.4, 0.9)).add(new THREE.Vector3(rand(-2, 2), rand(1.5, 4.5), rand(-2, 2)));
+        G.addLoose?.(h, v, Math.max(0.05, Math.min(w, d) * 0.4), { bounce: 0.3, fric: 0.7 });
+      }
     }
     // a window near where it hit goes; a hard knock on either end tears the bumper off
     const l = this.toLocal(p, new THREE.Vector3());

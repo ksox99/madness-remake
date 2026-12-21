@@ -593,11 +593,14 @@ export class Hub {
     g.marks = g.marks || [];
   }
   // still in the fight: alive, awake, and on their feet or with a gun in hand, and not run off
+  // (a body going down and getting up, or a hand on and off a gun, doesn't flick them in and out of the
+  // count: they stay counted a couple of seconds after they last looked in it; dead is out at once)
   inFight(c) {
-    if (!c.alive || !c.conscious) return false;
-    if (!c.standing && !c.hasGun) return false;
-    const b = this.game.env.town?.places?.gang;
-    return !b || Math.hypot(c.root.x - b.x, c.root.z - b.z) < 260;
+    if (!c.alive) return false;
+    const b = this.game.env.town?.places?.gang, now = performance.now();
+    const inNow = c.conscious && (c.standing || c.hasGun) && (!b || Math.hypot(c.root.x - b.x, c.root.z - b.z) < 260);
+    if (inNow) c._inT = now;
+    return now - (c._inT ?? -1e9) < 2500;
   }
   warLine() {
     const o = this.obj;
@@ -706,7 +709,8 @@ export class Hub {
       if (o?.local && !o.done && job?.travel === 'local') {
         const b = env.town.places.gang;
         if (o.war === 'hold') {
-          if (o.wave < o.waves) { o.t -= dt; if (o.t <= 0) { this.sendCar(b, true, o.G || (o.G = { poi: { x: b.x, z: b.z, r: b.r, y: g.env.groundAt(b.x, b.z, 1e4) }, at: [], made: true, alert: true, leash: true, chars: [] })); o.wave++; o.t = 40; } }
+          o.t = Math.max(0, o.t - dt);
+          if (o.wave < o.waves) { if (o.t <= 0) { this.sendCar(b, true, o.G || (o.G = { poi: { x: b.x, z: b.z, r: b.r, y: g.env.groundAt(b.x, b.z, 1e4) }, at: [], made: true, alert: true, leash: true, chars: [] })); o.wave++; o.t = 40; } }
           o.chars = g.characters.filter(c => !c.isPlayer && !c.civ && c.alive);
           if (o.wave >= o.waves && o.t < 25 && !o.chars.some(c => this.inFight(c)) && !this.cars.some(v => v.ai?.mode === 'assault' && !v.ai.done && !v.dead)) this.finishLocal();
         } else if (!o.chars.some(c => this.inFight(c))) this.finishLocal();
