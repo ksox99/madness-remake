@@ -1107,13 +1107,13 @@ const TECH_GUN = { pivot: [0, 1.26, -1.3], eye: [0, 0.27, -0.78], rh: [0, -0.12,
 // following, going into and out of first person.
 const MODES = [{ d: 9, h: 2.4 }, { d: 6, h: 1.8 }, { d: 3.6, h: 1.3 }, { d: 0, h: 0 }];
 export class VehicleCam {
-  constructor() { this.mode = 1; this.d = 6; this.hgt = 1.8; this.fp = 0; this.yaw = 0; this.pitch = -0.18; this.idle = 9; this.follow = 0; this.dEff = 6; this.lastVY = null; }
+  constructor() { this.mode = 1; try { const m = +localStorage.getItem('bleedout.vcam'); if (m >= 0 && m < 4 && localStorage.getItem('bleedout.vcam') !== null) this.mode = m; } catch {} this.d = 6; this.hgt = 1.8; this.fp = 0; this.yaw = 0; this.pitch = -0.18; this.idle = 9; this.follow = 0; this.dEff = 6; this.lastVY = null; }
   start(veh, camYaw) {
     this.yaw = Number.isFinite(camYaw) ? camYaw : Math.atan2(-Math.sin(veh.yaw()), -Math.cos(veh.yaw()));
     this.pitch = -0.18; this.idle = 9; this.follow = 1; this.lastVY = veh.yaw(); this.yawV = 0; this.tP = this.tR = 0; this.pvS = veh.mesh.position.clone(); this.pvL = veh.mesh.position.clone();
     const M = MODES[this.mode]; this.d = this.dEff = M.d || 0.01; this.hgt = M.h; this.fp = this.mode === 3 ? 1 : 0;
   }
-  cycle() { this.mode = (this.mode + 1) % 4; }   // (middle, close, first person, far, middle...)
+  cycle() { this.mode = (this.mode + 1) % 4; try { localStorage.setItem('bleedout.vcam', String(this.mode)); } catch {} }   // (remembered: the next machine you get in, and the next time you play)   // (middle, close, first person, far, middle...)
   // dx, dy: mouse motion this frame; cam: the camera to place; real: seconds
   // chase: the mouse is flying the machine, so the camera stays behind it (no waiting)
   update(real, veh, dx, dy, cam, env, sens, chase = false) {
