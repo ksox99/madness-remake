@@ -1249,9 +1249,11 @@ export class Character {
     }
     const mx = this.moveIntent.x, mz = this.moveIntent.z, ml = Math.hypot(mx, mz);
     if (ml < 0.3) return null;
+    if (env.stairAt?.(this.root.x, this.rootY, this.root.z)) return null;   // (on a flight of stairs: nothing to vault, just climb)
     const dx = mx / ml, dz = mz / ml, x = this.root.x, z = this.root.z;
     let best = null;
     for (const b of env.near(x, z, reach + 0.5)) {
+      if (b.stair) continue;
       if (b.max.y < yLo || b.max.y > yHi) continue;
       // where the line ahead enters the box's footprint (slabs), and which face it crosses
       let t0 = -Infinity, t1 = Infinity, nx = 0, nz = 0;

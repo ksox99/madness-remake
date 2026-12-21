@@ -364,6 +364,7 @@ function house(B, cx, cz, rot, w, d, y, o = {}) {
       B.box(hx1, top, hz0, hx1 + 0.06, top + 1.0, hz1, 'darkwood');   // the rail
       const n = 10, rise = H / n, tr = sRun / (n - 1);
       for (let s = 0; s < n - 1; s++) B.box(x0 + t, fy, sz0 + sRun - tr * (s + 1), hx1, fy + rise * (s + 1), sz0 + sRun - tr * s, 'wood', { stair: true });
+      B.box(x0 + t, fy, hz0, hx1, sy, sz0, 'wood');   // (the gap between the top step and the floor filled)
     }
   }
   // the roof: a slab with a low parapet (a gap where the outside stairs arrive); or a pitched roof of
