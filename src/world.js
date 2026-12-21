@@ -504,13 +504,13 @@ const RESIST = { plaster: 75, plasterT: 75, plasterB: 75, adobe: 180, concrete: 
   sidingW: 70, sidingY: 70, sidingB: 70, sidingG: 70, woodR: 60, brick: 700, brickD: 700, shingle: 60, shingleR: 60, asphalt: 2000, walk: 1500, lineY: 2000, lineW: 2000, lawn: 1500, steel: 400, white: 150, leaf: 3, sign: 100 };
 // the mile-wide maps, one per theme: the lie of the land, what grows on it, what's built on it, the sky
 export const WORLD_THEMES = {
-  desert: { name: 'DESERT', relief: 1, dunes: true, rocky: 1, wadi: true, rocks: 1, veg: 'desert', tex: 'sand', soft: 1,
+  desert: { name: 'DESERT', relief: 1, dunes: true, mesas: true, rocky: 1, wadi: true, rocks: 1, veg: 'desert', tex: 'sand', soft: 1,
     kinds: ['village', 'village', 'compound', 'oasis', 'gas', 'outpost', 'crash', 'ruins', 'camp', 'checkpoint'], walls: ['plaster', 'plasterT', 'plasterB', 'adobe'],
     sky: ['#e6dac6', '#5a8ec4'], fog: [0xdcd0bb, 90, 680], hemi: [0xe6eef6, 0x9a7a52, 1.45], sun: [0xfff0d0, 3.3], rockCol: [0.7, 0.6, 0.52], roadCol: [0.8, 0.72, 0.64], poiCol: [0.84, 0.78, 0.7] },
-  forest: { name: 'FOREST', relief: 1.3, dunes: false, rocky: 0.7, wadi: false, rocks: 0.6, veg: 'forest', tex: 'grass', soft: 0,
+  forest: { name: 'FOREST', relief: 1.3, dunes: false, rocky: 1.3, wadi: true, river: true, rocks: 0.6, veg: 'forest', tex: 'grass', soft: 0,
     kinds: ['farm', 'farm', 'cabins', 'cabins', 'compound', 'outpost', 'camp', 'checkpoint', 'crash', 'oasis'], walls: ['wood', 'sidingW', 'woodR'],
     sky: ['#c2cbc6', '#6f8eaa'], fog: [0xb4beb9, 70, 600], hemi: [0xc4d4e2, 0x3a3a20, 1.35], sun: [0xfff0d8, 2.6], rockCol: [0.62, 0.62, 0.6], roadCol: [0.72, 0.62, 0.5], poiCol: [0.7, 0.62, 0.5] },
-  jungle: { name: 'JUNGLE', relief: 1.1, dunes: false, rocky: 0.5, wadi: false, rocks: 0.4, veg: 'jungle', tex: 'litter', soft: 0,
+  jungle: { name: 'JUNGLE', relief: 1.1, dunes: false, rocky: 0.9, wadi: true, river: true, rocks: 0.4, veg: 'jungle', tex: 'litter', soft: 0,
     kinds: ['village', 'village', 'camp', 'camp', 'compound', 'ruins', 'outpost', 'crash', 'checkpoint', 'oasis'], walls: ['wood', 'adobe', 'plasterT'],
     sky: ['#a6b49c', '#86a090'], fog: [0x8c9a80, 40, 420], hemi: [0xbcd6ac, 0x28301a, 1.15], sun: [0xfff2c8, 2.1], rockCol: [0.55, 0.56, 0.5], roadCol: [0.62, 0.5, 0.38], poiCol: [0.6, 0.5, 0.38] },
   smalltown: { name: 'SMALL TOWN', relief: 0.35, dunes: false, rocky: 0, wadi: false, rocks: 0.15, veg: 'farm', tex: 'grass', soft: 0, town: { R: 230 },
@@ -542,6 +542,13 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   // ---- the ground's shape
   const H = new Float32Array(GN * GN), rocky = new Float32Array(GN * GN), duneM = new Float32Array(GN * GN);
   const dA = R(0, Math.PI), dC = Math.cos(dA), dS = Math.sin(dA);
+  // mesas: flat-topped tables of rock with sheer sides, standing up out of the desert floor
+  const mesas = [];
+  if (T.mesas) for (let k = 0, n = 7 + Math.floor(R(0, 5)); k < 60 && mesas.length < n; k++) {
+    const x = R(-0.85, 0.85) * WORLD_HALF, z = R(-0.85, 0.85) * WORLD_HALF, r = R(45, 125);
+    if (Math.hypot(x, z) < r + 120 || mesas.some(m => Math.hypot(m.x - x, m.z - z) < m.r + r + 60)) continue;
+    mesas.push({ x, z, r, h: R(18, 38) });
+  }
   for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) {
     const x = i * CELL - WORLD_HALF, z = j * CELL - WORLD_HALF, k = j * GN + i;
     let h = (24 * noise(x / 460 + 11, z / 460 - 7, 4) + 7 * noise(x / 120 - 5, z / 120 + 13, 3)) * T.relief;
@@ -550,7 +557,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     if (m > 0) {
       const s = (x * dC + z * dS) / 46 + 2.4 * noise(x / 260, z / 260, 2), f = s - Math.floor(s);
       const prof = f < 0.72 ? sstep(0, 1, f / 0.72) : 1 - sstep(0, 1, (f - 0.72) / 0.28);
-      h += m * prof * 8 * (0.65 + 0.35 * noise(x / 150 + 3, z / 150, 2));
+      h += m * prof * 12 * (0.65 + 0.35 * noise(x / 150 + 3, z / 150, 2));   // (steep enough to stop a car that's not on the road)
     }
     // rocky highlands: ridges and knolls
     const r = T.rocky * clamp01((noise(x / 700 - 30, z / 700 + 50, 3) - 0.12) * 3);
@@ -558,6 +565,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     // rolling hills (home, in the Ozarks: up and down all the time)
     if (T.hills) h += T.hills * noise(x / 230 + 3, z / 230 - 9, 3) + T.hills * 0.35 * noise(x / 105 - 17, z / 105 + 6, 2);
     h += 0.5 * noise(x / 18, z / 18, 2);   // small lumps
+    for (const M of mesas) { const dx = x - M.x, dz = z - M.z; if (Math.abs(dx) > M.r + 30 || Math.abs(dz) > M.r + 30) continue; const d = Math.hypot(dx, dz) * (1 + 0.18 * noise(Math.atan2(dz, dx) * 2 + M.x, M.z / 50, 2)); h += M.h * (1 - sstep(M.r - 9, M.r + 3, d)) + 3 * (1 - sstep(M.r, M.r + 24, d)); }
     H[k] = h; rocky[k] = r; duneM[k] = m;
   }
   const at = (x, z) => { const i = Math.round((x + WORLD_HALF) / CELL), j = Math.round((z + WORLD_HALF) / CELL); return (Math.min(GN - 1, Math.max(0, j))) * GN + Math.min(GN - 1, Math.max(0, i)); };
@@ -620,7 +628,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     // the bed follows the ground's lie, smoothed along its length, cut 4 m into it
     const hs = wadi.map(p => terrain.heightAt(p.x, p.z));
     const sm = hs.map((_, i) => { let s = 0, n = 0; for (let k = -25; k <= 25; k++) { const v = hs[i + k]; if (v != null) { s += v; n++; } } return s / n; });
-    wadi.forEach((p, i) => { p.y = Math.min(sm[i], hs[i]) - 4; });
+    wadi.forEach((p, i) => { p.y = Math.min(sm[i], hs[i]) - (T.river ? 5.5 : 4); });   // (a river runs deeper than a dry wash)
     stamp(wadi, 30, (dd) => 1 - sstep(5, 28, dd), (x, z, p, dd) => p.y + 0.004 * dd * dd, wadiM);
   }
 
@@ -643,7 +651,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     let best = null;
     for (let tries = 0; tries < 400; tries++) {
       const x = R(-0.8, 0.8) * WORLD_HALF, z = R(-0.8, 0.8) * WORLD_HALF;
-      if (pois.some(p => Math.hypot(p.x - x, p.z - z) < Math.max(250, (p.r || 50) + 150)) || nearWadi(x, z, 70)) continue;
+      if (pois.some(p => Math.hypot(p.x - x, p.z - z) < Math.max(250, (p.r || 50) + 150)) || nearWadi(x, z, 70) || mesas.some(m => Math.hypot(m.x - x, m.z - z) < m.r + 90)) continue;
       // the outpost wants a hilltop; the others want flattish ground
       const h = terrain.heightAt(x, z), rough = Math.abs(terrain.heightAt(x + 30, z) - terrain.heightAt(x - 30, z)) + Math.abs(terrain.heightAt(x, z + 30) - terrain.heightAt(x, z - 30));
       const score = kind === 'outpost' ? h - rough * 0.2 : -rough;
@@ -1381,6 +1389,22 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   env.seed = seed;
   // the oasis pool: wade in the shallows, swim in the middle (see Env.waterAt)
   env.water = pois.filter(p => p.kind === 'oasis').map(p => ({ x: p.x, z: p.z, y: p.y - 1.2, r: 19 }));
+  // the river (forest and jungle): water down the channel, too deep to drive through; the roads ford
+  // it where they cross (their bed raised, dry enough), so they're the way over
+  if (T.river && wadi.length) {
+    const P = [], I = [], half = 17; let run = -1;
+    const fordAt = (p) => { for (let d = -14; d <= 14; d += 7) for (let e = -14; e <= 14; e += 7) if (roadM[at(p.x + d, p.z + e)] > 0.15) return true; return false; };
+    for (let i = 0; i < wadi.length; i++) {
+      const p = wadi[i], wy = p.y + 2.8;
+      if (Math.abs(p.x) > WORLD_HALF - 20 || Math.abs(p.z) > WORLD_HALF - 20 || fordAt(p)) { run = -1; continue; }
+      if (i % 3 === 0) env.water.push({ x: p.x, z: p.z, y: wy, r: 15 });
+      const q = wadi[Math.min(wadi.length - 1, i + 1)], o = wadi[Math.max(0, i - 1)], tx = q.x - o.x, tz = q.z - o.z, tl = Math.hypot(tx, tz) || 1, nx = -tz / tl, nz = tx / tl;
+      const v = P.length / 3; P.push(p.x + nx * half, wy, p.z + nz * half, p.x - nx * half, wy, p.z - nz * half);
+      if (run >= 0) I.push(run, run + 1, v, run + 1, v + 1, v);
+      run = v;
+    }
+    if (I.length) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals(); const wm = mats.water.m.clone(); wm.side = THREE.DoubleSide; const m = new THREE.Mesh(g, wm); m.renderOrder = 2; m.userData.noCull = true; group.add(m); env.river = wadi; }
+  }
   env.softGround = T.soft;   // (sand: it takes footprints and ruts, see deform.js)
   env.town = townInfo; env.airport = airInfo;
   env.nightLights = B.lights;
