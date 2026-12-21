@@ -258,7 +258,7 @@ export class InvUI {
     const g = this.game, s = this.stackAt(src); if (!s) return;
     const it = ITEMS[s.id], shop = this.box?.shop, opts = [];
     const usable = it.kind !== 'weapon' && it.kind !== 'mission' && it.kind !== 'valuable' && it.kind !== 'ammo' && it.kind !== 'mod';
-    if (it.kind === 'weapon' && s.a > 0 && !(shop && src.where === 'box')) opts.push([`UNLOAD · ${s.a}`, () => this.unloadCell(src)]);
+    if (it.kind === 'weapon' && s.a > 0 && !(shop && src.where === 'box')) opts.push([`UNLOAD · ${s.a} × ${ITEMS[AMMO_ITEM[ammoClass(WEAPONS[it.key])]]?.name || 'ROUNDS'}`, () => this.unloadCell(src)]);
     if (src.where === 'bag') {
       if (it.kind === 'weapon') opts.push(['CARRY', () => this.takeGun(src)]);
       else if (usable) opts.push(['USE', () => this.useNow(src)]);
@@ -294,7 +294,7 @@ export class InvUI {
   // the right click menu on a carried gun
   slotMenu(k, x, y) {
     const g = this.game, w = WEAPONS[k], A = w.magSize ? g.ammoOf(k) : null, opts = [];
-    if (A && A.mag > 0 && !w.noReload && ammoClass(w)) opts.push([`UNLOAD · ${A.mag}`, () => g.unloadSlot(k)]);
+    if (A && A.mag > 0 && !w.noReload && ammoClass(w)) opts.push([`UNLOAD · ${A.mag} × ${ITEMS[AMMO_ITEM[ammoClass(w)]]?.name || 'ROUNDS'}`, () => g.unloadSlot(k)]);
     if (!w.melee && (g.career.cond[k] ?? 1) < 0.98 && g.career.bag.count('repkit') > 0) opts.push(['REPAIR', () => { if (g.repairGun(k)) g.career.bag.take('repkit', 1); }]);
     opts.push(['DROP', () => g.dropSlotWeapon(k)]);
     this.popMenu(opts, x, y);
