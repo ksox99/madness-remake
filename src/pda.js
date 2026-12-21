@@ -25,7 +25,7 @@ export class PDA {
 #pda .screw:after{content:'';position:absolute;left:20%;right:20%;top:45%;height:10%;background:#1b1c16}`;
     document.head.appendChild(css);
     const el = this.el = document.createElement('div'); el.id = 'pda';
-    el.innerHTML = `<div class="bar"><span><i></i>FIELD NAV</span><span id="pdat">GPS</span></div><div class="scr"><canvas id="pdac" width="1024" height="1024"></canvas></div><div class="btns"><b></b><b></b><b></b></div><div class="hint">SCROLL · ZOOM &nbsp; HOLD RMB · MOVE CURSOR &nbsp; LMB · PING &nbsp; M · CLOSE</div>`
+    el.innerHTML = `<div class="bar"><span><i></i>FIELD NAV</span><span id="pdat">GPS</span></div><div class="scr"><canvas id="pdac" width="1024" height="1024"></canvas></div><div class="btns"><b></b><b></b><b></b></div><div class="hint">SCROLL · ZOOM &nbsp; MOUSE · MOVE CURSOR &nbsp; LMB · PING &nbsp; M · CLOSE</div>`
       + ['left:2.2%;top:1.6%', 'right:2.2%;top:1.6%', 'left:2.2%;bottom:1.6%', 'right:2.2%;bottom:1.6%'].map(s => `<div class="screw" style="${s}"></div>`).join('');
     document.body.appendChild(el);
     this.cv = el.querySelector('canvas'); this.ctx = this.cv.getContext('2d');

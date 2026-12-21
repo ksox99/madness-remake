@@ -273,7 +273,7 @@ class Game {
       if (e.movementY < 0) mv.u -= e.movementY; else mv.d += e.movementY;
       if (this.skipMove > 0) { this.skipMove--; if (locked) return; }   // (the jump of a re-centred pointer)
       if (locked && this.radial?.open) { this.radial.move(e.movementX, e.movementY); return; }   // (the weapon wheel has the mouse)
-      if (locked && this.pda?.open && this.focusHeld) { this.pda.moveCursor(e.movementX, e.movementY); return; }   // (the map's cursor: right mouse held)
+      if (locked && this.pda?.open) { this.pda.moveCursor(e.movementX, e.movementY); return; }   // (the map open: the mouse moves its cursor, not your view)
       if (locked) { const sn = (this.view.sens ?? 0.8) / 0.8; this.lookDX += e.movementX * sn; this.lookDY += e.movementY * sn; }
       else if (this.running && !this.paused && !this.inv?.open) { const sn = (this.view.sens ?? 0.8) / 0.8; this.freeDX += (e.movementX || 0) * sn; this.freeDY += (e.movementY || 0) * sn; }   // (sensitivity: 80%, the default, is how it's always been)
       else this.mousePx.set(e.clientX, e.clientY);
