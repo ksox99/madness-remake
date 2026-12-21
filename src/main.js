@@ -254,7 +254,7 @@ class Game {
       if (this.skipMove > 0) { this.skipMove--; if (locked) return; }   // (the jump of a re-centred pointer)
       if (locked && this.radial?.open) { this.radial.move(e.movementX, e.movementY); return; }   // (the weapon wheel has the mouse)
       if (locked) { const sn = (this.view.sens ?? 0.8) / 0.8; this.lookDX += e.movementX * sn; this.lookDY += e.movementY * sn; }
-      else if (this.running && !this.paused) { const sn = (this.view.sens ?? 0.8) / 0.8; this.freeDX += (e.movementX || 0) * sn; this.freeDY += (e.movementY || 0) * sn; }   // (sensitivity: 80%, the default, is how it's always been)
+      else if (this.running && !this.paused && !this.inv?.open) { const sn = (this.view.sens ?? 0.8) / 0.8; this.freeDX += (e.movementX || 0) * sn; this.freeDY += (e.movementY || 0) * sn; }   // (sensitivity: 80%, the default, is how it's always been)
       else this.mousePx.set(e.clientX, e.clientY);
       this.mouse.set(this.mousePx.x / window.innerWidth * 2 - 1, -(this.mousePx.y / window.innerHeight) * 2 + 1);
     });
@@ -2468,7 +2468,7 @@ class Game {
     const ads = this.ads;
     const opt = this.player?.weapon?.optic, AK = opt ? (opt.type === 'scope' ? { sens: 0.55, spread: 0.6, kick: 0.35, move: 0.4, bob: 0.7 } : { sens: 0.3, spread: 0.6, kick: 0.35, move: 0.35, bob: 0.7 }) : { sens: 0.3, spread: 0.55, kick: 0.42, move: 0.25, bob: 0.7 };
     this.adsK = AK; if (this.adsCant == null) this.adsCant = 0.14;
-    if (pl.alive && this.edgeAim) {
+    if (pl.alive && this.edgeAim && !this.inv?.open) {
       // edge aim: the gun goes where the cursor is in the window; at the edges the view turns
       const px = this.mouse.x, py = this.mouse.y;
       const turn = (v) => { const a = Math.abs(v); return a > EDGE_Z ? Math.sign(v) * Math.min(1, (a - EDGE_Z) / (1 - EDGE_Z)) : 0; };
@@ -3043,7 +3043,7 @@ class Game {
         if (now - F.t > 500) { $('fpsc').textContent = `${Math.round(F.n * 1000 / (now - F.t))} FPS  ${(1000 * (now - F.t) / F.n / 1000).toFixed(1)} ms  worst ${F.worst.toFixed(0)}`; F.t = now; F.n = 0; F.worst = 0; } } }
     const real = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
-    if (!this.running || this.paused || this.picking || this.inv?.open || this.talk?.open || this.travelling) { this.windBuild = 0; if (!this.sfxOpen) this.audio.setWind?.(0); this.audio.chute?.(false); this.audio.flameLoop?.(false); this.audio.bleedTick?.(); this.audio.moveTick?.(); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
+    if (!this.running || this.paused || this.picking || this.talk?.open || this.travelling) { /* (the inventory doesn't stop the world: you can walk with it open) */ this.windBuild = 0; if (!this.sfxOpen) this.audio.setWind?.(0); this.audio.chute?.(false); this.audio.flameLoop?.(false); this.audio.bleedTick?.(); this.audio.moveTick?.(); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
     // slow motion
     const pl = this.player;
     const target = 1;   // (no slow motion: you die at full speed)
@@ -3092,6 +3092,11 @@ class Game {
     }
     const dt = real * this.timeScale;
 
+    // looting on the move: walk off from what you're going through and it's out of reach
+    if (this.inv?.open && this.inv.box && !this.inv.box.shop) {
+      const B = this.inv.box, bp = B.body?.pelvis || B;
+      if (bp.x != null && Math.hypot(bp.x - pl.root.x, bp.z - pl.root.z) > 3.2) { this.inv.box = null; this.inv.render(); }
+    }
     if (pl.seat) this.vehicleInput(dt); else this.playerInputFP(dt);
     for (const b of this.brains) b.update(dt);
     for (const c of this.characters) c.update(dt);

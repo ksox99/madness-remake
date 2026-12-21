@@ -80,7 +80,7 @@ export class InvUI {
     this.open = false; this.el.classList.remove('on'); this.drag = null;
     if (this.box?.shop) this.box = null;
     this.box = null;
-    const g = this.game; g.keys = {}; g.mouseDown = false; g.focusHeld = false;
+    const g = this.game; g.mouseDown = false; g.focusHeld = false;   // (the keys held stay held: you walk on as it closes)
     if (g.running && !g.paused) g.regainMouse();
     g.updateWeaponHud();
   }
