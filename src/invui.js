@@ -186,7 +186,7 @@ export class InvUI {
     const g = this.game, s = this.stackAt(src); if (!s) return true;
     const it = ITEMS[s.id];
     if (src.where === 'box' && dst.where !== 'box') {
-      const cost = Math.ceil(it.price * n);
+      const cost = Math.ceil(it.price * (this.box?.markup || 1) * n);
       if (g.career.cash < cost) { g.msg('NOT ENOUGH MONEY'); return false; }
       g.career.cash -= cost; g.audio.play('magin', 0.4); return true;
     }
@@ -265,7 +265,7 @@ export class InvUI {
       else if (this.box) opts.push(['PUT IN', () => this.quick(src)]);
       opts.push(['DROP', () => this.dropFrom(src)]);
     } else {
-      if (shop) opts.push([`BUY · ${money(Math.ceil(it.price * s.n))}`, () => this.quick(src)]);
+      if (shop) opts.push([`BUY · ${money(Math.ceil(it.price * (this.box?.markup || 1) * s.n))}`, () => this.quick(src)]);
       else {
         opts.push([it.kind === 'weapon' ? 'TAKE' : 'LOOT', () => this.quick(src)]);
         if (it.kind === 'weapon') opts.push(['CARRY', () => this.takeGun(src)]);
@@ -322,7 +322,7 @@ export class InvUI {
   // ---- drawing
   itemHTML(c, shop, w = 1, h = 1) {
     const it = ITEMS[c.id];
-    const priceTag = shop ? `<span class="price">${it.kind === 'ammo' ? money(Math.ceil(it.price * c.n)) : money(it.price)}</span>` : '';
+    const priceTag = shop ? `<span class="price">${money(Math.ceil(it.price * (this.box?.markup || 1) * (it.kind === 'ammo' ? c.n : 1)))}</span>` : '';
     if (it.kind === 'weapon') { const ic = this.game.weaponIcon(WEAPONS[it.key]), pw = (c.r ? h : w) * 67 - 14, ph = (c.r ? w : h) * 67 - 26; return `<div class="it" draggable="true" style="background:linear-gradient(160deg,#3a3c40,#141518)">${shop ? `<span class="price">${money(it.price)}</span>` : ''}${ic ? `<img src="${ic}" style="width:${pw}px;height:${ph}px;min-width:${pw}px;object-fit:contain;pointer-events:none;${c.r ? 'transform:rotate(90deg)' : ''}" alt="">` : ''}<span class="tg">${it.tag}</span></div>`; }
     const ic = itemIcon(it);
     return `<div class="it" draggable="true" style="background:radial-gradient(circle at 50% 40%,${it.col}55,#121316 75%)">${priceTag}<img src="${ic}" style="width:52px;height:52px;pointer-events:none" alt=""><span class="tg">${it.tag}</span>${c.n > 1 ? `<b>${c.n}</b>` : ''}</div>`;
@@ -423,7 +423,7 @@ export class InvUI {
           else if (ev.button === 0 && ev.shiftKey) { this.quick({ where, i }); this.render(); }
         });
         const worth = it.kind === 'weapon' ? `<br>${WEAPONS[it.key]?.melee ? '' : this.gunInfo(it.key, c.a, c.c) + '<br>'}Sells for about ${money(Math.round(it.value * (0.4 + 0.6 * (c.c ?? 1))))}.` : '';
-        e.addEventListener('mouseenter', () => this.info(`<b>${it.name}</b>${c.n > 1 ? ` × ${c.n}` : ''}<br>${it.desc || (it.kind === 'ammo' ? 'Spare rounds: every gun that takes them draws from here.' : it.kind === 'valuable' ? `Worth about ${money(it.value)} to a buyer.` : it.kind === 'mission' ? 'For the job.' : '')}${worth}${shop && where === 'box' ? `<br>${money(Math.ceil(it.price * (it.kind === 'ammo' ? c.n : 1)))}` : ''}`));
+        e.addEventListener('mouseenter', () => this.info(`<b>${it.name}</b>${c.n > 1 ? ` × ${c.n}` : ''}<br>${it.desc || (it.kind === 'ammo' ? 'Spare rounds: every gun that takes them draws from here.' : it.kind === 'valuable' ? `Worth about ${money(it.value)} to a buyer.` : it.kind === 'mission' ? 'For the job.' : '')}${worth}${shop && where === 'box' ? `<br>${money(Math.ceil(it.price * (this.box?.markup || 1) * (it.kind === 'ammo' ? c.n : 1)))}` : ''}`));
       }
       // (a drop lands the thing's top left corner on the cell it's let go over)
       const at = (e) => { if (!c) return i; const r = d.getBoundingClientRect(); return i + Math.min(w - 1, Math.max(0, Math.floor((e.clientX - r.left) / (r.width / w)))) + Math.min(h - 1, Math.max(0, Math.floor((e.clientY - r.top) / (r.height / h)))) * C; };

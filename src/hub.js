@@ -370,7 +370,7 @@ export class Talk {
       if (cand) p.appendChild(btn(`REGISTER THE ${cand.name} OUTSIDE · ${money(REG_FEE)}`, () => { H.register(cand); this.render(); }, 'go', G.length >= GARAGE_MAX || C.cash < REG_FEE));
       else p.insertAdjacentHTML('beforeend', '<div class="say">Bring the car round front and I\'ll do the paperwork.</div>');
     }
-    if (n.shop) p.appendChild(btn(n.shop === 'guns' ? 'AMMO & PLATES' : 'BROWSE THE SHELVES', () => { H.openShop(n.shop); this.close(); }, 'go'));
+    if (n.shop) p.appendChild(btn(n.shop === 'guns' ? 'AMMO & PLATES' : n.shop === 'trader' ? 'TRADE' : 'BROWSE THE SHELVES', () => { H.openShop(n.shop); this.close(); }, 'go'));
     if (n.guns) p.appendChild(btn('FIREARMS', () => { this.tab = 'guns'; this.render(); }, 'go'));
     p.appendChild(btn('LEAVE', () => this.close()));
   }
@@ -525,6 +525,7 @@ export class Hub {
       if (C.job?.travel === 'local' && env.town.places.gang) { const p = env.town.places.gang; M.push({ x: p.x, z: p.z, col: '#ff4a3a', label: 'THE BLOCK', gps: true }); }
     }
     if (g.mission) for (const m of this.objMarks()) M.push(m);
+    if (g.mission && this.trader?.alive) M.push({ x: this.trader.root.x, z: this.trader.root.z, col: '#4ad6c8', label: 'TRADER' });
     g.marks = M;
   }
   // ---- travel: off to the job (the job's ground is built from its seed), and home again
@@ -613,7 +614,7 @@ export class Hub {
   // ---- on the job's ground
   setupMission() {
     const g = this.game, env = g.env, job = g.mission, pl = g.player;
-    this.npcs = []; this.cars = []; this.obj = { done: false, pois: [], t: 0 };
+    this.npcs = []; this.cars = []; this.obj = { done: false, pois: [], t: 0 }; this.trader = null;
     const st = { x: pl.root.x, z: pl.root.z };
     const far = (p) => Math.hypot(p.x - st.x, p.z - st.z);
     const pois = env.pois.filter(p => p.kind !== 'town' && p.kind !== 'airport' && far(p) > 220);
@@ -640,6 +641,16 @@ export class Hub {
       const list = pois.filter(p => ['outpost', 'camp', 'checkpoint', 'compound', 'crash'].includes(p.kind)).sort(() => Math.random() - 0.5);
       while (list.length < 3 && pois.length) { const q = pick(pois); if (!list.includes(q)) list.push(q); }
       this.obj.pois = list.slice(0, job.n || 3); this.obj.Gs = this.obj.pois.map(p => guard(p, 5));
+    }
+    // now and then a trader's set up out here, somewhere nobody's holding: ammo, plates, food, a
+    // repair kit or two, at out-here prices (and he'll buy what you've picked up)
+    if (Math.random() < 0.6) {
+      const quiet = pois.filter(p => !this.obj.pois.includes(p) && !g.garrisons.some(G => G.poi === p) && far(p) > 120).sort(() => Math.random() - 0.5)[0];
+      if (quiet) {
+        const s = g.floorSpot?.(quiet, 2, Math.min(14, (quiet.r || 30) * 0.4)) || { x: quiet.x + 3, y: env.groundAt(quiet.x + 3, quiet.z, 1e4), z: quiet.z };
+        const c = this.spawnCiv(s, { mode: 'stand', h: Math.random() * 6.28, home: { x: s.x, z: s.z, h: 0 }, dress: { shirt: pick([0x6a5a3a, 0x4a3a2a, 0x3a4a3a]), pants: 0x2e2a24, cap: 0x3a3226 }, npc: { role: 'trader', name: pick(['SAUL', 'MO', 'RUSTY', 'HAMID', 'NIKO', 'OLD JOE']), title: 'Trader', line: pick(['You look like you need something.', 'Prices are what they are out here.', 'No trouble. Just trade.']), shop: 'trader' } });
+        this.npcs.push(c); this.trader = c;
+      }
     }
     // the way home: the landing zone (flown in) or the road back (driven)
     if (job.travel === 'air') {
@@ -748,7 +759,12 @@ export class Hub {
     const g = this.game, grid = new Grid(BOX_N);
     if (kind === 'guns') { for (const c of ['pistol', 'magnum', 'rifle', 'shell', 'belt']) { const id = AMMO_ITEM[c]; grid.add(id, ITEMS[id].box * 2); } grid.add('plate', 6); for (const [id, lv, n] of SHELF_LEVEL) if (this.C.level >= lv) grid.add(id, n); }
     else { for (const [id, n] of [['injector', 4], ['mre', 6], ['beans', 8], ['jerky', 12], ['bar', 16], ['water', 12], ['cola', 12], ['cigs', 10], ['lighter', 3], ['gascan', 4]]) grid.add(id, n); }
-    g.inv.show({ name: kind === 'guns' ? 'GUNS & AMMO' : 'GENERAL STORE', grid, shop: true, cash: 0 });
+    if (kind === 'trader') {
+      grid.cells.fill(null);
+      for (const c of ['pistol', 'rifle', 'shell']) if (Math.random() < 0.8) { const id = AMMO_ITEM[c]; grid.add(id, ITEMS[id].box); }
+      for (const [id, n, ch] of [['plate', 2, 0.7], ['injector', 2, 0.8], ['mre', 3, 0.7], ['water', 4, 0.9], ['jerky', 4, 0.6], ['cigs', 4, 0.5], ['gascan', 2, 0.6], ['repkit', 1, 0.35]]) if (ITEMS[id] && Math.random() < ch) grid.add(id, n);
+    }
+    g.inv.show({ name: kind === 'guns' ? 'GUNS & AMMO' : kind === 'trader' ? 'TRADER' : 'GENERAL STORE', grid, shop: true, cash: 0, markup: kind === 'trader' ? 1.5 : 1 });
   }
   buyGun(k) {
     const g = this.game, C = this.C, w = WEAPONS[k], price = GUN_PRICES[k];
