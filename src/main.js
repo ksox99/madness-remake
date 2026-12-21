@@ -30,6 +30,7 @@ import { WeaponRadial } from './radial.js';
 const _fr = new THREE.Vector3(), _ff = new THREE.Vector3(), _fd = new THREE.Vector3(), _fp = new THREE.Vector3(), _fu = new THREE.Vector3();
 const _rv1 = new THREE.Vector3(), _rv2 = new THREE.Vector3(), _rv3 = new THREE.Vector3(), _rv4 = new THREE.Vector3(), _rm = new THREE.Matrix4();
 import { Audio, SOUND_LIST, MIX_CHANNELS } from './audio.js';
+import { PropCull } from './cull.js';
 const BLEED_LOUD = 0.6;   // a body bleeding this fast (see Character.totalBleedRate) is heard at full
 const BLEED_BAD = 0.25;   // ...and this fast, it's a bad wound, heard pouring out
 const POOL_LOUD = 2;   // a pool growing by this much in a moment (see BloodSystem.deposit) is heard at full
@@ -1278,6 +1279,7 @@ class Game {
     this.bloodEnv(env);
     this.blood = new BloodSystem(this.scene, env);
     this.fixtures = new Fixtures(this, env);
+    this.propCull = env.group ? new PropCull(env) : null;
     this.audio.setRoom(env);
     this.camera.far = env.viewFar || 120; this.camera.updateProjectionMatrix();
     this.resize();
@@ -3367,7 +3369,7 @@ class Game {
     this.blood.update(dt, this.camera);
     this.perfAcc.physics += tB - tP; this.perfAcc.blood += performance.now() - tB;
     this.gunfire.update(dt);
-    this.fixtures?.update(dt); this.lamps?.update(dt); this.debris.update(dt); this.glass.update(dt);
+    this.fixtures?.update(dt); this.lamps?.update(dt); this.propCull?.update(dt, this.camera); this.debris.update(dt); this.glass.update(dt);
     this.fx.update(dt);
     this.updateTriggers(dt);
     this.updateLoose(dt); this.updateCasings(dt); this.updateBloodSounds(dt);
