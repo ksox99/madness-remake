@@ -330,7 +330,7 @@ export class Hub {
   // ---- setting up home
   setupHub() {
     const g = this.game, env = g.env, T = env.town, C = this.C, P = T.places;
-    this.npcs = []; this.cars = []; this.ride = null; this.trafficT = 0;
+    this.npcs = []; this.cars = []; this.ride = null; this.trafficT = 0; this.game.audio.engineStop?.('ride');
     const face = (pl, from) => Math.atan2(pl.out.x - from.x, pl.out.z - from.z);
     const giver = (role, at, h, dress, extra = {}) => {
       if (!at) return;
@@ -430,6 +430,8 @@ export class Hub {
     const g = this.game, env = g.env, C = this.C, M = [];
     if (env.town && !g.mission) {
       for (const c of this.npcs) if (c.alive && c.npc && c.npc.role in GIVERS) M.push({ x: c.root.x, z: c.root.z, col: C.job?.giver === c.npc.role ? '#7dcf7a' : '#ffcf4a', label: c.npc.name });
+      // the shops: anyone with something to sell
+      for (const c of this.npcs) if (c.alive && c.npc && (c.npc.shop || c.npc.guns) && !(c.npc.role in GIVERS)) M.push({ x: c.root.x, z: c.root.z, col: '#4ad6c8', label: c.npc.title.toUpperCase() });
       if (C.job?.travel === 'air' && env.airport) M.push({ x: env.airport.x, z: env.airport.z, col: '#5aa8ff', label: 'AIRFIELD' });
       if (C.job?.travel === 'road') { const e = this.exitSpot(); M.push({ x: e.x, z: e.z, col: '#5aa8ff', label: 'HIGHWAY' }); }
       if (C.job?.travel === 'local' && env.town.places.gang) { const p = env.town.places.gang; M.push({ x: p.x, z: p.z, col: '#ff4a3a', label: 'THE BLOCK' }); }
@@ -543,6 +545,7 @@ export class Hub {
     const g = this.game, env = g.env, E = this.obj.exit, m = makeTransportHeli();
     m.position.set(E.x, E.y + 70, E.z); g.scene.add(m);
     if (this.ride) g.scene.remove(this.ride.m);
+    g.audio.engineStop?.('ride');
     this.ride = { m, t: 0, y0: E.y, mode: 'land' };
   }
   objMarks() {
@@ -660,9 +663,12 @@ export class Hub {
     if (R) {
       R.t += dt; const m = R.m;
       if (m.userData.rotor) m.userData.rotor.rotation.y += dt * 28; if (m.userData.tail) m.userData.tail.rotation.x += dt * 40;
-      if (R.mode === 'leave') { const k = Math.max(0, R.t - 3); m.position.y = R.y0 + k * k * 1.2; m.position.x += dt * k * 4; if (R.t > 25) { g.scene.remove(m); this.ride = null; } }
+      if (R.mode === 'leave') { const k = Math.max(0, R.t - 3); m.position.y = R.y0 + k * k * 1.2; m.position.x += dt * k * 4; if (R.t > 25) { g.scene.remove(m); this.ride = null; g.audio.engineStop?.('ride'); } }
       if (R.mode === 'land') { m.position.y = Math.max(R.y0, m.position.y - dt * 9); if (m.position.y <= R.y0 + 0.01) R.mode = 'wait'; }
-      if (R.t > 0.1 && R.mode !== 'wait') g.audio.rotorAt?.(m.position, 1);
+      // the rotor and turbine, heard: working hard lifting off and settling, idling on the pad
+      const hard = R.mode === 'wait' ? 0.25 : R.mode === 'leave' ? Math.min(1, 0.5 + R.t * 0.1) : 0.7;
+      if (this.ride === R) g.audio.engine?.('ride', { kind: 'heli', on: true, rpm: 0.55 + hard * 0.45, load: hard, rotor: 1, pos: m.position, inside: false, ref: 45 });
+      else g.audio.engineStop?.('ride');
     }
     // home: the highway out of town takes you to the job
     if (!g.mission && env.town) {

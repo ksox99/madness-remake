@@ -814,7 +814,7 @@ export class Audio {
     const Ear = this.ear;
     if (s.pos && Ear && !s.inside) {
       const dx = s.pos.x - Ear.x, dy = s.pos.y - Ear.y, dz = s.pos.z - Ear.z; d = Math.hypot(dx, dy, dz);
-      k = falloff(d, 14); const hx = Math.hypot(dx, dz) || 1; side = (dx * Math.cos(Ear.yaw) - dz * Math.sin(Ear.yaw)) / hx;
+      k = falloff(d, s.ref || 14); const hx = Math.hypot(dx, dz) || 1; side = (dx * Math.cos(Ear.yaw) - dz * Math.sin(Ear.yaw)) / hx;
     }
     const W = this.mixGain('world');
     const T = (p, v, tc = 0.06) => p.setTargetAtTime(v, t, tc);
@@ -881,6 +881,29 @@ export class Audio {
     e.b2.frequency.setTargetAtTime(3200 + 2500 * a + Math.random() * 800, t, 0.03);
     e.lfo.frequency.setTargetAtTime(9 + 30 * a, t, 0.05);
     if (e.pn) e.pn.pan.setTargetAtTime(Math.max(-1, Math.min(1, side * 0.8)), t, 0.05);
+  }
+  // a horn, held: two reedy notes a third apart (a car's), lower and fatter on the pickups, a thin
+  // bleat on the quad. on = held this frame; it's kept running and faded in and out
+  horn(id, on, pos, kind) {
+    if (!this.ctx || !this.world) return;
+    const c = this.ctx, t = c.currentTime, M = this.horns || (this.horns = new Map());
+    let e = M.get(id);
+    if (!e) {
+      if (!on) return;
+      const out = c.createGain(); out.gain.value = 0;
+      const pn = c.createStereoPanner ? c.createStereoPanner() : null;
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.1; bp.frequency.value = kind === 'quad' ? 1400 : 900;
+      const sh = c.createWaveShaper(); const cv = new Float32Array(256); for (let i = 0; i < 256; i++) { const x = i / 127.5 - 1; cv[i] = Math.tanh(x * 2.2); } sh.curve = cv;
+      out.connect(bp); bp.connect(sh); const post = c.createGain(); post.gain.value = 0.5; sh.connect(post);
+      if (pn) { post.connect(pn); pn.connect(this.world); } else post.connect(this.world);
+      const f = kind === 'quad' ? [620, 0] : kind === 'truck' ? [330, 415] : [405, 510];
+      const oscs = f.filter(Boolean).map((hz, i) => { const o = c.createOscillator(); o.type = i ? 'square' : 'sawtooth'; o.frequency.value = hz; const g = c.createGain(); g.gain.value = i ? 0.35 : 0.5; o.connect(g); g.connect(out); o.keep = true; o.start(); return o; });
+      e = { out, pn, oscs }; M.set(id, e);
+    }
+    let k = 1, side = 0; const E = this.ear;
+    if (pos && E) { const dx = pos.x - E.x, dy = pos.y - E.y, dz = pos.z - E.z, d = Math.hypot(dx, dy, dz); k = falloff(d, 30); const hx = Math.hypot(dx, dz) || 1; side = (dx * Math.cos(E.yaw) - dz * Math.sin(E.yaw)) / hx; }
+    e.out.gain.setTargetAtTime(on ? 0.55 * k * this.mixGain('world') : 0, t, on ? 0.012 : 0.04);
+    if (e.pn) e.pn.pan.setTargetAtTime(Math.max(-1, Math.min(1, side * 0.6)), t, 0.05);
   }
   engineStop(id) {
     const e = this.engines?.get(id); if (e) e.out.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1);

@@ -585,7 +585,7 @@ class Game {
     $('gameover').style.display = 'none';
     // an arena map with sides: pick yours first (asked once a match, before anything's started)
     if (this.running && !keepLevel && !this.env.open && !this.env.experimental && FACTIONS[this.env.theme]) { this.teamPick(); this.updateWeaponHud(); return; }
-    if (this.hub.ride) { this.scene.remove(this.hub.ride.m); this.hub.ride = null; }
+    if (this.hub.ride) { this.scene.remove(this.hub.ride.m); this.hub.ride = null; this.audio.engineStop?.('ride'); }
     this.hub.obj = null; this.hub.npcs = []; this.hub.cars = []; this.marks = [];
     if (this.running) { if (this.env.open) { this.setupOpen(); if (this.mission) this.hub.setupMission(); else if (this.env.town?.places?.warehouse) this.hub.setupHub(); } else if (!this.env.experimental) { this.queueWave(1); this.placePickups(); } }
     this.updateWeaponHud();
@@ -765,6 +765,9 @@ class Game {
     const pl = this.player, v = pl.seat, k = this.keys, I = v.input;
     const fw = (k.w ? 1 : 0) - (k.s ? 1 : 0), st = (k.a ? 1 : 0) - (k.d ? 1 : 0);
     if (v.gunner === pl) { this.mountedFire(v, dt); }
+    // the horn: left mouse, held (a driver's got no gun out)
+    if (v.rider === pl && v.kind !== 'heli') this.audio.horn?.(v.id, this.mouseDown && !this.paused && !this.pda.open && !this.inv?.open, v.pos, v.truck ? 'truck' : v.kind);
+    if (v.gunner === pl) { /* (shooting, above) */ }
     else if (v.kind !== 'heli') {
       const vf = v.vel.dot(v.axis(2, _v));
       I.steer = st;
@@ -886,7 +889,8 @@ class Game {
           }
         }
       }
-      // the engine
+      // the engine (and the horn let go of, once nobody's at the wheel)
+      if (v.rider !== pl && this.audio.horns?.has(v.id)) this.audio.horn(v.id, false);
       if (v.dead || v.drowned) this.audio.engineStop?.(v.id);
       else {
         const vf = Math.abs(v.vel.dot(v.axis(2, _v)));
