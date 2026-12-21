@@ -36,7 +36,7 @@ export class PDA {
     this.game.audio.play('gear', 0.6);
     const env = this.game.env;
     if (this.baseFor !== env) this.makeBase(env);
-    this.cur = null;
+    this.cur = null; this.pan = { x: 0, z: 0 }; this._panT = 0;
     this.draw();
   }
   close() { if (!this.open) return; this.open = false; this.el.classList.remove('on'); }
@@ -165,8 +165,22 @@ export class PDA {
     if (this.baseFor !== env) this.makeBase(env);
     const half = this.half, Z = this.zoomK;
     const span = half * 2 / Z;   // metres across the screen
-    // centred on you, but kept on the map
-    const cx = Math.max(-half + span / 2, Math.min(half - span / 2, pl.root.x)), cz = Math.max(-half + span / 2, Math.min(half - span / 2, pl.root.z));
+    // centred on you (moved off by edge scrolling: the cursor held at an edge of the screen scrolls the
+    // map that way, like a strategy game), but kept on the map
+    const P = this.pan || (this.pan = { x: 0, z: 0 }), now = performance.now(), fdt = Math.min(0.1, (now - (this._panT || now)) / 1000); this._panT = now;
+    const clampC = (v) => Math.max(-half + span / 2, Math.min(half - span / 2, v));
+    if (this.cur && this.view) {
+      const V0 = this.view, e = V0.span * 0.06, sp = span * 0.9 * fdt;
+      const ex = this.cur.x < V0.cx - V0.span / 2 + e ? -1 : this.cur.x > V0.cx + V0.span / 2 - e ? 1 : 0;
+      const ez = this.cur.z < V0.cz - V0.span / 2 + e ? -1 : this.cur.z > V0.cz + V0.span / 2 - e ? 1 : 0;
+      if (ex || ez) {
+        const ox = clampC(pl.root.x + P.x), oz = clampC(pl.root.z + P.z);
+        P.x = clampC(pl.root.x + P.x + ex * sp) - pl.root.x; P.z = clampC(pl.root.z + P.z + ez * sp) - pl.root.z;
+        // (the cursor rides along with the view)
+        this.cur.x += clampC(pl.root.x + P.x) - ox; this.cur.z += clampC(pl.root.z + P.z) - oz;
+      }
+    }
+    const cx = clampC(pl.root.x + P.x), cz = clampC(pl.root.z + P.z);
     const k = W / span, sx = (x) => (x - cx) * k + W / 2, sy = (z) => (z - cz) * k + W / 2;
     ctx.fillStyle = '#20211b'; ctx.fillRect(0, 0, W, W);
     const bs = this.baseS, srcX = (cx - span / 2 + half) * bs, srcY = (cz - span / 2 + half) * bs;

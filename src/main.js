@@ -21,6 +21,7 @@ import { Deform } from './deform.js';
 import { PDA } from './pda.js';
 import { gunItem } from './career.js';
 import { GPS } from './gps.js';
+import { SmokeRibbons } from './smokeribbons.js';
 import { Career, SAVE_SLOTS, ITEMS, Grid, slotOf, SLOT_CAP, SLOT_ORDER, ammoClass, AMMO_ITEM, rollLoot, BOX_KINDS, BOX_N, ARMOR_MAX } from './career.js';
 import { InvUI } from './invui.js';
 import { Hub, Talk } from './hub.js';
@@ -54,7 +55,8 @@ const EDGE_X = 0.42, EDGE_Y = 0.26, EDGE_Z = 0.8, EDGE_YAW = 3.4, EDGE_PITCH = 1
 const FP_SENS = 0.0021, FP_DZ_X = 0.08, FP_DZ_Y = 0.05, FP_FOV = 74, FP_FOV_ADS = 52;
 const ARENA_ARSENAL = ['pistol', 'shotgun', 'm16'];
 const CENSOR_MAX = 24;   // most bodies (and severed pieces) the censor will cover at once
-const _v3c = new THREE.Vector3();
+const _v3c = new THREE.Vector3(), _v4c = new THREE.Vector3();
+const _m4c = new THREE.Matrix4();
 const _fw = new THREE.Vector3(), _fe = new THREE.Vector3();
 // first-person crosshair colours (the pause menu cycles through them)
 const XHAIR_COLORS = [['BLACK', '#000000'], ['WHITE', '#ffffff'], ['RED', '#ff2d2d'], ['GREEN', '#3cff3c'], ['CYAN', '#2ee8ff'], ['YELLOW', '#ffe23a'], ['MAGENTA', '#ff3cf0'], ['ORANGE', '#ff8a1e']];
@@ -899,12 +901,22 @@ class Game {
           const ex = box[0] + pt.r, ey = box[1] + pt.r, ez = box[2] + pt.r;
           if (Math.abs(l.x) > ex || l.y > ey || l.y < -0.6 - pt.r || Math.abs(l.z) > ez) continue;
           hitAny = true;
-          // out the nearest side, carried along at the vehicle's speed there
+          // out the nearest side. Only the push the machine gives along that side's normal is taken (and a
+          // little drag along it): a body isn't glued to the bumper but slides off it; and the nose and
+          // hood slope back, so anything struck above the bumper is lifted, up and over the hood and roof
           const px = ex - Math.abs(l.x), py = ey - l.y, pz = ez - Math.abs(l.z);
-          if (py < px && py < pz) l.y = ey; else if (px < pz) l.x = Math.sign(l.x) * ex; else l.z = Math.sign(l.z) * ez;
+          const nL = _v3c.set(0, 0, 0);
+          if (py < px && py < pz) { l.y = ey; nL.y = 1; }
+          else if (px < pz) { l.x = Math.sign(l.x) * ex; nL.x = Math.sign(l.x); }
+          else { l.z = Math.sign(l.z) * ez; nL.z = Math.sign(l.z); if (l.y > -0.3 && v.kind !== 'heli') nL.set(0, 0.75, Math.sign(l.z) * 0.66); }
           const w = l.applyQuaternion(v.q).add(v.pos);
           const pvel = v.pointVel(w, _v2);
-          pt.p.copy(w); pt.o.copy(pt.p).addScaledVector(pvel, -H * 0.85);
+          const nW = nL.applyQuaternion(v.q);
+          const rv = _v4c.subVectors(pt.p, pt.o).multiplyScalar(1 / H).sub(pvel);
+          const vn = rv.dot(nW);
+          if (vn < 0) rv.addScaledVector(nW, -vn * 1.15);
+          const vn2 = rv.dot(nW); rv.addScaledVector(nW, -vn2).multiplyScalar(0.92).addScaledVector(nW, vn2);
+          pt.p.copy(w); pt.o.copy(pt.p).addScaledVector(rv.add(pvel), -H);
         }
         if (!hitAny) continue;
         c.disturb?.(1.5);
@@ -987,12 +999,13 @@ class Game {
       const gnd = this.groundUnder(w); ground = gnd; if (gnd !== 'hard') loose++;
       // dust off loose ground, more the faster it's going and the more it's sliding
       if (!far && gnd !== 'hard' && gnd !== 'water') {
-        const sp = v.vel.length(), rate = (sp > 2 ? sp * 0.3 : 0) + Math.max(0, s - 1) * 4;
+        // (a light haze in ordinary driving; the thick rooster tail only off the handbrake)
+        const hb = v.input.hand > 0.5, sp = v.vel.length(), rate = (sp > 3 ? sp * 0.05 : 0) + (hb ? Math.max(0, s - 1) * 4 : Math.max(0, s - 4) * 0.8);
         if (Math.random() < rate * dt) {
           const col = gnd === 'snow' ? 0xeceef2 : gnd === 'grass' ? 0x6e6450 : 0xc4ad84;
           const up = v.axis(1, new THREE.Vector3());
           const vel = v.vel.clone().multiplyScalar(-0.12).addScaledVector(up, 0.5 + Math.random() * 0.6).add(new THREE.Vector3(rand(-0.5, 0.5), 0, rand(-0.5, 0.5)));
-          this.fx.dustAt(w.cp.clone().addScaledVector(up, 0.1), vel, 1.2 + Math.random() * 1.2 + s * 0.15, (v.truck ? 0.45 : 0.32) + Math.min(0.4, s * 0.05), col, 0.2 + Math.min(0.2, s * 0.03));
+          this.fx.dustAt(w.cp.clone().addScaledVector(up, 0.1), vel, 1.2 + Math.random() * 1.2 + s * 0.15, (v.truck ? 0.45 : 0.32) + Math.min(0.4, s * 0.05) * (hb ? 1 : 0.4), col, hb ? 0.2 + Math.min(0.2, s * 0.03) : 0.1);
         }
       }
     }
@@ -1423,10 +1436,13 @@ class Game {
   // view amplified, in green, with grain) and the night scope's grain clock
   // a cigarette: in the corner of your mouth, leaning left, burning down over two minutes (faster with
   // every drag); C brings the off hand up for a drag, and you breathe it out after
-  putOutSmoke(msg = 'PUT IT OUT') { if (!this.smoke) return; this.smoke = null; if (this.cig) this.cig.g.visible = false; this.msg(msg); this.audio.play('gear', 0.3); }
+  putOutSmoke(msg = 'PUT IT OUT') { if (!this.smoke) return; if (this.smoke.tip) this.smoke.tip.on = false; this.smoke = null; if (this.cig) this.cig.g.visible = false; this.msg(msg); this.audio.play('gear', 0.3); }
   smokeTick() {
     const S = this.smoke, pl = this.player, cam = this.camera;
     const dt = Math.min(0.1, (performance.now() - (this._smokeLast || performance.now())) / 1000); this._smokeLast = performance.now();
+    if (!this.smokeRib) this.smokeRib = new SmokeRibbons(this.scene);
+    this.smokeRib.mat.uniforms.tint.value.setScalar(0.85 - 0.6 * (this.dayNight?.night ?? 0));
+    this.smokeRib.update(this.paused ? 0 : dt, cam);
     if (S && (!pl?.alive || !this.running || pl.swim)) { this.putOutSmoke(pl?.swim ? 'IT\'S OUT · SOAKED' : 'IT\'S OUT'); return; }
     if (!S) { if (this.cig) this.cig.g.visible = false; return; }
     const live = !this.paused && !this.inv?.open || (this.inv?.open && !this.paused);
@@ -1438,12 +1454,8 @@ class Game {
       const ember = new THREE.Mesh(new THREE.CylinderGeometry(0.0043, 0.0041, 0.005, 10), emberM);
       const ash = new THREE.Mesh(new THREE.CylinderGeometry(0.0041, 0.0043, 0.004, 10), std(0x8a8680));
       g.add(paper, filt, ember, ash);
-      // the off hand: a gloved fist and the forearm behind it, out of sight until a drag
-      const handM = std(0x4a4234), hand = new THREE.Group();
-      const fist = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.02, 0.034), handM); hand.add(fist);
-      const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.25, 8), handM); arm.position.set(-0.04, -0.12, 0.035); arm.rotation.z = 0.5; arm.rotation.x = -0.4; hand.add(arm);
-      this.scene.add(g); this.scene.add(hand);
-      this.cig = { g, paper, ember, ash, emberM, hand };
+      this.scene.add(g);
+      this.cig = { g, paper, ember, ash, emberM };
     }
     const C = this.cig;
     // a drag (right mouse, held): the off hand comes up and grips it (0.3 s), and while the button's
@@ -1470,40 +1482,55 @@ class Game {
     // where it sits: under the eye, a little left, pointing out and down and off to the left; lifted a
     // touch by the hand on a drag
     const show = !this.thirdPerson && (!pl.seat || (this.vcam?.fp ?? 0) > 0.5 || pl.seat.gunner === pl);
-    C.g.visible = show; C.hand.visible = show && lift > 0.01;
+    C.g.visible = show;
+    // (drawn in the view model pass with your arms and gun, so it's never under them)
+    const lay = this._vmOn ? 1 : 0;
+    if (C.lay !== lay) { C.lay = lay; C.g.traverse(o => o.layers.set(lay)); }
     cam.updateMatrixWorld();
     const L = 0.012 + 0.058 * S.life;
     const mouth = _v.set(-0.014 - outK * 0.045, -0.058 - outK * 0.03, -0.085 - outK * 0.06);
     C.paper.scale.y = L; C.ember.position.y = L + 0.0025; C.ash.position.y = L + 0.0055;
-    C.emberM.emissiveIntensity = inhale ? 5 + Math.random() : 1.4 + Math.sin(performance.now() / 300) * 0.3;
-    const qd = (this._cigQ || (this._cigQ = new THREE.Quaternion())).setFromUnitVectors(_v2.set(0, 1, 0), _v3c.set(-0.34 + outK * 0.1, -0.42 + outK * 0.9, -1 + outK * 0.4).normalize());
+    // the cherry glows brighter the longer you draw on it, and dies back after
+    const drawK = inhale ? Math.min(1, S.held / 2.5) : 0;
+    S.glow = inhale ? Math.max(S.glow || 0, 0.25 + 0.75 * drawK) : Math.max(0, (S.glow || 0) - dt * 0.8);
+    C.emberM.emissiveIntensity = 1.4 + Math.sin(performance.now() / 300) * 0.3 + S.glow * (5 + Math.random() * 1.5);
+    C.ember.scale.set(1 + S.glow * 0.12, 1 + S.glow * 0.6, 1 + S.glow * 0.12);
+    const qd = (this._cigQ || (this._cigQ = new THREE.Quaternion())).setFromUnitVectors(_v2.set(0, 1, 0), _v3c.set(-0.3 + outK * 0.08, -0.17 + outK * 0.7, -1 + outK * 0.4).normalize());
     C.g.position.copy(mouth).applyMatrix4(cam.matrixWorld); C.g.quaternion.copy(cam.quaternion).multiply(qd);
-    if (C.hand.visible) {
-      // (the fist round the cigarette, a little way along it from the lips; from below, out of sight)
-      const grip = _v.set(0, 0.032, 0.0055).applyQuaternion(C.g.quaternion).add(C.g.position);
-      const off = _v2.set(-0.1, -0.2, 0.02).applyQuaternion(cam.quaternion).multiplyScalar(1 - lift);
-      C.hand.position.copy(grip).add(off); C.hand.quaternion.copy(cam.quaternion);
+    // your own off hand comes off the gun and takes it between its fingers, a little way along it from
+    // the lips (the arm pose reads this, in the camera's frame, see fpArms)
+    {
+      // (under it, near the filter: the tip, the cherry and the smoke off it stay in sight)
+      const grip = _v.set(0, 0.022, 0).applyQuaternion(C.g.quaternion).add(C.g.position);
+      grip.add(_v2.set(-0.012, -0.058, -0.03).applyQuaternion(cam.quaternion));
+      this.cigGrip = (this.cigGrip || new THREE.Vector3()).copy(grip).applyMatrix4(_m4c.copy(cam.matrixWorld).invert());
+      this.cigLift = show ? lift : 0;
     }
     // smoke: a thread off the tip, and the breath out
-    if (live && show) {
-      S.puffT -= dt;
-      if (S.puffT <= 0) {
-        S.puffT = inhale ? 0.5 : 0.16;
-        const tip = _v.set(0, L + 0.006, 0).applyQuaternion(C.g.quaternion).add(C.g.position);
-        this.fx.smokeAt(tip, _v2.set((Math.random() - 0.5) * 0.04, 0.12 + Math.random() * 0.06, (Math.random() - 0.5) * 0.04), 2.2, 0.035, 0.75);
-      }
-      if (S.blowT > 0) {
-        S.blowT -= dt;
-        const k = S.blowK || 0.5;
-        if ((S.blowAcc = (S.blowAcc || 0) + dt) > 0.07 - k * 0.04) {
-          S.blowAcc = 0;
-          for (let n = 0; n < 1 + Math.round(k * 2); n++) {
-            const m = _v.set((Math.random() - 0.5) * 0.02, -0.05, -0.12).applyMatrix4(cam.matrixWorld), f = _v2.set((Math.random() - 0.5) * 0.3, 0.06, -1).applyQuaternion(cam.quaternion).multiplyScalar(0.6 + Math.random() * 0.6);
-            this.fx.smokeAt(m, f, 2 + k * 1.5, (0.05 + Math.random() * 0.05) * (0.6 + k * 1.2), 0.8);
-          }
-        }
+    // smoke: a thread off the tip the whole time, thicker off a hot cherry; and the breath, blown out
+    // the moment the cigarette leaves your lips (see SmokeRibbons)
+    if (show && !S.tip) {
+      const C2 = C;
+      S.tip = this.smokeRib.stream({
+        src: (v) => v.set(0, C2.paper.scale.y + 0.006, 0).applyQuaternion(C2.g.quaternion).add(C2.g.position),
+        vel: (v) => v.set((Math.random() - 0.5) * 0.02, 0.05 + (S.glow || 0) * 0.1, (Math.random() - 0.5) * 0.02),
+        every: 0.03, life: 2.6, w0: () => 0.003 + (S.glow || 0) * 0.008, w1: 0.07, alpha: () => 0.1 + (S.glow || 0) * 0.2, drag: 0.6, rise: 0.22, turb: 0.5,
+      });
+    }
+    if (S.tip) S.tip.on = show && live;
+    if (S.ph === 'out' && !S.blown) {
+      S.blown = true;
+      const k = Math.min(1, 0.25 + S.held / 3), dur = 0.5 + k * 1.6;
+      for (let n = 0; n < 5; n++) {
+        const sx = (Math.random() - 0.5) * 0.02, ang = (n - 2) * 0.08 + (Math.random() - 0.5) * 0.08, dn = (Math.random() - 0.5) * 0.15;
+        this.smokeRib.stream({
+          src: (v) => v.set(sx, -0.052, -0.1).applyMatrix4(cam.matrixWorld),
+          vel: (v) => v.set(ang + (Math.random() - 0.5) * 0.1, -0.08 + dn + (Math.random() - 0.5) * 0.08, -1).applyQuaternion(cam.quaternion).multiplyScalar(0.9 + k * 0.9),
+          every: 0.022, life: 2.4 + k * 1.2, until: dur, w0: 0.02, w1: 0.3 + k * 0.3, alpha: 0.07 + k * 0.08, drag: 1.4, rise: 0.12, turb: 0.7,
+        });
       }
     }
+    if (S.ph !== 'out' && S.ph !== 'away') S.blown = false;
   }
   vehLightsOn(v) { return v.lightsSet ?? ((this.dayNight?.night ?? 0) > 0.45); }
   // headlights, brake and reversing lamps of the car you're in: lighting the road and what's behind
@@ -3436,6 +3463,10 @@ class Game {
     const M = pl.mantle, me = this.mantleA?.e || 0;
     if (M && me > 0.02 && freeL) LH.lerp(_fd.set(M.ex + M.dx * 0.5 + M.dz * 0.14, M.top + 0.04, M.ez + M.dz * 0.5 - M.dx * 0.14), me);
     this.reloadHand(pl, LH, a, up, right, fwd, sc, freeL);
+    if (this.smoke && this.cigLift > 0.001 && this.cigGrip && freeL) {
+      this.camera.updateMatrixWorld();
+      LH.lerp(_fd.copy(this.cigGrip).applyMatrix4(this.camera.matrixWorld), this.cigLift);
+    }
     ik(P.LSH, P.LEL, P.LHA, pl._armLen[2], pl._armLen[3], -1);
   }
   // the off hand through a reload: to the magazine, down to the pouch, back with a fresh one and up

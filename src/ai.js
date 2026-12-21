@@ -94,6 +94,17 @@ export class ArenaBrain {
     if (los) { this.lastSeen = (this.lastSeen || new THREE.Vector3()).copy(target.root).setY(target.rootY); this.noLos = 0; } else this.noLos += dt;
     // where to go: at the player if they're in sight, else where they were last seen, else straight at them
     let goal = !los && this.lastSeen && this.noLos < 6 ? this.lastSeen : target.root;
+    // on a leash (a gang holding its block): they fight you there, but don't go chasing you across
+    // the town; with you off out of reach they drift back to it and wait
+    const HP = G?.leash ? G.poi : null;
+    let leashed = false, homeD = 0;
+    if (HP) {
+      homeD = Math.hypot(c.root.x - HP.x, c.root.z - HP.z);
+      if (Math.hypot(target.root.x - HP.x, target.root.z - HP.z) > (HP.r || 30) + 35) {
+        leashed = true;
+        if (!los || homeD > (HP.r || 30)) goal = (this._home || (this._home = new THREE.Vector3())).set(HP.x, HP.y ?? c.rootY, HP.z);
+      }
+    }
     // walls in the way (high up: not cover you can step round): head for the waypoint that's in
     // sight and makes the shortest way round
     const env = game.env;
@@ -126,7 +137,8 @@ export class ArenaBrain {
     } else if (w.melee) {
       c.speed = c.kind === 'brute' ? 3.6 : 3.2;
       c.aiming = true;
-      if (dist > 1.05) this.steer(_s, move);
+      if (leashed) { if (homeD > (HP.r || 30) * 0.7) this.steer(_s, move); }
+      else if (dist > 1.05) this.steer(_s, move);
       else if (dist < 0.6) move.set(-_f.x * 0.6, 0, -_f.z * 0.6);
       if (this.swing < 0) {
         c.aimPoint.copy(sh).addScaledVector(_f, 0.4); c.aimPoint.y += 0.15;
@@ -147,7 +159,8 @@ export class ArenaBrain {
       c.speed = 2.2 / Math.max(1, w.weight * 0.8);
       c.aiming = this.seen;
       if (los && dist < 30) this.seen = true;
-      if (!los || dist > this.range + 2) this.steer(_s, move);
+      if (leashed) { if (homeD > (HP.r || 30) * 0.7) this.steer(_s, move); }
+      else if (!los || dist > this.range + 2) this.steer(_s, move);
       else if (dist < this.range - 3) this.steer(_s.set(-_f.x, 0, -_f.z), move);
       else {
         // in range with a shot: sidestep now and then

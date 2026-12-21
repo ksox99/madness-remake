@@ -153,7 +153,10 @@ export class DriverBrain {
     for (let k = 0; k < crew; k++) {
       const w = v.toWorld(_v.set(e[0] * (k % 2 ? -1 : 1), 0, e[2] - Math.floor(k / 2) * 1.2), new THREE.Vector3());
       const y = g.env.groundAt(w.x, w.z, v.pos.y + 1.5);
-      if (this.mode === 'assault') g.hub.spawnHostile(pick(['drone', 'drone', 'enforcer']), { x: w.x, y, z: w.z }, this.o.gang);
+      if (this.mode === 'assault') {
+        const c = g.hub.spawnHostile(pick(['drone', 'drone', 'enforcer']), { x: w.x, y, z: w.z }, this.o.gang);
+        if (this.o.guard) { g.brains[g.brains.length - 1].guard = this.o.guard; this.o.guard.chars.push(c); }
+      }
       else { const c = g.hub.spawnCiv({ x: w.x, y, z: w.z }); g.brains[g.brains.length - 1].scare(g.player.root.x, g.player.root.z, 30); void c; }
     }
   }
@@ -170,7 +173,9 @@ export class DriverBrain {
     const fwd = v.axis(2, _v), sp = v.vel.dot(fwd);
     let gx, gz, want;
     if (this.mode === 'assault') {
-      gx = pl.root.x; gz = pl.root.z;
+      // (a carload for the block: to the block; otherwise straight at you)
+      const T = this.o.to || pl.root;
+      gx = T.x; gz = T.z;
       const d = Math.hypot(gx - v.pos.x, gz - v.pos.z);
       if (d < 28) { I.thr = 0; I.brake = 1; I.steer = 0; if (Math.abs(sp) < 1.5) this.bail(); return; }
       want = d < 60 ? 9 : 17;
@@ -583,7 +588,7 @@ export class Hub {
     if (gang === 'take') for (let i = 0; i < 9; i++) {
       const s = g.floorSpot(b, 3, b.r * 0.85) || { x: b.x, y: g.env.groundAt(b.x, b.z, 1e4), z: b.z };
       this.obj.chars.push(this.spawnHostile(pick(['drone', 'drone', 'brute']), s, true));
-      const br = g.brains[g.brains.length - 1]; br.guard = this.obj.G || (this.obj.G = { poi: { x: b.x, z: b.z, r: b.r }, at: [], made: true, alert: false, chars: this.obj.chars });
+      const br = g.brains[g.brains.length - 1]; br.guard = this.obj.G || (this.obj.G = { poi: { x: b.x, z: b.z, r: b.r, y: s.y }, at: [], made: true, alert: false, leash: true, chars: this.obj.chars });
     }
     g.marks = g.marks || [];
   }
@@ -600,14 +605,14 @@ export class Hub {
     return o.wave < o.waves ? `HOLD THE BLOCK · CARLOAD ${o.wave + 1} OF ${o.waves}${o.t > 0 ? ` IN ${Math.ceil(o.t)}` : ''}` : `HOLD THE BLOCK · ${o.chars.filter(c => this.inFight(c)).length} LEFT`;
   }
   // a carload of them, from off down the road
-  sendCar(to, gang) {
+  sendCar(to, gang, guard = null) {
     const g = this.game, pl = g.player;
     for (let k = 0; k < 20; k++) {
       const a = Math.random() * 6.28, d = rand(170, 240), x = to.x + Math.cos(a) * d, z = to.z + Math.sin(a) * d;
       if (Math.abs(x) > g.env.hx - 45 || Math.abs(z) > g.env.hx - 45) continue;
       const v = g.placeVehicle(gang ? (Math.random() < 0.5 ? 'sedan' : 'suv') : (Math.random() < 0.5 ? 'technical' : 'truck'), { x, z }, 0);
       if (!v) continue;
-      v.ai = new DriverBrain(v, g, { mode: 'assault', crew: gang ? 4 : 3, gang });
+      v.ai = new DriverBrain(v, g, { mode: 'assault', crew: gang ? 4 : 3, gang, to: guard ? to : null, guard });
       this.cars.push(v); void pl;
       return v;
     }
@@ -701,7 +706,7 @@ export class Hub {
       if (o?.local && !o.done && job?.travel === 'local') {
         const b = env.town.places.gang;
         if (o.war === 'hold') {
-          if (o.wave < o.waves) { o.t -= dt; if (o.t <= 0) { this.sendCar(b, true); o.wave++; o.t = 40; } }
+          if (o.wave < o.waves) { o.t -= dt; if (o.t <= 0) { this.sendCar(b, true, o.G || (o.G = { poi: { x: b.x, z: b.z, r: b.r, y: g.env.groundAt(b.x, b.z, 1e4) }, at: [], made: true, alert: true, leash: true, chars: [] })); o.wave++; o.t = 40; } }
           o.chars = g.characters.filter(c => !c.isPlayer && !c.civ && c.alive);
           if (o.wave >= o.waves && o.t < 25 && !o.chars.some(c => this.inFight(c)) && !this.cars.some(v => v.ai?.mode === 'assault' && !v.ai.done && !v.dead)) this.finishLocal();
         } else if (!o.chars.some(c => this.inFight(c))) this.finishLocal();
