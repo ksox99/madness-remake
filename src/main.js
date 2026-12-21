@@ -1024,9 +1024,10 @@ class Game {
       // dust off loose ground, more the faster it's going and the more it's sliding
       if (!far && gnd !== 'hard' && gnd !== 'water') {
         // (a light haze in ordinary driving; the thick rooster tail only off the handbrake)
-        const hb = v.input.hand > 0.5, sp = v.vel.length(), rate = (sp > 3 ? sp * 0.05 : 0) + (hb ? Math.max(0, s - 1) * 4 : Math.max(0, s - 4) * 0.8);
+        const hb = v.input.hand > 0.5 || (v.input.brake > 0.5 && v.vel.length() > 4), sp = v.vel.length(), rate = (sp > 3 ? sp * 0.05 : 0) + (hb ? Math.max(0, s - 1) * 4 : Math.max(0, s - 4) * 0.8);
         if (Math.random() < rate * dt) {
-          const col = gnd === 'snow' ? 0xeceef2 : gnd === 'grass' ? 0x6e6450 : 0xc4ad84;
+          // (the colour of the ground it's thrown off: brown earth in the woods and the farm country, sand in the desert, grey grit in the city)
+          const tx = this.env.themeT?.tex, col = gnd === 'snow' ? 0xeceef2 : tx === 'grass' ? (gnd === 'grass' ? 0x6a5a3e : 0x7a6146) : tx === 'litter' ? 0x777064 : 0xc8b08a;
           const up = v.axis(1, new THREE.Vector3());
           const vel = v.vel.clone().multiplyScalar(-0.12).addScaledVector(up, 0.5 + Math.random() * 0.6).add(new THREE.Vector3(rand(-0.5, 0.5), 0, rand(-0.5, 0.5)));
           this.fx.dustAt(w.cp.clone().addScaledVector(up, 0.1), vel, 1.2 + Math.random() * 1.2 + s * 0.15, (v.truck ? 0.45 : 0.32) + Math.min(0.4, s * 0.05) * (hb ? 1 : 0.4), col, hb ? 0.2 + Math.min(0.2, s * 0.03) : 0.1);
@@ -1784,8 +1785,29 @@ class Game {
     const L = grid ? { grid, cash: cash || 0 } : rollLoot(kind);
     const c = { kind, name: BOX_KINDS[kind].name, grid: L.grid, cash: L.cash, x, y, z };
     if (kind !== 'body') { c.mesh = this.boxMesh(kind); c.mesh.position.set(x, y, z); c.mesh.rotation.y = rot; this.scene.add(c.mesh); }
+    // a small faint marker over anything not yet gone through (it goes once you've looked inside)
+    if (kind !== 'body' && kind !== 'stash' && c.mesh) {
+      const sp = new THREE.Sprite(this.lootMarkMat()); const bb = new THREE.Box3().setFromObject(c.mesh);
+      sp.position.set(x, bb.max.y + 0.35, z); sp.scale.setScalar(0.16); sp.visible = false; this.scene.add(sp); c.mark = sp;
+    }
     this.containers.push(c);
     return c;
+  }
+  lootMarkMat() {
+    if (this._lootMat) return this._lootMat;
+    const cv = document.createElement('canvas'); cv.width = cv.height = 32; const x = cv.getContext('2d');
+    x.strokeStyle = '#e8d8a8'; x.lineWidth = 3; x.beginPath(); x.moveTo(16, 4); x.lineTo(28, 16); x.lineTo(16, 28); x.lineTo(4, 16); x.closePath(); x.stroke();
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
+    return (this._lootMat = new THREE.SpriteMaterial({ map: t, transparent: true, opacity: 0.4, depthWrite: false, fog: true }));
+  }
+  // the markers: shown near (within 18 m), gone once searched
+  lootMarks() {
+    const p = this.camera.position;
+    for (const c of this.containers || []) {
+      if (!c.mark) continue;
+      if (c.searched || !c.mesh?.parent) { if (c.mark.parent) this.scene.remove(c.mark); c.mark = null; continue; }
+      const d = Math.hypot(c.x - p.x, c.z - p.z); c.mark.visible = d < 18 && d > 1.2;
+    }
   }
   // somewhere on the ground (or a floor, indoors) near `from`, clear of walls: {x, y, z}
   floorSpot(from, r0, r1, tries = 40) {
@@ -1798,7 +1820,7 @@ class Game {
     }
     return null;
   }
-  clearContainers() { for (const c of this.containers || []) if (c.mesh) this.scene.remove(c.mesh); this.containers = []; }
+  clearContainers() { for (const c of this.containers || []) { if (c.mesh) this.scene.remove(c.mesh); if (c.mark) this.scene.remove(c.mark); } this.containers = []; }
   containerPos(c) { if (c.body) { const p = c.body.pelvis; return _v3c.set(p.x, p.y - 0.3, p.z); } return _v3c.set(c.x, c.y, c.z); }
   nearestContainer() {
     const pl = this.player; if (!pl?.alive || pl.seat || !this.containers?.length) return null;
@@ -3406,7 +3428,7 @@ class Game {
     this.blood.update(dt, this.camera);
     this.perfAcc.physics += tB - tP; this.perfAcc.blood += performance.now() - tB;
     this.gunfire.update(dt);
-    this.fixtures?.update(dt); this.lamps?.update(dt); this.propCull?.update(dt, this.camera); this.debris.update(dt); this.glass.update(dt);
+    this.fixtures?.update(dt); this.lamps?.update(dt); this.propCull?.update(dt, this.camera); this.lootMarks(); this.debris.update(dt); this.glass.update(dt);
     this.fx.update(dt);
     this.updateTriggers(dt);
     this.updateLoose(dt); this.updateCasings(dt); this.updateBloodSounds(dt);

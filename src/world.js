@@ -1251,8 +1251,8 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
         trees.push([x, terrain.heightAt(x, z), z, T.veg === 'jungle' ? R(0.9, 1.5) : R(0.8, 1.3), T.veg === 'forest' ? rng() < 0.65 : false, T.veg === 'jungle' ? {} : null]);
       }
       // trunks stop you and stop rounds (a box each, filed in the physics grid)
-      for (const [x, y, z, k] of trees) boxes.push({ min: new THREE.Vector3(x - 0.22 * k, y - 0.5, z - 0.22 * k), max: new THREE.Vector3(x + 0.22 * k, y + 5 * k, z + 0.22 * k), mat: 'bark', resist: 300 });
-      const barkM = std({ map: barkTex().clone(), roughness: 1 }); barkM.map.needsUpdate = true;
+      for (const t of trees) { const [x, y, z, k] = t; boxes.push(t.box = { min: new THREE.Vector3(x - 0.22 * k, y - 0.5, z - 0.22 * k), max: new THREE.Vector3(x + 0.22 * k, y + 5 * k, z + 0.22 * k), mat: 'bark', resist: 300 }); }
+      const barkM = std({ map: barkTex().clone(), roughness: 1 }); barkM.map.needsUpdate = true; B.barkMat = barkM;
       const leafC = T.veg === 'jungle' ? [0x2f5a24, 0x3b6a2a, 0x27481c] : [0x2c4222, 0x3a5228, 0x46602e];
       const leafMs = leafC.map(c => std({ color: c, roughness: 1, flatShading: true }));
       const trunkG = new THREE.CylinderGeometry(0.16, 0.26, 1, 7); trunkG.translate(0, 0.5, 0);
@@ -1289,7 +1289,10 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
             const top = new THREE.Vector3(0, hh, 0).applyEuler(new THREE.Euler(lean, ry, 0, 'YXZ')); palm.top = [x + top.x, y - 0.3 + top.y, z + top.z, k];
             return;
           }
-          o.position.set(x, y - 0.3, z); o.rotation.set(0, R(0, 6), 0); o.scale.set(k, (pine ? tall * 0.55 : tall * 0.7) * k, k); o.updateMatrix(); tr.setMatrixAt(i, o.matrix);
+          const th = (pine ? tall * 0.55 : tall * 0.7) * k, ry = R(0, 6);
+          o.position.set(x, y - 0.3, z); o.rotation.set(0, ry, 0); o.scale.set(k, th, k); o.updateMatrix(); tr.setMatrixAt(i, o.matrix);
+          // (carved by gunfire like the forest's trees, once it's first hit: see Fixtures.chipTree)
+          if (part[i].box) part[i].box.wtree = { mesh: tr, i, x, y: y - 0.3, z, k, th, ry };
         });
         tr.castShadow = true; tr.receiveShadow = true; tr.computeBoundingSphere(); group.add(tr);
         if (pines.length) {
@@ -1330,7 +1333,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   env.buildGrid(8);
   env.arena = true; env.open = true;
   env.theme = theme; env.worldTheme = T.name; env.outdoor = true; env.floorTex = sand; env.floorTile = TILE;
-  env.panes = B.panes; env.doors = B.doors; env.props = B.props; env.trees = B.trees; env.stoneMat = mats.stone.m; env.doorMat = mats.darkwood.m;
+  env.panes = B.panes; env.doors = B.doors; env.props = B.props; env.trees = B.trees; env.barkMat = B.barkMat; env.stoneMat = mats.stone.m; env.doorMat = mats.darkwood.m;
   env.spawns = []; env.lamps = []; env.spots = []; env.nav = B.nav.map(n => new THREE.Vector3(n.x, n.y, n.z)); env.features = []; env.stepFeatures = () => {};
   env.layout = 'open'; env.group = group; env.viewFar = 720;
   env.start = start; env.startFace = face;

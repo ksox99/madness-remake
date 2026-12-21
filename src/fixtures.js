@@ -69,10 +69,22 @@ export class Fixtures {
   // (round the trunk by up it); a round gouges a ragged splat into it, the vertices there are pushed in
   // toward the axis (bark giving way to pale heartwood), never past the core (so the tree always
   // stands, however much of it's shot away)
-  buildTrees() {
+  buildTrees() { for (const t of this.trees) this.buildTree(t); }
+  // a tree of the open world's woods (one of thousands, drawn together) made carvable when it's first
+  // hit: the lower trunk becomes a tree of its own, the drawn one cut down to what's above it
+  carveWorldTree(box) {
+    const w = box.wtree; if (!w) return null; box.wtree = null;
+    const hl = Math.min(3.2 * w.k, w.th * 0.5), r0 = 0.26 * w.k, r1 = (0.26 - 0.1 * hl / w.th) * w.k;
+    const o = new THREE.Object3D(); o.position.set(w.x, w.y + hl, w.z); o.rotation.set(0, w.ry, 0); o.scale.set(w.k * r1 / (0.26 * w.k), w.th - hl, w.k * r1 / (0.26 * w.k)); o.updateMatrix();
+    w.mesh.setMatrixAt(w.i, o.matrix); w.mesh.instanceMatrix.needsUpdate = true;
+    const t = { x: w.x, z: w.z, y0: w.y, h: hl, r0, r1, box };
+    this.buildTree(t); this.trees.push(t);
+    return t;
+  }
+  buildTree(t) {
     const W = 48, H = 40, F = 0.42;
-    const bark = this.env.barkMat || new THREE.MeshStandardMaterial({ color: 0x4a3a2a, roughness: 1 });
-    for (const t of this.trees) {
+    const bark = this.env.barkMat || this._bark || (this._bark = new THREE.MeshStandardMaterial({ color: 0x4a3a2a, roughness: 1, map: this.env.barkMap || null }));
+    {
       t.W = W; t.H = H; t.F = F; t.y0 = t.y0 || 0;
       t.dent = new Float32Array(W * H); t.data = new Uint8Array(W * H * 4);
       const tex = t.tex = new THREE.DataTexture(t.data, W, H, THREE.RGBAFormat);
@@ -101,7 +113,7 @@ export class Fixtures {
   rAt(t, y) { return t.r0 + (t.r1 - t.r0) * y / t.h; }
   // a round (cal: its weight against an AK's) into the trunk at p going dir. Returns false above the carving
   chipTree(box, p, dir, cal, quiet = false) {
-    const t = box.tree; if (!t) return false;
+    const t = box.tree || this.carveWorldTree(box); if (!t) return false;
     const ly = p.y - t.y0; if (ly > t.h - 0.05 || ly < 0) return false;
     // where it went in: the ray against the trunk's circle (the box is square; the trunk is round)
     const r = this.rAt(t, ly), ox = p.x - dir.x * 1.2 - t.x, oz = p.z - dir.z * 1.2 - t.z;

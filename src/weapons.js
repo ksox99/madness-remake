@@ -988,7 +988,7 @@ export class Gunfire {
         // a heavy enough round knocks a shut one swinging (the way it went), an open one rocks
         if (envHit.box?.door && game.fixtures?.shove) game.fixtures.shove(envHit.box.door, d, wpn.dmg * (1 + 0.3 * (wpn.pen || 0)) * (wpn.pellets > 1 ? wpn.pellets * 0.5 : 1));
         // a tree low down: the round knocks a chunk of it in (no hole, no crater: the chunk is the hole)
-        const treeHit = envHit.box?.tree && game.fixtures?.chipTree(envHit.box, _end, d, Math.max(0.4, wpn.dmg * (1 + 0.3 * (wpn.pen || 0)) / 35));
+        const treeHit = (envHit.box?.tree || envHit.box?.wtree) && game.fixtures?.chipTree(envHit.box, _end, d, Math.max(0.4, wpn.dmg * (1 + 0.3 * (wpn.pen || 0)) / 35));
         // (no hole inside a crater: the crater is the holes)
         if (!treeHit && !game.damage?.inCrater(_end) && (!envHit.box || !game.damage || game.damage.flat(envHit.box))) game.blood.bulletHole(envHit, _end, game.damage?.tintOf(envHit.box));
         if (envHit.kind === 'floor' && game.deform?.on) game.deform.dent(_end.x, _end.z, 0.055, 0.035, 0.7);   // (a little hole kicked in the sand)
