@@ -30,7 +30,6 @@ import { WeaponRadial } from './radial.js';
 const _fr = new THREE.Vector3(), _ff = new THREE.Vector3(), _fd = new THREE.Vector3(), _fp = new THREE.Vector3(), _fu = new THREE.Vector3();
 const _rv1 = new THREE.Vector3(), _rv2 = new THREE.Vector3(), _rv3 = new THREE.Vector3(), _rv4 = new THREE.Vector3(), _rm = new THREE.Matrix4();
 import { Audio, SOUND_LIST, MIX_CHANNELS } from './audio.js';
-import { PropCull } from './cull.js';
 const BLEED_LOUD = 0.6;   // a body bleeding this fast (see Character.totalBleedRate) is heard at full
 const BLEED_BAD = 0.25;   // ...and this fast, it's a bad wound, heard pouring out
 const POOL_LOUD = 2;   // a pool growing by this much in a moment (see BloodSystem.deposit) is heard at full
@@ -802,6 +801,8 @@ class Game {
     c.seat = null; c.offVeh = v; c.offT = performance.now();   // (a moment's grace from your own blades as you climb out)
     if (gunner) v.gunner = null;
     else { v.rider = null; v.input = { thr: 0, brake: 1, steer: 0, hand: 0, pitch: 0, roll: 0, yaw: 0, lift: 0 }; }
+    // (you get out and leave it running: ticking over, lamps on)
+    if (c.isPlayer && !gunner && !dead && v.kind !== 'heli' && !v.dead) { v.idle = true; this.idleCar = v; }
     if (dead) return;
     const env = this.env;
     let spot = null;
@@ -991,7 +992,7 @@ class Game {
         const vf = Math.abs(v.vel.dot(v.axis(2, _v)));
         const want = v.kind !== 'heli' ? (v.truck ? (v.onGround ? clampN(vf / 44, 0, 1) * 0.85 + Math.abs(v.input.thr) * 0.15 : Math.abs(v.input.thr) * 0.5) : v.onGround ? clampN(vf / 24, 0, 1) * 0.75 + Math.abs(v.input.thr) * 0.25 : Math.abs(v.input.thr)) : clampN(v.col / 1.4, 0, 1);   // (a car: the revs go with the road speed, flat out only past its top speed, rolling downhill)
         v.rpm += (want - v.rpm) * Math.min(1, dt * (want > v.rpm ? 4 : 2));
-        this.audio.engine?.(v.id, { kind: v.car ? v.kind : v.truck ? 'truck' : v.kind, on: !!v.rider && v.fuel > 0, rpm: v.rpm, load: v.kind !== 'heli' ? Math.abs(v.input.thr) : v.load || 0, rotor: v.rotor, pos: v.pos, inside: (v.rider === pl && (this.vcam.fp > 0.5 || v.truck)) });
+        this.audio.engine?.(v.id, { kind: v.car ? v.kind : v.truck ? 'truck' : v.kind, on: (!!v.rider || (v.idle && !v.drowned)) && v.fuel > 0, rpm: v.rpm, load: v.kind !== 'heli' ? Math.abs(v.input.thr) : v.load || 0, rotor: v.rotor, pos: v.pos, inside: (v.rider === pl && (this.vcam.fp > 0.5 || v.truck)) });
       }
       // the tyres: rolling and sliding (heard), and the dust they throw up off loose ground
       if (v.kind !== 'heli') this.vehicleTires(v, dt);
@@ -1285,7 +1286,6 @@ class Game {
     this.bloodEnv(env);
     this.blood = new BloodSystem(this.scene, env);
     this.fixtures = new Fixtures(this, env);
-    this.propCull = env.group ? new PropCull(env) : null;
     this.audio.setRoom(env);
     this.camera.far = env.viewFar || 120; this.camera.updateProjectionMatrix();
     this.resize();
@@ -1563,11 +1563,12 @@ class Game {
   // headlights, brake and reversing lamps of the car you're in: lighting the road and what's behind
   vehLights() {
     if (!this.headL) return;
-    const pl = this.player, v = pl?.alive && pl.seat && (pl.seat.rider === pl || pl.seat.gunner === pl) ? pl.seat : null;
+    const pl = this.player, ic = this.idleCar && this.idleCar.idle && !this.idleCar.rider && !this.idleCar.dead && this.vehicles.includes(this.idleCar) ? this.idleCar : null;
+    const v = pl?.alive && pl.seat && (pl.seat.rider === pl || pl.seat.gunner === pl) ? pl.seat : ic;
     const on = !!(v && v.lampF && !v.dead && v.kind !== 'heli' && this.vehLightsOn(v) && v.fuel > 0);
     // (cars driven by anyone else: their lamps lit after dark)
     const dark = (this.dayNight?.night ?? 0) > 0.45;
-    for (const o of this.vehicles) if (o !== v && o.headMat) { const w = dark && !!(o.ai || o.rider) && !o.dead; if (o._hl !== w) { o._hl = w; o.headMat.emissive.setHex(w ? 0xfff0c8 : 0x302810); o.headMat.emissiveIntensity = w ? 3 : 1; } }
+    for (const o of this.vehicles) if (o !== v && o.headMat) { const w = dark && !!(o.ai || o.rider || o.idle) && !o.dead; if (o._hl !== w) { o._hl = w; o.headMat.emissive.setHex(w ? 0xfff0c8 : 0x302810); o.headMat.emissiveIntensity = w ? 3 : 1; } }
     if (v?.headMat) { const w = on; if (v._hl !== w) { v._hl = w; v.headMat.emissive.setHex(w ? 0xfff0c8 : 0x302810); v.headMat.emissiveIntensity = w ? 3 : 1; } }
     this.headL.forEach((L, i) => {
       L.intensity = on ? 160 : 0; if (!on) return;
@@ -3428,7 +3429,7 @@ class Game {
     this.blood.update(dt, this.camera);
     this.perfAcc.physics += tB - tP; this.perfAcc.blood += performance.now() - tB;
     this.gunfire.update(dt);
-    this.fixtures?.update(dt); this.lamps?.update(dt); this.propCull?.update(dt, this.camera); this.lootMarks(); this.debris.update(dt); this.glass.update(dt);
+    this.fixtures?.update(dt); this.lamps?.update(dt); this.lootMarks(); this.debris.update(dt); this.glass.update(dt);
     this.fx.update(dt);
     this.updateTriggers(dt);
     this.updateLoose(dt); this.updateCasings(dt); this.updateBloodSounds(dt);
