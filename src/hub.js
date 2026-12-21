@@ -48,7 +48,7 @@ const TARGETS = ['a cartel accountant', 'a defector', 'an arms broker', 'a milit
 export function makeOffer(giver, career) {
   const G = GIVERS[giver], rnd = Math.random;
   let travel = rnd() < G.air ? 'air' : 'road';
-  let type = pick(giver === 'boss' ? ['war', 'war', 'kill'] : giver === 'dealer' ? ['fetch', 'fetch', 'kill'] : giver === 'sheriff' ? ['raid', 'kill', 'clear'] : ['kill', 'fetch', 'clear', 'raid']);
+  let type = pick(giver === 'boss' ? ['kill', 'kill', 'fetch'] : giver === 'dealer' ? ['fetch', 'fetch', 'kill'] : giver === 'sheriff' ? ['raid', 'kill', 'clear'] : ['kill', 'fetch', 'clear', 'raid']);
   if (type === 'war') travel = 'local';
   const theme = travel === 'air' ? pick(['desert', 'forest', 'jungle']) : travel === 'road' ? pick(['forest', 'smalltown']) : 'hub';
   const o = { id: Math.random().toString(36).slice(2, 9), giver, type, travel, theme, seed: Math.floor(rnd() * 2 ** 31), ride: travel === 'air' ? (rnd() < 0.5 ? 'jet' : 'heli') : null };
@@ -366,6 +366,7 @@ export class Hub {
     for (let i = 0; i < 4; i++) this.addTraffic();
     this.refreshMarks();
     // a job in town: under way the moment you're home
+    if (C.job?.type === 'war') C.job = null;   // (gang wars are off for now: an old one taken is dropped)
     if (C.job?.travel === 'local') this.startLocal();
   }
   exitSpot(off = 0) {
@@ -419,6 +420,7 @@ export class Hub {
   offersFor(role) {
     const C = this.C; C.offers = C.offers || {};
     if (!C.offers[role] || C.offers[role].day !== C.day) C.offers[role] = { day: C.day, list: Array.from({ length: role === 'contact' ? 3 : 2 }, () => makeOffer(role, C)) };
+    C.offers[role].list = C.offers[role].list.filter(o => o.type !== 'war');
     return C.offers[role].list;
   }
   accept(o) {
