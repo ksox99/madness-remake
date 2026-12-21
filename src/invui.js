@@ -318,6 +318,8 @@ export class InvUI {
         this.drag = null; this.render(); });
       sl.appendChild(d);
     }
+    // a cigarette going: put it out from here
+    if (g.smoke) { const b = document.createElement('button'); b.className = 'btn'; b.textContent = `PUT OUT CIGARETTE · ${Math.ceil(g.smoke.life * 100)}% LEFT`; b.onclick = () => { g.putOutSmoke(); this.render(); }; sl.appendChild(b); }
     // vitals and wallet
     const hp = pl ? Math.max(0, pl.hp / pl.hpMax) : 0;
     $('invhp').textContent = `${Math.ceil(hp * 100)}%`; $('invhpb').style.width = `${hp * 100}%`;

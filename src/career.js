@@ -51,7 +51,7 @@ export const ITEMS = {
   watch: { name: 'GOLD WATCH', tag: 'WTCH', kind: 'valuable', value: 180, stack: 1, col: '#c8a83a' },
   chain: { name: 'GOLD CHAIN', tag: 'CHN', kind: 'valuable', value: 120, stack: 2, col: '#d8b84a' },
   phone: { name: 'PHONE', tag: 'PHN', kind: 'valuable', value: 60, stack: 2, col: '#2a2a30' },
-  cigs: { name: 'CIGARETTES', tag: 'CIG', kind: 'valuable', value: 8, stack: 10, col: '#d8d0c0' },
+  cigs: { name: 'CIGARETTES', tag: 'CIG', kind: 'smoke', value: 8, stack: 10, col: '#d8d0c0', desc: 'Light one up: it sits in your mouth. hold right click to take a drag with your off hand (you can fire from the hip while you do; no aiming down the sights while you smoke). Put it out here, or let it burn down: two minutes.' },
   // gun attachments (fitted at a loadout slot in the inventory), gear, fuel for the car
   opt_dot: { name: 'RED DOT SIGHT', tag: 'DOT', kind: 'mod', slot: 'optic', icon: 'optic', optic: { type: 'dot', w: 0.022, h: 0.02 }, stack: 1, price: 350, col: '#3a3c42', desc: 'A reflex sight. Fits most guns: drag it onto a gun\'s OPTIC socket.' },
   opt_scope: { name: '4X SCOPE', tag: '4X', kind: 'mod', slot: 'optic', icon: 'optic', scope: true, optic: { type: 'scope', mag: 4, r: 0.0215, reticle: 2 }, long: true, stack: 1, price: 700, col: '#3a3c42', desc: 'A four-power scope for a long gun.' },
