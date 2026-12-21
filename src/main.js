@@ -8,7 +8,7 @@ import { generateArena, disposeLevel, THEMES, THEME_NAMES } from './level.js';
 import { generateWorld } from './world.js';
 import { FACTIONS, factionsFor } from './factions.js';
 import { BUILD } from './version.js';
-import { Gunfire, WEAPONS, sightPic, BIPOD_GUNS, HIP_GUNS, pickupKey, weaponTag, enemyLoadout, pickupLoadout, makeWeaponMesh, SCOPE } from './weapons.js';
+import { Gunfire, WEAPONS, sightPic, BIPOD_GUNS, HIP_GUNS, pickupKey, weaponTag, enemyLoadout, pickupLoadout, makeWeaponMesh, SCOPE, moddedWeapon, modOk, OPTICS } from './weapons.js';
 import { Effects } from './effects.js';
 import { GlassShards } from './glass.js';
 import { Debris } from './debris.js';
@@ -325,6 +325,7 @@ class Game {
     window.addEventListener('unhandledrejection', (e) => this.logEvent(`ERROR (promise) ${e.reason?.message || e.reason}`));
     $('viewfull').addEventListener('click', () => this.toggleFullscreen());
     $('ptitle').addEventListener('click', () => this.quitToTitle());
+    $('pquit').addEventListener('click', () => { if (this.hub?.quitJob()) this.setPaused(false); });
     // exit: the desktop app closes; in a browser tab, close the tab if it's allowed, else go back to the title
     const exitGame = () => { if (window.bleedoutWindow?.quit) window.bleedoutWindow.quit(); else { window.close(); if (this.running) this.quitToTitle(); } };
     $('exit').addEventListener('click', exitGame); $('pexit').addEventListener('click', exitGame);
@@ -340,6 +341,7 @@ class Game {
     this.paused = on;
     if (on) this.audio.setWind?.(0);
     $('paused').style.display = on ? 'flex' : 'none';
+    $('pquit').style.display = on && this.hub?.canQuit() ? 'block' : 'none';
     if (on) document.exitPointerLock?.(); else if (this.running) this.lockMouse();
     if (on) { // display numbers, to diagnose sizing trouble on odd monitors
       const gl = this.renderer.getContext(), cv = this.renderer.domElement;
@@ -453,7 +455,7 @@ class Game {
     if (k === 'r' && this.over) { this.reset(); if (!this.picking) this.announce(this.startLine()); return; }
     if (k === 'k') { this.toggleView('reticle'); return; }
     if (k === 'j') { this.toggleView('shake'); return; }
-    if (k === 'n') { if (this.music.pos < 0) this.music.play(0); else this.music.next(); return; }
+    if (k === ']' || (k === 'n' && !(this.env.open && this.running && this.career?.bag.count('nvg')))) { if (this.music.pos < 0) this.music.play(0); else this.music.next(); return; }
     if (this.talk.open) { if (k === 'escape' || k === 'f') this.talk.close(); return; }
     if (this.inv.open) { if (k === 'escape' || k === 'i' || k === 'tab' || k === 'f') this.inv.close(); return; }   // (the inventory has the mouse)
     if (k === 'm') { this.pda.toggle(); return; }
@@ -482,6 +484,8 @@ class Game {
     if (this.rules && k === 'h') { this.useKind('med'); return; }
     if (this.rules && k === 'b') { this.useKind('armor'); return; }
     if (k.length === 1 && k >= '1' && k <= '9') this.switchWeapon(+k - 1);
+    if (k === 'l' && this.env.open) { const L = pl?.weapon?.modLight; if (L) { this.lightOn = !this.lightOn; this.audio.play('switch', 0.5); } else this.msg('NO LIGHT ON THIS GUN'); return; }
+    if (k === 'n' && this.env.open) { if (this.career?.bag.count('nvg')) { this.nvOn = !this.nvOn; this.audio.play('gear', 0.6); } else this.msg('NO NIGHT VISION GOGGLES'); return; }
     if (k === 'z') { this.prone = !this.prone && !pl.airborne && pl.state === 'active' && !pl.rappel && !pl.chute; this.audio.play('gear', 0.5, pl.root); return; }
     if (k === ' ') { if (this.prone || (pl.proneAmt || 0) > 0.3) { this.prone = false; return; } pl.jump(); }
     if (k === 'g') this.tryPickup();
@@ -519,7 +523,7 @@ class Game {
     const S = this.swap, pl = this.player;
     if (!S || !pl) return;
     S.t += dt;
-    if (!S.set && S.t >= S.down) { S.set = true; if (pl.alive) { pl.setWeapon(WEAPONS[S.key]); this.audio.play('aim', 1); this.audio.play('gear', 0.8); } }
+    if (!S.set && S.t >= S.down) { S.set = true; if (pl.alive) { pl.setWeapon(this.gunDef(S.key)); this.audio.play('aim', 1); this.audio.play('gear', 0.8); } }
     pl.cooldown = Math.max(pl.cooldown, S.T - S.t);   // (nothing fires till it's up)
     if (S.t >= S.T) this.swap = null;
   }
@@ -664,6 +668,24 @@ class Game {
     if (!v.gunKey) return 'drive';
     if (v.rider) return 'gun'; if (v.gunner) return 'drive';
     return this.vehLocal(v, this.player.root.x, this.player.root.z).z < -0.9 ? 'gun' : 'drive';
+  }
+  // the tank, as a row of bars (open world only)
+  fuelGauge(v) {
+    if (!this.env.open || v.fuel === undefined) return '';
+    const f = v.fuel, n = Math.ceil(f * 10), col = f <= 0 ? '#e33' : f < 0.2 ? '#e8a23a' : '#cfe8c0';
+    return `<div style="color:${col}">FUEL ${'▮'.repeat(n)}${'▯'.repeat(10 - n)} ${f <= 0 ? 'EMPTY · USE A GAS CAN' : Math.round(f * 100) + '%'}</div>`;
+  }
+  // a gas can poured into the nearest machine (in it, or within a few metres)
+  refuel(it) {
+    const pl = this.player;
+    let best = pl.seat || null, bd = 4.5;
+    if (!best) for (const v of this.vehicles) { if (v.dead) continue; const d = Math.hypot(v.pos.x - pl.root.x, v.pos.z - pl.root.z); if (d < bd) { bd = d; best = v; } }
+    if (!best) { this.msg?.('NO VEHICLE CLOSE ENOUGH'); return false; }
+    if (best.fuel >= 0.99) { this.msg?.('THE TANK IS FULL'); return false; }
+    best.fuel = Math.min(1, best.fuel + (it.fuel || 0.5));
+    this.audio.play('splash', 0.5, best.pos.clone());
+    this.msg?.(`${best.name} FUEL ${Math.round(best.fuel * 100)}%`);
+    return true;
   }
   enterVehicle(v, role = this.vehRole(v)) {
     const pl = this.player;
@@ -854,7 +876,7 @@ class Game {
         const vf = Math.abs(v.vel.dot(v.axis(2, _v)));
         const want = v.kind !== 'heli' ? (v.onGround ? clampN(vf / 24, 0, 1) * 0.75 + Math.abs(v.input.thr) * 0.25 : Math.abs(v.input.thr)) : clampN(v.col / 1.4, 0, 1);
         v.rpm += (want - v.rpm) * Math.min(1, dt * (want > v.rpm ? 4 : 2));
-        this.audio.engine?.(v.id, { kind: v.truck ? 'truck' : v.kind, on: !!v.rider, rpm: v.rpm, load: v.kind !== 'heli' ? Math.abs(v.input.thr) : v.load || 0, rotor: v.rotor, pos: v.pos, inside: (v.rider === pl && (this.vcam.fp > 0.5 || v.truck)) });
+        this.audio.engine?.(v.id, { kind: v.truck ? 'truck' : v.kind, on: !!v.rider && v.fuel > 0, rpm: v.rpm, load: v.kind !== 'heli' ? Math.abs(v.input.thr) : v.load || 0, rotor: v.rotor, pos: v.pos, inside: (v.rider === pl && (this.vcam.fp > 0.5 || v.truck)) });
       }
       // the tyres: rolling and sliding (heard), and the dust they throw up off loose ground
       if (v.kind !== 'heli') this.vehicleTires(v, dt);
@@ -1151,6 +1173,12 @@ class Game {
     const t0 = this.dayNight ? this.dayNight.t : (this.career?.time ?? 0.08);
     this.dayNight?.dispose(); this.dayNight = null;
     if (env.open && env.themeT) this.dayNight = new DayNight(this.scene, env, env.themeT, t0);
+    // the weapon light: always in the scene (a light coming and going would rebuild every shader),
+    // dark until it's switched on
+    if (env.open && !this.wlight) {
+      const L = this.wlight = new THREE.SpotLight(0xfff0d8, 0, 90, 0.36, 0.55, 1.1);
+      this.scene.add(L); this.scene.add(L.target);
+    }
   }
   // ---- far-off small things not drawn at all (the open map: thousands of doors, bits of clutter,
   // wrecks, signs; parked cars; townsfolk), so the draw calls go on what you can actually see.
@@ -1302,8 +1330,61 @@ class Game {
     return pr;
   }
   // out of the loadout and onto the ground
+  // the weapon light (from under the barrel, the way you look), the night vision goggles (the whole
+  // view amplified, in green, with grain) and the night scope's grain clock
+  nightGear() {
+    const pl = this.player, cam = this.camera, L = this.wlight, open = this.env?.open && this.running;
+    SCOPE.time.value = performance.now() / 1000 % 100;
+    if (L) {
+      const on = !!(open && this.lightOn && pl?.alive && pl.weapon?.modLight && !pl.seat && !this.inv?.open);
+      L.intensity = on ? 115 : 0;
+      if (on) {
+        const f = _v.set(0, 0, -1).applyQuaternion(cam.quaternion), r = _v2.set(1, 0, 0).applyQuaternion(cam.quaternion);
+        L.position.copy(cam.position).addScaledVector(r, 0.14).addScaledVector(f, 0.3); L.position.y -= 0.12;
+        L.target.position.copy(cam.position).addScaledVector(f, 30); L.target.updateMatrixWorld();
+      }
+    }
+    if (this.nvOn && !(this.career?.bag.count('nvg'))) this.nvOn = false;
+    const nv = !!(open && this.nvOn && pl?.alive);
+    const night = this.dayNight?.night ?? 0;
+    this.renderer.toneMappingExposure = 1.35 * (nv ? 1.5 + 7 * night : 1);
+    const cv = this.renderer.domElement;
+    const want = nv ? 'grayscale(1) sepia(1) hue-rotate(58deg) saturate(3.2) brightness(1.05) contrast(1.25)' : '';
+    if (cv.style.filter !== want) cv.style.filter = want;
+    let ov = this._nvOv;
+    if (!ov && nv) {
+      ov = this._nvOv = document.createElement('div');
+      const n = document.createElement('canvas'); n.width = n.height = 192; const c = n.getContext('2d'), d = c.createImageData(192, 192);
+      for (let i = 0; i < d.data.length; i += 4) { const v = Math.random() * 255; d.data[i] = d.data[i + 1] = d.data[i + 2] = v; d.data[i + 3] = 46; }
+      c.putImageData(d, 0, 0);
+      ov.style.cssText = `position:fixed;inset:0;pointer-events:none;z-index:4;background:radial-gradient(ellipse at center, rgba(0,0,0,0) 52%, rgba(0,8,0,.85) 78%, #000 92%), url(${n.toDataURL()});mix-blend-mode:normal`;
+      document.body.appendChild(ov);
+    }
+    if (ov) { ov.style.display = nv ? 'block' : 'none'; if (nv) ov.style.backgroundPosition = `0 0, ${Math.floor(Math.random() * 192)}px ${Math.floor(Math.random() * 192)}px`; }
+  }
+  // ---- attachments: the gun as carried (with what's fitted to it), fitting and taking off
+  gunDef(key) { const m = this.env?.open && this.career?.mods?.[key]; return m && (m.optic || m.light) ? moddedWeapon(WEAPONS[key], m, ITEMS) : WEAPONS[key]; }
+  refitHeld(key) { const pl = this.player; if (pl?.alive && pl.weapon?.key === key) pl.setWeapon(this.gunDef(key)); }
+  fitMod(key, id) {
+    const C = this.career, it = ITEMS[id], w = WEAPONS[key]; if (!C || !it || it.kind !== 'mod') return false;
+    if (!modOk(w, it.slot, it)) { this.msg(it.slot === 'optic' && OPTICS[w.key] ? `${w.name} HAS ITS OWN SIGHT` : `WON'T FIT THE ${w.name}`); return false; }
+    const m = C.mods[key] || (C.mods[key] = {}), old = m[it.slot];
+    if (!C.bag.take(id, 1)) return false;
+    if (old) C.bag.add(old, 1) || this.dropStack(old, 1);
+    m[it.slot] = id; this.refitHeld(key); this.audio.play('magin', 0.5); C.save(this);
+    return true;
+  }
+  unfitMod(key, slot, into) {
+    const C = this.career, m = C?.mods?.[key]; if (!m?.[slot]) return;
+    const id = m[slot]; m[slot] = null;
+    if (into) into.add(id, 1); else if (!C.bag.add(id, 1)) this.dropStack(id, 1);
+    if (!m.optic && !m.light) delete C.mods[key];
+    this.refitHeld(key); this.audio.play('gear', 0.4); C.save(this);
+  }
   dropSlotWeapon(key, into) {
     const i = this.inventory.indexOf(key), pl = this.player; if (i < 0 || !pl?.alive) return;
+    // (what's fitted to it comes off with it: into the bag, or the same place it goes)
+    for (const sl of ['optic', 'light']) this.unfitMod(key, sl, null);
     const w = WEAPONS[key], A = this.ammo[key];
     // (what was in it goes back with the spares)
     const cls = ammoClass(w); if (A && cls && !w.noReload && A.mag > 0 && this.rules) this.career.bag.add(AMMO_ITEM[cls], A.mag);
@@ -1363,6 +1444,10 @@ class Game {
       return true;
     }
     if (it.kind === 'ammo') { this.msg('LOADED FROM THE BAG AS YOU RELOAD'); return false; }
+    // (a sight or light: onto the gun in hand; the goggles: on or off; a gas can: into the car beside you)
+    if (it.kind === 'mod') { const k = pl.weapon?.key; if (!k || !this.inventory.includes(k)) { this.msg('TAKE THE GUN IN HAND TO FIT IT'); return false; } this.fitMod(k, id); return false; }
+    if (it.kind === 'gear') { this.nvOn = !this.nvOn; this.audio.play('gear', 0.6); this.msg(this.nvOn ? 'NIGHT VISION ON (N)' : 'NIGHT VISION OFF'); return false; }
+    if (it.kind === 'fuel') return this.refuel(it);
     return false;
   }
   // a quick key for a kind of thing (H: an injector, B: a plate): the first one in the bag
@@ -3762,6 +3847,7 @@ class Game {
     const r = this.renderer, gl = r.getContext(), cv = r.domElement;
     this.env.follow?.(this.camera.position);   // (the open map's sun: its shadows come with you)
     if (this.dayNight) this.dayNight.dome.position.copy(this.camera.position);
+    this.nightGear();
     if (this.deform.on && this.player) this.deform.follow(this.player.root.x, this.player.root.z, performance.now());
     if (this.pda.open) this.pda.draw();
     const t0 = performance.now();
@@ -3970,9 +4056,10 @@ class Game {
       const v = pl.seat || nv, el = $('prompt');
       const gun = pl.seat && pl.seat.gunner === pl;
       const h = gun ? `<div>LMB · FIRE ${WEAPONS[v.gunKey].name} · F · GET OFF · G · DRIVE · M · MAP${v.heat > 0.05 ? ` · HEAT ${Math.round(v.heat * 100)}%${v.overheat ? ' · TOO HOT' : ''}` : ''}</div>`
-        : pl.seat ? `<div>F · GET OFF · V · CAMERA · M · MAP${pl.seat.kind === 'heli' ? ' · RMB · LOOK' : ''}${pl.seat.gunKey ? ' · G · GUN' : ''}</div>`
+        : pl.seat ? `<div>F · GET OFF · V · CAMERA · M · MAP${pl.seat.kind === 'heli' ? ' · RMB · LOOK' : ''}${pl.seat.gunKey ? ' · G · GUN' : ''}</div>${this.fuelGauge(v)}`
         : `<div>F · ${v.upright() < 0.5 ? 'TURN OVER' : v.kind === 'heli' ? 'FLY' : this.vehRole(v) === 'gun' ? 'MAN THE ' + WEAPONS[v.gunKey].name + ' ON THE' : 'DRIVE'} ${v.name}</div>`;
-      if (el._h !== h) { el._h = h; el.innerHTML = h; }
+      const h2 = !pl.seat && this.env.open && v.fuel !== undefined ? h + this.fuelGauge(v) : h;
+      if (el._h !== h2) { el._h = h2; el.innerHTML = h2; }
     } else if (np) {
       const txt = np.weapon.magSize && this.inventory.includes(np.weapon.key) ? `G · TAKE AMMO · ${np.weapon.name}` : `G · PICK UP ${np.weapon.name}`;
       const ic = this.weaponIcon(np.weapon), el = $('prompt'), h = `${ic ? `<img src="${ic}" alt="">` : ''}<div>${txt}</div>`;

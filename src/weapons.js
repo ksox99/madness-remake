@@ -472,7 +472,7 @@ export const OPTICS = {
 };
 for (const k in OPTICS) if (WEAPONS[k]) WEAPONS[k].optic = OPTICS[k];
 // shared by every scope: the magnified picture, and how wide the eyepiece looks from the eye
-export const SCOPE = { tex: { value: null }, tanRho: { value: 0.3 } };
+export const SCOPE = { tex: { value: null }, tanRho: { value: 0.3 }, time: { value: 0 } };
 const OPTIC_VS = `
   varying vec3 vW; varying vec3 vAx; varying vec3 vRt; varying vec3 vUp; varying vec3 vC;
   uniform vec3 center;
@@ -506,10 +506,10 @@ function dotMat(o) {
 }
 function scopeMat(o) {
   return new THREE.ShaderMaterial({
-    uniforms: { center: { value: new THREE.Vector3(0, o.y, o.z) }, tex: SCOPE.tex, tanRho: SCOPE.tanRho, live: { value: 0 }, reticle: { value: o.reticle || 1 }, lensR: { value: o.r } },
+    uniforms: { center: { value: new THREE.Vector3(0, o.y, o.z) }, tex: SCOPE.tex, tanRho: SCOPE.tanRho, live: { value: 0 }, reticle: { value: o.reticle || 1 }, lensR: { value: o.r }, nv: { value: o.nv ? 1 : 0 }, nvT: SCOPE.time },
     vertexShader: OPTIC_VS,
     fragmentShader: `
-      uniform sampler2D tex; uniform float tanRho; uniform float live; uniform float reticle; uniform float lensR;
+      uniform sampler2D tex; uniform float tanRho; uniform float live; uniform float reticle; uniform float lensR; uniform float nv; uniform float nvT;
       varying vec3 vW; varying vec3 vAx; varying vec3 vRt; varying vec3 vUp; varying vec3 vC;
       float line(float d, float w){ return smoothstep(w, w * 0.4, abs(d)); }
       void main(){
@@ -524,6 +524,13 @@ function scopeMat(o) {
         vec3 img = texture2D(tex, vec2(-a.x, a.y) * 0.5 + 0.5).rgb;   // (the gun's +x is its left: the picture's right is -x)
         // chromatic fringe and a little darkening toward the rim
         img *= 1.0 - 0.35 * r * r;
+        // night vision: the light there is, amplified many times over, in phosphor green, with grain
+        if (nv > 0.5) {
+          float lum = dot(img, vec3(0.3, 0.59, 0.11));
+          float gr = fract(sin(dot(a * 431.0 + nvT * 37.0, vec2(12.9898, 78.233))) * 43758.5453);
+          lum = 1.0 - exp(-lum * 14.0) + (gr - 0.5) * 0.09;
+          img = vec3(0.18, 1.0, 0.3) * max(lum, 0.02) * 1.1;
+        }
         // the reticle
         float ret = 0.0, red = 0.0;
         if (reticle < 1.5) {        // PSO: a chevron and a fine stadia under it
@@ -631,10 +638,68 @@ export function sightPic(w) {
   g.traverse(o => { if (o.geometry) o.geometry.dispose(); });
   return w.sightPic;
 }
+// ---- attachments: a sight or a light fitted to a gun. modOk: can this gun take one there? (a gun
+// with a sight built in takes no other; scopes go on long guns only)
+export function modOk(w, slot, item) {
+  if (!w || w.melee || w.invisible || !w.model || !w.magSize || NO_SIGHTS.has(w.key) || HIP_GUNS.has(w.key) || w.cat === 'explosives' || w.kind === 'flame' || w.kind === 'beam') return false;
+  if (slot === 'optic') { if (OPTICS[w.key]) return false; if (item?.long && !w.twoHanded) return false; }
+  return true;
+}
+// the gun as you carry it with what's fitted to it: the same gun underneath, with the sight's own
+// optic (where it sits worked out from the top of the gun) and the parts to draw
+const _modCache = new Map();
+export function moddedWeapon(base, mods, ITEMS) {
+  const o = mods?.optic && ITEMS[mods.optic], l = mods?.light && ITEMS[mods.light];
+  if (!o && !l) return base;
+  const sig = base.key + '|' + (o?.id || '') + '|' + (l?.id || '');
+  if (_modCache.has(sig)) return _modCache.get(sig);
+  if (base.sightAuto == null) makeWeaponMesh(base);   // (the gun's top, for where a sight sits)
+  const w = Object.create(base), top = (base.twoHanded ? base.sightAuto : Math.min(base.sightAuto ?? 0.045, 0.06)) ?? 0.09;
+  const zc = base.twoHanded ? 0.05 : -0.005;
+  w.mods = { optic: o?.id || null, light: l?.id || null };
+  if (o) {
+    const d = o.optic;
+    w.optic = d.type === 'scope' ? { ...d, y: top + 0.038, z: zc - 0.085 } : { ...d, y: top + 0.026, z: zc - 0.012 };
+    w.modOptic = { ...w.optic, top, zc };
+    w.sightPic = null;
+  }
+  if (l) w.modLight = { y: base.twoHanded ? 0.035 : 0.005, z: base.twoHanded ? 0.28 : 0.1 };
+  _modCache.set(sig, w);
+  return w;
+}
+function modParts(g, w) {
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1a1b1e, roughness: 0.45, metalness: 0.5 });
+  const add = (geo, x, y, z, m = dark) => { const me = new THREE.Mesh(geo, m); me.position.set(x, y, z); me.castShadow = true; g.add(me); return me; };
+  const o = w.modOptic;
+  if (o) {
+    const { top, zc } = o;
+    if (o.type === 'scope') {
+      // a tube on two rings, the bells at either end
+      const tube = new THREE.CylinderGeometry(0.0145, 0.0145, 0.17, 14).rotateX(Math.PI / 2), bell = new THREE.CylinderGeometry(0.0235, 0.017, 0.045, 16).rotateX(Math.PI / 2);
+      add(tube, 0, o.y, zc); add(bell.clone().rotateX(Math.PI), 0, o.y, zc - 0.085 + 0.0225); add(bell, 0, o.y, zc + 0.095);   // (each bell wide at its end: the eyepiece behind, the objective in front)
+      for (const dz of [-0.035, 0.045]) { add(new THREE.BoxGeometry(0.02, o.y - top, 0.012), 0, (o.y + top) / 2, zc + dz); }
+      add(new THREE.CylinderGeometry(0.008, 0.008, 0.018, 10), 0, o.y + 0.02, zc + 0.005);
+      if (o.nv) add(new THREE.BoxGeometry(0.018, 0.022, 0.05), 0.022, o.y, zc - 0.02, new THREE.MeshStandardMaterial({ color: 0x24301e, roughness: 0.7 }));
+    } else {
+      // a base on the rail and a hood round the glass
+      add(new THREE.BoxGeometry(0.026, 0.01, 0.045), 0, top + 0.005, zc);
+      const hy = o.y, hz = zc - 0.012;
+      add(new THREE.BoxGeometry(0.004, 0.03, 0.03), 0.014, hy, hz + 0.01); add(new THREE.BoxGeometry(0.004, 0.03, 0.03), -0.014, hy, hz + 0.01);
+      add(new THREE.BoxGeometry(0.032, 0.004, 0.03), 0, hy + 0.014, hz + 0.01);
+    }
+  }
+  const L = w.modLight;
+  if (L) {
+    add(new THREE.CylinderGeometry(0.011, 0.011, 0.07, 12).rotateX(Math.PI / 2), 0.022, L.y, L.z);
+    add(new THREE.CylinderGeometry(0.015, 0.012, 0.02, 12).rotateX(Math.PI / 2), 0.022, L.y, L.z + 0.04);
+    add(new THREE.CircleGeometry(0.011, 12), 0.022, L.y, L.z + 0.0505, new THREE.MeshBasicMaterial({ color: 0xfff4d0 }));
+  }
+}
 export function makeWeaponMesh(w) {
   const g = new THREE.Group();
   if (w.invisible || !w.model) return g;
   buildParts(g, w.model);
+  if (w.modOptic || w.modLight) modParts(g, w);
   if (w.optic) {
     const o = w.optic, geo = o.type === 'scope' ? new THREE.CircleGeometry(o.r, 32) : new THREE.PlaneGeometry(o.w, o.h);
     geo.rotateY(Math.PI); geo.translate(0, o.y, o.z);   // (facing back, toward the eye; the mesh keeps the gun's frame)

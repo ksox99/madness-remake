@@ -416,8 +416,28 @@ export class Hub {
   // ---- travel: off to the job (the job's ground is built from its seed), and home again
   depart() {
     const g = this.game, C = this.C, job = C.job; if (!job) return;
+    this.snapshot();
     g.mission = job; job.state = 'field'; C.save(g);
     this.fade(job.travel === 'air' ? `${job.ride === 'jet' ? 'WHEELS UP' : 'DUSTOFF'} · ${job.title}` : `ON THE ROAD · ${job.title}`, () => { g.reset(); g.announce(job.title); });
+  }
+  // what you set out with: put back if the job is quit
+  snapshot() {
+    const g = this.game, C = this.C; C.save(g);
+    C.snap = JSON.parse(JSON.stringify({ bag: C.bag.cells, weapons: C.weapons, mags: C.mags, armor: C.armor, mods: C.mods || {} }));
+  }
+  canQuit() { return !!(this.game.mission || (this.C?.job?.travel === 'local' && this.obj?.local && !this.obj.done)); }
+  // walking out on the job: home to the warehouse with what you left with (anything picked up there
+  // is gone), the job dropped, $500 lost
+  quitJob() {
+    const g = this.game, C = this.C; if (!this.canQuit() || g.travelling) return false;
+    const S = C.snap;
+    if (S) { C.bag.cells = S.bag; C.weapons = S.weapons; C.mags = S.mags; C.armor = S.armor; C.mods = S.mods; }
+    C.cash = Math.max(0, C.cash - 500);
+    C.job = null; C.snap = null; C.home = 'warehouse'; C.day++;
+    g.mission = null;
+    C.save();
+    this.fade('JOB ABANDONED · −$500', () => { g.reset(); g.announce('BACK AT THE WAREHOUSE'); });
+    return true;
   }
   goHome(paid) {
     const g = this.game, C = this.C, job = C.job;
@@ -524,6 +544,7 @@ export class Hub {
   // ---- a job in town: the gang war
   startLocal() {
     const g = this.game, P = g.env.town?.places, job = this.C.job; if (!P?.gang) return;
+    this.snapshot();
     const b = P.gang, gang = job.war;
     this.obj = { war: gang, waves: gang === 'hold' ? 3 : 0, wave: 0, chars: [], t: gang === 'hold' ? 25 : 0, done: false, local: true };
     if (gang === 'take') for (let i = 0; i < 9; i++) {
@@ -555,8 +576,8 @@ export class Hub {
   // ---- buying
   openShop(kind) {
     const g = this.game, grid = new Grid(BOX_N);
-    if (kind === 'guns') { for (const c of ['pistol', 'magnum', 'rifle', 'shell', 'belt']) { const id = AMMO_ITEM[c]; grid.add(id, ITEMS[id].box * 2); } grid.add('plate', 6); grid.add('ammo_grenade', 4); }
-    else { for (const [id, n] of [['injector', 4], ['mre', 6], ['beans', 8], ['jerky', 12], ['bar', 16], ['water', 12], ['cola', 12], ['cigs', 10], ['lighter', 3]]) grid.add(id, n); }
+    if (kind === 'guns') { for (const c of ['pistol', 'magnum', 'rifle', 'shell', 'belt']) { const id = AMMO_ITEM[c]; grid.add(id, ITEMS[id].box * 2); } grid.add('plate', 6); grid.add('ammo_grenade', 4); for (const [id, n] of [['opt_dot', 2], ['fl_light', 2], ['opt_scope', 1], ['opt_nvdot', 1], ['opt_nvscope', 1], ['nvg', 1]]) grid.add(id, n); }
+    else { for (const [id, n] of [['injector', 4], ['mre', 6], ['beans', 8], ['jerky', 12], ['bar', 16], ['water', 12], ['cola', 12], ['cigs', 10], ['lighter', 3], ['gascan', 4]]) grid.add(id, n); }
     g.inv.show({ name: kind === 'guns' ? 'GUNS & AMMO' : 'GENERAL STORE', grid, shop: true, cash: 0 });
   }
   buyGun(k) {

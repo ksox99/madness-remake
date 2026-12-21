@@ -4,7 +4,7 @@
 // onto the ground. Double click (or right click) uses a thing; shift click moves it across.
 import { itemIcon } from './icons.js';
 import { ITEMS, BAG_N, slotOf, SLOT_CAP, ammoClass, ARMOR_MAX } from './career.js';
-import { WEAPONS } from './weapons.js';
+import { WEAPONS, modOk } from './weapons.js';
 
 const $ = (id) => document.getElementById(id);
 const money = (n) => '$' + Math.round(n).toLocaleString('en-US');
@@ -188,6 +188,28 @@ export class InvUI {
         const A = w.magSize ? g.ammoOf(k) : null, ic = g.weaponIcon(w);
         d.innerHTML = `<span class="lab">${lab} ${n + 1}</span>${ic ? `<img src="${ic}" alt="">` : ''}<div class="nm">${w.name}${A ? `<small>${w.noReload ? Math.ceil(A.mag / w.magSize * 100) + '% FUEL' : `${A.mag} / ${A.res} · ${(ammoClass(w) || '').toUpperCase()}`}</small>` : ''}</div>`;
         d.draggable = true;
+        // the attachment sockets: a sight and a light (drag one on; click to take it off)
+        if (g.env?.open) for (const sl of ['optic', 'light']) {
+          if (!modOk(w, sl)) continue;
+          const id = C.mods?.[k]?.[sl], it = id && ITEMS[id], so = document.createElement('div');
+          so.className = 'sock' + (it ? ' fit' : ''); so.style.cssText = `position:absolute;top:4px;${sl === 'optic' ? 'right:44px' : 'right:4px'};width:36px;height:36px;border:1px dashed #4a4d55;background:#0b0c0e;display:flex;align-items:center;justify-content:center;font-size:7px;color:#6a6d75;letter-spacing:1px;cursor:pointer`;
+          so.innerHTML = it ? `<img src="${itemIcon(it)}" style="width:34px;height:34px;pointer-events:none" alt="">` : (sl === 'optic' ? 'OPTIC' : 'LIGHT');
+          so.addEventListener('mouseenter', (e) => { e.stopPropagation(); this.info(it ? `<b>${it.name}</b> on the ${w.name}. Click to take it off.` : `Drag a ${sl === 'optic' ? 'sight' : 'weapon light'} here to fit it to the ${w.name}.`); });
+          so.addEventListener('click', (e) => { e.stopPropagation(); if (it) { g.unfitMod(k, sl); this.render(); } });
+          so.addEventListener('dragover', (e) => { const st = this.drag && this.drag.where !== 'slot' && this.stackAt(this.drag), mi = st && ITEMS[st.id]; if (mi?.kind === 'mod' && mi.slot === sl) { e.preventDefault(); e.stopPropagation(); so.style.borderColor = '#d4a017'; } });
+          so.addEventListener('dragleave', () => { so.style.borderColor = ''; });
+          so.addEventListener('drop', (e) => {
+            e.preventDefault(); e.stopPropagation(); so.style.borderColor = '';
+            const st = this.drag && this.drag.where !== 'slot' && this.stackAt(this.drag), mi = st && ITEMS[st.id];
+            if (mi?.kind === 'mod' && mi.slot === sl && !this.box?.shop) {
+              // (out of a container: through the bag)
+              if (this.drag.where === 'box') { if (!C.bag.add(mi.id, 1)) { g.msg('BAG FULL'); this.drag = null; return; } const G = this.gridOf('box'), c = G.cells[this.drag.i]; if (--c.n <= 0) G.cells[this.drag.i] = null; }
+              if (!g.fitMod(k, mi.id) && this.drag.where === 'box') { /* (stays in the bag) */ }
+            }
+            this.drag = null; this.render();
+          });
+          d.appendChild(so);
+        }
         d.addEventListener('dragstart', () => { this.drag = { where: 'slot', key: k }; });
         d.addEventListener('dblclick', () => { const i = g.inventory.indexOf(k); if (i >= 0) g.switchWeapon(i); this.render(); });
         d.addEventListener('mouseenter', () => this.info(`<b>${w.name}</b><br>${A ? `${A.mag} loaded, ${A.res} spare. ` : ''}Double click to take it in hand; drag to DROP to leave it.`));
