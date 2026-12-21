@@ -525,7 +525,11 @@ class Game {
     if (k === 'r') { this.startReload(pl); return; }
     if (this.rules && k === 'h') { this.useKind('med'); return; }
     if (this.rules && k === 'b') { this.useKind('armor'); return; }
-    if (k.length === 1 && k >= '1' && k <= '9') this.switchWeapon(+k - 1);
+    if (k.length === 1 && k >= '1' && k <= '9') {
+      // (at the wheel: the number picks which pistol goes out of the window, if it's a pistol)
+      if (this.player?.seat) { const key = this.inventory[+k - 1], w = WEAPONS[key]; if (this.player.seat.rider === this.player && w?.cat === 'pistols' && w.magSize) { this.dbPick = key; this.dbReload = null; this.audio.play('gear', 0.6); this.msg(w.name); } return; }
+      this.switchWeapon(+k - 1);
+    }
     if (k === 'l' && this.env.open) { const L = pl?.weapon?.modLight; if (L) { this.lightOn = !this.lightOn; this.audio.play('switch', 0.5); } else this.msg('NO LIGHT ON THIS GUN'); return; }
     if (k === 'n' && this.env.open) { if (this.career?.bag.count('nvg')) { this.nvOn = !this.nvOn; this.audio.play('gear', 0.6); } else this.msg('NO NIGHT VISION GOGGLES'); return; }
     if (k === 'z') { this.prone = !this.prone && !pl.airborne && pl.state === 'active' && !pl.rappel && !pl.chute; this.audio.play('gear', 0.5, pl.root); return; }

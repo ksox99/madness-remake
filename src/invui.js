@@ -231,7 +231,7 @@ export class InvUI {
     const key = ITEMS[s.id].key, G = this.gridOf(src.where), at = G.owner(src.i);
     if (swapKey) {
       G.clearAt(at);
-      g.dropSlotWeapon(swapKey, { add: () => 0 });
+      g.dropSlotWeapon(swapKey, { add: () => 0, cells: [] });
       const id = 'gun_' + swapKey, [w, h] = Grid.size(id);
       if (G.fits(at, w, h)) G.place(at, { id, n: 1, c: g.career.cond[swapKey] ?? 1 }); else if (G.add(id, 1)) g.dropStack(id, 1); else g.tagGun(G, swapKey);
       g.giveGun(key, this.box, s);
@@ -251,7 +251,7 @@ export class InvUI {
     if (!G.fits(i, w, h)) i = G.spot(id); if (i < 0) { g.msg('NO ROOM'); return; }
     // (the rounds in it go back into the bag: the room for it is held while they do)
     G.place(i, { id, n: 1, c: g.career.cond[key] ?? 1 });
-    g.dropSlotWeapon(key, { add: () => 0 });
+    g.dropSlotWeapon(key, { add: () => 0, cells: [] });
   }
   // the right click menu: what can be done with a thing, where it is
   menu(src, x, y) {
