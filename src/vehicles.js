@@ -840,6 +840,9 @@ export class Vehicle {
       const y = a[1] * sc, z = a[2] * sc;
       out[k].set(pel.x + a[0] * sc, pel.y + y * cl - z * sl, pel.z + y * sl + z * cl);
     }
+    // leaning out of the window to shoot: the body tipped out over the sill, the gun arm out along the aim
+    const lo = c.isPlayer ? this.leanOut || 0 : 0, wside = Math.sign(S.pelvis[0]) || 1, gh = wside > 0 ? 0 : 1;
+    if (lo > 0.01) for (const k of Object.keys(TORSO)) { const o = out[k], h = Math.max(0, o.y - pel.y); o.x += wside * lo * 0.8 * h; o.y += lo * 0.08 * h; }
     // hands on the grips (the handlebar turns with the steering), feet on the pegs
     const st = this.kind === 'heli' ? 0 : this.steer;
     for (const s of [0, 1]) {
@@ -851,12 +854,14 @@ export class Vehicle {
       if (this.kind === 'heli' && s === 1) { hp.z += this.input.pitch * 0.05; hp.x -= this.input.roll * 0.05; }
       const sh = out[s ? P.RSH : P.LSH], el = out[s ? P.REL : P.LEL], ha = out[s ? P.RHA : P.LHA];
       ha.copy(hp);
+      if (lo > 0.01 && s === gh && this.leanAim) { const t = _v.copy(sh).addScaledVector(this.leanAim, (LIM.ua + LIM.fa) * sc * 0.92); ha.lerp(t, lo); }
       reach(sh, ha, LIM.ua * sc, LIM.fa * sc, _v3.set(s ? -0.7 : 0.7, -0.6, -0.2), el);
       const hip = out[s ? P.RHIP : P.LHIP], kn = out[s ? P.RKN : P.LKN], ft = out[s ? P.RFT : P.LFT];
       ft.set(f[0], f[1], f[2]);
       reach(hip, ft, LIM.th * sc, LIM.sh * sc, _v3.set(s ? -0.35 : 0.35, 0.5, 1), kn);
     }
     for (const o of out) this.toWorld(o, o);
+    if (lo > 0.01) (this.handW || (this.handW = new THREE.Vector3())).copy(out[gh ? P.RHA : P.LHA]);
     return out;
   }
   // the technical's gunner: stood in the bed behind the gun, turned the way it points, a hand on the

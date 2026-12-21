@@ -134,6 +134,21 @@ export class DriverBrain {
     const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.36, 4, 8), new THREE.MeshStandardMaterial({ color: col, roughness: 0.9 })); torso.position.set(0, 0.38, 0); d.add(torso);
     const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), new THREE.MeshStandardMaterial({ color: 0xe0d8c8, roughness: 0.7 })); head.position.set(0, 0.78, 0.02); d.add(head);
     d.position.set(S[0], S[1], S[2]); v.mesh.add(d);
+    // (a pistol in hand, out of sight till they lean out with it)
+    const gm = new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.5, metalness: 0.5 });
+    const gun = this.gun = new THREE.Group(); gun.add(new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.04, 0.2), gm)); const gg = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.1, 0.045), gm); gg.position.set(0, -0.06, -0.05); gun.add(gg);
+    gun.position.set(0, 0.6, 0.45); gun.visible = false; d.add(gun);
+    this.S = S; this.lean = 0;
+  }
+  // leaning out over the sill to shoot, turned toward you (dropping back in between bursts)
+  poseLean(dt) {
+    const v = this.v, d = this.dummy, S = this.S, want = this.leanT > 0 ? 1 : 0;
+    this.leanT = (this.leanT || 0) - dt;
+    this.lean += (want - this.lean) * Math.min(1, dt * 6);
+    const l = this.lean, side = this.leanSide || Math.sign(S[0]) || 1;
+    d.position.set(S[0] + side * 0.5 * l, S[1] + 0.12 * l, S[2]);
+    d.rotation.set(0, (this.leanYaw || 0) * l, -side * 0.45 * l);
+    this.gun.visible = l > 0.3;
   }
   // traffic: on to the next corner, keeping to the right; at each, left, right or on (rarely back)
   pickNext() {
@@ -165,6 +180,7 @@ export class DriverBrain {
   update(dt) {
     const v = this.v, g = this.game, pl = g.player, I = v.input;
     if (v.dead) { this.bail(); return; }
+    if (this.gun) this.poseLean(dt);
     if (v.rider) { this.bail(); return; }
     // (hit, shot at, rammed: they're out of there)
     if (v.hp < this.hp0 - 4 || (this.mode === 'traffic' && g.shotAt && performance.now() - g.shotAt.t < 500 && Math.hypot(g.shotAt.x - v.pos.x, g.shotAt.z - v.pos.z) < 30)) {
@@ -248,7 +264,10 @@ export class DriverBrain {
     } else {
       // (the window on your side of their car)
       const S = v.def.seat?.pelvis || [0.36, 0.2, -0.28], side = Math.sign((Y.pos.x - v.pos.x) * v.axis(0, _v).x + (Y.pos.z - v.pos.z) * v.axis(0, _v).z) || 1;
-      pos = v.toWorld(new THREE.Vector3(side * 0.95, S[1] + 0.75, S[2] + 0.2), new THREE.Vector3());
+      pos = v.toWorld(new THREE.Vector3(side * 1.05, S[1] + 0.8, S[2] + 0.2), new THREE.Vector3());
+      // (out of the window with it, turned toward you)
+      const lt = v.toLocal(tgt, new THREE.Vector3()); this.leanSide = side; this.leanYaw = Math.atan2(lt.x, lt.z); this.leanT = 1.2;
+      if (this.lean < 0.6) { this.shootT = 0.15; return; }   // (not out far enough yet)
     }
     const sp = v.vel.length(), dir = tgt.sub(pos).normalize();
     dir.x += (Math.random() - 0.5) * (0.04 + sp * 0.002); dir.y += (Math.random() - 0.5) * 0.03; dir.z += (Math.random() - 0.5) * (0.04 + sp * 0.002); dir.normalize();
@@ -501,7 +520,7 @@ export class Hub {
       if (env.town.places.gas) M.push({ x: env.town.places.gas.x, z: env.town.places.gas.z, col: '#4ad6c8', label: 'GAS STATION' });
       // the shops: anyone with something to sell
       for (const c of this.npcs) if (c.alive && c.npc && (c.npc.shop || c.npc.guns) && !(c.npc.role in GIVERS)) M.push({ x: c.root.x, z: c.root.z, col: '#4ad6c8', label: c.npc.title.toUpperCase() });
-      if (C.job?.travel === 'air' && env.airport) M.push({ x: env.airport.x, z: env.airport.z, col: '#5aa8ff', label: 'AIRFIELD', gps: true });
+      if (C.job?.travel === 'air' && env.airport) { const jet = C.job.ride === 'jet', B = jet ? env.airport.jet.board : env.airport.heli.board; M.push({ x: B.x, z: B.z, col: '#5aa8ff', label: jet ? 'YOUR JET' : 'YOUR HELICOPTER', gps: true }); }   // (right to the ride waiting for you, not just the gate)
       if (C.job?.travel === 'road') { const e = this.exitSpot(); M.push({ x: e.x, z: e.z, col: '#5aa8ff', label: 'HIGHWAY', gps: true }); }
       if (C.job?.travel === 'local' && env.town.places.gang) { const p = env.town.places.gang; M.push({ x: p.x, z: p.z, col: '#ff4a3a', label: 'THE BLOCK', gps: true }); }
     }

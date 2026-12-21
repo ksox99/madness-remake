@@ -56,7 +56,7 @@ const EDGE_X = 0.42, EDGE_Y = 0.26, EDGE_Z = 0.8, EDGE_YAW = 3.4, EDGE_PITCH = 1
 const FP_SENS = 0.0021, FP_DZ_X = 0.08, FP_DZ_Y = 0.05, FP_FOV = 74, FP_FOV_ADS = 52;
 const ARENA_ARSENAL = ['pistol', 'shotgun', 'm16'];
 const CENSOR_MAX = 24;   // most bodies (and severed pieces) the censor will cover at once
-const _v3c = new THREE.Vector3(), _v4c = new THREE.Vector3();
+const _v3c = new THREE.Vector3(), _v4c = new THREE.Vector3(); const _q2c = new THREE.Quaternion();
 const _m4c = new THREE.Matrix4();
 const _fw = new THREE.Vector3(), _fe = new THREE.Vector3();
 // first-person crosshair colours (the pause menu cycles through them)
@@ -507,6 +507,7 @@ class Game {
       return;
     }
     if (k === 'f' && this.env.open && this.hub.use()) return;   // (someone to talk to, a ride to take: before the car beside them)
+    if (k === 'f') { const tv = this.trunkVehicle(); if (tv) { if (!this.trunkHold) this.trunkHold = { v: tv, t: 0 }; return; } }
     if (k === 'f') { const v = this.nearestVehicle(); if (v) {
       // (at the back of a car or a pickup: held, it's the trunk; let go quick, it's still the door)
       if (this.atTrunk(v)) { if (!this.trunkHold) this.trunkHold = { v, t: 0 }; return; }
@@ -740,7 +741,7 @@ class Game {
     const at = pl.seat ? pl.seat.pos : pl.root, R = [];
     let goal = null, gd = Infinity;
     for (const m of this.marks || []) if (m.gps) { const d = Math.hypot(m.x - at.x, m.z - at.z); if (d < gd) { gd = d; goal = m; } }
-    if (goal && gd > 25) R.push({ col: '#5aff6a', pts: this.gps.route(at.x, at.z, goal.x, goal.z) });
+    if (goal && gd > 25) R.push({ col: '#ffd23a', pts: this.gps.route(at.x, at.z, goal.x, goal.z) });
     if (this.ping) { const d = Math.hypot(this.ping.x - at.x, this.ping.z - at.z); if (d < 12) { this.ping = null; this.msg('REACHED YOUR PING'); } else R.push({ col: '#4ad6c8', pts: this.gps.route(at.x, at.z, this.ping.x, this.ping.z) }); }
     this.routes = R.reverse();   // (the job's line drawn last: on top where they share a road)
   }
@@ -749,6 +750,12 @@ class Game {
     const pl = this.player; if (!pl || !v || v.dead || v.kind === 'heli' || v.kind === 'quad' || v.upright() < 0.5) return false;
     const l = this.vehLocal(v, pl.root.x, pl.root.z), H = v.boxH;
     return l.z < -H.z + 0.3 && l.z > -H.z - 1.7 && Math.abs(l.x) < H.x + 0.2;
+  }
+  // the car whose trunk you're standing at (looking at it or not)
+  trunkVehicle() {
+    const pl = this.player; if (!pl || pl.seat) return null;
+    for (const v of this.vehicles) if (!v.rider && Math.hypot(v.pos.x - pl.root.x, v.pos.z - pl.root.z) < 6 && Math.abs(v.pos.y - pl.rootY - 0.7) < 1.6 && this.atTrunk(v)) return v;
+    return null;
   }
   // holding F at the trunk: after a moment it opens (what's in it rolled the first time)
   trunkTick() {
@@ -802,7 +809,7 @@ class Game {
   // off it: beside it on the left (or the right, or on top, whichever's clear); dead, just let go
   leaveVehicle(c, dead = false) {
     const v = c.seat; if (!v) return;
-    if (c.isPlayer) { this.driveBy = null; this.dbReload = null; if (this._dbDot) this._dbDot.style.display = 'none'; }
+    if (c.isPlayer) { this.driveBy = null; this.dbReload = null; v.leanOut = 0; if (this.dbGun) this.dbGun.visible = false; if (this._dbDot) this._dbDot.style.display = 'none'; }
     const gunner = v.gunner === c;
     c.seat = null; c.offVeh = v; c.offT = performance.now();   // (a moment's grace from your own blades as you climb out)
     if (gunner) v.gunner = null;
@@ -863,6 +870,21 @@ class Game {
     const S = v.def.seat?.pelvis || [0.36, 0.2, -0.28], win = v.toWorld(_v.set(Math.sign(S[0] || 1) * (v.kind === 'quad' ? 0.5 : 0.92), S[1] + 0.72, S[2] + 0.25), new THREE.Vector3());
     if (!v.winOut && v.kind !== 'quad') { v.winOut = true; this.audio.play('shatter', 0.8, win); this.debris?.burst('glass', win, null, v.axis(0, _v2).multiplyScalar(Math.sign(S[0] || 1)), 14, 0.03, 0xa8c0c8, 2.5); }
     this.dbCd = Math.max(0, (this.dbCd || 0) - dt);
+    // (where the middle of the screen is, out to 80 m; the arm and the gun pointed at it)
+    const aimW = _v3c.set(0, 0, -1).applyQuaternion(cam.quaternion), far = cam.position.clone().addScaledVector(aimW, 80);
+    const from = v.handW && v.leanOut > 0.5 ? v.handW : win, dir = far.sub(from).normalize();
+    v.leanAim = (v.leanAim || new THREE.Vector3()).copy(dir).applyQuaternion(_q2c.copy(v.q).invert());
+    if (!this.dbGun) {
+      const G = this.dbGun = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.5, metalness: 0.5 });
+      const sl = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.035, 0.19), m); sl.position.set(0, 0.03, 0.06); G.add(sl);
+      const gr = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.1, 0.045), m); gr.position.set(0, -0.02, -0.01); gr.rotation.x = -0.25; G.add(gr);
+      this.scene.add(G);
+    }
+    const G = this.dbGun; G.visible = !!v.handW && v.leanOut > 0.3;
+    if (G.visible) { G.position.copy(v.handW); G.lookAt(_v.copy(v.handW).add(dir)); }
+    const muz = G.visible ? _v2.copy(v.handW).addScaledVector(dir, 0.18).clone() : win;
+    // (empty and there's more: straight into a reload, on its own)
+    if (!this.dbReload && A.mag <= 0 && A.res > 0) { this.dbReload = { t: (w.reload || 1.6) * 1.2 }; this.audio.play('magout', 0.7); this.msg('RELOADING'); }
     if (this.dbReload) {
       this.dbReload.t -= dt;
       if (this.dbReload.t <= 0) { const n = Math.min(w.magSize - A.mag, A.res); A.mag += n; A.res -= n; this.dbReload = null; this.audio.play('magin', 0.7); this.updateWeaponHud(); }
@@ -875,14 +897,11 @@ class Game {
       else { this.audio.play('dry', 1); this.firedThisPress = true; }
       return;
     }
-    // (at what the middle of the screen's on, out to 80 m)
-    const aim = _v3c.set(0, 0, -1).applyQuaternion(cam.quaternion), far = cam.position.clone().addScaledVector(aim, 80);
-    const dir = far.sub(win).normalize();
     A.mag--; this.firedThisPress = true; this.dbCd = w.cd || 0.15;
     if (this.career?.cond && this.rules) this.career.cond[key] = Math.max(0, (this.career.cond[key] ?? 1) - 0.0005);
     this.onCombat(); this.shotAt = { x: pl.root.x, z: pl.root.z, t: performance.now() };
-    const sv = pl.focus; pl.focus = 0.3; this.gunfire.fire(pl, win, dir, { ...w, spread: (w.spread || 0.02) * 1.6 + (1 - (this.career?.cond?.[key] ?? 1)) * 0.03 }); pl.focus = sv;
-    this.ejectCasing?.(pl, w, win, dir, 0.4);
+    const sv = pl.focus; pl.focus = 0.3; this.gunfire.fire(pl, muz, dir, { ...w, spread: (w.spread || 0.02) * 1.6 + (1 - (this.career?.cond?.[key] ?? 1)) * 0.03 }); pl.focus = sv;
+    this.ejectCasing?.(pl, w, muz, dir, 0.4);
     this.shake = Math.max(this.shake, (w.shake || 0.1) * 0.5);
     this.updateWeaponHud();
   }
@@ -895,6 +914,8 @@ class Game {
     // time), left to fire. Otherwise left mouse is the horn
     const dbk = v.rider === pl && v.kind !== 'heli' && this.focusHeld && !this.paused && !this.pda.open && !this.inv?.open ? this.driveByGun() : null;
     this.driveBy = dbk;
+    v.leanOut = (v.leanOut || 0) + ((dbk ? 1 : 0) - (v.leanOut || 0)) * Math.min(1, dt * 7);
+    if (!dbk && this.dbGun) this.dbGun.visible = false;
     { const el = this._dbDot || (this._dbDot = Object.assign(document.body.appendChild(document.createElement('div')), { id: 'dbdot' })); if (!el.style.cssText) el.style.cssText = 'position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:rgba(240,230,210,.85);box-shadow:0 0 2px #000;z-index:30;pointer-events:none;display:none'; el.style.display = dbk ? 'block' : 'none'; }
     if (dbk) this.driveByFire(v, dt, dbk);
     else if (this.dbReload) this.dbReload = null;
@@ -1157,6 +1178,22 @@ class Game {
     }
     return best;
   }
+  // the sound of the place: its air, its creatures, the town's noise; by the time of day
+  ambTick(dt) {
+    const env = this.env, T = env.themeT || {}, n = this.dayNight?.night ?? 0, day = 1 - n, pl = this.player;
+    const veg = T.veg, town = !!env.town && !this.mission, live = this.running && !this.paused && pl?.alive;
+    const inCar = pl?.seat && this.vcam?.fp > 0.5 && pl.seat.kind !== 'quad';
+    const L = live ? {
+      air: veg === 'desert' ? 1 : 0.7,
+      hum: town ? 0.9 - 0.4 * n : 0,
+      insects: veg === 'jungle' ? 0.9 * day + 0.5 * n : veg === 'forest' || veg === 'farm' ? 0.25 * day : 0,
+      crickets: veg === 'desert' ? 0.35 * n : n,
+      birds: veg === 'desert' ? 0.15 * day : town ? 0.4 * day : day,
+      town: town ? 1 - 0.5 * n : 0,
+      indoor: (this._encl ?? 1) < 0.9 || inCar,
+    } : {};
+    this.audio.ambience?.(L, dt);
+  }
   updateOpen(dt) {
     const pl = this.player; if (!pl) return;
     for (const g of this.garrisons || []) {
@@ -1327,6 +1364,7 @@ class Game {
 
   // swap the stage: old geometry and blood go, a fresh blood system paints the new one
   setLevel(env) {
+    this.audio?.ambience?.({}, 0);   // (the last place's sounds die away)
     if (this.env === env) return;
     this.logEvent?.(`level: ${env.features?.length ?? 0} features, ${env.boxes?.length ?? '?'} boxes, ${env.lamps?.length ?? '?'} lamps`);
     disposeLevel(this.scene, this.env);
@@ -2883,7 +2921,9 @@ class Game {
     if (this.stamina <= 0) this.blown = true; else if (this.stamina >= 0.33) this.blown = false;
     if (k.shift && moving && this.prone) this.prone = false;   // (sprint from prone: up and away)
     this.sprinting = !!(k.shift && moving && pl.state === 'active' && !(pl.tasedT > 0) && !this.blown && (pl.proneAmt || 0) < 0.2);
-    this.stamina = Math.max(0, Math.min(1, this.stamina + (this.sprinting ? -dt / 10 : dt / 5)));
+    // (the more you carry past half the limit, the faster it goes and the slower it comes back)
+    const ld = this.env?.open ? Math.max(0, this.carryWeight() / CARRY_MAX - 0.5) : 0;
+    this.stamina = Math.max(0, Math.min(1, this.stamina + (this.sprinting ? -dt / 10 * (1 + ld * 1.6) : dt / 5 / (1 + ld * 1.4))));
     this.sprintAmt = (this.sprintAmt || 0) + ((this.sprinting ? 1 : 0) - (this.sprintAmt || 0)) * Math.min(1, dt * 7);
     // a bipod: a machine gun up on the sights, standing on solid ground, facing a ledge at about
     // chest height within reach, rests its legs on it (eased in and out; shown on the hold below)
@@ -3453,7 +3493,7 @@ class Game {
       let ceil = this.env.height;
       const hy = pl.rootY + 1.6;
       for (const b of this.env.near(pl.root.x, pl.root.z, 0)) if (pl.root.x > b.min.x && pl.root.x < b.max.x && (!this.env.grid || (pl.root.z > b.min.z && pl.root.z < b.max.z)) && b.min.y > hy && b.min.y < ceil) ceil = b.min.y;
-      this.audio.setEnclosure(Math.min(1, Math.max(0, (ceil - hy) / 3.5)));
+      this.audio.setEnclosure(this._encl = Math.min(1, Math.max(0, (ceil - hy) / 3.5)));
     }
     const dt = real * this.timeScale;
 
@@ -3491,7 +3531,7 @@ class Game {
     // waves (the open map has none: just who's posted about the places, see updateOpen)
     if (this.env.open) { this.dayNight?.update(dt, this.camera); if (this.career && this.dayNight) this.career.time = this.dayNight.t; if (this.dayNight) this.nightLights?.update(dt, this.dayNight.night, this.camera, this.renderer, this.lightMovers());
       // what wet blood mirrors is the sky: by night there's next to nothing to mirror
-      if (this.dayNight && (this._bloodLT = (this._bloodLT || 0) - dt) <= 0) { this._bloodLT = 0.5; const k = BLOOD_ENV.k * (1 - 0.85 * this.dayNight.night); this.blood?.group?.traverse(o => { if (o.material?.envMap) o.material.envMapIntensity = k; }); } this.updateOpen(dt); this.hub.update(dt); if ((this._cullT = (this._cullT || 0) + dt) > 0.2) { this._cullT = 0; this.cullTick(); } }
+      if (this.dayNight && (this._bloodLT = (this._bloodLT || 0) - dt) <= 0) { this._bloodLT = 0.5; const k = BLOOD_ENV.k * (1 - 0.85 * this.dayNight.night); this.blood?.group?.traverse(o => { if (o.material?.envMap) o.material.envMapIntensity = k; }); } this.updateOpen(dt); this.ambTick(dt); this.hub.update(dt); if ((this._cullT = (this._cullT || 0) + dt) > 0.2) { this._cullT = 0; this.cullTick(); } }
     else if (this.env.experimental) { /* (no waves: you bring them in yourself) */ }
     else if (this.spawnQueue.length) {
       this.spawnTimer -= dt;
@@ -4437,7 +4477,7 @@ class Game {
     $('kills').textContent = `${this.stats.kills} KILLS`;
     $('threats').textContent = `${this.threats()} HOSTILE`;
     const np = pl.alive && pl.state === 'active' && !this.env.open ? this.nearestPickup() : null;
-    const nv = !np && pl.alive && pl.state === 'active' ? this.nearestVehicle() : null;
+    const nv = !np && pl.alive && pl.state === 'active' ? (this.trunkVehicle() || this.nearestVehicle()) : null;
     const chuteHint = pl.alive && pl.state === 'active' && pl.airborne && !pl.seat && !pl.jetpack && (pl.chute || pl.chuteHeight() > 6);
     $('prompt').style.display = np || nv || pl.seat || chuteHint ? 'block' : 'none';
     if (chuteHint && !pl.seat) { const el = $('prompt'), h = `<div>SPACE · ${pl.chute ? 'CUT AWAY' : 'PARACHUTE'}${pl.chute ? ' · A/D · TURN · W · DIVE · S · FLARE · V · CAMERA' : ''}</div>`; if (el._h !== h) { el._h = h; el.innerHTML = h; } }

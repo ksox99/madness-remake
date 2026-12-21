@@ -135,7 +135,7 @@ class PaintLayer {
       if (sent >= budget) break;
       t.tex.needsUpdate = true; t.dirty = false; t.sent = now; sent++;
       if (t.rdirty) { t.rtex.needsUpdate = true; t.rdirty = false; }
-      if (t.mesh) t.mesh.visible = true;
+      if (t.mesh) { t.painted = true; t.mesh.visible = !t.hidFar; }
     }
     return sent;
   }
@@ -208,6 +208,7 @@ export class BloodSystem {
         for (let k = 0; k < P.count; k++) { const x = x0 + wM / 2 + P.getX(k), z = z0 + hM / 2 + P.getZ(k); P.setY(k, (env.surfaceAt ? env.surfaceAt(x, z) : env.terrain.heightAt(x, z)) + 0.012); }
         geo.computeVertexNormals(); geo.computeBoundingSphere();
         const m = new THREE.Mesh(geo, bloodMat(t.tex));
+        m.material.polygonOffsetFactor = 0; m.material.polygonOffsetUnits = -4; t.far = true;   // (a slope-scaled offset pushes far blood seen edge-on through the rise in front of it)
         t.mesh = m; m.visible = false; m.position.set(x0 + wM / 2, 0, z0 + hM / 2);
         m.receiveShadow = true; m.renderOrder = 1;
         if (soak) { m.material.roughness = soak[0]; m.material.metalness = 0; m.material.color.setScalar(soak[1]); if (env.floorTex && env.floorTile) soakInto(m.material, env.floorTex, env.floorTile, hx, hz); }
@@ -874,6 +875,12 @@ export class BloodSystem {
 
   update(dt, cam) {
     this.updateStreams(dt, cam);
+    // (blood on the open ground: not drawn past 70 m; a smear that far off is a pixel, and at a low
+    // angle over the dunes it can only z-fight)
+    if (cam && this.floor?.tiles && (this._farT = (this._farT || 0) - dt) <= 0) {
+      this._farT = 0.25;
+      for (const t of this.floor.tiles) if (t.far && t.mesh) { const p = t.mesh.position, far = Math.hypot(p.x - cam.position.x, p.z - cam.position.z) > 70; if (far !== !!t.hidFar) { t.hidFar = far; t.mesh.visible = !!t.painted && !far; } }
+    }
     const N = this.N, pos = this.pos, vel = this.vel, env = this.env, hx = this.hx, hz = this.hz;
     const sizes = this.sizeAttr.array;
     const g = -9.81 * dt;

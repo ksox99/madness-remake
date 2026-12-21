@@ -97,7 +97,7 @@ export class InvUI {
   }
   close() {
     if (!this.open) return;
-    this.open = false; this.el.classList.remove('on'); this.drag = null; this.closeMenu();
+    this.open = false; this.el.classList.remove('on'); this.drag = null; this.closeMenu(); if (this.tip) this.tip.style.display = 'none';
     if (this.box?.shop) this.box = null;
     this.box = null;
     const g = this.game; g.mouseDown = false; g.focusHeld = false;   // (the keys held stay held: you walk on as it closes)
@@ -433,5 +433,28 @@ export class InvUI {
       host.appendChild(d);
     });
   }
-  info(h) { $('invinfo').innerHTML = h; }
+  // item info: a small window riding along with the cursor, while it's over the thing
+  info(h) {
+    let t = this.tip;
+    if (!t) {
+      t = this.tip = document.body.appendChild(document.createElement('div'));
+      t.style.cssText = 'position:fixed;z-index:9999;pointer-events:none;max-width:280px;padding:7px 9px;background:rgba(14,16,19,.94);border:1px solid #3a3f46;font:11px/1.5 monospace;letter-spacing:1px;color:#c9c3b2;display:none;box-shadow:0 2px 8px rgba(0,0,0,.6)';
+      document.addEventListener('mousemove', (e) => {
+        this.mx = e.clientX; this.my = e.clientY;
+        if (t.style.display === 'none') return;
+        if (!this.open || !this.tipEl || !this.tipEl.matches(':hover')) { t.style.display = 'none'; return; }
+        this.placeTip();
+      });
+    }
+    $('invinfo').style.display = 'none';
+    if (!h) { t.style.display = 'none'; return; }
+    t.innerHTML = h.replace(/<b>/g, '<b style="color:#d4a017;font-weight:normal;letter-spacing:2px">');
+    this.tipEl = [...document.querySelectorAll(':hover')].pop() || null;
+    t.style.display = 'block'; this.placeTip();
+  }
+  placeTip() {
+    const t = this.tip, w = t.offsetWidth, h = t.offsetHeight, x = this.mx ?? 0, y = this.my ?? 0;
+    t.style.left = (x + 16 + w > innerWidth ? x - w - 12 : x + 16) + 'px';
+    t.style.top = (y + 18 + h > innerHeight ? y - h - 10 : y + 18) + 'px';
+  }
 }

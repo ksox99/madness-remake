@@ -112,7 +112,7 @@ for (const [cat, names] of Object.entries({
   voice: ['groan'],
   world: ['ric', 'chip', 'beep', 'ignite', 'jet', 'shatter', 'glassbits', 'glassstep', 'vhit'],
 })) for (const n of names) CAT_OF[n] = cat;
-export const MIX_CHANNELS = [['master', 'MASTER'], ['gun', 'GUNFIRE'], ['boom', 'EXPLOSIONS'], ['gore', 'HITS'], ['blood', 'BLOOD'], ['handling', 'WEAPON HANDLING'], ['foley', 'GEAR'], ['steps', 'FOOTSTEPS'], ['voice', 'VOICES'], ['casings', 'CASINGS'], ['world', 'WORLD (RICOCHETS, GLASS)'], ['wind', 'WIND']];
+export const MIX_CHANNELS = [['master', 'MASTER'], ['gun', 'GUNFIRE'], ['boom', 'EXPLOSIONS'], ['gore', 'HITS'], ['blood', 'BLOOD'], ['handling', 'WEAPON HANDLING'], ['foley', 'GEAR'], ['steps', 'FOOTSTEPS'], ['voice', 'VOICES'], ['casings', 'CASINGS'], ['world', 'WORLD (RICOCHETS, GLASS)'], ['wind', 'WIND'], ['amb', 'AMBIENCE']];
 // how loud a sound is from this far away (1 at a metre, about half at a metre plus 'reach', then
 // falling away steeply: roughly what a real sound does, which loses 6 dB each time the distance doubles)
 const falloff = (d, reach) => 1 / (1 + Math.pow(Math.max(0, d - 1) / reach, 1.7));
@@ -137,7 +137,7 @@ export class Audio {
   constructor() {
     this.ctx = null; this.listener = null;
     // the mixer: each channel's slider (0..1.5, 1 = as mixed), remembered
-    this.mix = Object.assign({ master: 1, gun: 1, boom: 1, gore: 1, blood: 0.7, handling: 1, foley: 1, steps: 1, voice: 1, casings: 1, world: 1, wind: 1 }, JSON.parse(localStorage.getItem('bleedout.mix') || '{}'));
+    this.mix = Object.assign({ master: 1, gun: 1, boom: 1, gore: 1, blood: 0.7, handling: 1, foley: 1, steps: 1, voice: 1, casings: 1, world: 1, wind: 1, amb: 1 }, JSON.parse(localStorage.getItem('bleedout.mix') || '{}'));
   }
   // a slider's gain: squared, so the travel feels even to the ear (half way is about -12 dB)
   mixGain(ch) { const v = this.mix[ch] ?? 1; return v * v; }
@@ -605,6 +605,53 @@ export class Audio {
     this.thump(t, 0.09 + len * 0.3, lo, lo * 0.3, 1.3 * body * k);
     this.burst(t, len, bright, 0.6, 1.1 * body * k, 'lowpass', this.grit, bright * 0.25);
     this.burst(t + 0.005, len * 2.2, 900, 0.5, tail * k, 'lowpass', this.master, 200);
+  }
+  // ---- the world around you, quietly: air moving through the place, a town's far-off hum, insects
+  // by day in the jungle, crickets at night, birds in the trees, a dog or a car horn in town now and
+  // then. L: { air, hum, insects, crickets, birds, town, indoor } each 0..1; eased toward
+  ambience(L, dt) {
+    const c = this.ctx; if (!c) return;
+    const t = c.currentTime, A = this.amb || (this.amb = this.makeAmb());
+    const mg = this.mixGain('amb') * (L.indoor ? 0.45 : 1);
+    A.air.gain.setTargetAtTime((L.air || 0) * 0.05 * mg, t, 1.2);
+    A.airLp.frequency.setTargetAtTime(L.indoor ? 260 : 700, t, 0.5);
+    A.hum.gain.setTargetAtTime((L.hum || 0) * 0.06 * mg, t, 1.2);
+    A.ins.gain.setTargetAtTime((L.insects || 0) * 0.018 * mg, t, 1.5);
+    // (the gusting: the air swells and drops on its own)
+    A.gT = (A.gT || 0) - dt; if (A.gT <= 0) { A.gT = 2 + Math.random() * 5; A.airLp.Q.setTargetAtTime(0.3 + Math.random() * 1.2, t, 1); A.gust.gain.setTargetAtTime(0.5 + Math.random() * 0.9, t, 1.5); }
+    // crickets: little trills, here and there
+    if ((L.crickets || 0) > 0.05 && Math.random() < dt * 3 * L.crickets) {
+      const f = 3900 + Math.random() * 900, n = 2 + Math.floor(Math.random() * 4), g = 0.006 * L.crickets * mg, pan = c.createStereoPanner(); pan.pan.value = Math.random() * 1.6 - 0.8; pan.connect(this.master);
+      for (let i = 0; i < n; i++) this.tone(t + i * 0.045, 0.03, f, f * 0.98, g, 'sine', pan);
+    }
+    // birds: a chirp or a little run of them
+    if ((L.birds || 0) > 0.05 && Math.random() < dt * 0.5 * L.birds) {
+      const f = 2200 + Math.random() * 2600, n = 1 + Math.floor(Math.random() * 4), g = 0.012 * L.birds * mg, pan = c.createStereoPanner(); pan.pan.value = Math.random() * 1.6 - 0.8; pan.connect(this.master);
+      for (let i = 0; i < n; i++) { const a = t + i * (0.09 + Math.random() * 0.08); this.tone(a, 0.07 + Math.random() * 0.05, f * (1 + Math.random() * 0.3), f * (0.7 + Math.random() * 0.2), g, 'sine', pan); }
+    }
+    // town: a far dog, a far horn, a car going by a block over
+    if ((L.town || 0) > 0.05 && Math.random() < dt * 0.06 * L.town) {
+      const k = Math.random(), pan = c.createStereoPanner(); pan.pan.value = Math.random() * 1.4 - 0.7; pan.connect(this.master);
+      if (k < 0.4) { const n = 1 + Math.floor(Math.random() * 3); for (let i = 0; i < n; i++) { const a = t + i * 0.32; this.tone(a, 0.11, 620, 380, 0.01 * mg, 'sawtooth', pan); this.burst(a, 0.1, 700, 1.5, 0.012 * mg, 'bandpass', pan); } }
+      else if (k < 0.6) this.tone(t, 0.45, 410, 400, 0.006 * mg, 'square', pan);
+      else { this.burst(t, 2.6, 420, 0.7, 0.02 * mg, 'lowpass', pan); }
+    }
+  }
+  makeAmb() {
+    const c = this.ctx, sr = c.sampleRate, len = sr * 4, nb = c.createBuffer(1, len, sr), d = nb.getChannelData(0);
+    // (pink-ish noise, looped)
+    let b0 = 0, b1 = 0, b2 = 0; for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; b0 = 0.997 * b0 + w * 0.029; b1 = 0.985 * b1 + w * 0.032; b2 = 0.95 * b2 + w * 0.048; d[i] = (b0 + b1 + b2 + w * 0.02) * 1.6; }
+    const src = (rate = 1) => { const s = c.createBufferSource(); s.buffer = nb; s.loop = true; s.playbackRate.value = rate; s.loopStart = 0; s.start(c.currentTime, Math.random() * 3.5); return s; };
+    // air: noise through a moving low-pass, swelling with the gusts
+    const air = c.createGain(), airLp = c.createBiquadFilter(), gust = c.createGain(); air.gain.value = 0; gust.gain.value = 1;
+    airLp.type = 'lowpass'; airLp.frequency.value = 700; src(0.9).connect(airLp); airLp.connect(gust); gust.connect(air); air.connect(this.master);
+    // hum: the low rumble of a town (traffic far off, machinery)
+    const hum = c.createGain(), hLp = c.createBiquadFilter(); hum.gain.value = 0; hLp.type = 'lowpass'; hLp.frequency.value = 160; src(0.5).connect(hLp); hLp.connect(hum); hum.connect(this.master);
+    // insects: a high band of noise, buzzing (pulsed fast)
+    const ins = c.createGain(), bp = c.createBiquadFilter(), am = c.createGain(), lfo = c.createOscillator(), lg = c.createGain();
+    ins.gain.value = 0; bp.type = 'bandpass'; bp.frequency.value = 5200; bp.Q.value = 4; am.gain.value = 0.5; lfo.frequency.value = 38; lg.gain.value = 0.5; lfo.connect(lg); lg.connect(am.gain); lfo.start();
+    src(1.3).connect(bp); bp.connect(am); am.connect(ins); ins.connect(this.master);
+    return { air, airLp, gust, hum, ins };
   }
   // wind past the mic while sprinting: a busy, gusting rumble and hiss, up with the speed (0..1)
   setWind(lvl) {
