@@ -205,7 +205,7 @@ export class BloodSystem {
         const wM = this.floor.tileW / 50, hM = this.floor.tileH / 50, x0 = -hx + t.i * wM, z0 = -hz + t.j * hM;
         const geo = new THREE.PlaneGeometry(wM, hM, 8, 8); geo.rotateX(-Math.PI / 2);
         const P = geo.attributes.position;
-        for (let k = 0; k < P.count; k++) P.setY(k, env.terrain.heightAt(x0 + wM / 2 + P.getX(k), z0 + hM / 2 + P.getZ(k)) + 0.012);
+        for (let k = 0; k < P.count; k++) { const x = x0 + wM / 2 + P.getX(k), z = z0 + hM / 2 + P.getZ(k); P.setY(k, (env.surfaceAt ? env.surfaceAt(x, z) : env.terrain.heightAt(x, z)) + 0.012); }
         geo.computeVertexNormals(); geo.computeBoundingSphere();
         const m = new THREE.Mesh(geo, bloodMat(t.tex));
         t.mesh = m; m.visible = false; m.position.set(x0 + wM / 2, 0, z0 + hM / 2);
@@ -406,7 +406,7 @@ export class BloodSystem {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(wM, hM), bloodMat(t.tex));
       t.mesh = m; m.visible = false;
       m.rotation.x = -Math.PI / 2;
-      m.position.set(b.min.x + t.i * wM + wM / 2, b.max.y + 0.004, b.min.z + t.j * hM + hM / 2);
+      m.position.set(b.min.x + t.i * wM + wM / 2, b.max.y + 0.018, b.min.z + t.j * hM + hM / 2);   // (over the tiles or boards laid on it)
       m.renderOrder = 1;
       this.group.add(m);
     }

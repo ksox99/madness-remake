@@ -720,8 +720,14 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
       for (let i = Math.max(0, Math.floor((x0 + WORLD_HALF) / CELL)); i <= Math.min(GN - 1, Math.ceil((x1 + WORLD_HALF) / CELL)); i++) roadM[j * GN + i] = Math.max(roadM[j * GN + i], 0.5);
   };
   // a strip of road along a winding line of points (half-width hw), laid on the ground
+  // how far a road, a sidewalk, a lot laid over the ground stands above it, at each terrain sample
+  // (blood on open ground is painted on a sheet that follows this surface, not the bare ground under it)
+  // (kept a metre apart, in centimetres: finer than the terrain's samples, so a curb's edge stays sharp)
+  const LN = Math.ceil(WORLD_HALF * 2) + 2, LIFT = new Uint8Array(LN * LN);
+  const liftAt = (x, z, l) => { const i = Math.round(x + WORLD_HALF), j = Math.round(z + WORLD_HALF), c = Math.min(255, Math.round(l * 100)); if (i >= 0 && j >= 0 && i < LN && j < LN && LIFT[j * LN + i] < c) LIFT[j * LN + i] = c; };
   const ribbon = (B, key, pts, hw, lift = 0.06) => {
     const g = B.geo(key), sc = mats[key].s, V = [];
+    for (let i = 0; i < pts.length; i++) { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], L = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / L, nz = (b.x - a.x) / L; for (let s2 = -hw + 0.3; s2 <= hw - 0.29; s2 += 0.5) liftAt(pts[i].x + nx * s2, pts[i].z + nz * s2, lift); }
     let run = 0;
     for (let i = 0; i < pts.length; i++) {
       const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1, nx = -dz / L, nz = dx / L;
@@ -736,6 +742,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   };
   const drape = (B, key, x0, z0, x1, z1, lift = 0.04) => {
     const g = B.geo(key), sc = mats[key].s;
+    for (let z = Math.ceil(z0 + WORLD_HALF - 0.2) - WORLD_HALF; z <= z1 + 0.2; z++) for (let x = Math.ceil(x0 + WORLD_HALF - 0.2) - WORLD_HALF; x <= x1 + 0.2; x++) liftAt(x, z, lift);
     const cut = (a, b) => { const o = [a]; for (let v = Math.floor((a + WORLD_HALF) / CELL + 1) * CELL - WORLD_HALF; v < b - 0.05; v += CELL) if (v > a + 0.05) o.push(v); o.push(b); return o; };
     const xs = cut(x0, x1), zs = cut(z0, z1);
     const V = zs.map(z => xs.map(x => { const n = terrain.normalAt(x, z); return [x, terrain.heightAt(x, z) + lift, z, n.x, n.y, n.z]; }));
@@ -1262,6 +1269,11 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   env.softGround = T.soft;   // (sand: it takes footprints and ruts, see deform.js)
   env.town = townInfo; env.airport = airInfo;
   env.nightLights = B.lights;
+  // the surface underfoot outdoors: the ground, or what's laid over it (see LIFT)
+  env.surfaceAt = (x, z) => {
+    const i = Math.round(x + WORLD_HALF), j = Math.round(z + WORLD_HALF);
+    return terrain.heightAt(x, z) + (i >= 0 && j >= 0 && i < LN && j < LN ? LIFT[j * LN + i] * 0.01 : 0);
+  };
   env.sunLight = key; env.hemiLight = hemiL; env.themeT = T; env.lightDir = sunDir;   // (day and night turn these: daynight.js)
   // the sun's shadow box goes with the camera, stepped a texel at a time so shadow edges don't crawl
   const texel = 96 / 2048;

@@ -1150,7 +1150,7 @@ class Game {
     const pm = this._pmrem || (this._pmrem = new THREE.PMREMGenerator(this.renderer));
     const rt = pm.fromScene(sc, 0.02);
     if (this._bloodRT) this._bloodRT.dispose();
-    this._bloodRT = rt; BLOOD_ENV.map = rt.texture; BLOOD_ENV.k = out ? 1.0 : 1.6;
+    this._bloodRT = rt; BLOOD_ENV.map = rt.texture; BLOOD_ENV.k = out ? 0.55 : 1.6;   // (outdoors the open sky made every wet patch glare)
     sc.traverse(o => { o.geometry?.dispose(); o.material?.dispose(); });
   }
 
@@ -3119,7 +3119,9 @@ class Game {
     this.updatePickups(dt);
 
     // waves (the open map has none: just who's posted about the places, see updateOpen)
-    if (this.env.open) { this.dayNight?.update(dt, this.camera); if (this.career && this.dayNight) this.career.time = this.dayNight.t; if (this.dayNight) this.nightLights?.update(dt, this.dayNight.night, this.camera, this.renderer); this.updateOpen(dt); this.hub.update(dt); if ((this._cullT = (this._cullT || 0) + dt) > 0.2) { this._cullT = 0; this.cullTick(); } }
+    if (this.env.open) { this.dayNight?.update(dt, this.camera); if (this.career && this.dayNight) this.career.time = this.dayNight.t; if (this.dayNight) this.nightLights?.update(dt, this.dayNight.night, this.camera, this.renderer);
+      // what wet blood mirrors is the sky: by night there's next to nothing to mirror
+      if (this.dayNight && (this._bloodLT = (this._bloodLT || 0) - dt) <= 0) { this._bloodLT = 0.5; const k = BLOOD_ENV.k * (1 - 0.85 * this.dayNight.night); this.blood?.group?.traverse(o => { if (o.material?.envMap) o.material.envMapIntensity = k; }); } this.updateOpen(dt); this.hub.update(dt); if ((this._cullT = (this._cullT || 0) + dt) > 0.2) { this._cullT = 0; this.cullTick(); } }
     else if (this.env.experimental) { /* (no waves: you bring them in yourself) */ }
     else if (this.spawnQueue.length) {
       this.spawnTimer -= dt;
