@@ -60,15 +60,16 @@ export class NightLights {
     // the nearest few (sorted now and then: they don't move, and the camera doesn't jump). A lamp keeps
     // the light it has while it's still among them; a light let go of fades out before it's moved, and
     // fades in at its new lamp: nothing snaps on
-    if (on > 0.01 && (this.t > (this.sortT || 0) || !this.near.length)) {
+    const ever = on > 0.01 || (this.hasAlways ??= this.list.some(L => L.always));
+    if (ever && (this.t > (this.sortT || 0) || !this.near.length)) {
       this.sortT = this.t + 0.4;
       const p = cam.position;
       // (ranked by how far off they are for how big a light they throw: a street lamp down the road comes
       // before the porch lamp of the house beside you; a porch lamp's only lit up close)
-      this.near = this.lit.map(L => { const d2 = (L.x - p.x) ** 2 + (L.y - p.y) ** 2 * 2 + (L.z - p.z) ** 2, big = (L.r || 10) >= 13; return [L, d2, d2 / ((L.r || 10) / 10) ** 3, big]; })
+      this.near = this.lit.filter(L => on > 0.01 || L.always).map(L => { const d2 = (L.x - p.x) ** 2 + (L.y - p.y) ** 2 * 2 + (L.z - p.z) ** 2, big = (L.r || 10) >= 13 || L.always; return [L, d2, d2 / ((L.r || 10) / 10) ** 3, big]; })
         .filter(a => a[1] < (a[3] ? REACH * REACH : 160 * 160)).sort((a, b) => a[2] - b[2]).slice(0, POOL).map(a => a[0]);
     }
-    const want = on > 0.01 ? this.near : [];
+    const want = ever ? this.near : [];
     for (const l of this.pool) if (l.lamp && !want.includes(l.lamp)) l.goal = 0; else if (l.lamp) l.goal = 1;
     for (const L of want) {
       if (this.pool.some(l => l.lamp === L)) continue;
@@ -81,8 +82,8 @@ export class NightLights {
       if (!L) { l.intensity = 0; continue; }
       l.f = (l.f || 0) + ((l.goal || 0) - (l.f || 0)) * k;
       if (l.goal === 0 && l.f < 0.02) { l.lamp = null; l.intensity = 0; continue; }
-      const big = (L.r || 10) >= 13, R0 = big ? REACH : 160, R1 = big ? FULL : 20, d = Math.hypot(L.x - p.x, L.z - p.z), fd = Math.min(1, Math.max(0, (R0 - d) / (R0 - R1)));
-      l.intensity = on * (L.r || 10) * (L.candle ? 5 : L.inside ? 7 : 9) * l.f * fd * fd * (3 - 2 * fd);
+      const big = (L.r || 10) >= 13 || L.always, R0 = big ? REACH : 160, R1 = big ? FULL : 20, d = Math.hypot(L.x - p.x, L.z - p.z), fd = Math.min(1, Math.max(0, (R0 - d) / (R0 - R1)));
+      l.intensity = (L.always ? 1 : on) * (L.r || 10) * (L.candle ? 5 : L.inside ? 7 : 9) * l.f * fd * fd * (3 - 2 * fd);
       // (a candle wavers)
       if (L.candle) l.intensity *= 0.82 + 0.1 * Math.sin(this.t * 9 + L.phase) + 0.08 * Math.sin(this.t * 23.7 + L.phase * 3);
     }

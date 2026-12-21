@@ -236,6 +236,26 @@ function town(C) {
       B.box(x0 + 1, y, z0 + 1, x0 + 3.2, y + 0.78, z0 + 2.1, 'wood', { deck: true });
       B.box(x1 - 3, y, z0 + 1, x1 - 1, y + 0.45, z0 + 3, 'darkwood', { deck: true });
       for (let k = 0; k < 3; k++) B.box(x0 + 6 + k * 3, y, z0 + 0.3, x0 + 8.5 + k * 3, y + 2.2, z0 + 1, 'steel');
+      // a working shop: pallet racking down the west wall, a workbench and tool board, drums, tyres,
+      // pallets of crates, bay lines on the floor, roof trusses and high-bay lamps (lit day and night)
+      for (const rz of [0, 6]) {   // (clear of the stash by the desk)
+        for (const [a2, b2] of [[rz - 2.6, rz - 2.45], [rz + 2.45, rz + 2.6]]) for (const xx of [x0 + 0.35, x0 + 1.5]) B.box(xx, y, a2, xx + 0.12, y + 4.2, b2, 'rust');
+        for (const sh of [0.15, 1.5, 2.85]) {
+          B.box(x0 + 0.35, y + sh, rz - 2.6, x0 + 1.62, y + sh + 0.1, rz + 2.6, 'wood', { deck: true });
+          for (let q = 0; q < 3; q++) if (Math.random() < 0.75) { const cz = rz - 2.2 + q * 1.5 + Math.random() * 0.3, hh = 0.5 + Math.random() * 0.6; B.box(x0 + 0.45, y + sh + 0.1, cz, x0 + 1.5, y + sh + 0.1 + hh, cz + 1.1, Math.random() < 0.5 ? 'wood' : 'darkwood', { deck: true }); }
+        }
+      }
+      B.box(1, y, z0 + 0.3, 6, y + 0.9, z0 + 1.2, 'darkwood', { deck: true }); B.vbox(1, y + 1.1, z0 + 0.26, 6, y + 2.4, z0 + 0.3, 'wood');
+      B.vbox(1.4, y + 0.9, z0 + 0.4, 1.9, y + 1.2, z0 + 0.8, 'steel'); B.vbox(3, y + 0.9, z0 + 0.5, 3.8, y + 1.05, z0 + 0.9, 'rust');
+      for (let q = 0; q < 5; q++) { const dx = 12.6 + (q % 3) * 0.7, dz = 7.6 + Math.floor(q / 3) * 0.75; B.box(dx - 0.3, y, dz - 0.3, dx + 0.3, y + 0.9, dz + 0.3, q % 2 ? 'rust' : 'paint', { deck: true }); }
+      for (let q = 0; q < 4; q++) B.box(-8.4, y + q * 0.25, 8.4, -7.6, y + q * 0.25 + 0.24, 9.2, 'dark', { deck: true });
+      for (const [px2, pz2] of [[-10, -1], [-10, 2.5]]) { B.box(px2 - 0.6, y, pz2 - 0.5, px2 + 0.6, y + 0.15, pz2 + 0.5, 'wood', { deck: true }); if (Math.random() < 0.8) B.box(px2 - 0.5, y + 0.15, pz2 - 0.4, px2 + 0.5, y + 1.0, pz2 + 0.4, 'darkwood', { deck: true }); }
+      for (const [bx2, bz2] of [[4, 2], [9.5, 2], [9.5, -5]]) for (const sx of [-1.35, 1.35]) B.vbox(bx2 + sx - 0.05, y + 0.065, bz2 - 2.9, bx2 + sx + 0.05, y + 0.07, bz2 + 2.9, 'lineY');
+      for (let tx2 = x0 + 3; tx2 < x1 - 1; tx2 += 5) { B.vbox(tx2 - 0.1, y + HH - 0.45, z0, tx2 + 0.1, y + HH - 0.1, z1, 'rust'); }
+      if (B.lights) for (const [lx2, lz2] of [[-8, -4], [0, -4], [8, -4], [-8, 5], [0, 5], [8, 5]]) {
+        B.vbox(lx2 - 0.35, y + HH - 1.2, lz2 - 0.35, lx2 + 0.35, y + HH - 0.95, lz2 + 0.35, 'steel'); B.vbox(lx2 - 0.03, y + HH - 0.95, lz2 - 0.03, lx2 + 0.03, y + HH - 0.1, lz2 + 0.03, 'steel');
+        const [qx, qz] = B.tx(lx2, lz2); B.lights.push({ x: qx, y: y + HH - 1.35, z: qz, c: 0xf2f4ff, r: 12, always: true, inside: true });
+      }
       // (a ramp of concrete down from the door to the yard, if the yard's fallen away from it)
       { const [ox, oz] = B.tx(0, z1 + 1.5), drop = y - terrain.heightAt(ox, oz); if (drop > 0.08) B.box(-gate / 2 - 0.5, y - 1.5 - drop, z1 + 0.2, gate / 2 + 0.5, y + 0.06, z1 + 1.2, 'concrete', { deck: true }); }
       const desk = B.tx(x0 + 2.1, z0 + 3.0), stash = B.tx(x0 + 1.5, z0 + 5.5), carAt = B.tx(4, 2), ins = B.tx(-4, 4), out = B.tx(0, z1 + 4);

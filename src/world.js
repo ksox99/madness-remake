@@ -405,6 +405,7 @@ function house(B, cx, cz, rot, w, d, y, o = {}) {
   }
   // furniture along the walls of each room, kept out of the doorways and off the stairs
   const prop = (kind, lx, py, lz, sc = 1) => { const [x, z] = B.tx(lx, lz); B.props?.push({ kind, x, y: py, z, ry: rnd() * 6.3, s: sc }); };
+  const litF = new Set();
   for (const [ra, rb, fy, dxm, ddc] of rooms) {
     const keep = [];
     // (the doorway through the dividing wall: clear for a pace and a half either side of it)
@@ -457,7 +458,9 @@ function house(B, cx, cz, rot, w, d, y, o = {}) {
     posts.push({ ...xyz(B, (ra + rb) / 2 + (rnd() - 0.5), (rnd() - 0.5) * (d - 3)), y: fy + 0.01 });
     // a light in the room for the night: a fixture on the ceiling, or out in the desert and the jungle
     // (and in a mud hut anywhere) a candle or two on a ledge, a dim flicker of orange
-    if (B.lights && rnd() < 0.85) {
+    // (some rooms lit, some not: the first on a floor most likely, the rest a toss-up)
+    if (B.lights && rnd() < (litF.has(fy) ? 0.45 : 0.8)) {
+      litF.add(fy);
       const cx2 = (ra + rb) / 2;
       if (wall === 'adobe' || (B.candles && rnd() < 0.7)) {
         const n = rnd() < 0.5 ? 1 : 2;

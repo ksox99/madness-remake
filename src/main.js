@@ -4006,11 +4006,11 @@ class Game {
     let P = this.postFx;
     if (!P) {
       const mat = new THREE.ShaderMaterial({
-        uniforms: { tDiffuse: { value: null }, res: { value: new THREE.Vector2(1, 1) }, src: { value: new THREE.Vector2(1, 1) }, time: { value: 0 }, hurt: { value: 0 }, mb: { value: new THREE.Vector3() }, boxes: { value: Array.from({ length: CENSOR_MAX }, () => new THREE.Vector4()) }, nBox: { value: 0 } },
+        uniforms: { tDiffuse: { value: null }, res: { value: new THREE.Vector2(1, 1) }, src: { value: new THREE.Vector2(1, 1) }, time: { value: 0 }, hurt: { value: 0 }, mb: { value: new THREE.Vector3() }, keep: { value: new THREE.Vector3(0.5, 0.5, 0) }, boxes: { value: Array.from({ length: CENSOR_MAX }, () => new THREE.Vector4()) }, nBox: { value: 0 } },
         depthTest: false, depthWrite: false,
         vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
         fragmentShader: `
-          uniform sampler2D tDiffuse; uniform vec2 res; uniform vec2 src; uniform float time; uniform float hurt; uniform vec4 boxes[${CENSOR_MAX}]; uniform int nBox; uniform vec3 mb; varying vec2 vUv;
+          uniform sampler2D tDiffuse; uniform vec2 res; uniform vec2 src; uniform float time; uniform float hurt; uniform vec4 boxes[${CENSOR_MAX}]; uniform int nBox; uniform vec3 mb; uniform vec3 keep; varying vec2 vUv;
           float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
           float luma(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
           vec2 lens(vec2 uv){
@@ -4027,6 +4027,8 @@ class Game {
             if (abs(mb.x) + abs(mb.y) + abs(mb.z) < 0.0006) return texture2D(tDiffuse, uv).rgb;
             vec2 c = uv - 0.5;
             vec2 v = mb.xy + mb.z * vec2(-c.y * res.y / res.x, c.x * res.x / res.y);
+            // (the car you're driving, from behind: it turns with the camera, so it isn't smeared)
+            if (keep.z > 0.0) { vec2 kd = (uv - keep.xy) * vec2(res.x / res.y, 1.0); v *= smoothstep(keep.z, keep.z * 1.7, length(kd)); }
             float j = hash(gl_FragCoord.xy + fract(time)) - 0.5;
             vec3 a = vec3(0.0);
             for (int i = 0; i < 7; i++) a += texture2D(tDiffuse, clamp(uv + v * ((float(i) + 0.5 + j) / 7.0 - 0.5), 0.001, 0.999)).rgb;
@@ -4270,6 +4272,12 @@ class Game {
         let mx = on ? -dy * ex * vs / cam.aspect : 0, my = on ? dx * ex * vs : 0;
         const len = Math.hypot(mx, my); if (len > 0.06) { mx *= 0.06 / len; my *= 0.06 / len; }
         u.mb.value.set(mx, my, on ? clampN(dz * ex, -0.06, 0.06) : 0);
+        // (third person in a machine: where it sits on screen, and how big)
+        const sv = this.player?.seat;
+        if (on && sv && this.vcam && this.vcam.fp < 0.5) {
+          const p = _v.copy(sv.pos); p.y += 0.6; const d = p.distanceTo(cam.position); p.project(cam);
+          u.keep.value.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5, p.z < 1 ? Math.min(0.6, (sv.radius || 2.5) * 0.75 / Math.max(1, d) / Math.tan(cam.fov * Math.PI / 360)) : 0);
+        } else u.keep.value.z = 0;
       }
       r.render(post.scene, post.cam);
     }
