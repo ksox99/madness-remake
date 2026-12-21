@@ -698,6 +698,13 @@ class Game {
     return best;
   }
   // a world point (x, z) in a vehicle's own frame
+  // what's moving near you (cars going, people about): the street lamps over them redraw their shadows
+  lightMovers() {
+    const M = this._movers || (this._movers = []), cp = this.camera.position; M.length = 0;
+    for (const v of this.vehicles) if (v.vel.lengthSq() > 0.04 || v.w.lengthSq() > 0.01) M.push(v.pos);
+    for (const c of this.characters) if (c.alive && (c.root.x - cp.x) ** 2 + (c.root.z - cp.z) ** 2 < 6400) M.push(c.root);
+    return M;
+  }
   // the GPS: a green line along the roads to the job (the nearest thing marked for it), an aqua one to
   // the ping you put on the map. Worked out again every half second or so, on the open maps only
   gpsTick() {
@@ -946,7 +953,7 @@ class Game {
       if (v.dead || v.drowned) this.audio.engineStop?.(v.id);
       else {
         const vf = Math.abs(v.vel.dot(v.axis(2, _v)));
-        const want = v.kind !== 'heli' ? (v.onGround ? clampN(vf / 24, 0, 1) * 0.75 + Math.abs(v.input.thr) * 0.25 : Math.abs(v.input.thr)) : clampN(v.col / 1.4, 0, 1);
+        const want = v.kind !== 'heli' ? (v.truck ? (v.onGround ? clampN(vf / 44, 0, 1) * 0.85 + Math.abs(v.input.thr) * 0.15 : Math.abs(v.input.thr) * 0.5) : v.onGround ? clampN(vf / 24, 0, 1) * 0.75 + Math.abs(v.input.thr) * 0.25 : Math.abs(v.input.thr)) : clampN(v.col / 1.4, 0, 1);   // (a car: the revs go with the road speed, flat out only past its top speed, rolling downhill)
         v.rpm += (want - v.rpm) * Math.min(1, dt * (want > v.rpm ? 4 : 2));
         this.audio.engine?.(v.id, { kind: v.car ? v.kind : v.truck ? 'truck' : v.kind, on: !!v.rider && v.fuel > 0, rpm: v.rpm, load: v.kind !== 'heli' ? Math.abs(v.input.thr) : v.load || 0, rotor: v.rotor, pos: v.pos, inside: (v.rider === pl && (this.vcam.fp > 0.5 || v.truck)) });
       }
@@ -3323,7 +3330,7 @@ class Game {
     this.updatePickups(dt);
 
     // waves (the open map has none: just who's posted about the places, see updateOpen)
-    if (this.env.open) { this.dayNight?.update(dt, this.camera); if (this.career && this.dayNight) this.career.time = this.dayNight.t; if (this.dayNight) this.nightLights?.update(dt, this.dayNight.night, this.camera, this.renderer);
+    if (this.env.open) { this.dayNight?.update(dt, this.camera); if (this.career && this.dayNight) this.career.time = this.dayNight.t; if (this.dayNight) this.nightLights?.update(dt, this.dayNight.night, this.camera, this.renderer, this.lightMovers());
       // what wet blood mirrors is the sky: by night there's next to nothing to mirror
       if (this.dayNight && (this._bloodLT = (this._bloodLT || 0) - dt) <= 0) { this._bloodLT = 0.5; const k = BLOOD_ENV.k * (1 - 0.85 * this.dayNight.night); this.blood?.group?.traverse(o => { if (o.material?.envMap) o.material.envMapIntensity = k; }); } this.updateOpen(dt); this.hub.update(dt); if ((this._cullT = (this._cullT || 0) + dt) > 0.2) { this._cullT = 0; this.cullTick(); } }
     else if (this.env.experimental) { /* (no waves: you bring them in yourself) */ }

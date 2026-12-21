@@ -9,8 +9,8 @@ const GLASS_BITS = [[0.81,0.42,-9.5],[1.23,0.15,-22.8],[1.42,0.15,-26.0],[12.12,
 // in grains at the point the revs are at (span: how far along it full revs reach; rate0/rateK: its
 // pitch); coast: the lift-off wind-down, read the same way; catchT: how long the start takes to catch
 const ATV_SND = { idle: 'atv_idle', accel: 'atv_accel', start: 'atv_start', stop: 'atv_stop', coast: null, catchT: 0.9, idleRate: 1, idleRise: 0.8, idleG: 0.95, accelG: 1.05, coastG: 0, span: 2.55, rate0: 0.94, rateK: 0.42, ref: 16, inside: 0.75, level: 1 };
-const CAR_SND = { idle: 'car_idle', accel: 'car_accel', start: null, stop: null, coast: 'car_coast', catchT: 0, idleRate: 1, idleRise: 0.9, idleG: 1.0, accelG: 1.0, coastG: 1.1, span: 3.45, rate0: 0.9, rateK: 0.45, coastSpan: 3.6, coastRate0: 0.85, coastRateK: 0.3, ref: 18, inside: 0.6, level: 1.25 };
-const TRUCK_SND = { ...CAR_SND, idleRate: 0.86, rate0: 0.8, rateK: 0.4, coastRate0: 0.76, level: 1.4 };
+const CAR_SND = { idle: 'car_idle', accel: 'car_accel', start: null, stop: null, coast: 'car_coast', catchT: 0, idleRate: 1, idleRise: 0.9, idleG: 1.0, accelG: 1.0, coastG: 1.1, span: 3.45, rate0: 0.9, rateK: 0.45, coastSpan: 3.6, coastRate0: 0.85, coastRateK: 0.3, ref: 14, inside: 0.5, level: 0.5, loadK: 0.25 };
+const TRUCK_SND = { ...CAR_SND, idleRate: 0.86, rate0: 0.8, rateK: 0.4, coastRate0: 0.76, level: 0.55 };
 const SFX_SEGS = {
   vcasing: [[0.0,0.772,-2.5],[0.852,0.542,-1.7],[1.474,1.2,-1.6],[2.754,0.522,-3.0],[3.356,0.542,-3.1],[3.978,0.612,-3.3],[4.67,0.572,-1.9],[5.322,0.592,-1.0],[5.994,0.652,-1.8],[6.726,1.012,-3.7],[7.818,0.972,-2.5],[8.87,0.892,-2.5],[9.842,0.992,-3.0],[10.914,1.142,-2.5],[12.136,0.802,-2.4],[13.018,0.772,-2.5],[13.87,0.482,-2.9]],
   crack: [[0.0,0.492,-2.4],[0.572,0.362,-1.9],[1.014,0.692,-1.0],[1.786,0.442,-2.3],[2.308,0.442,-3.2],[2.83,0.422,-1.4],[3.332,0.432,-1.8],[3.844,0.422,-2.8],[4.346,0.412,-2.2],[4.838,0.442,-1.3],[5.36,0.442,-1.8],[5.882,0.402,-2.4],[6.364,0.382,-2.8],[6.826,0.472,-2.1],[7.378,0.412,-1.7],[7.87,0.412,-1.9],[8.362,0.422,-2.1],[8.864,0.422,-1.4],[9.366,0.422,-2.6],[9.868,0.382,-2.7],[10.33,0.402,-2.1],[10.812,0.402,-2.4]],
@@ -955,7 +955,7 @@ export class Audio {
     // takes over from the pull, fading back into the idle as the revs fall
     const lift = P.coast && S[P.coast] && load < 0.08 && r > 0.12;
     e.coast += ((lift ? 1 : 0) - e.coast) * Math.min(1, (lift ? 6 : 2.5) * Math.max(0.016, t - (e.lastT || t))); e.lastT = t;
-    const mix = Math.max(0, Math.min(1, (r - 0.04) * 3 + load * 0.6)), cm = e.coast * Math.min(1, r * 3);
+    const mix = Math.max(0, Math.min(1, (r - 0.04) * 3 + load * (P.loadK ?? 0.6))), cm = e.coast * Math.min(1, r * 3);
     const T = (p, v, tc = 0.06) => p.setTargetAtTime(v, t, tc);
     T(e.I.n.playbackRate, P.idleRate + r * P.idleRise);
     T(e.I.g.gain, run * (1 - 0.85 * mix) * P.idleG, e.on ? 0.07 : 0.04);

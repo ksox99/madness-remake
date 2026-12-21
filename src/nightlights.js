@@ -86,8 +86,8 @@ export class NightLights {
     }
     this.t = 0; this.near = [];
   }
-  update(dt, night, cam, renderer) {
-    this.t += dt;
+  update(dt, night, cam, renderer, movers) {
+    this.t += dt; this.rr = ((this.rr || 0) + 1) % POOL;
     const on = Math.min(1, Math.max(0, (night - 0.25) / 0.35));   // (they come on as dusk deepens)
     this.mat.uniforms.uOn.value = on;
     this.mat.uniforms.uScale.value = renderer.domElement.height / (2 * Math.tan(cam.fov * Math.PI / 360));
@@ -110,6 +110,10 @@ export class NightLights {
         l.shadow.camera.far = l.distance; l.shadow.needsUpdate = true;
       }
       l.intensity = on * (L.r || 10) * 14;
+      // (its shadows drawn again: every frame while anything moving is under it (a car, someone walking:
+      // otherwise its shadow's left lying where it was), and now and then anyway, one light a frame)
+      if (i === this.rr) l.shadow.needsUpdate = true;
+      else if (movers) for (const m of movers) if ((m.x - L.x) ** 2 + (m.z - L.z) ** 2 < (l.distance + 3) ** 2) { l.shadow.needsUpdate = true; break; }
     });
   }
   dispose() {
