@@ -452,7 +452,7 @@ export class Hub {
   quitJob() {
     const g = this.game, C = this.C; if (!this.canQuit() || g.travelling) return false;
     const S = C.snap;
-    if (S) { C.bag.cells = S.bag; C.weapons = S.weapons; C.mags = S.mags; C.armor = S.armor; C.mods = S.mods; }
+    if (S) { C.bag = Grid.from(C.bag.n, S.bag); C.weapons = S.weapons; C.mags = S.mags; C.armor = S.armor; C.mods = S.mods; }
     C.cash = Math.max(0, C.cash - 500);
     C.job = null; C.snap = null; C.home = 'warehouse'; C.day++;
     g.mission = null;

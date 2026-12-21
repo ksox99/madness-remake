@@ -284,6 +284,16 @@ export class Vehicle {
     this.paint = this.paint ?? (car ? CAR_PAINT[Math.floor(Math.random() * CAR_PAINT.length)] : null);
     const built = kind === 'heli' ? buildCopter() : car ? buildCar(this.paint, kind) : truck ? buildTruck(TRUCK_PAINT[Math.floor(Math.random() * TRUCK_PAINT.length)], this.gunKey, k => makeWeaponMesh(WEAPONS[k])) : buildQuad();
     this.mesh = built.root; this.parts = built;
+    // headlamps of its own (lit with the headlights on), and where the beams start: the front of the
+    // body, low; the back for the glow of the tail lamps
+    {
+      const base = mats().lamp, own = base.clone(); this.headMat = own;
+      this.mesh.traverse(o => { if (!o.isMesh) return; if (o.material === base) o.material = own; else if (Array.isArray(o.material)) o.material = o.material.map(m => m === base ? own : m); });
+      const bb = new THREE.Box3().setFromObject(this.mesh), h = bb.max.y - bb.min.y;
+      this.lampF = new THREE.Vector3(0, bb.min.y + h * (kind === 'quad' ? 0.45 : 0.36), bb.max.z + 0.05); this.lampW = Math.min(0.75, (bb.max.x - bb.min.x) * 0.32);
+      this.lampR = new THREE.Vector3(0, bb.min.y + h * 0.4, bb.min.z - 0.1);
+      this.lightsSet = null;   // (null: on by themselves after dark; true / false: switched with H)
+    }
     this.wheelMeshes = this.wheels.map(w => { const m = wheelMesh(w.r, w.w, mats(), kind === 'quad'); this.mesh.add(m); return m; });
     game.scene.add(this.mesh);
     // the panels that crumple: the merged meshes of the body itself (each keeps where its points

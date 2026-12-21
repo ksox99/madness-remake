@@ -71,7 +71,12 @@ for (const it of Object.values(ITEMS)) if (it.kind === 'ammo') AMMO_ITEM[it.cls]
 export const gunItem = (key) => 'gun_' + key;
 for (const [k, w] of Object.entries(WEAPONS)) {
   if (!slotOf(w) || w.invisible || k === 'fists') continue;
-  ITEMS['gun_' + k] = { id: 'gun_' + k, name: w.name, tag: w.name.replace(/[^A-Z0-9-]/g, '').slice(0, 5), kind: 'weapon', key: k, stack: 1, col: '#4a4c50', value: 60, desc: 'Drag it onto a loadout slot (or take it into a free one).' };
+  // (in a bag it takes the room its shape does: a pistol two cells, a rifle four or five, a launcher
+  // two rows; and a gun sells well)
+  const len = w.len || 0.5, cat = w.cat;
+  const size = w.melee ? [2, 1] : cat === 'pistols' ? [2, 1] : cat === 'smgs' ? [3, 1] : (cat === 'heavy' || cat === 'special' || cat === 'explosives') ? [len < 0.75 ? 4 : 5, 2] : [len < 0.7 ? 4 : 5, 1];
+  const value = { pistols: 250, smgs: 450, ars: 700, aks: 650, rifles: 700, semi: 550, bolt: 600, shotguns: 450, heavy: 1200, melee: 80, explosives: 900, special: 1000 }[cat] ?? 300;
+  ITEMS['gun_' + k] = { id: 'gun_' + k, name: w.name, tag: w.name.replace(/[^A-Z0-9-]/g, '').slice(0, 5), kind: 'weapon', key: k, stack: 1, col: '#4a4c50', size, value, price: Math.round(value * 2.2), desc: 'Drag it onto a loadout slot to carry it, or into the bag to sell it later.' };
 }
 export function registerItem(id, def) { ITEMS[id] = { stack: 1, kind: 'mission', col: '#d4a017', ...def, id }; return ITEMS[id]; }
 
@@ -81,24 +86,60 @@ const pick = (a) => a[Math.floor(Math.random() * a.length)];
 
 // ---------------------------------------------------------------- a grid of stacks
 export class Grid {
-  constructor(n) { this.n = n; this.cells = new Array(n).fill(null); }
+  // cells: a thing is kept at its top left cell ({id, n}); a thing bigger than one cell (a gun) also
+  // covers the cells to its right and below, each holding {ref: that top left cell}
+  constructor(n, cols = 6) { this.n = n; this.cols = cols; this.cells = new Array(n).fill(null); }
+  static size(id) { return ITEMS[id]?.size || [1, 1]; }
+  // the top left cell of whatever covers cell i (-1: nothing)
+  owner(i) { const c = this.cells[i]; return !c ? -1 : c.ref != null ? c.ref : i; }
+  at(i) { const o = this.owner(i); return o < 0 ? null : this.cells[o]; }
+  // would a w×h thing fit with its top left at i (ignoring what's at the top left cell `ignore`)?
+  fits(i, w, h, ignore = -1) {
+    const C = this.cols, x = i % C, y = Math.floor(i / C);
+    if (i < 0 || x + w > C || (y + h - 1) * C + x + w - 1 >= this.n) return false;
+    for (let b = 0; b < h; b++) for (let a = 0; a < w; a++) { const o = this.owner((y + b) * C + x + a); if (o >= 0 && o !== ignore) return false; }
+    return true;
+  }
+  // the first place a thing of this kind fits (-1: none)
+  spot(id) { const [w, h] = Grid.size(id); for (let i = 0; i < this.n; i++) if (this.fits(i, w, h)) return i; return -1; }
+  place(i, cell) {
+    const [w, h] = Grid.size(cell.id), C = this.cols, x = i % C, y = Math.floor(i / C);
+    for (let b = 0; b < h; b++) for (let a = 0; a < w; a++) this.cells[(y + b) * C + x + a] = { ref: i };
+    this.cells[i] = cell;
+  }
+  // take whatever covers cell i out whole; returns it
+  clearAt(i) {
+    const o = this.owner(i); if (o < 0) return null;
+    const c = this.cells[o];
+    for (let k = 0; k < this.n; k++) if (this.owner(k) === o) this.cells[k] = null;
+    return c;
+  }
   count(id) { let s = 0; for (const c of this.cells) if (c && c.id === id) s += c.n; return s; }
   // put n of id in: topping up stacks first, then empty cells; returns what didn't fit
   add(id, n = 1) {
     const it = ITEMS[id]; if (!it || n <= 0) return n;
     for (const c of this.cells) if (c && c.id === id && c.n < it.stack) { const k = Math.min(n, it.stack - c.n); c.n += k; n -= k; if (!n) return 0; }
-    for (let i = 0; i < this.n && n > 0; i++) if (!this.cells[i]) { const k = Math.min(n, it.stack); this.cells[i] = { id, n: k }; n -= k; }
+    while (n > 0) { const i = this.spot(id); if (i < 0) break; const k = Math.min(n, it.stack); this.place(i, { id, n: k }); n -= k; }
     return n;
   }
   // take up to n of id out (from the last stacks first); returns how many came out
   take(id, n = 1) {
     let got = 0;
-    for (let i = this.n - 1; i >= 0 && got < n; i--) { const c = this.cells[i]; if (!c || c.id !== id) continue; const k = Math.min(n - got, c.n); c.n -= k; got += k; if (!c.n) this.cells[i] = null; }
+    for (let i = this.n - 1; i >= 0 && got < n; i--) { const c = this.cells[i]; if (!c || c.id !== id) continue; const k = Math.min(n - got, c.n); c.n -= k; got += k; if (!c.n) this.clearAt(i); }
     return got;
   }
   free() { return this.cells.filter(c => !c).length; }
   toJSON() { return this.cells; }
-  static from(n, cells) { const g = new Grid(n); (cells || []).slice(0, n).forEach((c, i) => { if (c && ITEMS[c.id]) g.cells[i] = { id: c.id, n: c.n }; }); return g; }
+  static from(n, cells) {
+    const g = new Grid(n), late = [];
+    (cells || []).slice(0, n).forEach((c, i) => {
+      if (!c || !ITEMS[c.id]) return;
+      const [w, h] = Grid.size(c.id);
+      if (g.fits(i, w, h)) g.place(i, { id: c.id, n: c.n }); else late.push(c);
+    });
+    for (const c of late) g.add(c.id, c.n);
+    return g;
+  }
 }
 
 // what's in a container, by its kind
@@ -116,7 +157,7 @@ export const BOX_KINDS = {
 export function rollLoot(kind, extra = []) {
   const g = new Grid(BOX_N); let cash = 0;
   for (const [id, p] of [...BOX_KINDS[kind].loot(), ...extra]) {
-    if (Math.random() > p) continue;
+    if (Math.random() > (ITEMS[id]?.kind === 'ammo' ? p * 0.5 : p)) continue;   // (rounds turn up half as often as the table says)
     if (id === 'cash') { cash += RI(2, 30) * 5 * (kind === 'locker' ? 3 : 1); continue; }
     const it = ITEMS[id]; g.add(id, it.kind === 'ammo' ? Math.round(it.box * R(0.4, 1.2)) : 1);
   }
@@ -145,7 +186,7 @@ export class Career {
     this.mods = d.mods || {};             // attachments on each gun carried: { key: { optic, light } }    // where you turn up in town next
     this.snap = d.snap || null;            // what you set out on the job with (put back if it's quit)
     // (anything in the bag that's not in the catalogue any more: gone)
-    this.bag.cells = this.bag.cells.map(c => c && ITEMS[c.id] ? c : null);
+    this.bag = Grid.from(BAG_N, this.bag.cells);
   }
   static load() { try { const s = localStorage.getItem(KEY); return s ? new Career(JSON.parse(s)) : null; } catch { return null; } }
   static wipe() { try { localStorage.removeItem(KEY); } catch {} }

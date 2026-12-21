@@ -12,7 +12,7 @@ const blockGeo = new THREE.BoxGeometry(0.4, 0.2, 0.2);
 
 // kind: 'blocks' | 'rust' | 'burnt'. (x, y, z): where it stands on the ground; yaw: which way the nose
 // points. B (the world's Builder): its collision goes in there. Returns the mesh.
-export function wreckCar(group, B, x, y, z, yaw, kind, rnd = Math.random) {
+export function wreckCar(group, B, x, y, z, yaw, kind, rnd = Math.random, ground = null) {
   const style = rnd() < 0.5 ? 'suv' : 'sedan';
   const paint = CAR_PAINT[Math.floor(rnd() * CAR_PAINT.length)];
   const built = buildCar(paint, style), m = built.root;
@@ -56,6 +56,13 @@ export function wreckCar(group, B, x, y, z, yaw, kind, rnd = Math.random) {
   }
   mergeByMaterial(m);
   m.position.set(x, y + lift, z); m.rotation.y = yaw;
+  // on a slope: sat down on it, the nose and the sides following the ground under the wheels
+  if (ground) {
+    const c = Math.cos(yaw), s = Math.sin(yaw), h = W.map(([wx, wz]) => ground(x + wx * c + wz * s, z - wx * s + wz * c));
+    const hf = (h[0] + h[1]) / 2, hb = (h[2] + h[3]) / 2, hr = (h[0] + h[2]) / 2, hl = (h[1] + h[3]) / 2;
+    m.rotation.order = 'YXZ'; m.rotation.x = -Math.atan2(hf - hb, 2.62); m.rotation.z += Math.atan2(hr - hl, 1.48);
+    m.position.y = (h[0] + h[1] + h[2] + h[3]) / 4 + lift - 0.03;
+  }
   group.add(m);
   // its collision: a box round it (squared to the nearest quarter turn)
   const along = Math.abs(Math.sin(yaw)) > 0.7, hx = along ? 2.25 : 0.9, hz = along ? 0.9 : 2.25;

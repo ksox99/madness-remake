@@ -146,6 +146,8 @@ class Game {
     }
     $('sens').value = Math.round((this.view.sens ?? 0.8) * 100);
     $('sens').addEventListener('input', (e) => { this.view.sens = +e.target.value / 100; saveView(); });
+    $('invsize').value = Math.round((this.view.invScale ?? 1) * 100);
+    $('invsize').addEventListener('input', (e) => { this.view.invScale = +e.target.value / 100; saveView(); this.inv?.fit(); });
     $('fovcam').value = this.view.fov; $('fovvm').value = this.view.vmfov;
     $('fovcam').addEventListener('input', (e) => { this.view.fov = +e.target.value; saveView(); });
     $('fovvm').addEventListener('input', (e) => { this.view.vmfov = +e.target.value; saveView(); });
@@ -475,6 +477,7 @@ class Game {
     if (pl.seat) {
       if (k === 'f') this.leaveVehicle(pl);
       else if (k === 'v' && pl.seat.gunner !== pl) this.vcam.cycle();
+      else if ((k === 'h' || k === 'l') && pl.seat.rider === pl && pl.seat.lampF) { const v = pl.seat; v.lightsSet = !this.vehLightsOn(v); this.audio.play('switch', 0.5); this.msg(v.lightsSet ? 'HEADLIGHTS ON' : 'HEADLIGHTS OFF'); }
       else if (k === 'g' && pl.seat.gunKey) { const v = pl.seat, to = v.gunner === pl ? 'drive' : 'gun'; if (to === 'gun') v.rider = null; else v.gunner = null; this.enterVehicle(v, to); }   // (over into the other seat)
       return;
     }
@@ -1174,9 +1177,15 @@ class Game {
     const t0 = this.dayNight ? this.dayNight.t : (this.career?.time ?? 0.08);
     this.dayNight?.dispose(); this.dayNight = null;
     if (env.open && env.themeT) this.dayNight = new DayNight(this.scene, env, env.themeT, t0);
-    this.nightLights?.dispose(); this.nightLights = env.open && env.nightLights?.length ? new NightLights(this.scene, env.nightLights) : null;
+    this.nightLights?.dispose(); this.nightLights = env.open && env.nightLights?.length ? new NightLights(this.scene, env.nightLights, (x, z, y) => env.groundAt(x, z, y)) : null;
     // the weapon light: always in the scene (a light coming and going would rebuild every shader),
     // dark until it's switched on
+    if (env.open && !this.headL) {
+      // the car you're in: two headlamp beams and a glow off the back (always in the scene, dark when
+      // not wanted: adding a light later would recompile every shader)
+      this.headL = [0, 1].map(() => { const L = new THREE.SpotLight(0xfff2dc, 0, 70, 0.42, 0.5, 1.2); this.scene.add(L); this.scene.add(L.target); return L; });
+      this.tailL = new THREE.PointLight(0xff2010, 0, 7, 1.6); this.scene.add(this.tailL);
+    }
     if (env.open && !this.wlight) {
       const L = this.wlight = new THREE.SpotLight(0xfff0d8, 0, 90, 0.36, 0.55, 1.1);
       this.scene.add(L); this.scene.add(L.target);
@@ -1334,16 +1343,43 @@ class Game {
   // out of the loadout and onto the ground
   // the weapon light (from under the barrel, the way you look), the night vision goggles (the whole
   // view amplified, in green, with grain) and the night scope's grain clock
+  vehLightsOn(v) { return v.lightsSet ?? ((this.dayNight?.night ?? 0) > 0.45); }
+  // headlights, brake and reversing lamps of the car you're in: lighting the road and what's behind
+  vehLights() {
+    if (!this.headL) return;
+    const pl = this.player, v = pl?.alive && pl.seat && (pl.seat.rider === pl || pl.seat.gunner === pl) ? pl.seat : null;
+    const on = !!(v && v.lampF && !v.dead && v.kind !== 'heli' && this.vehLightsOn(v) && v.fuel > 0);
+    // (cars driven by anyone else: their lamps lit after dark)
+    const dark = (this.dayNight?.night ?? 0) > 0.45;
+    for (const o of this.vehicles) if (o !== v && o.headMat) { const w = dark && !!(o.ai || o.rider) && !o.dead; if (o._hl !== w) { o._hl = w; o.headMat.emissive.setHex(w ? 0xfff0c8 : 0x302810); o.headMat.emissiveIntensity = w ? 3 : 1; } }
+    if (v?.headMat) { const w = on; if (v._hl !== w) { v._hl = w; v.headMat.emissive.setHex(w ? 0xfff0c8 : 0x302810); v.headMat.emissiveIntensity = w ? 3 : 1; } }
+    this.headL.forEach((L, i) => {
+      L.intensity = on ? 160 : 0; if (!on) return;
+      const s = i ? 1 : -1, p = _v.set(s * v.lampW, v.lampF.y, v.lampF.z); v.toWorld(p, p); L.position.copy(p);
+      const t = _v2.set(s * v.lampW * 1.6, v.lampF.y - 2.2, v.lampF.z + 22); v.toWorld(t, t); L.target.position.copy(t); L.target.updateMatrixWorld();
+    });
+    // (the back: red with the brake on, bright white reversing, a faint red with the lamps on)
+    const br = v && v._br, rv = v && v._rv, T = this.tailL;
+    T.intensity = !v || v.dead ? 0 : rv ? 8 : br ? 6 : on ? 0.5 : 0;
+    if (T.intensity > 0) { T.color.setHex(rv ? 0xfff4e8 : 0xff2010); const p = _v.copy(v.lampR); v.toWorld(p, p); T.position.copy(p); }
+  }
   nightGear() {
+    this.vehLights();
     const pl = this.player, cam = this.camera, L = this.wlight, open = this.env?.open && this.running;
     SCOPE.time.value = performance.now() / 1000 % 100;
     if (L) {
       const on = !!(open && this.lightOn && pl?.alive && pl.weapon?.modLight && !pl.seat && !this.inv?.open);
       L.intensity = on ? 115 : 0;
       if (on) {
-        const f = _v.set(0, 0, -1).applyQuaternion(cam.quaternion), r = _v2.set(1, 0, 0).applyQuaternion(cam.quaternion);
-        L.position.copy(cam.position).addScaledVector(r, 0.14).addScaledVector(f, 0.3); L.position.y -= 0.12;
-        L.target.position.copy(cam.position).addScaledVector(f, 30); L.target.updateMatrixWorld();
+        // (from under the barrel, the way the barrel points: where the gun's swung, so is the beam)
+        if (pl.fpAim && pl.fpTip && !this.thirdPerson && pl.fpAim.lengthSq() > 0.5) {
+          L.position.copy(pl.fpTip).addScaledVector(pl.fpAim, -0.15); L.position.y -= 0.04;
+          L.target.position.copy(L.position).addScaledVector(pl.fpAim, 30); L.target.updateMatrixWorld();
+        } else {
+          const f = _v.set(0, 0, -1).applyQuaternion(cam.quaternion), r = _v2.set(1, 0, 0).applyQuaternion(cam.quaternion);
+          L.position.copy(cam.position).addScaledVector(r, 0.14).addScaledVector(f, 0.3); L.position.y -= 0.12;
+          L.target.position.copy(cam.position).addScaledVector(f, 30); L.target.updateMatrixWorld();
+        }
       }
     }
     if (this.nvOn && !(this.career?.bag.count('nvg'))) this.nvOn = false;
@@ -1455,10 +1491,10 @@ class Game {
   // a quick key for a kind of thing (H: an injector, B: a plate): the first one in the bag
   useKind(kind) {
     const C = this.career; if (!C) return;
-    const i = C.bag.cells.findIndex(c => c && ITEMS[c.id].kind === kind);
+    const i = C.bag.cells.findIndex(c => c && c.id && ITEMS[c.id]?.kind === kind);
     if (i < 0) { this.msg(kind === 'med' ? 'NO INJECTORS' : 'NO PLATES'); return; }
     const c = C.bag.cells[i];
-    if (this.useItem(c.id)) { c.n--; if (!c.n) C.bag.cells[i] = null; }
+    if (this.useItem(c.id)) { c.n--; if (!c.n) C.bag.clearAt(i); }
   }
   // armour takes most of a hit to the body (and some of a blast) and wears down doing it
   absorbArmor(d, region, wpn) {
@@ -2293,6 +2329,7 @@ class Game {
       this.scene.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
     }
     $('dotsizeval').textContent = `${this.view.dot}px`;
+    if ($('invsizeval')) $('invsizeval').textContent = `${Math.round((this.view.invScale ?? 1) * 100)}%`;
     $('xcolor').textContent = `COLOR: ${XHAIR_COLORS[this.view.xcolor % XHAIR_COLORS.length][0]}`;
     $('xdyn').textContent = `DYNAMIC: ${this.view.xdyn ? 'ON' : 'OFF'}`;
     $('xfill').textContent = `FILL: ${this.view.xhollow ? 'HOLLOW' : 'SOLID'}`;
@@ -3530,7 +3567,7 @@ class Game {
     this.lookDX = this.lookDY = this.freeDX = this.freeDY = 0;
     // on the technical's gun: the mouse swings it, and you look down it
     if (v.gunner === pl) {
-      if (!this.pda.open) v.aimGun(-dx * FP_SENS, -dy * FP_SENS);
+      v.aimGun(-dx * FP_SENS, -dy * FP_SENS);   // (the map open or not: you can still look about)
       const G = this._gv || (this._gv = [0, 0, 0, 0, 0].map(() => new THREE.Vector3()));
       const eye = G[0], dir = G[1];
       v.gunView(eye, dir);
@@ -3557,7 +3594,7 @@ class Game {
         if (Math.abs(dx) + Math.abs(dy) > 0.01) C.idle = 0;
       }
     }
-    const f = this.pda.open || fly ? this.vcam.update(real, v, 0, 0, cam, this.env, FP_SENS, fly) : this.vcam.update(real, v, dx, dy, cam, this.env, FP_SENS);
+    const f = fly ? this.vcam.update(real, v, 0, 0, cam, this.env, FP_SENS, fly) : this.vcam.update(real, v, dx, dy, cam, this.env, FP_SENS);
     this.thirdPerson = f < 0.5;
     // knocks shake it
     if (this.shake > 0.01 && this.view.shake) { const st = (this.shakeT = (this.shakeT || 0) + real * 38); cam.rotateX(Math.sin(st * 1.13) * this.shake * 0.03); cam.rotateY(Math.sin(st + 1.7) * this.shake * 0.03); }

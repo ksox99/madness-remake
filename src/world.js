@@ -782,7 +782,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   const car = (x, z, y, along, burnt) => {
     const [bw, bd] = along ? [4.5, 1.9] : [1.9, 4.5];
     if (!clearAt(x - bw / 2, z - bd / 2, x + bw / 2, z + bd / 2)) return;
-    wreckCar(group, B, x, y, z, (along ? Math.PI / 2 : 0) + (rng() < 0.5 ? Math.PI : 0), burnt ? 'burnt' : rng() < 0.5 ? 'blocks' : 'rust', rng);
+    wreckCar(group, B, x, y, z, (along ? Math.PI / 2 : 0) + (rng() < 0.5 ? Math.PI : 0), burnt ? 'burnt' : rng() < 0.5 ? 'blocks' : 'rust', rng, Math.abs(terrain.heightAt(x, z) - y) < 0.6 ? (a, b) => terrain.heightAt(a, b) : null);
   };
   const sandbags = (x0, z0, x1, z1, y, h = 1.0) => clearAt(Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1)) && B.boxW(Math.min(x0, x1), y - 0.3, Math.min(z0, z1), Math.max(x0, x1), y + h, Math.max(z0, z1), 'sandbag', { deck: true }, 1);
   const crates = (x, z, y) => { for (let i = 0, n = 1 + Math.floor(rng() * 3); i < n; i++) { const s = R(0.7, 1.1), ox = x + R(-0.8, 0.8), oz = z + R(-0.8, 0.8); if (clearAt(ox - s / 2, oz - s / 2, ox + s / 2, oz + s / 2)) B.boxW(ox - s / 2, y, oz - s / 2, ox + s / 2, y + s, oz + s / 2, 'wood', { deck: true }); } };
@@ -1045,6 +1045,8 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     // a ridge tent of dark cloth on poles, open at the front: walk in under it
     const L = 4.5, W = 3.6, h = 2.3, ca = Math.cos(a), sa = Math.sin(a);
     if (B.clear?.some(r => x - 2.6 < r[2] && x + 2.6 > r[0] && z - 2.6 < r[3] && z + 2.6 > r[1])) return;
+    // (on a slope: down to the lowest ground under its corners, so no edge hangs in the air)
+    if (Math.abs(terrain.heightAt(x, z) - y) < 0.6) for (const [u, v] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) y = Math.min(y, terrain.heightAt(x + u * ca * L / 2 + v * sa * W / 2, z - u * sa * L / 2 + v * ca * W / 2) - 0.05);
     const phi = Math.atan2(W / 2, h), panel = new THREE.PlaneGeometry(L, Math.hypot(W / 2, h));
     for (const s of [-1, 1]) B.addGeo(panel, 'clothK', x + s * W / 4 * sa, y + h / 2, z + s * W / 4 * ca, a, 1, 1, 1, -s * phi, 0);
     B.addGeo(new THREE.BoxGeometry(0.06, h, 0.06), 'darkwood', x + ca * L / 2, y + h / 2, z - sa * L / 2);
@@ -1212,7 +1214,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
       for (let i = 0; i < want * 3 && trees.length < want; i++) {
         const x = R(-1, 1) * (WORLD_HALF - 10), z = R(-1, 1) * (WORLD_HALF - 10);
         if (rng() > dens(x, z) || roadM[at(x, z)] > 0.05 || pois.some(p => Math.hypot(p.x - x, p.z - z) < p.r + 8) || Math.hypot(x - start.x, z - start.z) < 14 || wadiM[at(x, z)] > 0.2) continue;
-        trees.push([x, terrain.heightAt(x, z), z, T.veg === 'jungle' ? R(1.0, 1.6) : R(0.8, 1.3), T.veg === 'forest' ? rng() < 0.65 : false]);
+        trees.push([x, terrain.heightAt(x, z), z, T.veg === 'jungle' ? R(0.9, 1.5) : R(0.8, 1.3), T.veg === 'forest' ? rng() < 0.65 : false, T.veg === 'jungle' ? {} : null]);
       }
       // trunks stop you and stop rounds (a box each, filed in the physics grid)
       for (const [x, y, z, k] of trees) boxes.push({ min: new THREE.Vector3(x - 0.22 * k, y - 0.5, z - 0.22 * k), max: new THREE.Vector3(x + 0.22 * k, y + 5 * k, z + 0.22 * k), mat: 'bark', resist: 300 });
@@ -1222,17 +1224,48 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
       const trunkG = new THREE.CylinderGeometry(0.16, 0.26, 1, 7); trunkG.translate(0, 0.5, 0);
       const coneG = new THREE.ConeGeometry(1, 1, 8); coneG.translate(0, 0.5, 0);
       const crownG = new THREE.IcosahedronGeometry(1, 1);
+      const palmLeafM = std({ color: 0x3e6a26, roughness: 1, side: THREE.DoubleSide, flatShading: true });
+      // a palm's crown: a dozen fronds, each a strip bent down in three pieces, all in one mesh
+      const palmCrownG = () => {
+        const P = [], box = new THREE.BoxGeometry(0.55, 0.04, 1.25).toNonIndexed(), m4 = new THREE.Matrix4(), v = new THREE.Vector3();
+        for (let f = 0; f < 12; f++) {
+          const ry = f / 12 * Math.PI * 2 + (f % 2) * 0.15;
+          let ox = 0, oy = 0, oz = 0, pitch = 0.4 - (f % 3) * 0.15;
+          for (let seg = 0; seg < 3; seg++) {
+            const e = new THREE.Euler(-pitch, ry, 0, 'YXZ'), dir = new THREE.Vector3(0, 0, 1).applyEuler(e);
+            m4.compose(new THREE.Vector3(ox + dir.x * 0.62, oy + dir.y * 0.62, oz + dir.z * 0.62), new THREE.Quaternion().setFromEuler(e), new THREE.Vector3(1 - seg * 0.22, 1, 1));
+            const A = box.attributes.position; for (let i = 0; i < A.count; i++) { v.fromBufferAttribute(A, i).applyMatrix4(m4); P.push(v.x, v.y, v.z); }
+            ox += dir.x * 1.2; oy += dir.y * 1.2; oz += dir.z * 1.2; pitch -= 0.5;
+          }
+        }
+        const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.computeVertexNormals(); return g;
+      };
+      let crownCache = null; const crownOnce = () => crownCache || (crownCache = palmCrownG());
       const reg = new Map();
       for (const t of trees) { const kk = Math.floor((t[0] + 800) / 400) * 8 + Math.floor((t[2] + 800) / 400); if (!reg.has(kk)) reg.set(kk, []); reg.get(kk).push(t); }
       for (const part of reg.values()) {
         const tall = T.veg === 'jungle' ? 14 : 9;
         const tr = new THREE.InstancedMesh(trunkG, barkM, part.length);
-        const pines = part.filter(t => t[4]), broad = part.filter(t => !t[4]);
-        part.forEach(([x, y, z, k, pine], i) => { o.position.set(x, y - 0.3, z); o.rotation.set(0, R(0, 6), 0); o.scale.set(k, (pine ? tall * 0.55 : tall * 0.7) * k, k); o.updateMatrix(); tr.setMatrixAt(i, o.matrix); });
+        const pines = part.filter(t => t[4]), broad = part.filter(t => !t[4] && !t[5]), palms = part.filter(t => t[5]);
+        part.forEach(([x, y, z, k, pine, palm], i) => {
+          if (palm) {
+            // (a palm: thin, tall and leaning; its crown goes where the top of the trunk ends up)
+            const lean = R(-0.16, 0.16), ry = R(0, 6), hh = tall * R(0.55, 0.85) * k;
+            o.rotation.order = 'YXZ'; o.rotation.set(lean, ry, 0); o.position.set(x, y - 0.3, z); o.scale.set(0.62 * k, hh, 0.62 * k); o.updateMatrix(); tr.setMatrixAt(i, o.matrix); o.rotation.order = 'XYZ';
+            const top = new THREE.Vector3(0, hh, 0).applyEuler(new THREE.Euler(lean, ry, 0, 'YXZ')); palm.top = [x + top.x, y - 0.3 + top.y, z + top.z, k];
+            return;
+          }
+          o.position.set(x, y - 0.3, z); o.rotation.set(0, R(0, 6), 0); o.scale.set(k, (pine ? tall * 0.55 : tall * 0.7) * k, k); o.updateMatrix(); tr.setMatrixAt(i, o.matrix);
+        });
         tr.castShadow = true; tr.receiveShadow = true; tr.computeBoundingSphere(); group.add(tr);
         if (pines.length) {
           const cm = new THREE.InstancedMesh(coneG, leafMs[0], pines.length * 3);
           pines.forEach(([x, y, z, k], i) => { for (let j = 0; j < 3; j++) { const r = (2.4 - j * 0.6) * k; o.position.set(x, y + (2.2 + j * 2.0) * k, z); o.rotation.set(0, R(0, 6), 0); o.scale.set(r, 3.4 * k, r); o.updateMatrix(); cm.setMatrixAt(i * 3 + j, o.matrix); } });
+          cm.castShadow = true; cm.computeBoundingSphere(); group.add(cm);
+        }
+        if (palms.length) {
+          const cm = new THREE.InstancedMesh(crownOnce(), palmLeafM, palms.length);
+          palms.forEach((t, i) => { const [x, y, z, k] = t[5].top; o.position.set(x, y, z); o.rotation.set(R(-0.1, 0.1), R(0, 6), R(-0.1, 0.1)); o.scale.setScalar(k * R(1.0, 1.3)); o.updateMatrix(); cm.setMatrixAt(i, o.matrix); });
           cm.castShadow = true; cm.computeBoundingSphere(); group.add(cm);
         }
         if (broad.length) {

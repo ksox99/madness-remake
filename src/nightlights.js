@@ -8,7 +8,7 @@ import * as THREE from 'three';
 const POOL = 4;
 
 export class NightLights {
-  constructor(scene, list) {
+  constructor(scene, list, groundAt) {
     this.scene = scene; this.list = list || [];
     const n = this.list.length, P = new Float32Array(n * 3), C = new Float32Array(n * 3), S = new Float32Array(n), col = new THREE.Color();
     this.list.forEach((L, i) => {
@@ -45,10 +45,45 @@ export class NightLights {
     });
     this.points = new THREE.Points(g, this.mat); this.points.frustumCulled = false; this.points.renderOrder = 5;
     if (n) scene.add(this.points);
+    // the pool of light each one throws on the ground, faked for all of them (a soft disc laid on the
+    // ground under it, one draw), so a street reads lit from far off; the real lights near you add
+    // the shading on walls and bodies
+    this.lit = this.list.filter(L => L.on);
+    {
+      const m = this.lit.length, geo = new THREE.PlaneGeometry(1, 1); geo.rotateX(-Math.PI / 2);
+      this.discMat = new THREE.ShaderMaterial({
+        uniforms: { uOn: { value: 0 } },
+        vertexShader: /* glsl */`
+          attribute vec3 dcol; attribute float dk; varying vec2 vU; varying vec3 vC; varying float vK;
+          void main() { vU = uv * 2.0 - 1.0; vC = dcol; vK = dk; vec4 mv = modelViewMatrix * instanceMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_Position.z -= 0.0006 * gl_Position.w; }`,
+        fragmentShader: /* glsl */`
+          uniform float uOn; varying vec2 vU; varying vec3 vC; varying float vK;
+          void main() { float r = dot(vU, vU); if (r > 1.0) discard; float a = (exp(-r * 3.2) - 0.04) * uOn * vK; gl_FragColor = vec4(vC * max(a, 0.0) * 0.55, 1.0); }`,
+        transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+      });
+      const D = this.discs = new THREE.InstancedMesh(geo, this.discMat, Math.max(1, m)), o = new THREE.Object3D();
+      const dc = new Float32Array(Math.max(1, m) * 3), dk = new Float32Array(Math.max(1, m)), col = new THREE.Color();
+      this.lit.forEach((L, i) => {
+        const gy = groundAt ? groundAt(L.x, L.z, L.y - 0.3) : L.y - 3;
+        const hgt = Math.max(0.5, L.y - gy), r = Math.min((L.r || 10) * 1.1, hgt * 3 + 3);
+        o.position.set(L.x, gy + 0.06, L.z); o.scale.set(r * 2, 1, r * 2); o.updateMatrix(); D.setMatrixAt(i, o.matrix);
+        col.set(L.c ?? 0xffc070); dc[i * 3] = col.r; dc[i * 3 + 1] = col.g; dc[i * 3 + 2] = col.b; dk[i] = 1; L.di = i;
+      });
+      D.count = m;
+      geo.setAttribute('dcol', new THREE.InstancedBufferAttribute(dc, 3)); geo.setAttribute('dk', this.dk = new THREE.InstancedBufferAttribute(dk, 1));
+      D.frustumCulled = false; D.renderOrder = 4; D.visible = false;
+      if (m) scene.add(D);
+    }
     // the real ones, moved each frame to the lamps nearest the camera
     this.pool = [];
-    for (let i = 0; i < POOL; i++) { const l = new THREE.PointLight(0xffc070, 0, 14, 1.3); scene.add(l); this.pool.push(l); }
-    this.lit = this.list.filter(L => L.on);
+    // (cones pointed down, casting shadows, so a lamp outside doesn't light a room through its wall;
+    // the lamps don't move, so a shadow map is drawn only when a light's moved to another lamp)
+    for (let i = 0; i < POOL; i++) {
+      const l = new THREE.SpotLight(0xffc070, 0, 14, 1.25, 0.6, 1.3);
+      l.castShadow = true; l.shadow.mapSize.set(512, 512); l.shadow.bias = -0.0015; l.shadow.normalBias = 0.04; l.shadow.camera.near = 0.2;
+      l.shadow.autoUpdate = false; l.lamp = null;
+      scene.add(l); scene.add(l.target); this.pool.push(l);
+    }
     this.t = 0; this.near = [];
   }
   update(dt, night, cam, renderer) {
@@ -56,22 +91,30 @@ export class NightLights {
     const on = Math.min(1, Math.max(0, (night - 0.25) / 0.35));   // (they come on as dusk deepens)
     this.mat.uniforms.uOn.value = on;
     this.mat.uniforms.uScale.value = renderer.domElement.height / (2 * Math.tan(cam.fov * Math.PI / 360));
-    this.points.visible = on > 0.01;
+    this.points.visible = on > 0.01; this.discs.visible = on > 0.01; this.discMat.uniforms.uOn.value = on;
     // the nearest few (sorted now and then: they don't move, and the camera doesn't jump)
     if (on > 0.01 && (this.t > (this.sortT || 0) || !this.near.length)) {
       this.sortT = this.t + 0.5;
       const p = cam.position;
       this.near = this.lit.map(L => [L, (L.x - p.x) ** 2 + (L.y - p.y) ** 2 * 2 + (L.z - p.z) ** 2]).filter(a => a[1] < 70 * 70).sort((a, b) => a[1] - b[1]).slice(0, POOL).map(a => a[0]);
+      // (where a real light's doing the work, its disc is turned down so the two don't add up)
+      const A = this.dk.array; A.fill(1); for (const L of this.near) A[L.di] = 0.3; this.dk.needsUpdate = true;
     }
     this.pool.forEach((l, i) => {
       const L = on > 0.01 ? this.near[i] : null;
-      if (!L) { l.intensity = 0; return; }
-      l.position.set(L.x, L.y - 0.15, L.z); l.color.set(L.c ?? 0xffc070); l.distance = (L.r || 10) * 1.6;
-      l.intensity = on * (L.r || 10) * 9;
+      if (!L) { l.intensity = 0; l.lamp = null; return; }
+      if (l.lamp !== L) {
+        l.lamp = L;
+        l.position.set(L.x, L.y - 0.15, L.z); l.color.set(L.c ?? 0xffc070); l.distance = (L.r || 10) * 1.6;
+        l.target.position.set(L.x, L.y - 5, L.z); l.target.updateMatrixWorld();
+        l.shadow.camera.far = l.distance; l.shadow.needsUpdate = true;
+      }
+      l.intensity = on * (L.r || 10) * 14;
     });
   }
   dispose() {
     this.scene.remove(this.points); this.points.geometry.dispose(); this.mat.dispose();
-    for (const l of this.pool) this.scene.remove(l);
+    this.scene.remove(this.discs); this.discs.geometry.dispose(); this.discMat.dispose();
+    for (const l of this.pool) { this.scene.remove(l); this.scene.remove(l.target); l.shadow.map?.dispose(); }
   }
 }

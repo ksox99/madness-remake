@@ -146,6 +146,27 @@ function ammo(c, it) {
   if (cls === 'fuel') { DRAW.gascan(c); label(c, 'FUEL', 56, 66, '#fff', 13); return; }
   if (cls === 'cell') { c.fillStyle = lg(c, 30, 0, 82, 0, [[0, '#0a3a4a'], [0.5, '#3ad8ff'], [1, '#0a3a4a']]); rr(c, 34, 22, 44, 72, 6); c.fill(); c.fillStyle = '#c8ccd0'; c.fillRect(46, 14, 20, 9); label(c, '⚡', 56, 58, '#fff', 26); return; }
   if (cls === 'grenade') { c.fillStyle = lg(c, 0, 40, 0, 72, [[0, '#7a8a5a'], [1, '#2a321e']]); rr(c, 14, 44, 64, 24, 10); c.fill(); c.beginPath(); c.moveTo(76, 44); c.lineTo(100, 56); c.lineTo(76, 68); c.fill(); c.fillStyle = '#c8a040'; c.fillRect(30, 44, 4, 24); return; }
+  // (each calibre its own look: a small blue carton of 9mm, a squat orange one of magnum, an olive
+  // ammo can of rifle rounds, a red box of shells, a belt in a green can)
+  if (cls === 'pistol') {
+    box(c, 22, 30, 68, 40, '#2a4e8a', '#0e1a2e'); label(c, it.tag, 56, 50, '#fff', 17);
+    for (let k = 0; k < 6; k++) round(c, 22 + k * 11, 80, 9, 22, '#c8a040');
+    return;
+  }
+  if (cls === 'magnum') {
+    box(c, 20, 34, 72, 36, '#c8641a', '#3a1a06'); label(c, it.tag, 56, 52, '#fff', 16);
+    for (let k = 0; k < 5; k++) round(c, 24 + k * 13, 76, 11, 26, '#b8b8c0');
+    return;
+  }
+  if (cls === 'rifle' || cls === 'belt') {
+    const g = cls === 'belt' ? '#3a4a2a' : '#5a6a32';
+    c.fillStyle = lg(c, 0, 18, 0, 78, [[0, g], [1, '#1e2414']]); rr(c, 12, 22, 88, 54, 4); c.fill();
+    c.fillStyle = '#1a1e12'; c.fillRect(12, 30, 88, 4); rr(c, 40, 12, 32, 10, 3); c.fill();
+    label(c, it.tag, 56, 54, '#e8d24a', 18);
+    if (cls === 'belt') { c.save(); c.translate(18, 94); c.rotate(-0.12); for (let k = 0; k < 8; k++) { round(c, k * 10, -22, 8, 22, '#d0a040'); c.fillStyle = '#3a3a3a'; c.fillRect(k * 10, -6, 9, 4); } c.restore(); }
+    else for (let k = 0; k < 4; k++) round(c, 26 + k * 18, 64, 10, 44, '#d0a040');
+    return;
+  }
   box(c, 14, 24, 84, 46, col, '#1a1a14');
   label(c, it.tag, 56, 47, '#fff', 16);
   if (cls === 'shell') for (let k = 0; k < 4; k++) shell(c, 22 + k * 18, 66, 14, 38, '#c82a1a');

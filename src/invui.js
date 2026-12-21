@@ -3,7 +3,7 @@
 // body, a shop's shelf), or the ground. Everything drags: between cells, onto a slot, onto USE, out
 // onto the ground. Double click (or right click) uses a thing; shift click moves it across.
 import { itemIcon } from './icons.js';
-import { ITEMS, BAG_N, slotOf, SLOT_CAP, ammoClass, ARMOR_MAX } from './career.js';
+import { ITEMS, Grid, BAG_N, slotOf, SLOT_CAP, ammoClass, ARMOR_MAX } from './career.js';
 import { WEAPONS, modOk } from './weapons.js';
 
 const $ = (id) => document.getElementById(id);
@@ -58,9 +58,11 @@ export class InvUI {
         <div class="zones"><div class="zone" id="invuse">USE</div><div class="zone" id="invdrop">DROP</div></div>
         <div class="info" id="invinfo"></div></div>
       <div class="pan" id="invboxp"><h3><span id="invboxn"></span><i id="invboxc"></i></h3><div class="grid" id="invbox" style="grid-template-columns:repeat(6,62px)"></div><div id="invboxx"></div></div>
-    </div><div class="hint">DRAG TO MOVE · DOUBLE CLICK OR RIGHT CLICK TO USE · SHIFT CLICK TO MOVE ACROSS · I / TAB / ESC · CLOSE</div>`;
+    </div><div class="hint">DRAG TO MOVE · DOUBLE CLICK TO USE OR TAKE · RIGHT CLICK FOR MORE · SHIFT CLICK TO MOVE ACROSS · I / TAB / ESC · CLOSE</div>`;
     document.body.appendChild(el);
+    addEventListener('resize', () => { if (this.open) this.fit(); });
     el.addEventListener('contextmenu', (e) => e.preventDefault());
+    el.addEventListener('mousedown', () => this.closeMenu());
     for (const [id, fn] of [['invuse', (s) => this.useFrom(s)], ['invdrop', (s) => this.dropFrom(s)]]) {
       const z = $(id);
       z.addEventListener('dragover', (e) => { e.preventDefault(); z.classList.add('ov'); });
@@ -70,14 +72,20 @@ export class InvUI {
   }
   show(box) {
     const g = this.game;
-    this.open = true; this.box = box || null; this.el.classList.add('on');
+    this.open = true; this.box = box || null; this.el.classList.add('on'); this.fit();
     if (document.pointerLockElement) document.exitPointerLock?.();
     g.audio.play(box ? 'gear' : 'switch', 0.6);
     this.render();
   }
+  // scaled to the screen (laid out for 900 px high, so it's the same share of a 1440p screen as of a
+  // 1080p one), times the size set in the options
+  fit() {
+    const k = Math.max(0.5, (innerHeight / 900) * (this.game.view?.invScale ?? 1));
+    this.el.querySelector('.wrap').style.zoom = k.toFixed(3); this.el.querySelector('.hint').style.zoom = k.toFixed(3);
+  }
   close() {
     if (!this.open) return;
-    this.open = false; this.el.classList.remove('on'); this.drag = null;
+    this.open = false; this.el.classList.remove('on'); this.drag = null; this.closeMenu();
     if (this.box?.shop) this.box = null;
     this.box = null;
     const g = this.game; g.mouseDown = false; g.focusHeld = false;   // (the keys held stay held: you walk on as it closes)
@@ -86,30 +94,70 @@ export class InvUI {
   }
   // ---- what's where: a source is {where:'bag'|'box'|'slot', i}
   gridOf(where) { const g = this.game; return where === 'bag' ? g.career.bag : where === 'box' ? this.box?.grid : null; }
-  stackAt(s) { const G = this.gridOf(s.where); return G ? G.cells[s.i] : null; }
+  stackAt(s) { const G = this.gridOf(s.where); return G ? G.at(s.i) : null; }
+  // take out of a source cell whatever's there (all of it)
+  clear(s) { this.gridOf(s.where)?.clearAt(s.i); }
 
-  // a thing dropped on a cell: move it, merge it onto a stack of the same, or swap the two
+  // a thing dropped on a cell: move it there (a big thing by its top left corner), merge it onto a
+  // stack of the same, or swap two small things
   moveTo(src, dst) {
-    if (src.where === 'slot' && dst.where === 'box') { this.stowGun(src.key, dst.i); return; }
+    const g = this.game, C = g.career;
+    if (src.where === 'slot' && (dst.where === 'box' || dst.where === 'bag')) { this.stowGun(src.key, dst.i, dst.where); return; }
     if (src.where === 'slot' || dst.where === 'slot') return;
-    { const a = this.stackAt(src); if (a && ITEMS[a.id].kind === 'weapon' && dst.where === 'bag') { this.takeGun(src); return; } }
     const A = this.gridOf(src.where), B = this.gridOf(dst.where); if (!A || !B) return;
-    const a = A.cells[src.i], b = B.cells[dst.i]; if (!a || (A === B && src.i === dst.i)) return;
-    if (!this.pay(src, dst, a.n)) return;
-    if (b && b.id === a.id) { const k = Math.min(a.n, ITEMS[a.id].stack - b.n); b.n += k; a.n -= k; if (!a.n) A.cells[src.i] = null; }
-    else { if (b && !this.pay(dst, src, b.n)) return; A.cells[src.i] = b; B.cells[dst.i] = a; }
-    this.game.audio.play('switch', 0.3);
+    const si = A.owner(src.i); if (si < 0) return;
+    const a = A.cells[si], [wa, ha] = Grid.size(a.id);
+    const bi = B.owner(dst.i), b = bi >= 0 ? B.cells[bi] : null;
+    if (A === B && bi === si) return;
+    // onto a stack of the same: top it up
+    if (b && b.id === a.id && b.n < ITEMS[a.id].stack) {
+      const k = Math.min(a.n, ITEMS[a.id].stack - b.n);
+      if (!this.pay(src, dst, k)) return;
+      b.n += k; a.n -= k; if (!a.n) A.clearAt(si);
+      g.audio.play('switch', 0.3); return;
+    }
+    if (src.where === 'bag' && dst.where === 'box' && this.box?.shop) { this.quick(src); return; }   // (selling: anywhere on the shelf)
+    // into the room there (what's being moved doesn't count against itself)
+    let ok = B.fits(dst.i, wa, ha, A === B ? si : -1);
+    if (ok) {
+      if (!this.pay(src, dst, a.n)) return;
+      A.clearAt(si); B.place(dst.i, a);
+      g.audio.play('switch', 0.3); return;
+    }
+    // two small things: swap them
+    if (b && wa === 1 && ha === 1 && Grid.size(b.id).join() === '1,1') {
+      if (!this.pay(src, dst, a.n)) return;
+      if (!this.pay({ where: dst.where, i: bi }, src, b.n)) return;
+      A.cells[si] = b; B.cells[bi] = a;
+      g.audio.play('switch', 0.3); return;
+    }
+    g.msg('NO ROOM THERE');
   }
-  // across, to the first place it fits (shift click)
+  // across, to the first place it fits (shift click; double click on a container's thing)
   quick(src) {
-    const s = this.stackAt(src); if (!s) return;
-    if (ITEMS[s.id].kind === 'weapon') { if (src.where === 'box') this.takeGun(src); return; }
+    const g = this.game, s = this.stackAt(src); if (!s) return;
+    const it = ITEMS[s.id];
+    // (a gun out of a container goes into a free slot, else into the bag)
+    if (it.kind === 'weapon' && src.where === 'box' && !this.box?.shop && !g.slotVictim(it.key) && !g.inventory.includes(it.key)) { this.takeGun(src); return; }
     const to = src.where === 'bag' ? 'box' : 'bag', G = this.gridOf(to); if (!G) return;
-    if (!this.pay(src, { where: to }, s.n)) return;
-    const left = G.add(s.id, s.n);
-    if (left === s.n) return;
-    s.n = left; if (!s.n) this.gridOf(src.where).cells[src.i] = null;
-    this.game.audio.play('switch', 0.3);
+    // (sold to a shop: it takes the lot, whether its shelf has room or not)
+    if (to === 'box' && this.box?.shop) { if (!this.pay(src, { where: 'box' }, s.n)) return; G.add(s.id, s.n); this.clear(src); return; }
+    // (only what fits is moved, and paid for)
+    const room = Math.min(s.n, this.roomFor(G, s.id));
+    if (room <= 0) { g.msg(to === 'bag' ? 'BAG FULL' : 'NO ROOM'); return; }
+    if (!this.pay(src, { where: to }, room)) return;
+    G.add(s.id, room);
+    s.n -= room; if (!s.n) this.clear(src);
+    g.audio.play('switch', 0.3);
+  }
+  // how many of id a grid can still take
+  roomFor(G, id) {
+    const it = ITEMS[id]; let r = 0;
+    for (const c of G.cells) if (c && c.id === id) r += it.stack - c.n;
+    const [w, h] = Grid.size(id);
+    if (w * h === 1) r += G.free() * it.stack;
+    else { const T = Grid.from(G.n, G.cells); while (T.spot(id) >= 0 && r < 99) { T.place(T.spot(id), { id, n: 1 }); r += it.stack; } }
+    return r;
   }
   // a shop: taking from its shelf costs, putting something on it sells
   pay(src, dst, n) {
@@ -124,17 +172,25 @@ export class InvUI {
     if (src.where === 'bag' && dst.where === 'box') {
       const v = Math.floor((it.value ?? it.price * 0.4) * n);
       if (it.kind === 'mission') { g.msg('THAT\'S NOT FOR SALE'); return false; }
-      g.career.cash += v; g.audio.play('magin', 0.4); return true;
+      g.career.cash += v; g.audio.play('magin', 0.4); if (v >= 100) g.msg(`SOLD · ${money(v)}`); return true;
     }
     return true;
   }
+  // double click / USE: in your bag, use it (a gun: carry it); in a container, take it
   useFrom(src) {
     const g = this.game;
     if (src.where === 'slot') return;
     const s = this.stackAt(src); if (!s) return;
-    if (ITEMS[s.id].kind === 'weapon') { if (src.where === 'box') this.takeGun(src); return; }
+    if (src.where === 'box') { if (this.box?.shop) { g.msg('DRAG IT TO YOUR BAG TO BUY IT'); return; } this.quick(src); return; }
+    if (ITEMS[s.id].kind === 'weapon') { this.takeGun(src); return; }
+    this.useNow(src);
+  }
+  // use it where it is (food, a plate, an injector: from a body too)
+  useNow(src) {
+    const g = this.game, s = this.stackAt(src); if (!s) return;
+    if (ITEMS[s.id].kind === 'weapon') { this.takeGun(src); return; }
     if (this.box?.shop && src.where === 'box') { g.msg('BUY IT FIRST'); return; }
-    if (g.useItem(s.id)) { s.n--; if (!s.n) this.gridOf(src.where).cells[src.i] = null; }
+    if (g.useItem(s.id)) { s.n--; if (!s.n) this.clear(src); }
   }
   dropFrom(src) {
     const g = this.game;
@@ -143,34 +199,74 @@ export class InvUI {
     const s = this.stackAt(src); if (!s) return;
     if (src.where === 'box') return;   // (it's already out of your bag)
     g.dropStack(s.id, s.n);
-    this.gridOf(src.where).cells[src.i] = null;
+    this.clear(src);
   }
-  // ---- guns: out of a container into a free slot; onto a full slot, swapped (yours goes back where
-  // that one was); out of the loadout into a container
+  // ---- guns: out of a container (or the bag) into a free slot; onto a full slot, swapped (yours goes
+  // back where that one was); out of the loadout into a container or the bag
   takeGun(src, swapKey) {
     const g = this.game, s = this.stackAt(src); if (!s) return;
-    if (this.box?.shop) { g.msg('BUY IT FIRST'); return; }
-    const key = ITEMS[s.id].key;
+    if (this.box?.shop && src.where === 'box') { g.msg('BUY IT FIRST'); return; }
+    const key = ITEMS[s.id].key, G = this.gridOf(src.where), at = G.owner(src.i);
     if (swapKey) {
-      g.dropSlotWeapon(swapKey, { add: () => {} });
-      this.gridOf(src.where).cells[src.i] = { id: 'gun_' + swapKey, n: 1 };
+      G.clearAt(at);
+      g.dropSlotWeapon(swapKey, { add: () => 0 });
+      const id = 'gun_' + swapKey, [w, h] = Grid.size(id);
+      if (G.fits(at, w, h)) G.place(at, { id, n: 1 }); else if (G.add(id, 1)) g.dropStack(id, 1);
       g.giveGun(key, this.box);
       return;
     }
-    if (g.slotVictim(key) && !g.inventory.includes(key)) { g.msg('NO FREE SLOT · DRAG IT ONTO ONE TO SWAP'); return; }
-    if (g.giveGun(key, this.box)) this.gridOf(src.where).cells[src.i] = null;
+    if (g.slotVictim(key) && !g.inventory.includes(key)) {
+      // (no free slot: out of a container it goes into the bag, if there's room)
+      if (src.where === 'box') { if (g.career.bag.add(s.id, 1) === 0) { G.clearAt(at); g.msg('NO FREE SLOT · PUT IT IN YOUR BAG'); g.audio.play('gear', 0.5); } else g.msg('NO FREE SLOT · NO ROOM IN THE BAG'); return; }
+      g.msg('NO FREE SLOT · DRAG IT ONTO ONE TO SWAP'); return;
+    }
+    if (g.giveGun(key, this.box)) G.clearAt(at);
   }
-  stowGun(key, i) {
-    const g = this.game; if (!this.box || this.box.shop) return;
-    if (this.box.grid.cells[i]) i = this.box.grid.cells.findIndex(c => !c); if (i < 0) { g.msg('NO ROOM'); return; }
-    g.dropSlotWeapon(key, { add: () => {} });
-    this.box.grid.cells[i] = { id: 'gun_' + key, n: 1 };
+  stowGun(key, i, where = 'box') {
+    const g = this.game, G = this.gridOf(where); if (!G || (where === 'box' && (!this.box || this.box.shop))) return;
+    const id = 'gun_' + key, [w, h] = Grid.size(id);
+    if (!G.fits(i, w, h)) i = G.spot(id); if (i < 0) { g.msg('NO ROOM'); return; }
+    // (the rounds in it go back into the bag: the room for it is held while they do)
+    G.place(i, { id, n: 1 });
+    g.dropSlotWeapon(key, { add: () => 0 });
   }
+  // the right click menu: what can be done with a thing, where it is
+  menu(src, x, y) {
+    const g = this.game, s = this.stackAt(src); if (!s) return;
+    const it = ITEMS[s.id], shop = this.box?.shop, opts = [];
+    const usable = it.kind !== 'weapon' && it.kind !== 'mission' && it.kind !== 'valuable' && it.kind !== 'ammo' && it.kind !== 'mod';
+    if (src.where === 'bag') {
+      if (it.kind === 'weapon') opts.push(['CARRY', () => this.takeGun(src)]);
+      else if (usable) opts.push(['USE', () => this.useNow(src)]);
+      if (shop && it.kind !== 'mission') opts.push([`SELL · ${money((it.value ?? it.price * 0.4) * s.n)}`, () => this.quick(src)]);
+      else if (this.box) opts.push(['PUT IN', () => this.quick(src)]);
+      opts.push(['DROP', () => this.dropFrom(src)]);
+    } else {
+      if (shop) opts.push([`BUY · ${money(Math.ceil(it.price * s.n))}`, () => this.quick(src)]);
+      else {
+        opts.push([it.kind === 'weapon' ? 'TAKE' : 'LOOT', () => this.quick(src)]);
+        if (it.kind === 'weapon') opts.push(['CARRY', () => this.takeGun(src)]);
+        else if (usable) opts.push(['USE', () => this.useNow(src)]);
+      }
+    }
+    this.closeMenu();
+    const m = this.menuEl = document.createElement('div');
+    m.style.cssText = `position:fixed;left:${x}px;top:${y}px;z-index:47;background:#15161a;border:1px solid #4a4d55;min-width:130px;font:11px "Courier New",monospace;letter-spacing:3px;box-shadow:0 4px 14px #000`;
+    for (const [lab, fn] of opts) {
+      const b = document.createElement('div'); b.textContent = lab;
+      b.style.cssText = 'padding:8px 12px;cursor:pointer;color:#e6e1d5';
+      b.onmouseenter = () => { b.style.background = '#2b2f35'; }; b.onmouseleave = () => { b.style.background = ''; };
+      b.onmousedown = (e) => { e.stopPropagation(); if (e.button !== 0) return; this.closeMenu(); fn(); this.render(); };
+      m.appendChild(b);
+    }
+    this.el.appendChild(m);
+  }
+  closeMenu() { this.menuEl?.remove(); this.menuEl = null; }
   // ---- drawing
-  itemHTML(c, shop) {
+  itemHTML(c, shop, w = 1, h = 1) {
     const it = ITEMS[c.id];
     const priceTag = shop ? `<span class="price">${it.kind === 'ammo' ? money(Math.ceil(it.price * c.n)) : money(it.price)}</span>` : '';
-    if (it.kind === 'weapon') { const ic = this.game.weaponIcon(WEAPONS[it.key]); return `<div class="it" draggable="true" style="background:linear-gradient(160deg,#3a3c40,#141518)">${ic ? `<img src="${ic}" style="width:56px;height:30px;object-fit:contain" alt="">` : ''}<span style="font-size:8px">${it.tag}</span></div>`; }
+    if (it.kind === 'weapon') { const ic = this.game.weaponIcon(WEAPONS[it.key]), pw = w * 67 - 14, ph = h * 67 - 26; return `<div class="it" draggable="true" style="background:linear-gradient(160deg,#3a3c40,#141518)">${shop ? `<span class="price">${money(it.price)}</span>` : ''}${ic ? `<img src="${ic}" style="width:${pw}px;height:${ph}px;object-fit:contain;pointer-events:none" alt="">` : ''}<span class="tg">${it.tag}</span></div>`; }
     const ic = itemIcon(it);
     return `<div class="it" draggable="true" style="background:radial-gradient(circle at 50% 40%,${it.col}55,#121316 75%)">${priceTag}<img src="${ic}" style="width:52px;height:52px;pointer-events:none" alt=""><span class="tg">${it.tag}</span>${c.n > 1 ? `<b>${c.n}</b>` : ''}</div>`;
   }
@@ -203,7 +299,7 @@ export class InvUI {
             const st = this.drag && this.drag.where !== 'slot' && this.stackAt(this.drag), mi = st && ITEMS[st.id];
             if (mi?.kind === 'mod' && mi.slot === sl && !this.box?.shop) {
               // (out of a container: through the bag)
-              if (this.drag.where === 'box') { if (!C.bag.add(mi.id, 1)) { g.msg('BAG FULL'); this.drag = null; return; } const G = this.gridOf('box'), c = G.cells[this.drag.i]; if (--c.n <= 0) G.cells[this.drag.i] = null; }
+              if (this.drag.where === 'box') { if (!C.bag.add(mi.id, 1)) { g.msg('BAG FULL'); this.drag = null; return; } const G = this.gridOf('box'), c = G.at(this.drag.i); if (--c.n <= 0) G.clearAt(this.drag.i); }
               if (!g.fitMod(k, mi.id) && this.drag.where === 'box') { /* (stays in the bag) */ }
             }
             this.drag = null; this.render();
@@ -215,10 +311,10 @@ export class InvUI {
         d.addEventListener('mouseenter', () => this.info(`<b>${w.name}</b><br>${A ? `${A.mag} loaded, ${A.res} spare. ` : ''}Double click to take it in hand; drag to DROP to leave it.`));
       } else d.innerHTML = `<span class="lab">${lab} ${n + 1}</span><div class="nm" style="color:#4a4c52">EMPTY</div>`;
       // (a slot dropped on another of the same kind: they swap places in the order)
-      d.addEventListener('dragover', (e) => { if (this.drag?.where === 'slot' || (this.drag?.where === 'box' && ITEMS[this.stackAt(this.drag)?.id]?.kind === 'weapon')) { e.preventDefault(); d.classList.add('ov'); } });
+      d.addEventListener('dragover', (e) => { if (this.drag?.where === 'slot' || ((this.drag?.where === 'box' || this.drag?.where === 'bag') && ITEMS[this.stackAt(this.drag)?.id]?.kind === 'weapon')) { e.preventDefault(); d.classList.add('ov'); } });
       d.addEventListener('dragleave', () => d.classList.remove('ov'));
       d.addEventListener('drop', (e) => { e.preventDefault(); d.classList.remove('ov'); if (this.drag?.where === 'slot' && k && this.drag.key !== k && slotOf(WEAPONS[this.drag.key]) === slot) g.swapWeapons(this.drag.key, k);
-        else if (this.drag?.where === 'box') { const it = ITEMS[this.stackAt(this.drag)?.id]; if (it?.kind === 'weapon' && slotOf(WEAPONS[it.key]) === slot) this.takeGun(this.drag, k && k !== it.key ? k : null); }
+        else if (this.drag?.where === 'box' || this.drag?.where === 'bag') { const it = ITEMS[this.stackAt(this.drag)?.id]; if (it?.kind === 'weapon' && slotOf(WEAPONS[it.key]) === slot) this.takeGun(this.drag, k && k !== it.key ? k : null); }
         this.drag = null; this.render(); });
       sl.appendChild(d);
     }
@@ -235,27 +331,35 @@ export class InvUI {
       $('invboxn').textContent = this.box.name; $('invboxc').textContent = this.box.shop ? 'BUY · DRAG IN TO SELL' : '';
       this.fill($('invbox'), 'box', this.box.grid, !!this.box.shop);
       const x = $('invboxx'); x.innerHTML = '';
-      if (!this.box.shop && this.box.grid.cells.some(c => c)) { const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'TAKE ALL'; b.onclick = () => { this.box.grid.cells.forEach((c, i) => c && this.quick({ where: 'box', i })); this.render(); }; x.appendChild(b); }
+      if (!this.box.shop && this.box.grid.cells.some(c => c)) { const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'TAKE ALL'; b.onclick = () => { this.box.grid.cells.forEach((c, i) => c && c.id && this.quick({ where: 'box', i })); this.render(); }; x.appendChild(b); }
     } else bp.style.display = 'none';
   }
   fill(host, where, G, shop) {
     host.innerHTML = '';
+    const C = G.cols || 6;
     G.cells.forEach((c, i) => {
+      if (c && c.ref != null) return;   // (covered by a big thing: drawn with it)
       const d = document.createElement('div'); d.className = 'cell';
+      const [w, h] = c ? Grid.size(c.id) : [1, 1];
+      d.style.gridColumn = `${i % C + 1} / span ${w}`; d.style.gridRow = `${Math.floor(i / C) + 1} / span ${h}`;
+      if (w > 1 || h > 1) { d.style.width = `${w * 62 + (w - 1) * 5}px`; d.style.height = `${h * 62 + (h - 1) * 5}px`; }
       if (c) {
-        d.innerHTML = this.itemHTML(c, shop);
+        d.innerHTML = this.itemHTML(c, shop, w, h);
         const it = ITEMS[c.id], e = d.firstChild;
-        e.addEventListener('dragstart', () => { this.drag = { where, i }; });
+        e.addEventListener('dragstart', () => { this.closeMenu(); this.drag = { where, i }; });
         e.addEventListener('dblclick', () => { this.useFrom({ where, i }); this.render(); });
         e.addEventListener('mousedown', (ev) => {
-          if (ev.button === 2) { this.useFrom({ where, i }); this.render(); }
+          if (ev.button === 2) { ev.stopPropagation(); this.menu({ where, i }, ev.clientX, ev.clientY); }
           else if (ev.button === 0 && ev.shiftKey) { this.quick({ where, i }); this.render(); }
         });
-        e.addEventListener('mouseenter', () => this.info(`<b>${it.name}</b>${c.n > 1 ? ` × ${c.n}` : ''}<br>${it.desc || (it.kind === 'ammo' ? 'Spare rounds: every gun that takes them draws from here.' : it.kind === 'valuable' ? `Worth about ${money(it.value)} to a buyer.` : it.kind === 'mission' ? 'For the job.' : '')}${shop && where === 'box' ? `<br>${money(Math.ceil(it.price * (it.kind === 'ammo' ? c.n : 1)))}` : ''}`));
+        const worth = it.kind === 'weapon' ? `<br>Sells for about ${money(it.value)}.` : '';
+        e.addEventListener('mouseenter', () => this.info(`<b>${it.name}</b>${c.n > 1 ? ` × ${c.n}` : ''}<br>${it.desc || (it.kind === 'ammo' ? 'Spare rounds: every gun that takes them draws from here.' : it.kind === 'valuable' ? `Worth about ${money(it.value)} to a buyer.` : it.kind === 'mission' ? 'For the job.' : '')}${worth}${shop && where === 'box' ? `<br>${money(Math.ceil(it.price * (it.kind === 'ammo' ? c.n : 1)))}` : ''}`));
       }
-      d.addEventListener('dragover', (e) => { if (this.drag && (this.drag.where !== 'slot' || (where === 'box' && this.box && !this.box.shop))) { e.preventDefault(); d.classList.add('ov'); } });
+      // (a drop lands the thing's top left corner on the cell it's let go over)
+      const at = (e) => { if (!c) return i; const r = d.getBoundingClientRect(); return i + Math.min(w - 1, Math.max(0, Math.floor((e.clientX - r.left) / (r.width / w)))) + Math.min(h - 1, Math.max(0, Math.floor((e.clientY - r.top) / (r.height / h)))) * C; };
+      d.addEventListener('dragover', (e) => { if (this.drag && (this.drag.where !== 'slot' || where === 'bag' || (where === 'box' && this.box && !this.box.shop))) { e.preventDefault(); d.classList.add('ov'); } });
       d.addEventListener('dragleave', () => d.classList.remove('ov'));
-      d.addEventListener('drop', (e) => { e.preventDefault(); d.classList.remove('ov'); if (this.drag) this.moveTo(this.drag, { where, i }); this.drag = null; this.render(); });
+      d.addEventListener('drop', (e) => { e.preventDefault(); d.classList.remove('ov'); if (this.drag) this.moveTo(this.drag, { where, i: at(e) }); this.drag = null; this.render(); });
       host.appendChild(d);
     });
   }

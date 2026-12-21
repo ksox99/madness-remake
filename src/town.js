@@ -146,7 +146,7 @@ function town(C) {
   const places = {}, posts = [], shops = [], parked = [], curb = [];
   // a car left in a drive: up on blocks or rusting (wrecks.js); the ones at the curbs downtown are
   // real, driveable cars (put there by the game: see Hub.parkCurb)
-  const parkCar = (x, z, yaw) => { wreckCar(group, B, x, terrain.heightAt(x, z), z, yaw, rng() < 0.6 ? 'blocks' : 'rust', rng); parked.push({ x, z }); };
+  const parkCar = (x, z, yaw) => { wreckCar(group, B, x, terrain.heightAt(x, z), z, yaw, rng() < 0.6 ? 'blocks' : 'rust', rng, (a, b) => terrain.heightAt(a, b)); parked.push({ x, z }); };
   // a building on the slope: its floor level with the highest corner of its lot, a foundation showing
   // down the low side, steps up to the front door
   const ROT = { s: 0, e: 1, n: 2, w: 3 };
