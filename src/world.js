@@ -146,6 +146,7 @@ class Builder {
   constructor(boxes, group, mats) {
     this.boxes = boxes; this.group = group; this.mats = mats; this.g = new Map();
     this.fx = 0; this.fz = 0; this.rot = 0;
+    this.lights = [];   // where a light comes on at night: { x, y, z, c (colour), r (reach) } (see nightlights.js)
   }
   // local frame: (lx, lz) turned by rot quarter-turns and moved to (fx, fz)
   frame(x, z, rot) { this.fx = x; this.fz = z; this.rot = ((rot % 4) + 4) % 4; }
@@ -461,6 +462,12 @@ function house(B, cx, cz, rot, w, d, y, o = {}) {
   }
   if (inStair) { const a = B.tx(x0 + t + sw / 2, sz0 + sRun + 0.7), b2 = B.tx(x0 + t + sw / 2, sz0 - 0.7); nav.push({ x: a[0], z: a[1], y: y0 }, { x: b2[0], z: b2[1], y: y0 + H }); }
   B.nav?.push(...nav);
+  // a lamp over the front door (most houses), a fixture on the wall to hang it from
+  if (B.lights && o.lamp !== false && rnd() < 0.8) for (const [side, c] of doors) {
+    if (side !== 's') continue;
+    B.box(c - 0.09, y0 + 2.38, z1, c + 0.09, y0 + 2.56, z1 + 0.14, 'steel', {}, 1);
+    const [x, z] = B.tx(c, z1 + 0.22); B.lights.push({ x, y: y0 + 2.42, z, c: 0xffc070, r: 9 });
+  }
   return { posts, doors, nav };
 }
 const xyz = (B, lx, lz) => { const [x, z] = B.tx(lx, lz); return { x, z }; };
@@ -1001,7 +1008,21 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
       { const [x, z] = B.tx(-6, 26); B.box(-6.7, py, 25.3, -5.3, py + 2.3, 26.7, 'wood'); void x; void z; }
       { const [x, z] = B.tx(16, -10); car(x, z, py, rng() < 0.5, false); }
       loot.push({ x: px + 3, y: py, z: pz });
-    } else if (p.kind === 'town' || p.kind === 'airport') {
+    }
+    if (p.kind !== 'town') {
+      // a lamp or two on poles: where the place's people are at night (somewhere clear of the buildings)
+      const n = p.kind === 'airport' ? 8 : p.kind === 'village' || p.kind === 'compound' || p.kind === 'farm' ? 3 : 2;
+      for (let k = 0, tries = 0; k < n && tries < 40; tries++) {
+        const a = R(0, Math.PI * 2), d = R(0.2, 0.75) * p.r, x = p.x + Math.cos(a) * d, z = p.z + Math.sin(a) * d;
+        if (boxes.some(b => b.max.x > x - 1.4 && b.min.x < x + 1.4 && b.max.z > z - 1.4 && b.min.z < z + 1.4)) continue;
+        const y = terrain.heightAt(x, z), hh = p.kind === 'airport' ? 9 : 4.6;
+        B.boxW(x - 0.07, y - 0.4, z - 0.07, x + 0.07, y + hh, z + 0.07, p.kind === 'airport' ? 'steel' : 'darkwood', {}, 0);
+        B.boxW(x - 0.16, y + hh - 0.05, z - 0.16, x + 0.16, y + hh + 0.12, z + 0.16, 'steel', {}, 1);
+        B.lights.push({ x, y: y + hh - 0.12, z, c: p.kind === 'airport' || p.kind === 'outpost' || p.kind === 'checkpoint' ? 0xdfe6ff : 0xffb860, r: p.kind === 'airport' ? 22 : 14 });
+        k++;
+      }
+    }
+    if (p.kind === 'town' || p.kind === 'airport') {
       const info = buildTown(p.kind, { B, house, palm, car, crates, clearAt, terrain, p, rng, R, theme, hub: !!p.hub, group, boxes, mats, loot, pad, drape, ribbon, noise, pois, markRoad });
       if (p.kind === 'town') townInfo = info; else airInfo = info;
       B.frame(0, 0, 0);
@@ -1240,6 +1261,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   env.water = pois.filter(p => p.kind === 'oasis').map(p => ({ x: p.x, z: p.z, y: p.y - 1.2, r: 19 }));
   env.softGround = T.soft;   // (sand: it takes footprints and ruts, see deform.js)
   env.town = townInfo; env.airport = airInfo;
+  env.nightLights = B.lights;
   env.sunLight = key; env.hemiLight = hemiL; env.themeT = T; env.lightDir = sunDir;   // (day and night turn these: daynight.js)
   // the sun's shadow box goes with the camera, stepped a texel at a time so shadow edges don't crawl
   const texel = 96 / 2048;

@@ -372,6 +372,26 @@ export class Hub {
       g.vehicles.push(v);
     }
   }
+  // the town doesn't fill up: a car its driver got out of and left, a frightened passer-by, once
+  // they're well away from you, are taken away (traffic and people keep coming in to replace them)
+  tidy(dt) {
+    if ((this.tidyT = (this.tidyT || 0) - dt) > 0) return;
+    this.tidyT = 2;
+    const g = this.game, pl = g.player, px = pl.root.x, pz = pl.root.z, far = (p, r) => Math.hypot(p.x - px, p.z - pz) > r;
+    const mine = pl.seat || null;
+    for (const v of this.cars.slice()) {
+      if (v === mine || v.rider || v.gunner || (v.ai && !v.ai.done && !v.dead)) continue;
+      if (!far(v.pos, 110)) continue;
+      v.dispose(); g.vehicles.splice(g.vehicles.indexOf(v), 1); this.cars.splice(this.cars.indexOf(v), 1);
+    }
+    const civs = g.characters.filter(c => c.civ && !c.npc && c.alive);
+    for (const c of civs) {
+      const br = g.brains.find(b => b.c === c);
+      if (!(civs.length > 30 || br?.fear > 0) || !far(c.root, 120)) continue;
+      c.dispose(); g.characters.splice(g.characters.indexOf(c), 1); g.brains = g.brains.filter(b => b.c !== c);
+      civs.length--;
+    }
+  }
   addTraffic() {
     const g = this.game, T = g.env.town;
     for (let tries = 0; tries < 10; tries++) {
@@ -417,6 +437,7 @@ export class Hub {
   depart() {
     const g = this.game, C = this.C, job = C.job; if (!job) return;
     this.snapshot();
+    if (g.player?.seat) job.fuel = g.player.seat.fuel;
     g.mission = job; job.state = 'field'; C.save(g);
     this.fade(job.travel === 'air' ? `${job.ride === 'jet' ? 'WHEELS UP' : 'DUSTOFF'} · ${job.title}` : `ON THE ROAD · ${job.title}`, () => { g.reset(); g.announce(job.title); });
   }
@@ -498,7 +519,11 @@ export class Hub {
       this.insertRide(st);
     } else {
       this.obj.exit = { x: st.x, z: st.z, y: pl.rootY, label: 'ROAD HOME' };
-      const v = g.placeVehicle('suv', { x: st.x, z: st.z }, 4); if (v) { v.mine = true; this.myCar = v; }
+      // you drove here: you turn up at the wheel, pointed at the nearest of the places (with what was
+      // left in the tank when you left town)
+      const tgt = pois.slice().sort((a, b) => far(a) - far(b))[0], yaw = tgt ? Math.atan2(tgt.x - st.x, tgt.z - st.z) : Math.random() * 6.28;
+      const v = g.placeVehicle('suv', { x: st.x, z: st.z }, 0, yaw);
+      if (v) { v.mine = true; this.myCar = v; if (job.fuel != null) v.fuel = Math.max(0.15, job.fuel); g.enterVehicle(v, 'drive'); }
     }
     if (env.town) this.parkCurb(8);
     this.assaultT = rand(70, 120);
@@ -554,10 +579,17 @@ export class Hub {
     }
     g.marks = g.marks || [];
   }
+  // still in the fight: alive, awake, and on their feet or with a gun in hand, and not run off
+  inFight(c) {
+    if (!c.alive || !c.conscious) return false;
+    if (!c.standing && !c.hasGun) return false;
+    const b = this.game.env.town?.places?.gang;
+    return !b || Math.hypot(c.root.x - b.x, c.root.z - b.z) < 260;
+  }
   warLine() {
     const o = this.obj;
-    if (o.war === 'take') return `TAKE THE BLOCK · ${o.chars.filter(c => c.alive && c.conscious).length} LEFT`;
-    return o.wave < o.waves ? `HOLD THE BLOCK · CARLOAD ${o.wave + 1} OF ${o.waves}${o.t > 0 ? ` IN ${Math.ceil(o.t)}` : ''}` : `HOLD THE BLOCK · ${o.chars.filter(c => c.alive && c.conscious).length} LEFT`;
+    if (o.war === 'take') return `TAKE THE BLOCK · ${o.chars.filter(c => this.inFight(c)).length} LEFT`;
+    return o.wave < o.waves ? `HOLD THE BLOCK · CARLOAD ${o.wave + 1} OF ${o.waves}${o.t > 0 ? ` IN ${Math.ceil(o.t)}` : ''}` : `HOLD THE BLOCK · ${o.chars.filter(c => this.inFight(c)).length} LEFT`;
   }
   // a carload of them, from off down the road
   sendCar(to, gang) {
@@ -633,6 +665,7 @@ export class Hub {
       const job = C.job;
       if (job?.travel === 'road') { const e = this.exitSpot(); if (Math.hypot(e.x - pl.root.x, e.z - pl.root.z) < 9 || (pl.seat && Math.hypot(e.x - pl.seat.pos.x, e.z - pl.seat.pos.z) < 10)) { this.depart(); return; } }
       // traffic: the odd car more if some have been left stranded
+      this.tidy(dt);
       this.trafficT -= dt;
       if (this.trafficT <= 0) { this.trafficT = 8; if (this.cars.filter(v => v.ai && !v.dead).length < 4) this.addTraffic(); }
       // the gang war
@@ -642,8 +675,15 @@ export class Hub {
         if (o.war === 'hold') {
           if (o.wave < o.waves) { o.t -= dt; if (o.t <= 0) { this.sendCar(b, true); o.wave++; o.t = 40; } }
           o.chars = g.characters.filter(c => !c.isPlayer && !c.civ && c.alive);
-          if (o.wave >= o.waves && o.t < 25 && !o.chars.some(c => c.conscious) && !this.cars.some(v => v.ai?.mode === 'assault')) this.finishLocal();
-        } else if (o.chars.every(c => !c.alive || !c.conscious)) this.finishLocal();
+          if (o.wave >= o.waves && o.t < 25 && !o.chars.some(c => this.inFight(c)) && !this.cars.some(v => v.ai?.mode === 'assault' && !v.ai.done && !v.dead)) this.finishLocal();
+        } else if (!o.chars.some(c => this.inFight(c))) this.finishLocal();
+        // the last few: on the map, so a straggler can be found
+        if ((this.warMarkT = (this.warMarkT || 0) - dt) <= 0) {
+          this.warMarkT = 1;
+          const left = o.chars.filter(c => this.inFight(c));
+          g.marks = (g.marks || []).filter(m => !m.war);
+          if (left.length && left.length <= 3) for (const c of left) g.marks.push({ x: c.root.x, z: c.root.z, col: '#ff4a3a', label: 'GANGSTER', war: true });
+        }
       }
     }
     // on the job: is it done, is the ride here, are they coming for you

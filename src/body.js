@@ -1938,6 +1938,15 @@ export class Character {
   substep(env) {
     const p = this.particles;
     if (this.seat) { this.seat.seatRider(this); return; }
+    // a body that's come to rest sleeps (its joints and the ground aren't worked out every step); a
+    // shot, a kick, a drag, anything that moves a part of it, wakes it
+    if (!this.alive && this.state === 'dead') {
+      let mv = 0;
+      for (const pt of p) { const d = Math.abs(pt.p.x - pt.o.x) + Math.abs(pt.p.y - pt.o.y) + Math.abs(pt.p.z - pt.o.z); if (d > mv) mv = d; }
+      if (this.sleepT > 1.2 && mv < 1e-6) return;
+      this.sleepT = mv < 0.002 ? (this.sleepT || 0) + H : 0;
+      if (this.sleepT > 1.2) { for (const pt of p) pt.o.copy(pt.p); return; }
+    } else this.sleepT = 0;
     const tone = this.state === 'active' || this.state === 'getup'
       ? this.bloodFactor() * (1 - 0.72 * clamp(this.hitStun / 0.25, 0, 1)) * (this.physActive ? 1 : this.animBlend * this.animBlend)
       : this.alive ? 1 : 0;

@@ -335,6 +335,12 @@ export class Vehicle {
   // ---- one physics step (H), in SUB smaller ones
   step() {
     this.pp.copy(this.pos); this.pq.copy(this.q);
+    // parked and settled: nobody in it, nothing moving it, a second and more without stirring, so it
+    // sleeps (the town's parked cars cost nothing). A knock (another car, a shot, a blast) changes its
+    // speed, which wakes it
+    const idle = !this.rider && !this.gunner && !this.ai && !this.hits.length && this.vel.lengthSq() < 0.0081 && this.w.lengthSq() < 0.0036 && this.impact < 0.5;
+    this.restT = idle ? (this.restT || 0) + H : 0;
+    if (this.restT > 1.5) { this.vel.set(0, 0, 0); this.w.set(0, 0, 0); return; }
     for (let s = 0; s < SUB; s++) this.sub();
   }
   sub() {

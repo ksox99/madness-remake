@@ -1,0 +1,77 @@
+// Lights that come on at night: every porch lamp, street lamp and pole lamp the world put down
+// (env.nightLights). Each one is a glow (one draw for all of them: points, sized by distance but
+// never smaller than a few pixels, so a town reads as a scatter of lights from across the valley),
+// and the few nearest the camera are real lights that throw a pool on the ground. Those real lights
+// are in the scene all the time (adding or removing one recompiles every shader); by day they're dark.
+import * as THREE from 'three';
+
+const POOL = 4;
+
+export class NightLights {
+  constructor(scene, list) {
+    this.scene = scene; this.list = list || [];
+    const n = this.list.length, P = new Float32Array(n * 3), C = new Float32Array(n * 3), S = new Float32Array(n), col = new THREE.Color();
+    this.list.forEach((L, i) => {
+      P[i * 3] = L.x; P[i * 3 + 1] = L.y; P[i * 3 + 2] = L.z;
+      col.set(L.c ?? 0xffc070); C[i * 3] = col.r; C[i * 3 + 1] = col.g; C[i * 3 + 2] = col.b;
+      S[i] = 0.9 + (L.r || 10) / 22 + Math.random() * 0.2;   // (a big floodlight glows bigger)
+      L.phase = Math.random() * 100; L.on = Math.random() < 0.93;   // (a few bulbs are out)
+      if (!L.on) S[i] = 0;
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(C, 3));
+    g.setAttribute('size', new THREE.BufferAttribute(S, 1));
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: { uOn: { value: 0 }, uScale: { value: 500 } },
+      vertexShader: /* glsl */`
+        attribute float size; attribute vec3 color; varying vec3 vC; varying float vA; uniform float uScale; uniform float uOn;
+        void main() {
+          vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
+          float d = -mv.z, px = size * 1.5 * uScale / max(d, 0.1);
+          gl_PointSize = size > 0.0 ? clamp(px, 4.0, 120.0) : 0.0;
+          vA = uOn * clamp(px / 4.0, 0.5, 1.0) * clamp(2.2 - d / 650.0, 0.0, 1.0);   // (far ones fade toward the haze)
+          vC = color;
+          gl_Position.z -= 0.0004 * gl_Position.w;   // (just in front of its own fixture)
+        }`,
+      fragmentShader: /* glsl */`
+        varying vec3 vC; varying float vA;
+        void main() {
+          vec2 q = gl_PointCoord * 2.0 - 1.0; float r = dot(q, q); if (r > 1.0) discard;
+          float core = exp(-r * 22.0), halo = exp(-r * 4.0) * 0.45;
+          gl_FragColor = vec4(vC * (core * 3.0 + halo) * vA, 1.0);
+        }`,
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false,
+    });
+    this.points = new THREE.Points(g, this.mat); this.points.frustumCulled = false; this.points.renderOrder = 5;
+    if (n) scene.add(this.points);
+    // the real ones, moved each frame to the lamps nearest the camera
+    this.pool = [];
+    for (let i = 0; i < POOL; i++) { const l = new THREE.PointLight(0xffc070, 0, 14, 1.3); scene.add(l); this.pool.push(l); }
+    this.lit = this.list.filter(L => L.on);
+    this.t = 0; this.near = [];
+  }
+  update(dt, night, cam, renderer) {
+    this.t += dt;
+    const on = Math.min(1, Math.max(0, (night - 0.25) / 0.35));   // (they come on as dusk deepens)
+    this.mat.uniforms.uOn.value = on;
+    this.mat.uniforms.uScale.value = renderer.domElement.height / (2 * Math.tan(cam.fov * Math.PI / 360));
+    this.points.visible = on > 0.01;
+    // the nearest few (sorted now and then: they don't move, and the camera doesn't jump)
+    if (on > 0.01 && (this.t > (this.sortT || 0) || !this.near.length)) {
+      this.sortT = this.t + 0.5;
+      const p = cam.position;
+      this.near = this.lit.map(L => [L, (L.x - p.x) ** 2 + (L.y - p.y) ** 2 * 2 + (L.z - p.z) ** 2]).filter(a => a[1] < 70 * 70).sort((a, b) => a[1] - b[1]).slice(0, POOL).map(a => a[0]);
+    }
+    this.pool.forEach((l, i) => {
+      const L = on > 0.01 ? this.near[i] : null;
+      if (!L) { l.intensity = 0; return; }
+      l.position.set(L.x, L.y - 0.15, L.z); l.color.set(L.c ?? 0xffc070); l.distance = (L.r || 10) * 1.6;
+      l.intensity = on * (L.r || 10) * 9;
+    });
+  }
+  dispose() {
+    this.scene.remove(this.points); this.points.geometry.dispose(); this.mat.dispose();
+    for (const l of this.pool) this.scene.remove(l);
+  }
+}

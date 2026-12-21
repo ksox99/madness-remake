@@ -1,4 +1,5 @@
 import { DayNight } from './daynight.js';
+import { NightLights } from './nightlights.js';
 import { Music } from './music.js';
 import * as THREE from 'three';
 import { H, collideBodies } from './physics.js';
@@ -634,7 +635,7 @@ class Game {
     this.announce(this.startLine());
   }
   // a vehicle parked on open, fairly level ground about `from`, at least minD off
-  placeVehicle(kind, from, minD) {
+  placeVehicle(kind, from, minD, yaw) {
     const env = this.env;
     for (let i = 0; i < 120; i++) {
       const s = env.randomSpot(minD + i * 0.4, 6, from);   // (further out the longer it looks)
@@ -644,7 +645,7 @@ class Game {
       const r = kind === 'heli' ? 4 : kind === 'truck' || kind === 'technical' || kind === 'suv' || kind === 'sedan' ? 2.8 : 1.6;   // (room for the blades; a truck's length)
       if (env.near(s.x, s.z, r).some(b => b.max.x > s.x - r && b.min.x < s.x + r && b.max.z > s.z - r && b.min.z < s.z + r && b.max.y > s.y + 0.1 && b.min.y < s.y + 2.5)) continue;
       if (this.vehicles.some(v => Math.hypot(v.pos.x - s.x, v.pos.z - s.z) < r + 4)) continue;
-      const v = new Vehicle(this, kind, s.x, s.y, s.z, Math.random() * Math.PI * 2);
+      const v = new Vehicle(this, kind, s.x, s.y, s.z, yaw ?? Math.random() * Math.PI * 2);
       this.vehicles.push(v);
       return v;
     }
@@ -1173,6 +1174,7 @@ class Game {
     const t0 = this.dayNight ? this.dayNight.t : (this.career?.time ?? 0.08);
     this.dayNight?.dispose(); this.dayNight = null;
     if (env.open && env.themeT) this.dayNight = new DayNight(this.scene, env, env.themeT, t0);
+    this.nightLights?.dispose(); this.nightLights = env.open && env.nightLights?.length ? new NightLights(this.scene, env.nightLights) : null;
     // the weapon light: always in the scene (a light coming and going would rebuild every shader),
     // dark until it's switched on
     if (env.open && !this.wlight) {
@@ -3117,7 +3119,7 @@ class Game {
     this.updatePickups(dt);
 
     // waves (the open map has none: just who's posted about the places, see updateOpen)
-    if (this.env.open) { this.dayNight?.update(dt, this.camera); if (this.career && this.dayNight) this.career.time = this.dayNight.t; this.updateOpen(dt); this.hub.update(dt); if ((this._cullT = (this._cullT || 0) + dt) > 0.2) { this._cullT = 0; this.cullTick(); } }
+    if (this.env.open) { this.dayNight?.update(dt, this.camera); if (this.career && this.dayNight) this.career.time = this.dayNight.t; if (this.dayNight) this.nightLights?.update(dt, this.dayNight.night, this.camera, this.renderer); this.updateOpen(dt); this.hub.update(dt); if ((this._cullT = (this._cullT || 0) + dt) > 0.2) { this._cullT = 0; this.cullTick(); } }
     else if (this.env.experimental) { /* (no waves: you bring them in yourself) */ }
     else if (this.spawnQueue.length) {
       this.spawnTimer -= dt;

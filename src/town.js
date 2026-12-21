@@ -139,6 +139,7 @@ function town(C) {
     for (const [cx, cz] of [[b.ox0 + 0.6, b.oz0 + 0.6], [b.ox1 - 0.6, b.oz1 - 0.6]]) {
       const [lx, lz] = W(cx, cz), ly = G(cx, cz) + 0.1; B.boxW(lx - 0.08, ly - 0.3, lz - 0.08, lx + 0.08, ly + 6.5, lz + 0.08, 'steel', {}, 1);
       B.addGeo(new THREE.BoxGeometry(0.5, 0.18, 0.3), 'white', lx, ly + 6.5, lz);
+      B.lights?.push({ x: lx, y: ly + 6.36, z: lz, c: 0xffd9a0, r: 16 });
     }
     for (const [a, c] of [[b.ox0 + 1.1, b.oz0 + 1.1], [b.ox1 - 1.1, b.oz0 + 1.1], [b.ox0 + 1.1, b.oz1 - 1.1], [b.ox1 - 1.1, b.oz1 - 1.1]]) { const [x, z] = W(a, c); nav.push({ x, z, y: G(a, c) + 0.13 }); }
   }
