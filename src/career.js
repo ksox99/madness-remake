@@ -60,6 +60,9 @@ export const ITEMS = {
   fl_light: { name: 'WEAPON LIGHT', tag: 'LGT', kind: 'mod', slot: 'light', icon: 'flashlight', stack: 1, price: 150, col: '#3a3c42', desc: 'A light under the barrel. Drag it onto a gun\'s LIGHT socket; L switches it on and off.' },
   nvg: { name: 'NIGHT VISION GOGGLES', tag: 'NVG', kind: 'gear', icon: 'nvg', stack: 1, price: 2400, col: '#2a4a32', desc: 'Kept in the bag: N flips them down and up.' },
   gascan: { name: 'GAS CAN', tag: 'GAS', kind: 'fuel', icon: 'gascan', fuel: 0.5, stack: 2, price: 60, col: '#a8201a', desc: 'Half a tank. Stand by a car and use it (or drag it to USE) to fill up.' },
+  gascan_f: { name: 'GAS CAN (FULL)', tag: 'GAS', kind: 'fuel', icon: 'gascan', fuel: 0.8, stack: 2, price: 90, col: '#a8201a', desc: 'Brimming: most of a tank. Stand by a car and use it to fill up.' },
+  gascan_q: { name: 'GAS CAN (1/4)', tag: 'GAS', kind: 'fuel', icon: 'gascan', fuel: 0.2, stack: 2, price: 25, col: '#a8201a', desc: 'Sloshing round the bottom: a fifth of a tank. Stand by a car and use it.' },
+  gascan_l: { name: 'GAS CAN (DREGS)', tag: 'GAS', kind: 'fuel', icon: 'gascan', fuel: 0.08, stack: 2, price: 8, col: '#a8201a', desc: 'Fumes, mostly. Might get you to the next one.' },
   // junk: worth something to a buyer, no use to you
   scrap: { name: 'SCRAP METAL', tag: 'SCRP', kind: 'valuable', value: 14, stack: 5, col: '#7a7a74' },
   wire: { name: 'COPPER WIRE', tag: 'CU', kind: 'valuable', value: 35, stack: 4, col: '#c86a2a' },
@@ -174,6 +177,9 @@ export const BOX_KINDS = {
   cabinet: { name: 'CABINET', loot: () => [['beans', 0.6], ['cigs', 0.4], ['phone', 0.25], ['cash', 0.5], ['lighter', 0.2], ['ammo_pistol', 0.3], ['bar', 0.4], ['gascan', 0.12], [junk('home'), 0.8], [junk('home'), 0.45], [junk('work'), 0.3]] },
   body: { name: 'BODY', loot: () => [['cash', 0.6], ['cigs', 0.35], ['phone', 0.15], ['jerky', 0.2], ['water', 0.2], ['injector', 0.06], ['plate', 0.05], ['chain', 0.06], [junk('body'), 0.55], [junk('body'), 0.2]] },
   stash: { name: 'DROPPED', loot: () => [] },
+  // a car's trunk: a gas can (anywhere from fumes to full) more often than not, and whatever the owner
+  // left rattling round in there
+  trunk: { name: 'TRUNK', loot: () => [[pick(['gascan_l', 'gascan_q', 'gascan_q', 'gascan', 'gascan', 'gascan_f']), 0.6], [pick(['gascan_l', 'gascan_q', 'gascan']), 0.15], ['tools', 0.25], [junk('work'), 0.5], [junk('home'), 0.3], ['water', 0.25], ['cigs', 0.15], [pick(['ammo_pistol', 'ammo_shell', 'ammo_rifle']), 0.25], ['plate', 0.04], ['injector', 0.08]] },
   guncase: { name: 'GUN CASE', loot: () => [[pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell']), 1], [pick(['ammo_rifle', 'ammo_pistol', 'ammo_magnum']), 0.5], ['plate', 0.5], [pick(['opt_dot', 'fl_light', 'opt_scope', 'opt_scope', 'opt_nvdot', 'opt_nvscope', 'nvg']), 0.55], [pick(['opt_dot', 'fl_light', 'opt_scope']), 0.2]] },
 };
 // fill a grid from a kind's table (cash goes in as money: returned separately)

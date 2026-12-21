@@ -255,6 +255,7 @@ class Game {
     window.addEventListener('keyup', (e) => {
       const k = e.key.toLowerCase();
       this.keys[k] = false;
+      if (k === 'f' && this.trunkHold) { const T = this.trunkHold; this.trunkHold = null; if (T.t < 0.45 && !this.inv.open && !this.player?.seat) { if (T.v.upright() < 0.5) this.flipVehicle(T.v); else this.enterVehicle(T.v); } }
     });
     window.addEventListener('blur', () => { this.keys = {}; this.mouseDown = false; this.focusHeld = false; });
     const c = $('c');
@@ -495,7 +496,10 @@ class Game {
       return;
     }
     if (k === 'f' && this.env.open && this.hub.use()) return;   // (someone to talk to, a ride to take: before the car beside them)
-    if (k === 'f') { const v = this.nearestVehicle(); if (v) { if (v.upright() < 0.5) this.flipVehicle(v); else this.enterVehicle(v); return; } }
+    if (k === 'f') { const v = this.nearestVehicle(); if (v) {
+      // (at the back of a car or a pickup: held, it's the trunk; let go quick, it's still the door)
+      if (this.atTrunk(v)) { if (!this.trunkHold) this.trunkHold = { v, t: 0 }; return; }
+      if (v.upright() < 0.5) this.flipVehicle(v); else this.enterVehicle(v); return; } }
     if (k === 'v' && pl.chute) { this.chuteCam = this.chuteCam ? 0 : 1; return; }   // (the parachute's camera: first or third person)
     if (k === 'r') { this.startReload(pl); return; }
     if (this.rules && k === 'h') { this.useKind('med'); return; }
@@ -691,6 +695,24 @@ class Game {
     return best;
   }
   // a world point (x, z) in a vehicle's own frame
+  // standing at the back of a car or a pickup (its trunk or tailgate), facing it more or less
+  atTrunk(v) {
+    const pl = this.player; if (!pl || !v || v.dead || v.kind === 'heli' || v.kind === 'quad' || v.upright() < 0.5) return false;
+    const l = this.vehLocal(v, pl.root.x, pl.root.z), H = v.boxH;
+    return l.z < -H.z + 0.3 && l.z > -H.z - 1.7 && Math.abs(l.x) < H.x + 0.2;
+  }
+  // holding F at the trunk: after a moment it opens (what's in it rolled the first time)
+  trunkTick() {
+    const now = performance.now(), dt = Math.min(0.1, (now - (this._trunkLast || now)) / 1000); this._trunkLast = now;
+    const T = this.trunkHold; if (!T) return;
+    if (!this.keys.f || !this.atTrunk(T.v) || this.player?.seat) { if (!this.keys.f) this.trunkHold = null; return; }
+    T.t += dt;
+    if (T.t >= 0.6) {
+      this.trunkHold = null; const v = T.v;
+      if (!v.trunk) { const L = rollLoot('trunk'); v.trunk = { kind: 'trunk', name: v.truck && !v.car ? 'TRUCK BED' : 'TRUNK', grid: L.grid, cash: L.cash, x: v.pos.x, y: v.pos.y, z: v.pos.z }; }
+      this.audio.play('gear', 0.7, v.pos.clone()); this.search(v.trunk);
+    }
+  }
   vehLocal(v, x, z) { return _v.set(x - v.pos.x, 0, z - v.pos.z).applyQuaternion(_qf.copy(v.q).invert()); }
   // a technical: whichever seat's nearer (the cab or the gun in the bed) unless that one's taken
   vehRole(v) {
@@ -4017,6 +4039,7 @@ class Game {
     this.env.follow?.(this.camera.position);   // (the open map's sun: its shadows come with you)
     if (this.dayNight) this.dayNight.dome.position.copy(this.camera.position);
     this.nightGear();
+    this.trunkTick();
     this.smokeTick();
     if (this.deform.on && this.player) this.deform.follow(this.player.root.x, this.player.root.z, performance.now());
     if (this.pda.open) this.pda.draw();
@@ -4227,6 +4250,7 @@ class Game {
       const gun = pl.seat && pl.seat.gunner === pl;
       const h = gun ? `<div>LMB · FIRE ${WEAPONS[v.gunKey].name} · ${v.rounds ?? 200} / 200 · F · GET OFF · G · DRIVE · M · MAP${v.heat > 0.05 ? ` · HEAT ${Math.round(v.heat * 100)}%${v.overheat ? ' · TOO HOT' : ''}` : ''}</div>`
         : pl.seat ? `<div>F · GET OFF · V · CAMERA · M · MAP${pl.seat.kind === 'heli' ? ' · RMB · LOOK' : ''}${pl.seat.gunKey ? ' · G · GUN' : ''}</div>${this.fuelGauge(v)}`
+        : this.atTrunk(v) ? `<div>${this.trunkHold ? `OPENING ${'▮'.repeat(Math.min(6, Math.ceil(this.trunkHold.t / 0.1)))}${'▯'.repeat(Math.max(0, 6 - Math.ceil(this.trunkHold.t / 0.1)))}` : `HOLD F · ${v.truck && !v.car ? 'TRUCK BED' : 'TRUNK'} · TAP F · DRIVE ${v.name}`}</div>`
         : `<div>F · ${v.upright() < 0.5 ? 'TURN OVER' : v.kind === 'heli' ? 'FLY' : this.vehRole(v) === 'gun' ? 'MAN THE ' + WEAPONS[v.gunKey].name + ' ON THE' : 'DRIVE'} ${v.name}</div>`;
       const h2 = !pl.seat && this.env.open && v.fuel !== undefined ? h + this.fuelGauge(v) : h;
       if (el._h !== h2) { el._h = h2; el.innerHTML = h2; }
