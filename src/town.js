@@ -292,6 +292,42 @@ function town(C) {
     }
   }
   B.frame(0, 0, 0);
+  // ---- the gas station on the way out of town (home town only): a forecourt levelled into the hill,
+  // a canopy over two islands of pumps, the kiosk behind. The pumps work: $500 fills a tank (see Hub)
+  if (hub) {
+    const FW = 13, FD = 11;
+    // (the flattest stretch beside the highway, either side of it: the forecourt is levelled to the
+    // middle of its ground, and stepped gently down or up to the road in front)
+    let gx = east.x + 34, gz = east.z - AS - 14, rot = 0, bestV = Infinity;
+    for (let ox = 24; ox <= 130; ox += 6) for (const sd of [-1, 1]) {
+      const cx = east.x + ox, cz = east.z + sd * (AS + 4 + FD + 3);
+      const hs = []; for (let a = -1; a <= 1; a += 0.5) for (let c = -1; c <= 1; c += 0.5) hs.push(terrain.heightAt(cx + a * FW, cz + c * (FD + 3)));
+      const ry = terrain.heightAt(cx, east.z), v = Math.max(...hs) - Math.min(...hs) + Math.abs(hs.reduce((u, w) => u + w, 0) / hs.length - ry) * 1.5;
+      if (v < bestV) { bestV = v; gx = cx; gz = cz; rot = sd < 0 ? 0 : 2; }
+    }
+    const hs = []; for (let a = -1; a <= 1; a += 0.5) for (let c = -1; c <= 1; c += 0.5) hs.push(terrain.heightAt(gx + a * FW, gz + c * FD));
+    const gy = hs.reduce((u, w) => u + w, 0) / hs.length + 0.06, lo = Math.min(...hs);
+    B.frame(gx, gz, rot);
+    B.box(-FW, lo - 1.5, -FD, FW, gy, FD + 3, 'concrete', { deck: true });
+    // (the apron down to the road: shallow steps a car rolls over, as many as the drop needs)
+    { const [ax, az] = B.tx(0, FD + 3), ry = terrain.heightAt(ax, az), dy = gy - ry, n = Math.min(14, Math.ceil(Math.abs(dy) / 0.07));
+      if (dy > 0.08) for (let k = 0; k < n; k++) B.box(-7, ry - 1.5, FD + 3 + k * 0.55, 7, gy - (k + 1) * dy / (n + 1), FD + 3 + (k + 1) * 0.55, 'concrete', { deck: true }); }
+    for (const [a, b] of [[-7, -1.5], [7, -1.5], [-7, 5.5], [7, 5.5]]) B.box(a - 0.2, gy, b - 0.2, a + 0.2, gy + 4.6, b + 0.2, 'concrete');
+    B.box(-9, gy + 4.6, -3, 9, gy + 5.2, 8, 'paint', { deck: true }, 0);
+    const pumps = [];
+    for (const a of [-3.5, 3.5]) {
+      B.box(a - 1.7, gy, 1.5, a + 1.7, gy + 0.18, 2.5, 'concrete', { deck: true });
+      for (const b of [-1, 1]) { B.box(a + b - 0.3, gy + 0.18, 1.75, a + b + 0.3, gy + 1.55, 2.25, 'paint'); const [x, z] = B.tx(a + b, 2); pumps.push({ x, z, y: gy }); }
+    }
+    const [kx, kz] = B.tx(0, -7.5); const kiosk = house(B, kx, kz, rot, 12, 6, gy, { wall: 'brick', floorMat: 'concrete', trim: 'white' }); posts.push(...kiosk.posts);
+    sign({ x: kx, z: kz, rot, w: 12, d: 6, y: gy }, 'GAS · $500 A TANK', '#8a1a14', '#f8f0e0');
+    B.frame(gx, gz, rot);
+    { const [sx, sz] = B.tx(11, 10); B.boxW(sx - 0.15, gy, sz - 0.15, sx + 0.15, gy + 7, sz + 0.15, 'metal'); const m = signMesh('GAS', 2.6, 1.4, '#8a1a14', '#f8f0e0'); m.position.set(sx, gy + 7.4, sz); m.rotation.y = rot * Math.PI / 2; group.add(m); }
+    for (const [a, b] of [[-9, -2], [9, -2], [-9, 7.5], [9, 7.5]]) { const [x, z] = B.tx(a, b); B.lights?.push({ x, y: gy + 4.5, z, c: 0xfff0d8, r: 14 }); }
+    markRoad(gx - FW - 2, gz - FD - 8, gx + FW + 2, gz + FD + 8);
+    places.gas = { x: gx, z: gz, y: gy, pumps, name: 'GAS STATION' };
+    B.frame(0, 0, 0);
+  }
   // the special shops among the storefronts: the gun store, the general store, the police station, a bar
   const free = shops.slice().sort(() => rng() - 0.5);
   const take = (name, text, bg, fg, awn) => { const s = free.pop(); if (!s) return; places[name] = { x: s.x, z: s.z, out: s.out, in: s.in, name: text }; sign(s, text, bg, fg); if (awn) awning(s, awn); };

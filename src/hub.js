@@ -430,6 +430,7 @@ export class Hub {
     const g = this.game, env = g.env, C = this.C, M = [];
     if (env.town && !g.mission) {
       for (const c of this.npcs) if (c.alive && c.npc && c.npc.role in GIVERS) M.push({ x: c.root.x, z: c.root.z, col: C.job?.giver === c.npc.role ? '#7dcf7a' : '#ffcf4a', label: c.npc.name });
+      if (env.town.places.gas) M.push({ x: env.town.places.gas.x, z: env.town.places.gas.z, col: '#4ad6c8', label: 'GAS STATION' });
       // the shops: anyone with something to sell
       for (const c of this.npcs) if (c.alive && c.npc && (c.npc.shop || c.npc.guns) && !(c.npc.role in GIVERS)) M.push({ x: c.root.x, z: c.root.z, col: '#4ad6c8', label: c.npc.title.toUpperCase() });
       if (C.job?.travel === 'air' && env.airport) M.push({ x: env.airport.x, z: env.airport.z, col: '#5aa8ff', label: 'AIRFIELD' });
@@ -644,6 +645,13 @@ export class Hub {
       const B = job.ride === 'jet' ? env.airport.jet.board : env.airport.heli.board;
       if (Math.hypot(B.x - pl.root.x, B.z - pl.root.z) < 5) return { kind: 'depart', label: job.ride === 'jet' ? 'BOARD THE JET' : 'BOARD THE HELICOPTER' };
     }
+    // a pump at the town's gas station, a car beside it: fill it up
+    const gas = !g.mission && env.town?.places?.gas;
+    if (gas && !pl.seat) for (const q of gas.pumps) {
+      if (Math.hypot(q.x - pl.root.x, q.z - pl.root.z) > 2.2) continue;
+      let v = null, vd = 7; for (const u of g.vehicles) { if (u.dead || u.kind === 'heli') continue; const d = Math.hypot(u.pos.x - q.x, u.pos.z - q.z); if (d < vd) { vd = d; v = u; } }
+      return v ? { kind: 'pump', v, label: `FILL UP THE ${v.name} · $500 (FUEL ${Math.round(v.fuel * 100)}%)` } : { kind: 'pump', v: null, label: 'PUMP · PULL A CAR UP TO IT' };
+    }
     if (g.mission && this.obj?.done && this.ride?.mode === 'wait' && Math.hypot(this.ride.m.position.x - pl.root.x, this.ride.m.position.z - pl.root.z) < 6) return { kind: 'home', label: 'BOARD · HEAD HOME' };
     return null;
   }
@@ -652,6 +660,16 @@ export class Hub {
     if (t.kind === 'talk') { this.game.talk.show(t.c.npc); return true; }
     if (t.kind === 'depart') { this.depart(); return true; }
     if (t.kind === 'home') { this.goHome(true); return true; }
+    if (t.kind === 'pump') {
+      const g = this.game, C = this.C, v = t.v;
+      if (!v) { g.msg('PULL A CAR UP TO THE PUMP'); return true; }
+      if (v.fuel >= 0.99) { g.msg('THE TANK\'S ALREADY FULL'); return true; }
+      if (C.cash < 500) { g.msg('A TANK\'S $500 · NOT ENOUGH CASH'); return true; }
+      C.cash -= 500; v.fuel = 1; C.save(g);
+      g.audio.play('splash', 0.7, v.pos.clone()); g.audio.play('magin', 0.4);
+      g.msg(`${v.name} FILLED · -$500`);
+      return true;
+    }
     return false;
   }
   // ---- each frame
