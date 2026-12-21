@@ -663,6 +663,17 @@ class Game {
       if (v.def.pbox) { const l = this.vehLocal(v, pl.root.x, pl.root.z); d = Math.hypot(Math.max(0, Math.abs(l.x) - v.def.pbox[0]), Math.max(0, Math.abs(l.z) - v.def.pbox[2])) + 0.6; }
       if (d < bd && Math.abs(v.pos.y - pl.rootY - 0.7) < 1.6) { bd = d; best = v; }
     }
+    // (a body or a crate you're looking at, nearer your line of sight than the car is: that's what F
+    // is for, not getting in)
+    if (best && !pl.seat) {
+      const box = this.nearestContainer();
+      if (box) {
+        const yaw = this.look?.yaw || 0, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+        const bp = this.containerPos(box), bx = bp.x - pl.root.x, bz = bp.z - pl.root.z, bl = Math.hypot(bx, bz) || 1;
+        const vx = best.pos.x - pl.root.x, vz = best.pos.z - pl.root.z, vl = Math.hypot(vx, vz) || 1;
+        if ((bx * fx + bz * fz) / bl > (vx * fx + vz * fz) / vl - 0.15) return null;
+      }
+    }
     return best;
   }
   // a world point (x, z) in a vehicle's own frame
