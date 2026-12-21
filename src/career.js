@@ -257,7 +257,8 @@ export class Career {
     this.time = d.time ?? 0.08;           // the time of day (see daynight.js)
     this.cond = d.cond || {};             // how worn each gun carried is (0 to 1; 1 is like new)
     this.mods = d.mods || {};             // attachments on each gun carried: { key: { optic, light } }    // where you turn up in town next
-    this.garage = d.garage || [];          // registered cars, kept at the warehouse
+    this.garage = d.garage ?? null;        // registered cars, kept at the warehouse (null: not set up yet)
+    this.ride = d.ride || null;            // the car you drove off to a job in (and back in)
     this.snap = d.snap || null;            // what you set out on the job with (put back if it's quit)
     // (anything in the bag that's not in the catalogue any more: gone)
     this.bag = Grid.from(BAG_N, this.bag.cells);
@@ -276,7 +277,7 @@ export class Career {
       this.mags = {}; for (const k of game.inventory) { const A = game.ammo[k]; if (A) this.mags[k] = A.mag; }
     }
     if (this.temp) return;   // (an arena's kit: not a career)
-    try { localStorage.setItem(this.key || slotKey(Career.slot), JSON.stringify({ seed: this.seed, cash: this.cash, bag: this.bag.cells, armor: this.armor, weapons: this.weapons, mags: this.mags, day: this.day, done: this.done, rep: this.rep, job: this.job, offers: this.offers, home: this.home, time: this.time, mods: this.mods, snap: this.snap, cond: this.cond, garage: this.garage })); } catch {}
+    try { localStorage.setItem(this.key || slotKey(Career.slot), JSON.stringify({ seed: this.seed, cash: this.cash, bag: this.bag.cells, armor: this.armor, weapons: this.weapons, mags: this.mags, day: this.day, done: this.done, rep: this.rep, job: this.job, offers: this.offers, home: this.home, time: this.time, mods: this.mods, snap: this.snap, cond: this.cond, garage: this.garage, ride: this.ride })); } catch {}
   }
   // a fresh start: a pistol, a carbine, a few rounds, a couple of injectors and a plate
   starter(keys) {

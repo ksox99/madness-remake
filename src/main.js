@@ -784,6 +784,7 @@ class Game {
     return true;
   }
   enterVehicle(v, role = this.vehRole(v)) {
+    if (v.kind !== 'heli') this.lastVeh = v;
     const pl = this.player;
     if (pl.reload) pl.reload = null;
     pl.stumble = null; pl.mantle = null; pl.dropRope?.(); pl.setJetOn?.(false);

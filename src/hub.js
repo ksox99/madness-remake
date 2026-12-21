@@ -9,6 +9,8 @@ import { Character } from './body.js';
 import { WEAPONS } from './weapons.js';
 import { ITEMS, Grid, BOX_N, registerItem, ammoClass, AMMO_ITEM, slotOf, gunItem } from './career.js';
 import { makeTransportHeli } from './town.js';
+import { CAR_PAINT } from './vehicles.js';
+const GARAGE_MAX = 3, REG_FEE = 250;
 
 const $ = (id) => document.getElementById(id);
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -297,6 +299,19 @@ export class Talk {
         p.appendChild(d);
       }
     }
+    if (n.dmv) {
+      const cand = [g.player?.seat, g.lastVeh, H.myCar].find(v => v && !v.dead && v.kind !== 'heli' && !(v.reg >= 0) && g.player && Math.hypot(v.pos.x - g.player.root.x, v.pos.z - g.player.root.z) < 80);
+      const G = C.garage || [];
+      p.insertAdjacentHTML('beforeend', `<h4>REGISTERED · ${G.length} / ${GARAGE_MAX} · KEPT AT YOUR WAREHOUSE, AS YOU LEFT THEM</h4>`);
+      G.forEach((d, i) => {
+        const row = document.createElement('div'); row.className = 'gun';
+        row.innerHTML = `<span><i style="display:inline-block;width:12px;height:12px;background:#${(d.paint ?? 0x777777).toString(16).padStart(6, '0')};margin-right:8px;vertical-align:middle;font-style:normal"></i>${d.kind.toUpperCase()} <small style="color:#7e796e">TANK ${Math.round((d.fuel ?? 1) * 100)}% · TRUNK ${(d.trunk || []).filter(c => c).length} THINGS</small></span>`;
+        row.appendChild(btn('SCRAP IT', () => { H.unregister(i); this.render(); }));
+        p.appendChild(row);
+      });
+      if (cand) p.appendChild(btn(`REGISTER THE ${cand.name} OUTSIDE · ${money(REG_FEE)}`, () => { H.register(cand); this.render(); }, 'go', G.length >= GARAGE_MAX || C.cash < REG_FEE));
+      else p.insertAdjacentHTML('beforeend', '<div class="say">Bring the car round front and I\'ll do the paperwork.</div>');
+    }
     if (n.shop) p.appendChild(btn(n.shop === 'guns' ? 'AMMO & PLATES' : 'BROWSE THE SHELVES', () => { H.openShop(n.shop); this.close(); }, 'go'));
     if (n.guns) p.appendChild(btn('FIREARMS', () => { this.tab = 'guns'; this.render(); }, 'go'));
     p.appendChild(btn('LEAVE', () => this.close()));
@@ -348,6 +363,7 @@ export class Hub {
     if (P.store) giver('clerk', P.store.in, face(P.store, P.store), { shirt: 0x8a1e1e, pants: 0x2b2f38 }, { name: 'DOTTIE', title: 'General Store', hello: ['Morning, hon.', 'Find everything all right?', 'We close at six.'], shop: 'store' });
     if (P.police) giver('sheriff', P.police.out, face(P.police, P.police), { shirt: 0x1e2a44, pants: 0x1e2a44, cap: 0x14243a, shades: true });
     if (P.cityhall) giver('mayor', P.cityhall.out, face(P.cityhall, P.cityhall), { shirt: 0x2a2c34, pants: 0x2a2c34 });
+    if (P.cityhall?.in) giver('dmv', P.cityhall.in, face(P.cityhall, P.cityhall) + Math.PI, { shirt: 0x6a7a8a, pants: 0x2a2c34 }, { name: 'MARGE', title: 'DMV · Vehicle Registration', hello: ['Take a number.', 'Form 12-B. In triplicate.', 'Next.'], dmv: true });
     if (P.bar) giver('boss', P.bar.out, face(P.bar, P.bar), { shirt: 0x1a1614, pants: 0x1c1c1e, chain: true, bandana: 0x9b2d20 });
     if (P.dealer) giver('dealer', P.dealer.out, face(P.dealer, P.dealer), { shirt: 0x3a4a2a, pants: 0x34445e, hood: 0x3a4a2a });
     // townsfolk on the sidewalks
@@ -355,11 +371,17 @@ export class Hub {
     for (let i = 0; i < 18; i++) { const p = pick(nav); this.spawnCiv({ x: p.x + rand(-0.5, 0.5), y: p.y, z: p.z + rand(-0.5, 0.5) }); }
     // your car: at the warehouse (or wherever you came back to)
     const home = C.home || 'warehouse';
-    const carAt = home === 'exit' ? this.exitSpot(4) : home === 'airport' && env.airport ? { x: env.airport.jet.board.x + 12, z: env.airport.jet.board.z + 14, yaw: 0 } : P.warehouse?.car;
-    if (carAt) { const v = new (g.VehicleClass)(g, 'suv', carAt.x, env.groundAt(carAt.x, carAt.z, carAt.y != null ? carAt.y + 1 : 1e4), carAt.z, carAt.yaw ?? 0); v.mine = true; g.vehicles.push(v); this.myCar = v; }
+    if (C.garage == null) C.garage = [{ kind: 'suv', paint: CAR_PAINT[Math.floor(Math.random() * CAR_PAINT.length)], fuel: 1, trunk: null }];
+    const ride = home === 'exit' ? C.ride : null, bays = P.warehouse?.bays || (P.warehouse?.car ? [P.warehouse.car] : []);
+    this.myCar = null;
+    C.garage.forEach((d, i) => { if (ride && ride.reg === i) return; const b = bays[i]; if (b) { const v = this.spawnCar({ ...d, reg: i }, b); if (!this.myCar) this.myCar = v; } });
+    let rideCar = null;
+    if (ride) { const at = this.exitSpot(4); rideCar = this.myCar = this.spawnCar(ride, at); }
     // and where you start: home in the warehouse, off the plane at the airfield, or back down the highway
     const st = home === 'airport' && env.airport ? env.airport.jet.board : home === 'exit' ? this.exitSpot(0) : null;
     if (st) g.player.teleport(st.x, env.groundAt(st.x, st.z, 1e4), st.z);
+    if (rideCar) g.enterVehicle(rideCar, 'drive');   // (back down the highway at the wheel)
+    C.ride = null;
     C.home = 'warehouse';
     this.parkCurb(10);
     // a few cars about the streets
@@ -452,6 +474,8 @@ export class Hub {
     const g = this.game, C = this.C, job = C.job; if (!job) return;
     this.snapshot();
     if (g.player?.seat) job.fuel = g.player.seat.fuel;
+    this.syncGarage();
+    const sv = g.player?.seat; C.ride = job.travel === 'road' && sv && sv.kind !== 'heli' && !sv.dead ? this.carData(sv) : null;
     g.mission = job; job.state = 'field'; C.save(g);
     this.fade(job.travel === 'air' ? `${job.ride === 'jet' ? 'WHEELS UP' : 'DUSTOFF'} · ${job.title}` : `ON THE ROAD · ${job.title}`, () => { g.reset(); g.announce(job.title); });
   }
@@ -481,11 +505,46 @@ export class Hub {
       if (job.item) C.bag.take(job.item.id, 1);
     }
     C.home = job?.travel === 'air' ? 'airport' : job?.travel === 'road' ? 'exit' : 'warehouse';
+    { const sv = g.player?.seat; C.ride = job?.travel === 'road' && sv && sv.kind !== 'heli' && !sv.dead ? this.carData(sv) : null; this.syncGarage(); }
     C.job = paid ? null : job; if (C.job) C.job.state = 'go';
     C.day++;
     g.mission = null;
     C.save(g);
     this.fade(paid ? `JOB DONE · +${money(job.pay)}` : 'BACK HOME', () => { g.reset(); g.announce(paid ? `PAID ${money(job.pay)}` : 'HOME'); });
+  }
+  // ---- cars you own: what one is (to be rebuilt the same somewhere else), and building it
+  carData(v) { return { kind: v.kind, paint: v.paint, fuel: v.fuel ?? 1, trunk: v.trunk ? v.trunk.grid.cells.map(c => c && c.ref == null ? Grid.copy(c) : null) : null, reg: v.reg ?? -1 }; }
+  dressCar(v, d) {
+    v.mine = true; v.reg = d.reg ?? -1; if (d.fuel != null) v.fuel = d.fuel;
+    if (d.trunk) v.trunk = { kind: 'trunk', name: v.truck && !v.car ? 'TRUCK BED' : 'TRUNK', grid: Grid.from(BOX_N, d.trunk), cash: 0, x: v.pos.x, y: v.pos.y, z: v.pos.z };
+    else if (v.reg >= 0 || d.trunk === null) v.trunk = { kind: 'trunk', name: v.truck && !v.car ? 'TRUCK BED' : 'TRUNK', grid: new Grid(BOX_N), cash: 0, x: v.pos.x, y: v.pos.y, z: v.pos.z };
+    return v;
+  }
+  spawnCar(d, at) {
+    const g = this.game, env = g.env;
+    g.nextPaint = d.paint ?? null;
+    const v = new (g.VehicleClass)(g, d.kind || 'suv', at.x, env.groundAt(at.x, at.z, at.y != null ? at.y + 1 : 1e4), at.z, at.yaw ?? 0);
+    g.nextPaint = null; g.vehicles.push(v);
+    return this.dressCar(v, d);
+  }
+  // the registered cars' tanks and trunks, as they are now
+  syncGarage() {
+    const C = this.C; if (!C.garage) return;
+    for (const v of this.game.vehicles || []) if (v.reg >= 0 && C.garage[v.reg] && !v.dead) C.garage[v.reg] = { ...this.carData(v), reg: undefined };
+  }
+  register(v) {
+    const g = this.game, C = this.C; if (!C.garage) C.garage = [];
+    if (C.garage.length >= GARAGE_MAX) { g.msg('YOUR WAREHOUSE HOLDS THREE'); return false; }
+    if (C.cash < REG_FEE) { g.msg('NOT ENOUGH MONEY'); return false; }
+    C.cash -= REG_FEE; v.mine = true; v.reg = C.garage.length; C.garage.push({ ...this.carData(v), reg: undefined });
+    if (!v.trunk) this.dressCar(v, { reg: v.reg, fuel: v.fuel, trunk: [] });
+    g.audio.play('magin', 0.5); g.msg('REGISTERED · IT\'LL BE KEPT AT YOUR WAREHOUSE'); C.save(g); return true;
+  }
+  unregister(i) {
+    const g = this.game, C = this.C; if (!C.garage?.[i]) return;
+    C.garage.splice(i, 1);
+    for (const v of g.vehicles) if (v.reg === i) v.reg = -1; else if (v.reg > i) v.reg--;
+    C.save(g);
   }
   fade(text, fn) {
     const el = $('blackout'), g = this.game;
@@ -536,8 +595,11 @@ export class Hub {
       // you drove here: you turn up at the wheel, pointed at the nearest of the places (with what was
       // left in the tank when you left town)
       const tgt = pois.slice().sort((a, b) => far(a) - far(b))[0], yaw = tgt ? Math.atan2(tgt.x - st.x, tgt.z - st.z) : Math.random() * 6.28;
-      const v = g.placeVehicle('suv', { x: st.x, z: st.z }, 0, yaw);
-      if (v) { v.mine = true; this.myCar = v; if (job.fuel != null) v.fuel = Math.max(0.15, job.fuel); g.enterVehicle(v, 'drive'); }
+      const R = this.C.ride || { kind: 'suv', fuel: job.fuel ?? 1 };
+      g.nextPaint = R.paint ?? null;
+      const v = g.placeVehicle(R.kind || 'suv', { x: st.x, z: st.z }, 0, yaw);
+      g.nextPaint = null;
+      if (v) { this.dressCar(v, R); this.myCar = v; if (job.fuel != null) v.fuel = Math.max(0.15, job.fuel); g.enterVehicle(v, 'drive'); }
     }
     if (env.town) this.parkCurb(8);
     this.assaultT = rand(70, 120);
@@ -560,9 +622,9 @@ export class Hub {
     const o = this.obj, M = []; if (!o) return M;
     if (!o.done) {
       for (const p of o.pois) { const cleared = o.Gs && o.Gs[o.pois.indexOf(p)] && this.cleared(o.Gs[o.pois.indexOf(p)]); if (!cleared) M.push({ x: p.x, z: p.z, col: '#ff4a3a', label: 'TARGET', gps: true }); }
-      if (o.target?.alive) M.push({ x: o.target.root.x, z: o.target.root.z, col: '#ff2a1a' });
+      if (o.target?.alive) M.push({ x: o.target.root.x, z: o.target.root.z, col: '#ff2a1a', gps: !o.pois.length });
     }
-    if (o.exit && (o.done || this.game.mission?.travel === 'road')) M.push({ x: o.exit.x, z: o.exit.z, col: o.done ? '#7dcf7a' : '#5aa8ff', label: o.exit.label, gps: true });
+    if (o.exit && (o.done || this.game.mission?.travel === 'road')) M.push({ x: o.exit.x, z: o.exit.z, col: o.done ? '#7dcf7a' : '#5aa8ff', label: o.exit.label, gps: !!o.done || (!o.pois?.length && !o.target?.alive) });
     return M;
   }
   cleared(G) { return G.made && G.chars.length && G.chars.every(c => !c.alive || !c.conscious); }

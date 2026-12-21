@@ -285,8 +285,8 @@ export class Vehicle {
     this.colPts = this.hull.slice();
     for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) this.colPts.push(new THREE.Vector3(sx * this.boxH.x, sy * this.boxH.y, sz * this.boxH.z).add(this.boxC));
     this.radius = this.boxH.length() + this.boxC.length();
-    this.paint = this.paint ?? (car ? CAR_PAINT[Math.floor(Math.random() * CAR_PAINT.length)] : null);
-    const built = kind === 'heli' ? buildCopter() : car ? buildCar(this.paint, kind) : truck ? buildTruck(TRUCK_PAINT[Math.floor(Math.random() * TRUCK_PAINT.length)], this.gunKey, k => makeWeaponMesh(WEAPONS[k])) : buildQuad();
+    this.paint = this.paint ?? game.nextPaint ?? (car ? CAR_PAINT[Math.floor(Math.random() * CAR_PAINT.length)] : truck ? TRUCK_PAINT[Math.floor(Math.random() * TRUCK_PAINT.length)] : null);
+    const built = kind === 'heli' ? buildCopter() : car ? buildCar(this.paint, kind) : truck ? buildTruck(this.paint, this.gunKey, k => makeWeaponMesh(WEAPONS[k])) : buildQuad();
     this.mesh = built.root; this.parts = built;
     // headlamps of its own (lit with the headlights on), and where the beams start: the front of the
     // body, low; the back for the glow of the tail lamps
