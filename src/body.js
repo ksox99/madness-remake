@@ -3073,7 +3073,7 @@ function pickOutfit(kind, theme, faction) {
     o.gloves = 0x4a3526;
   }
   if (faction) { faction.dress(o, kind, false); return o; }
-  return themeOutfit(o, kind, theme === 'hub' || theme === 'smalltown' ? 'street' : theme);
+  return themeOutfit(o, kind, theme === 'hub' || theme === 'smalltown' || theme === 'newyork' ? 'street' : theme);
 }
 // the clothes for the map: woodland camo in the forest, tiger stripe in the jungle, khaki and
 // shemaghs in the desert, hoodies and jeans in New York, hazmat suits in the backrooms

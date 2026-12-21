@@ -1402,7 +1402,7 @@ class Game {
     const t0 = this.dayNight ? this.dayNight.t : (this.career?.time ?? 0.08);
     this.dayNight?.dispose(); this.dayNight = null;
     if (env.open && env.themeT) this.dayNight = new DayNight(this.scene, env, env.themeT, t0);
-    this.weather?.dispose(); this.weather = env.open && env.themeT && !env.town ? new Weather(this.scene, env) : null;   // (home stays fair: the weather's out on the jobs)
+    this.weather?.dispose(); this.weather = env.open && env.themeT && !env.themeT.town?.hub ? new Weather(this.scene, env) : null;   // (home stays fair: the weather's out on the jobs)
     this.lamps?.dispose(); this.lamps = (env.streetLamps || env.town?.lamps)?.length ? new StreetLamps(this, env) : null;
     this.nightLights?.dispose(); this.nightLights = env.open && env.nightLights?.length ? new NightLights(this.scene, env.nightLights, (x, z, y) => Math.max(env.groundAt(x, z, y), env.surfaceAt ? Math.min(env.surfaceAt(x, z), y) : -1e9)) : null;
     // the weapon light: always in the scene (a light coming and going would rebuild every shader),

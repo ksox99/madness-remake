@@ -516,6 +516,11 @@ export const WORLD_THEMES = {
   smalltown: { name: 'SMALL TOWN', relief: 0.35, dunes: false, rocky: 0, wadi: false, rocks: 0.15, veg: 'farm', tex: 'grass', soft: 0, town: { R: 230 },
     kinds: ['farm', 'farm', 'farm', 'gas', 'camp', 'checkpoint', 'compound', 'cabins'], walls: ['sidingW', 'sidingY', 'sidingB', 'brick'],
     sky: ['#d8dcd8', '#6a96c8'], fog: [0xc8d0d0, 100, 700], hemi: [0xdde8f0, 0x4a5030, 1.4], sun: [0xfff0d8, 3.0], rockCol: [0.62, 0.62, 0.6], roadCol: [0.7, 0.62, 0.52], poiCol: [0.72, 0.64, 0.52] },
+  // upstate, and the city: towers and brick rows in the middle, the suburbs round them, then farms and
+  // woods out to the edge, a river through the country
+  newyork: { name: 'NEW YORK', relief: 0.8, dunes: false, rocky: 0.6, wadi: true, river: true, rocks: 0.3, veg: 'forest', tex: 'grass', soft: 0, town: { R: 380, city: true },
+    kinds: ['farm', 'farm', 'cabins', 'cabins', 'gas', 'compound', 'camp', 'checkpoint', 'outpost', 'crash'], walls: ['sidingW', 'sidingB', 'brick', 'wood'],
+    sky: ['#c8ccd0', '#6c88a8'], fog: [0xb8c0c6, 80, 640], hemi: [0xd0dae4, 0x40442e, 1.3], sun: [0xfff2e0, 2.7], rockCol: [0.6, 0.6, 0.6], roadCol: [0.66, 0.6, 0.54], poiCol: [0.62, 0.6, 0.56] },
   hub: { name: 'HOME', relief: 1.0, hills: 14, dunes: false, rocky: 0, wadi: false, rocks: 0.1, veg: 'farm', tex: 'grass', soft: 0, town: { R: 300, hub: true },
     kinds: ['farm', 'farm', 'farm', 'gas', 'cabins'], walls: ['sidingW', 'sidingY', 'sidingB', 'brick'],
     sky: ['#d8dcd8', '#6a96c8'], fog: [0xc8d0d0, 110, 760], hemi: [0xdde8f0, 0x4a5030, 1.4], sun: [0xfff0d8, 3.0], rockCol: [0.62, 0.62, 0.6], roadCol: [0.7, 0.62, 0.52], poiCol: [0.72, 0.64, 0.52] },
@@ -1083,7 +1088,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
       }
     }
     if (p.kind === 'town' || p.kind === 'airport') {
-      const info = buildTown(p.kind, { B, house, palm, car, crates, clearAt, terrain, p, rng, R, theme, hub: !!p.hub, group, boxes, mats, loot, pad, drape, ribbon, noise, pois, markRoad, half: WORLD_HALF });
+      const info = buildTown(p.kind, { city: !!T.town?.city, B, house, palm, car, crates, clearAt, terrain, p, rng, R, theme, hub: !!p.hub, group, boxes, mats, loot, pad, drape, ribbon, noise, pois, markRoad, half: WORLD_HALF });
       if (p.kind === 'town') townInfo = info; else airInfo = info;
       B.frame(0, 0, 0);
     }
@@ -1397,7 +1402,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     const fordAt = (p) => { for (let d = -14; d <= 14; d += 7) for (let e = -14; e <= 14; e += 7) if (roadM[at(p.x + d, p.z + e)] > 0.15) return true; return false; };
     for (let i = 0; i < wadi.length; i++) {
       const p = wadi[i], wy = p.y + 2.8;
-      if (Math.abs(p.x) > WORLD_HALF - 20 || Math.abs(p.z) > WORLD_HALF - 20 || fordAt(p)) { run = -1; continue; }
+      if (Math.abs(p.x) > WORLD_HALF - 20 || Math.abs(p.z) > WORLD_HALF - 20 || fordAt(p) || (T.town && Math.hypot(p.x, p.z) < T.town.R + 60)) { run = -1; continue; }
       if (i % 3 === 0) env.water.push({ x: p.x, z: p.z, y: wy, r: 15 });
       const q = wadi[Math.min(wadi.length - 1, i + 1)], o = wadi[Math.max(0, i - 1)], tx = q.x - o.x, tz = q.z - o.z, tl = Math.hypot(tx, tz) || 1, nx = -tz / tl, nz = tx / tl;
       const v = P.length / 3; P.push(p.x + nx * half, wy, p.z + nz * half, p.x - nx * half, wy, p.z - nz * half);

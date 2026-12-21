@@ -52,9 +52,9 @@ export function makeOffer(giver, career) {
   let travel = rnd() < G.air ? 'air' : 'road';
   let type = pick(giver === 'boss' ? ['kill', 'kill', 'fetch'] : giver === 'dealer' ? ['fetch', 'fetch', 'kill'] : giver === 'sheriff' ? ['raid', 'kill', 'clear'] : ['kill', 'fetch', 'clear', 'raid']);
   if (type === 'war') travel = 'local';
-  const theme = travel === 'air' ? pick(['desert', 'forest', 'jungle']) : travel === 'road' ? pick(['forest', 'smalltown']) : 'hub';
+  const theme = travel === 'air' ? pick(['desert', 'forest', 'jungle', 'newyork']) : travel === 'road' ? pick(['forest', 'smalltown', 'newyork']) : 'hub';
   const o = { id: Math.random().toString(36).slice(2, 9), giver, type, travel, theme, seed: Math.floor(rnd() * 2 ** 31), ride: travel === 'air' ? (rnd() < 0.5 ? 'jet' : 'heli') : null };
-  const where = { desert: 'out in the desert', forest: 'up in the woods', jungle: 'down in the jungle', smalltown: 'a town up the highway', hub: 'here in town' }[theme];
+  const where = { desert: 'out in the desert', forest: 'up in the woods', jungle: 'down in the jungle', smalltown: 'a town up the highway', newyork: 'up in New York', hub: 'here in town' }[theme];
   const lvl = 1 + (career?.done?.length || 0) * 0.08;
   if (type === 'kill') { o.who = pick(TARGETS); o.title = 'ASSASSINATION'; o.text = `Take out ${o.who}, holed up ${where}. Guarded.`; o.pay = 1600; }
   if (type === 'fetch') { const f = pick(FETCH); o.item = { id: 'job_' + o.id, base: f[0], name: f[1], tag: f[2], col: f[3] }; o.title = 'RETRIEVAL'; o.text = `Bring back the ${f[1].toLowerCase()}. It's ${where}, in a case they're sitting on.`; o.pay = 1200; }

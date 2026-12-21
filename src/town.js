@@ -30,8 +30,8 @@ function signMesh(text, w, h, bg = '#1c2a3a', fg = '#f0e8d0') {
 export function buildTown(kind, C) { return kind === 'airport' ? airport(C) : town(C); }
 
 function town(C) {
-  const { B, house, palm, crates, p, rng, R, hub, group, terrain, pad, drape, ribbon, noise, pois, markRoad } = C;
-  const px = p.x, pz = p.z, n = Math.max(1, Math.min(hub ? 3 : 2, Math.floor(p.r / BLK - 0.5)));
+  const { city, B, house, palm, crates, p, rng, R, hub, group, terrain, pad, drape, ribbon, noise, pois, markRoad } = C;
+  const px = p.x, pz = p.z, n = Math.max(1, Math.min(hub || city ? 3 : 2, Math.floor(p.r / BLK - 0.5)));
   const pick = (a) => a[Math.floor(rng() * a.length)];
   const W = (lx, lz) => [px + lx, pz + lz];
   const G = (lx, lz) => terrain.heightAt(px + lx, pz + lz);   // the ground (it rolls: the town sits on hills)
@@ -77,6 +77,8 @@ function town(C) {
   const ind = edge[0]; ind.type = 'industrial';
   const gang = edge.filter(b => b !== ind).sort((a, b) => Math.hypot(b.cx - ind.cx, b.cz - ind.cz) - Math.hypot(a.cx - ind.cx, a.cz - ind.cz))[0] || edge[1]; if (gang) gang.type = 'gang';
   // the odd block round the middle left to a park or a church
+  // (the city: the middle all towers, brick rows round it, the suburbs further out)
+  if (city) for (const b of blocks) { if (b.type === 'houses' && b.ring === 1) b.type = 'downtown'; else if (b.type === 'houses' && b.ring === 2 && rng() < 0.8) b.type = 'rows'; }
   for (const b of blocks) if (b.type === 'houses' && b.ring <= 2 && rng() < 0.22) b.type = rng() < 0.5 ? 'park' : 'church';
   // the warehouse's yard levelled before anything's laid over the ground
   let whSide = null;
@@ -98,7 +100,7 @@ function town(C) {
   for (let t = east.x + AS + 2; t < east.x + exitLen - 3; t += 6) drape(B, 'lineY', t, east.z - 0.08, t + 3, east.z + 0.08, 0.06);
   // white edge lines, and a green highway sign over the shoulder on the way out
   drape(B, 'lineW', east.x + AS + 1, east.z - AS + 0.3, east.x + exitLen, east.z - AS + 0.45, 0.06); drape(B, 'lineW', east.x + AS + 1, east.z + AS - 0.45, east.x + exitLen, east.z + AS - 0.3, 0.06);
-  for (const [sx, txt] of [[east.x + 30, 'HWY 60 EAST'], [exit.x - 6, 'LEAVING SPRINGDALE']]) {
+  for (const [sx, txt] of [[east.x + 30, 'HWY 60 EAST'], [exit.x - 6, city ? 'LEAVING HAVERSTOCK' : 'LEAVING SPRINGDALE']]) {
     const sz = east.z + AS + 1.6, sy = terrain.heightAt(sx, sz);
     for (const o of [-1.4, 1.4]) B.boxW(sx + o - 0.06, sy - 0.3, sz - 0.06, sx + o + 0.06, sy + 3.2, sz + 0.06, 'steel', {}, 1);
     const m = signMesh(txt, 3.6, 1.1, '#1e5a32', '#f0f0f0'); m.position.set(sx, sy + 3.6, sz); m.rotation.y = -Math.PI / 2; group.add(m);
@@ -181,6 +183,18 @@ function town(C) {
     B.frame(bld.x, bld.z, bld.rot);
     B.vbox(-bld.w / 2 + 0.3, bld.y + 2.7, bld.d / 2, bld.w / 2 - 0.3, bld.y + 2.78, bld.d / 2 + 1.4, col, 0);
   };
+  // more storeys stacked on a building (the city's towers): solid above the ones you can get into,
+  // rows of dark windows round them
+  const tower = (bld, fl, extra) => {
+    B.frame(bld.x, bld.z, bld.rot);
+    const w = bld.w, d = bld.d, y1 = bld.y + 0.2 + fl * 3 + 0.15, mat = pick(['concrete', 'brickD', 'brick', 'plasterB']);
+    B.box(-w / 2, y1, -d / 2, w / 2, y1 + extra, d / 2, mat, {});
+    for (let yy = y1 + 0.8; yy < y1 + extra - 1.5; yy += 3.2) {
+      B.vbox(-w / 2 + 0.4, yy, d / 2, w / 2 - 0.4, yy + 1.5, d / 2 + 0.06, 'glass', 0); B.vbox(-w / 2 + 0.4, yy, -d / 2 - 0.06, w / 2 - 0.4, yy + 1.5, -d / 2, 'glass', 0);
+      B.vbox(w / 2, yy, -d / 2 + 0.4, w / 2 + 0.06, yy + 1.5, d / 2 - 0.4, 'glass', 0); B.vbox(-w / 2 - 0.06, yy, -d / 2 + 0.4, -w / 2, yy + 1.5, d / 2 - 0.4, 'glass', 0);
+    }
+    if (extra > 20) B.vbox(-w / 2 + 1.5, y1 + extra, -d / 2 + 1.5, w / 2 - 1.5, y1 + extra + 1.6, d / 2 - 1.5, 'metal', 0);   // (plant on the roof)
+  };
   const tree = (lx, lz, k) => { const [x, z] = W(lx, lz); palm(x, z, terrain.heightAt(x, z) - 0.05, k); };
   const bench = (lx, lz) => { const [bx, bz] = W(lx, lz), by = terrain.heightAt(bx, bz); B.boxW(bx - 1, by - 0.2, bz - 0.25, bx + 1, by + 0.45, bz + 0.25, 'wood', { deck: true }); };
   for (const b of blocks) {
@@ -202,7 +216,20 @@ function town(C) {
         let a = a0;
         while (a < a1 - 7) {
           const w = Math.min(a1 - a, R(9, 14)); if (w < 7) break;
-          shops.push(onSide(b, side, a + w / 2, w - 0.2, 13, 0.4, { floors: rng() < 0.6 ? 2 : 1, wall: pick(['brick', 'brick', 'brickD', 'sidingY']), floorMat: 'concrete', trim: 'darkwood' }));
+          const s2 = onSide(b, side, a + w / 2, w - 0.2, 13, 0.4, { floors: city || rng() < 0.6 ? 2 : 1, wall: city ? pick(['brick', 'brickD', 'concrete', 'plasterB']) : pick(['brick', 'brick', 'brickD', 'sidingY']), floorMat: 'concrete', trim: 'darkwood' });
+          shops.push(s2); if (city && rng() < 0.85) tower(s2, 2, (b.ring === 0 ? R(30, 70) : R(10, 40)) * (rng() < 0.15 ? 1.8 : 1));
+          a += w;
+        }
+      }
+    } else if (b.type === 'rows') {
+      // brick rowhouses wall to wall, two and three storeys, stoops up to the doors
+      for (const side of sides) {
+        const long = side === 's' || side === 'n';
+        const a0 = (long ? b.x0 : b.z0) + (long ? 2 : 14), a1 = (long ? b.x1 : b.z1) - (long ? 2 : 14);
+        for (let a = a0; a < a1 - 6;) {
+          const w = Math.min(a1 - a, R(6.5, 8.5)); if (w < 6) break;
+          const fl = rng() < 0.5 ? 2 : 3, r = onSide(b, side, a + w / 2, w - 0.1, 11, 2.2, { floors: Math.min(2, fl), wall: pick(['brick', 'brickD', 'brick', 'sidingB']), floorMat: 'wood', trim: 'white' });
+          if (fl > 2) tower(r, 2, 3);
           a += w;
         }
       }
