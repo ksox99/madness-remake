@@ -328,7 +328,12 @@ class Game {
     window.addEventListener('wheel', (e) => {
       if (!this.running) return;
       if (this.pda.open) { this.pda.zoom(e.deltaY); return; }
-      if (this.player?.seat) return;
+      if (this.player?.seat) {
+        // (driving: the wheel swaps pistols for the window)
+        const ps = this.inventory.filter(k => WEAPONS[k]?.cat === 'pistols' && WEAPONS[k].magSize);
+        if (ps.length > 1 && this.player.seat.rider === this.player) { const i = ps.indexOf(this.driveByGun()); this.dbPick = ps[(i + (e.deltaY > 0 ? 1 : ps.length - 1)) % ps.length]; this.dbReload = null; this.audio.play('gear', 0.6); this.msg(WEAPONS[this.dbPick].name); }
+        return;
+      }
       const n = this.inventory.length; if (n) this.switchWeapon(((this.weaponIdx < 0 ? 0 : this.weaponIdx) + (e.deltaY > 0 ? 1 : n - 1)) % n);
     }, { passive: true });
     $('start').addEventListener('click', () => this.begin());
@@ -845,7 +850,10 @@ class Game {
   }
   // the gun you'd lean out of a window with: the one in hand if it's one-handed, else your first sidearm
   driveByGun() {
-    const cur = this.inventory[this.weaponIdx], ok = (k) => { const w = WEAPONS[k]; return w && !w.melee && !w.twoHanded && w.magSize && slotOf(w) === 'side'; };
+    // (pistols only; the mouse wheel picks between them, when you've more than one)
+    const ok = (k) => { const w = WEAPONS[k]; return w && w.cat === 'pistols' && w.magSize; };
+    if (this.dbPick && this.inventory.includes(this.dbPick) && ok(this.dbPick)) return this.dbPick;
+    const cur = this.inventory[this.weaponIdx];
     if (cur && ok(cur)) return cur;
     return this.inventory.find(ok) || null;
   }
