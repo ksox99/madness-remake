@@ -245,7 +245,7 @@ function town(C) {
         B.ghostW(tx - 5, ty + th, tz - 5, tx + 5, ty + th + 7, tz + 5);
         const tm = signMesh('SPRINGDALE', 7, 1.4, '#e8e8e8', '#1a3a6a'); tm.position.set(tx, ty + th + 3.2, tz + 5.05); group.add(tm); }
       B.frame(wx, wz, rot);
-      for (let k = 0; k < 2; k++) { const [cx2, cz2] = B.tx(R(-12, 12), z1 + R(4, 9)); crates(cx2, cz2, terrain.heightAt(cx2, cz2)); }
+      for (let k = 0; k < 2; k++) { const [cx2, cz2] = B.tx(x1 - 2.6, z0 + 6 + k * 4 + R(0, 1)); crates(cx2, cz2, y); }   // (inside, along the wall: not out in the street)
     } else {
       // houses: each side a row of lots facing its street, a drive, a tree or two in the yard; out at
       // the edge of town the lots thin out into trees
