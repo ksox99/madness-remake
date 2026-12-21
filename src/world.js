@@ -1134,6 +1134,37 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     if (i % 40 === 39) rockBld.flush();
   }
   rockBld.flush();
+  // ---- the city's water (New York): a wide channel all round the middle, the roads crossing it on
+  // embankments with bridge railings and girders; past it, the outskirts
+  let cityRing = null;
+  if (T.town?.city && townInfo) {
+    const tp = pois[0], R1 = tp.r - 30, R2 = tp.r + 70, wy = tp.y - 3;
+    // (nothing built in it: anything standing keeps its ground)
+    const keep = new Uint8Array(GN * GN);
+    for (const b of B.boxes) { const i0 = Math.max(0, Math.floor((b.min.x - 8 + WORLD_HALF) / CELL)), i1 = Math.min(GN - 1, Math.ceil((b.max.x + 8 + WORLD_HALF) / CELL)), j0 = Math.max(0, Math.floor((b.min.z - 8 + WORLD_HALF) / CELL)), j1 = Math.min(GN - 1, Math.ceil((b.max.z + 8 + WORLD_HALF) / CELL)); if (i1 - i0 > 60 || j1 - j0 > 60) continue; for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) keep[j * GN + i] = 1; }
+    for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) {
+      const x = i * CELL - WORLD_HALF, z = j * CELL - WORLD_HALF, d = Math.hypot(x - tp.x, z - tp.z), k = j * GN + i;
+      if (d < R1 - 20 || d > R2 + 20 || keep[k]) continue;
+      const w = sstep(R1 - 20, R1 + 6, d) * (1 - sstep(R2 - 6, R2 + 20, d)) * (1 - Math.min(1, roadM[k] * 1.6));
+      if (w > 0) H[k] += (Math.min(H[k], wy - 4) - H[k]) * w;
+    }
+    cityRing = { x: tp.x, z: tp.z, r1: R1 - 8, r2: R2 + 8, y: wy };
+    // the bridges: railings and girders along every road where it's over the water
+    const paths = [...roads, ...(townInfo.lanes || []), (() => { const e = townInfo.exit, P = []; for (let t = 0; t <= 175; t += 4) P.push({ x: e.x - 161 + t, z: e.z - 2.1 }); return P; })()];
+    for (const pts of paths) for (let i = 1; i < pts.length - 1; i++) {
+      const q = pts[i], d = Math.hypot(q.x - tp.x, q.z - tp.z); if (d < R1 - 4 || d > R2 + 4) continue;
+      if (i % 2) continue;
+      const a = pts[i - 1], b = pts[i + 1], L = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / L, nz = (b.x - a.x) / L;
+      for (const sd of [-1, 1]) {
+        const x = q.x + nx * 4.4 * sd, z = q.z + nz * 4.4 * sd, y = terrain.heightAt(q.x, q.z);
+        B.boxW(x - 0.12, y, z - 0.12, x + 0.12, y + 1.1, z + 0.12, 'steel', {}, 1);
+        const x2 = x + (b.x - a.x) / 2, z2 = z + (b.z - a.z) / 2;
+        B.vboxW(Math.min(x, x2) - 0.06, y + 0.95, Math.min(z, z2) - 0.06, Math.max(x, x2) + 0.06, y + 1.12, Math.max(z, z2) + 0.06, 'steel', 0);
+        if (i % 8 === 0) B.vboxW(x - 0.18, y + 1.1, z - 0.18, x + 0.18, y + 6, z + 0.18, 'rust', 0);   // (the truss's uprights)
+      }
+    }
+  }
+  const inRing = (x, z) => { if (!cityRing) return false; const d = Math.hypot(x - cityRing.x, z - cityRing.z); return d > cityRing.r1 - 4 && d < cityRing.r2 + 4 && terrain.heightAt(x, z) < cityRing.y + 0.3; };
   {   // telegraph poles down the longest road, and a burnt-out wreck or two along the roads
     const longest = roads.slice().sort((a, b) => b.length - a.length)[0] || [];
     for (let i = 10; i < longest.length - 10; i += 22) {
@@ -1196,7 +1227,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
       run = 50 + rng() * 12;
       const a = pts[i - 1], b = pts[i + 1], dl = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / dl * side, nz = (b.x - a.x) / dl * side;
       const lx = pts[i].x + nx * 4.6, lz = pts[i].z + nz * 4.6;
-      if (pois.some(o => Math.hypot(lx - o.x, lz - o.z) < o.r + 12) || wadiM[at(lx, lz)] > 0.2 || Math.abs(lx) > WORLD_HALF - 10 || Math.abs(lz) > WORLD_HALF - 10) continue;
+      if (pois.some(o => Math.hypot(lx - o.x, lz - o.z) < o.r + 12) || wadiM[at(lx, lz)] > 0.2 || inRing(lx, lz) || Math.abs(lx) > WORLD_HALF - 10 || Math.abs(lz) > WORLD_HALF - 10) continue;
       if (roadLamps.some(L => Math.abs(L.x - lx) < 25 && Math.abs(L.z - lz) < 25)) continue;   // (where two roads meet)
       const ly = terrain.heightAt(lx, lz) + 0.1;
       const box = B.ghostW(lx - 0.08, ly - 0.3, lz - 0.08, lx + 0.08, ly + 6.5, lz + 0.08, { mat: 'steel', resist: 900 });
@@ -1300,7 +1331,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
       const trees = [];
       for (let i = 0; i < want * 3 && trees.length < want; i++) {
         const x = R(-1, 1) * (WORLD_HALF - 10), z = R(-1, 1) * (WORLD_HALF - 10);
-        if (rng() > dens(x, z) || roadM[at(x, z)] > 0.05 || pois.some(p => Math.hypot(p.x - x, p.z - z) < p.r + 8) || Math.hypot(x - start.x, z - start.z) < 14 || wadiM[at(x, z)] > 0.2) continue;
+        if (rng() > dens(x, z) || roadM[at(x, z)] > 0.05 || pois.some(p => Math.hypot(p.x - x, p.z - z) < p.r + 8) || Math.hypot(x - start.x, z - start.z) < 14 || wadiM[at(x, z)] > 0.2 || inRing(x, z)) continue;
         trees.push([x, terrain.heightAt(x, z), z, T.veg === 'jungle' ? R(0.9, 1.5) : R(0.8, 1.3), T.veg === 'forest' ? rng() < 0.65 : false, T.veg === 'jungle' ? {} : null]);
       }
       // trunks stop you and stop rounds (a box each, filed in the physics grid)
@@ -1395,6 +1426,10 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   env.seed = seed;
   // the oasis pool: wade in the shallows, swim in the middle (see Env.waterAt)
   env.water = pois.filter(p => p.kind === 'oasis').map(p => ({ x: p.x, z: p.z, y: p.y - 1.2, r: 19 }));
+  if (cityRing) {
+    const C = cityRing; env.water.push({ x: C.x, z: C.z, y: C.y, r: C.r2, r0: C.r1 });
+    const wm = mats.water.m.clone(); const m = new THREE.Mesh(new THREE.RingGeometry(C.r1, C.r2, 160, 1), wm); m.rotation.x = -Math.PI / 2; m.position.set(C.x, C.y, C.z); m.renderOrder = 2; group.add(m);
+  }
   // the river (forest and jungle): water down the channel, too deep to drive through; the roads ford
   // it where they cross (their bed raised, dry enough), so they're the way over
   if (T.river && wadi.length) {
@@ -1402,7 +1437,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     const fordAt = (p) => { for (let d = -14; d <= 14; d += 7) for (let e = -14; e <= 14; e += 7) if (roadM[at(p.x + d, p.z + e)] > 0.15) return true; return false; };
     for (let i = 0; i < wadi.length; i++) {
       const p = wadi[i], wy = p.y + 2.8;
-      if (Math.abs(p.x) > WORLD_HALF - 20 || Math.abs(p.z) > WORLD_HALF - 20 || fordAt(p) || (T.town && Math.hypot(p.x, p.z) < T.town.R + 60)) { run = -1; continue; }
+      if (Math.abs(p.x) > WORLD_HALF - 20 || Math.abs(p.z) > WORLD_HALF - 20 || fordAt(p) || (T.town && Math.hypot(p.x, p.z) < T.town.R + (T.town.city ? 150 : 60))) { run = -1; continue; }
       if (i % 3 === 0) env.water.push({ x: p.x, z: p.z, y: wy, r: 15 });
       const q = wadi[Math.min(wadi.length - 1, i + 1)], o = wadi[Math.max(0, i - 1)], tx = q.x - o.x, tz = q.z - o.z, tl = Math.hypot(tx, tz) || 1, nx = -tz / tl, nz = tx / tl;
       const v = P.length / 3; P.push(p.x + nx * half, wy, p.z + nz * half, p.x - nx * half, wy, p.z - nz * half);

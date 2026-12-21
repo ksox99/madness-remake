@@ -551,6 +551,9 @@ export class Hub {
     if (env.town && !g.mission) {
       for (const c of this.npcs) if (c.alive && c.npc && c.npc.role in GIVERS) M.push({ x: c.root.x, z: c.root.z, col: C.job?.giver === c.npc.role ? '#7dcf7a' : '#ffcf4a', label: c.npc.name });
       if (env.town.places.gas) M.push({ x: env.town.places.gas.x, z: env.town.places.gas.z, col: '#4ad6c8', label: 'GAS STATION' });
+      // the DMV (in City Hall), and your warehouse
+      for (const c of this.npcs) if (c.alive && c.npc?.dmv) M.push({ x: c.root.x, z: c.root.z, col: '#4ad6c8', label: 'DMV' });
+      if (env.town.places.warehouse && env.themeT?.town?.hub) M.push({ x: env.town.places.warehouse.x, z: env.town.places.warehouse.z, col: '#4ad6c8', label: 'YOUR WAREHOUSE' });
       // the shops: anyone with something to sell
       for (const c of this.npcs) if (c.alive && c.npc && (c.npc.shop || c.npc.guns) && !(c.npc.role in GIVERS)) M.push({ x: c.root.x, z: c.root.z, col: '#4ad6c8', label: c.npc.title.toUpperCase() });
       if (C.job?.travel === 'air' && env.airport) { const jet = C.job.ride === 'jet', B = jet ? env.airport.jet.board : env.airport.heli.board; M.push({ x: B.x, z: B.z, col: '#5aa8ff', label: jet ? 'YOUR JET' : 'YOUR HELICOPTER', gps: true }); }   // (right to the ride waiting for you, not just the gate)

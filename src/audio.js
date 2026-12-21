@@ -612,12 +612,12 @@ export class Audio {
   ambience(L, dt) {
     const c = this.ctx; if (!c) return;
     const t = c.currentTime, A = this.amb || (this.amb = this.makeAmb());
-    const mg = this.mixGain('amb') * (L.indoor ? 0.45 : 1);
+    const mg = this.mixGain('amb') * (L.indoor ? 0.45 : 1) * 0.5;   // (it's the background: kept well under everything)
     A.air.gain.setTargetAtTime((L.air || 0) * 0.05 * mg, t, 1.2);
     A.airLp.frequency.setTargetAtTime(L.indoor ? 260 : 700, t, 0.5);
     A.hum.gain.setTargetAtTime((L.hum || 0) * 0.06 * mg, t, 1.2);
     // rain: a hiss of it all round (on the roof, indoors), and the wind getting up with the weather
-    A.rain.gain.setTargetAtTime((L.rain || 0) * 0.09 * this.mixGain('amb') * (L.indoor ? 0.6 : 1), t, 1.5);
+    A.rain.gain.setTargetAtTime((L.rain || 0) * 0.06 * this.mixGain('amb') * (L.indoor ? 0.6 : 1), t, 1.5);
     A.rainF.frequency.setTargetAtTime(L.indoor ? 1400 : 3200, t, 0.5);
     if (L.gale) A.air.gain.setTargetAtTime(((L.air || 0) * 0.05 + L.gale * 0.07) * mg, t, 1.2);
     A.ins.gain.setTargetAtTime((L.insects || 0) * 0.018 * mg, t, 1.5);
@@ -629,9 +629,15 @@ export class Audio {
       for (let i = 0; i < n; i++) this.tone(t + i * 0.045, 0.03, f, f * 0.98, g, 'sine', pan);
     }
     // birds: a chirp or a little run of them
-    if ((L.birds || 0) > 0.05 && Math.random() < dt * 0.5 * L.birds) {
+    if ((L.birds || 0) > 0.05 && Math.random() < dt * 0.1 * L.birds) {
       const f = 2200 + Math.random() * 2600, n = 1 + Math.floor(Math.random() * 4), g = 0.012 * L.birds * mg, pan = c.createStereoPanner(); pan.pan.value = Math.random() * 1.6 - 0.8; pan.connect(this.master);
       for (let i = 0; i < n; i++) { const a = t + i * (0.09 + Math.random() * 0.08); this.tone(a, 0.07 + Math.random() * 0.05, f * (1 + Math.random() * 0.3), f * (0.7 + Math.random() * 0.2), g, 'sine', pan); }
+    }
+    // owls by night: a soft low hoo, hoo-hoo, now and then, off in the trees
+    if ((L.owls || 0) > 0.05 && Math.random() < dt * 0.035 * L.owls) {
+      const f = 330 + Math.random() * 90, g = 0.02 * L.owls * mg, pan = c.createStereoPanner(); pan.pan.value = Math.random() * 1.6 - 0.8; pan.connect(this.master);
+      const pat = Math.random() < 0.5 ? [0, 0.55, 0.8] : [0, 0.4];
+      for (const o of pat) this.tone(t + o, 0.28, f * 1.04, f * 0.92, g, 'sine', pan);
     }
     // town: a far dog, a far horn, a car going by a block over
     if ((L.town || 0) > 0.05 && Math.random() < dt * 0.06 * L.town) {

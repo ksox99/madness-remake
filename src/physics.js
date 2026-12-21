@@ -234,7 +234,7 @@ export class Env {
   waterAt(x, z) {
     const W = this.water; if (!W || !W.length) return null;
     for (const w of W) {
-      const dx = x - w.x, dz = z - w.z; if (dx * dx + dz * dz > w.r * w.r) continue;
+      const dx = x - w.x, dz = z - w.z, dd = dx * dx + dz * dz; if (dd > w.r * w.r || (w.r0 && dd < w.r0 * w.r0)) continue;
       const d = w.y - this.floorAt(x, z);
       if (d > 0.02) { (this._wat || (this._wat = { y: 0, depth: 0 })).y = w.y; this._wat.depth = d; return this._wat; }
     }
