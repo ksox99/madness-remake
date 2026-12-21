@@ -122,7 +122,7 @@ function town(C) {
       for (let t = 4; t < len; t += 4) {
         if (t > 24) h += 0.05 * noise(t / 60 + ph, ph, 2) * 4; h = h0 + Math.max(-0.9, Math.min(0.9, Math.atan2(Math.sin(h - h0), Math.cos(h - h0))));
         x += Math.cos(h) * 4; z += Math.sin(h) * 4;
-        if (Math.abs(x) > 780 || Math.abs(z) > 780 || (pois || []).some(q => q !== p && Math.hypot(q.x - x, q.z - z) < q.r + 25)) break;
+        if (Math.abs(x) > (C.half || 805) - 25 || Math.abs(z) > (C.half || 805) - 25 || (pois || []).some(q => q !== p && Math.hypot(q.x - x, q.z - z) < q.r + 25)) break;
         if (t > 12 && inBlock(x - px, z - pz, 2)) break;
         pts.push({ x, z });
       }

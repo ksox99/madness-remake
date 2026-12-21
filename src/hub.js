@@ -596,7 +596,7 @@ export class Hub {
     const g = this.game, pl = g.player;
     for (let k = 0; k < 20; k++) {
       const a = Math.random() * 6.28, d = rand(170, 240), x = to.x + Math.cos(a) * d, z = to.z + Math.sin(a) * d;
-      if (Math.abs(x) > 760 || Math.abs(z) > 760) continue;
+      if (Math.abs(x) > g.env.hx - 45 || Math.abs(z) > g.env.hx - 45) continue;
       const v = g.placeVehicle(gang ? (Math.random() < 0.5 ? 'sedan' : 'suv') : (Math.random() < 0.5 ? 'technical' : 'truck'), { x, z }, 0);
       if (!v) continue;
       v.ai = new DriverBrain(v, g, { mode: 'assault', crew: gang ? 4 : 3, gang });

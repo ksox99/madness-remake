@@ -12,9 +12,11 @@ import { buildTown } from './town.js';
 import { wreckCar } from './wrecks.js';
 import { grassTex, litterTex, canvasTex, grain, blots, tex, sandTex, adobeTex, plankTex, sandbagTex, hescoTex, barkTex, concreteTexture, rockGeo } from './level.js';
 
-export const WORLD_HALF = 805;         // metres from the middle to the edge (a mile across)
-const CELL = 2;                        // height grid spacing
-const GN = Math.round(WORLD_HALF * 2 / CELL) + 1;   // samples per side
+// metres from the middle to the edge: a mile across at home, two on a job (set for each world as it's
+// made: see generateWorld); the height grid's spacing grows with it, so it's the same number of samples
+export let WORLD_HALF = 805;
+let CELL = 2;                          // height grid spacing
+const GN = Math.round(805 * 2 / 2) + 1;   // samples per side
 const CHUNK = 64;                      // cells per drawn patch of ground
 
 // ------------------------------------------------------------------ noise
@@ -505,6 +507,9 @@ function insideOut(g) {
 }
 export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opts = {}) {
   const theme = WORLD_THEMES[opts.theme] ? opts.theme : 'desert', T = WORLD_THEMES[theme];
+  // a job's ground is twice the size of home's (four times the land)
+  const S = T.town?.hub ? 1 : 2;
+  WORLD_HALF = 805 * S; CELL = 2 * S;
   const rng = mulberry(seed);
   const noise = makeNoise(rng);
   const R = (a, b) => a + rng() * (b - a);
@@ -598,7 +603,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   }
 
   // ---- places: spread out, clear of the riverbed and the edge
-  const KINDS = T.kinds.slice();
+  const KINDS = S > 1 ? [...T.kinds, ...T.kinds] : T.kinds.slice();   // (twice the land: twice the places)
   const pois = [];
   // a town in the middle (the small-town map, and home); home's airfield out past it
   if (T.town) pois.push({ kind: 'town', x: 0, z: 0, r: T.town.R, hub: !!T.town.hub });
@@ -615,7 +620,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   for (const kind of KINDS.sort(() => rng() - 0.5)) {
     let best = null;
     for (let tries = 0; tries < 400; tries++) {
-      const x = R(-640, 640), z = R(-640, 640);
+      const x = R(-0.8, 0.8) * WORLD_HALF, z = R(-0.8, 0.8) * WORLD_HALF;
       if (pois.some(p => Math.hypot(p.x - x, p.z - z) < Math.max(250, p.r + 150)) || nearWadi(x, z, 70)) continue;
       // the outpost wants a hilltop; the others want flattish ground
       const h = terrain.heightAt(x, z), rough = Math.abs(terrain.heightAt(x + 30, z) - terrain.heightAt(x - 30, z)) + Math.abs(terrain.heightAt(x, z + 30) - terrain.heightAt(x, z - 30));
@@ -1030,7 +1035,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
       }
     }
     if (p.kind === 'town' || p.kind === 'airport') {
-      const info = buildTown(p.kind, { B, house, palm, car, crates, clearAt, terrain, p, rng, R, theme, hub: !!p.hub, group, boxes, mats, loot, pad, drape, ribbon, noise, pois, markRoad });
+      const info = buildTown(p.kind, { B, house, palm, car, crates, clearAt, terrain, p, rng, R, theme, hub: !!p.hub, group, boxes, mats, loot, pad, drape, ribbon, noise, pois, markRoad, half: WORLD_HALF });
       if (p.kind === 'town') townInfo = info; else airInfo = info;
       B.frame(0, 0, 0);
     }
@@ -1053,9 +1058,9 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   // ---- out in the open: rock outcrops, boulders, scrub, telegraph poles along a road, wrecks
   const awayFromAll = (x, z, m) => !pois.some(p => Math.hypot(p.x - x, p.z - z) < p.r + m) && roadM[at(x, z)] < 0.05 && Math.hypot(x - start.x, z - start.z) > 12;
   const rockBld = new Builder(boxes, group, mats);
-  for (let i = 0; i < Math.round(46 * T.rocks); i++) {   // outcrops: piles of big blocks you can climb about on
+  for (let i = 0; i < Math.round(46 * S * T.rocks); i++) {   // outcrops: piles of big blocks you can climb about on
     let x, z, tries = 0;
-    do { x = R(-760, 760); z = R(-760, 760); tries++; } while ((!awayFromAll(x, z, 30) || rocky[at(x, z)] < 0.15 * (i % 3)) && tries < 50);
+    do { x = R(-1, 1) * (WORLD_HALF - 45); z = R(-1, 1) * (WORLD_HALF - 45); tries++; } while ((!awayFromAll(x, z, 30) || rocky[at(x, z)] < 0.15 * (i % 3)) && tries < 50);
     if (tries >= 50) continue;
     for (let k = 0, n = 3 + Math.floor(rng() * 6); k < n; k++) {
       const w = R(2, 7), d = R(2, 7), h = R(1.2, 5.5), ox = x + R(-6, 6), oz = z + R(-6, 6);
@@ -1066,7 +1071,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     if (i % 8 === 7) rockBld.flush();
   }
   for (let i = 0; i < Math.round(260 * T.rocks); i++) {   // lone boulders
-    const x = R(-790, 790), z = R(-790, 790);
+    const x = R(-1, 1) * (WORLD_HALF - 15), z = R(-1, 1) * (WORLD_HALF - 15);
     if (!awayFromAll(x, z, 6)) continue;
     const s = R(0.5, 1.6), y = terrain.heightAt(x, z);
     rockBld.addGeo(rockGeo(s * R(1, 1.6), s, s * R(1, 1.6)), 'rock', x, y + s * 0.35, z, R(0, 6));
@@ -1157,9 +1162,9 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   // past the edge: the ground carried on, coarse (and tucked under the real ground inside), so the
   // world doesn't stop at a cliff
   {
-    const S = 1500, n = 100, P = [], idx = [], UV = [], step = S * 2 / n;
+    const SK = WORLD_HALF + 700, n = 100, P = [], idx = [], UV = [], step = SK * 2 / n;
     for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) {
-      const x = -S + i * step, z = -S + j * step, e = Math.max(Math.abs(x), Math.abs(z));
+      const x = -SK + i * step, z = -SK + j * step, e = Math.max(Math.abs(x), Math.abs(z));
       const edge = terrain.heightAt(x, z), far = 15 * noise(x / 420 + 11, z / 420 - 7, 4);
       const y = e < WORLD_HALF - 4 ? edge - 8 : edge + (far - edge) * sstep(WORLD_HALF, WORLD_HALF + 260, e);
       P.push(x, y, z); UV.push((x + WORLD_HALF) / TILE, (WORLD_HALF - z) / TILE);
@@ -1180,7 +1185,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     const place = (geo, mat, n, sizeFn, yOff) => {
       const list = [];
       for (let i = 0; i < n * 2 && list.length < n; i++) {
-        const x = R(-800, 800), z = R(-800, 800);
+        const x = R(-1, 1) * (WORLD_HALF - 5), z = R(-1, 1) * (WORLD_HALF - 5);
         if (roadM[at(x, z)] > 0.2 || pois.some(p => Math.hypot(p.x - x, p.z - z) < p.r * 0.7)) continue;
         list.push([x, terrain.heightAt(x, z), z]);
       }
@@ -1200,12 +1205,12 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
       // bushes and tall grass, greener; then the trees: woods in patches (the forest nearly all
       // woods, the jungle solid with it, farm country a few stands and hedgerows)
       scrubMat.color.set(T.veg === 'jungle' ? 0x2f5226 : 0x4a5a2c); tuftMat.color.set(T.veg === 'jungle' ? 0x3d6a2c : 0x6a7a3a);
-      place(ico, scrubMat, T.veg === 'jungle' ? 9000 : 5000, () => { const s = R(0.3, 0.9); return [s, s * R(0.5, 0.8), s]; }, 0.3);
-      place(new THREE.ConeGeometry(0.25, 1, 5), tuftMat, 9000, () => [R(0.6, 1.2), R(0.3, 0.8), R(0.6, 1.2)], 0.4);
-      const want = { forest: 9000, jungle: 11000, farm: 2600 }[T.veg] || 0, dens = (x, z) => T.veg === 'jungle' ? 0.75 + 0.25 * noise(x / 90, z / 90, 2) : T.veg === 'forest' ? clamp01((noise(x / 260 + 5, z / 260 - 3, 3) + 0.25) * 2.2) : clamp01((noise(x / 160 + 5, z / 160 - 3, 3) - 0.18) * 3);
+      place(ico, scrubMat, (T.veg === 'jungle' ? 9000 : 5000) * S, () => { const s = R(0.3, 0.9); return [s, s * R(0.5, 0.8), s]; }, 0.3);
+      place(new THREE.ConeGeometry(0.25, 1, 5), tuftMat, 9000 * S, () => [R(0.6, 1.2), R(0.3, 0.8), R(0.6, 1.2)], 0.4);
+      const want = ({ forest: 9000, jungle: 11000, farm: 2600 }[T.veg] || 0) * S, dens = (x, z) => T.veg === 'jungle' ? 0.75 + 0.25 * noise(x / 90, z / 90, 2) : T.veg === 'forest' ? clamp01((noise(x / 260 + 5, z / 260 - 3, 3) + 0.25) * 2.2) : clamp01((noise(x / 160 + 5, z / 160 - 3, 3) - 0.18) * 3);
       const trees = [];
       for (let i = 0; i < want * 3 && trees.length < want; i++) {
-        const x = R(-795, 795), z = R(-795, 795);
+        const x = R(-1, 1) * (WORLD_HALF - 10), z = R(-1, 1) * (WORLD_HALF - 10);
         if (rng() > dens(x, z) || roadM[at(x, z)] > 0.05 || pois.some(p => Math.hypot(p.x - x, p.z - z) < p.r + 8) || Math.hypot(x - start.x, z - start.z) < 14 || wadiM[at(x, z)] > 0.2) continue;
         trees.push([x, terrain.heightAt(x, z), z, T.veg === 'jungle' ? R(1.0, 1.6) : R(0.8, 1.3), T.veg === 'forest' ? rng() < 0.65 : false]);
       }
