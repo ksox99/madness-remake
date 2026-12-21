@@ -5,6 +5,12 @@ const BLOOD_SOUNDS = true;   // blood you can hear (all recorded: see the blood_
 // recorded foley (assets/sfx/<name>.ogg), each one long take: where each sound in it starts, how
 // long it runs, and its peak level (dB), so any one can be picked out and brought to a common level
 const GLASS_BITS = [[0.81,0.42,-9.5],[1.23,0.15,-22.8],[1.42,0.15,-26.0],[12.12,0.4,-17.2],[14.03,0.26,-14.0],[15.22,0.42,-14.8],[15.88,0.52,-8.3],[16.86,1.05,-10.5],[18.20,0.28,-14.2],[18.61,0.15,-27.9],[20.48,0.55,-10.9],[3.01,0.15,-36.2],[9.58,0.15,-34.9]];
+// the recorded engines: which takes, how the revs map onto them. idle: the loop; accel: the run-up read
+// in grains at the point the revs are at (span: how far along it full revs reach; rate0/rateK: its
+// pitch); coast: the lift-off wind-down, read the same way; catchT: how long the start takes to catch
+const ATV_SND = { idle: 'atv_idle', accel: 'atv_accel', start: 'atv_start', stop: 'atv_stop', coast: null, catchT: 0.9, idleRate: 1, idleRise: 0.8, idleG: 0.95, accelG: 1.05, coastG: 0, span: 2.55, rate0: 0.94, rateK: 0.42, ref: 16, inside: 0.75, level: 1 };
+const CAR_SND = { idle: 'car_idle', accel: 'car_accel', start: null, stop: null, coast: 'car_coast', catchT: 0, idleRate: 1, idleRise: 0.9, idleG: 1.0, accelG: 1.0, coastG: 1.1, span: 3.45, rate0: 0.9, rateK: 0.45, coastSpan: 3.6, coastRate0: 0.85, coastRateK: 0.3, ref: 18, inside: 0.6, level: 1.25 };
+const TRUCK_SND = { ...CAR_SND, idleRate: 0.86, rate0: 0.8, rateK: 0.4, coastRate0: 0.76, level: 1.4 };
 const SFX_SEGS = {
   vcasing: [[0.0,0.772,-2.5],[0.852,0.542,-1.7],[1.474,1.2,-1.6],[2.754,0.522,-3.0],[3.356,0.542,-3.1],[3.978,0.612,-3.3],[4.67,0.572,-1.9],[5.322,0.592,-1.0],[5.994,0.652,-1.8],[6.726,1.012,-3.7],[7.818,0.972,-2.5],[8.87,0.892,-2.5],[9.842,0.992,-3.0],[10.914,1.142,-2.5],[12.136,0.802,-2.4],[13.018,0.772,-2.5],[13.87,0.482,-2.9]],
   crack: [[0.0,0.492,-2.4],[0.572,0.362,-1.9],[1.014,0.692,-1.0],[1.786,0.442,-2.3],[2.308,0.442,-3.2],[2.83,0.422,-1.4],[3.332,0.432,-1.8],[3.844,0.422,-2.8],[4.346,0.412,-2.2],[4.838,0.442,-1.3],[5.36,0.442,-1.8],[5.882,0.402,-2.4],[6.364,0.382,-2.8],[6.826,0.472,-2.1],[7.378,0.412,-1.7],[7.87,0.412,-1.9],[8.362,0.422,-2.1],[8.864,0.422,-1.4],[9.366,0.422,-2.6],[9.868,0.382,-2.7],[10.33,0.402,-2.1],[10.812,0.402,-2.4]],
@@ -16,6 +22,7 @@ const SFX_SEGS = {
   skid_dirt: [[0,1.65,-1]],
   skid_hard: [[0,5.6,-1]],
   atv_idle: [[0, 5, -13]], atv_accel: [[0, 2.95, -16]], atv_start: [[0, 2.2, -17]], atv_stop: [[0, 2.36, -20]],
+  car_idle: [[0, 6.0, -10]], car_accel: [[0, 3.85, -10]], car_coast: [[0, 4.3, -10]],
   chute_open: [[0, 9, -0.5]], chute_flap: [[0, 11.9, -0.8]], wind: [[0, 11.4, -3.0]],
   handling_pistol: [[0.036,0.14,-16.0],[0.161,0.14,-19.1],[0.316,0.135,-30.5],[0.441,0.14,-31.8],[0.691,0.125,-32.7],[1.366,0.14,-16.3],[1.491,0.145,-14.1],[1.621,0.2,-17.4],[1.806,0.105,-15.9],[1.941,0.105,-24.4],[2.136,0.155,-18.1],[2.276,0.12,-8.6],[3.441,0.14,-25.5],[3.716,0.165,-31.4],[4.361,0.14,-8.9],[4.486,0.085,-8.8]],
   handling_holster: [[0.291,0.395,-16.4],[0.671,0.315,-20.2],[0.971,0.145,-23.8],[1.101,0.235,-9.9],[1.321,0.125,-8.3],[2.151,0.14,-34.7],[2.276,0.14,-29.7],[2.401,0.17,-30.4],[2.556,0.335,-12.4],[2.881,0.155,-21.0],[3.021,0.28,-8.3],[3.286,0.22,-17.7],[3.491,0.3,-28.9],[4.346,0.21,-36.2],[4.541,0.14,-8.8],[4.666,0.165,-13.0],[4.816,0.185,-18.9],[4.986,0.14,-24.6],[5.111,0.15,-21.8],[5.246,0.14,-15.8],[5.371,0.345,-15.4],[7.011,0.285,-35.3]],
@@ -776,7 +783,12 @@ export class Audio {
     // the quad: the recorded engine, once it's in (the synthesized one only until then)
     if (s.kind === 'quad' && this.samples?.atv_idle && this.samples?.atv_accel) {
       const old = this.engines?.get(id); if (old) { old.out.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05); this.engines.delete(id); }
-      return this.atvEngine(id, s);
+      return this.atvEngine(id, s, ATV_SND);
+    }
+    // the cars and pickups: the recorded car (an idle, a pull up through first, and the lift-off wind-down)
+    if (s.kind !== 'heli' && s.kind !== 'quad' && this.samples?.car_idle && this.samples?.car_accel) {
+      const old = this.engines?.get(id); if (old) { old.out.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05); this.engines.delete(id); }
+      return this.atvEngine(id, s, s.kind === 'truck' ? TRUCK_SND : CAR_SND);
     }
     const c = this.ctx, t = c.currentTime, E = this.engines || (this.engines = new Map());
     let e = E.get(id);
@@ -915,7 +927,7 @@ export class Audio {
   // grains read from wherever along the run-up the revs are, so holding the throttle sweeps up through
   // it the way the real thing climbs, and easing off slides back down. Crossfaded from the idle as soon as
   // it's worked; brighter with the throttle open. Getting on it starts it, getting off cuts it
-  atvEngine(id, s) {
+  atvEngine(id, s, P = ATV_SND) {
     const c = this.ctx, t = c.currentTime, S = this.samples, A = this.atvs || (this.atvs = new Map());
     let e = A.get(id);
     if (!e) {
@@ -927,33 +939,52 @@ export class Audio {
       lp.connect(out); out.connect(far); if (pn) { far.connect(pn); pn.connect(this.world || this.master); } else far.connect(this.world || this.master);
       // (looped to the length it was cut to: the decoder can leave a few ms of padding on the end, a click every lap)
       const loop = (buf, len) => { const n = c.createBufferSource(); n.buffer = buf; n.loop = true; n.loopStart = 0; n.loopEnd = Math.min(buf.duration, len); n.keep = true; const g = c.createGain(); g.gain.value = 0; n.connect(g); g.connect(lp); n.start(t, Math.random() * buf.duration * 0.9); return { n, g }; };
-      const I = loop(S.atv_idle, SFX_SEGS.atv_idle[0][1]);
+      const I = loop(S[P.idle], SFX_SEGS[P.idle][0][1]);
       const ga = c.createGain(); ga.gain.value = 0; ga.connect(lp);
-      e = { out, lp, far, pn, I, ga, on: false, onT: 0, nextG: 0 };
+      const gc = c.createGain(); gc.gain.value = 0; gc.connect(lp);
+      e = { out, lp, far, pn, I, ga, gc, on: false, onT: 0, nextG: 0, nextC: 0, lastR: 0, coast: 0 };
       A.set(id, e);
     }
     const r = Math.max(0, Math.min(1, s.rpm || 0)), load = Math.max(0, Math.min(1, s.load || 0));
     const oneShot = (buf, gain) => { if (!buf) return; const n = c.createBufferSource(); n.buffer = buf; const g = c.createGain(); g.gain.value = gain; n.connect(g); g.connect(e.out); n.start(t); };
-    if (s.on && !e.on) { e.on = true; e.onT = t; oneShot(S.atv_start, 1.15); }
-    else if (!s.on && e.on) { e.on = false; oneShot(S.atv_stop, 0.9); }
+    if (s.on && !e.on) { e.on = true; e.onT = t; oneShot(S[P.start], 1.15); }
+    else if (!s.on && e.on) { e.on = false; oneShot(S[P.stop], 0.9); }
     // (the loops come in under the end of the start: it catches, then settles into the idle)
-    const run = e.on ? Math.max(0, Math.min(1, (t - e.onT - 0.9) / 0.6)) : 0;
-    const mix = Math.max(0, Math.min(1, (r - 0.04) * 3 + load * 0.6));
+    const run = e.on ? Math.max(0, Math.min(1, (t - e.onT - P.catchT) / 0.6)) : 0;
+    // off the throttle with the revs up: the wind-down (the engine braking, a lower, hollower note)
+    // takes over from the pull, fading back into the idle as the revs fall
+    const lift = P.coast && S[P.coast] && load < 0.08 && r > 0.12;
+    e.coast += ((lift ? 1 : 0) - e.coast) * Math.min(1, (lift ? 6 : 2.5) * Math.max(0.016, t - (e.lastT || t))); e.lastT = t;
+    const mix = Math.max(0, Math.min(1, (r - 0.04) * 3 + load * 0.6)), cm = e.coast * Math.min(1, r * 3);
     const T = (p, v, tc = 0.06) => p.setTargetAtTime(v, t, tc);
-    T(e.I.n.playbackRate, 1 + r * 0.8);
-    T(e.I.g.gain, run * (1 - 0.85 * mix) * 0.95, e.on ? 0.07 : 0.04);
-    T(e.ga.gain, run * mix * 1.05, e.on ? 0.07 : 0.04);
+    T(e.I.n.playbackRate, P.idleRate + r * P.idleRise);
+    T(e.I.g.gain, run * (1 - 0.85 * mix) * P.idleG, e.on ? 0.07 : 0.04);
+    T(e.ga.gain, run * mix * (1 - cm) * P.accelG, e.on ? 0.07 : 0.04);
+    T(e.gc.gain, run * mix * cm * P.coastG, e.on ? 0.07 : 0.04);
     // the run-up's grains: 120 ms each, a new one every 60 ms (triangular windows, half overlapped, sum
     // flat), from the point along it the revs are at (and pitched on past its top for the last of them)
     if (run > 0 && mix > 0.01) {
-      const B = S.atv_accel, G = 0.12, hop = G / 2;
+      const B = S[P.accel], G = 0.12, hop = G / 2;
       if (e.nextG < t) e.nextG = t + 0.01;
       while (e.nextG < t + 0.14) {
-        const at = e.nextG, pos = Math.min(B.duration - G * 2.2, 0.05 + r * 2.55 + (Math.random() - 0.5) * 0.04);
-        const n = c.createBufferSource(); n.buffer = B; n.playbackRate.value = 0.94 + r * 0.42 + load * 0.04;
+        const at = e.nextG, pos = Math.min(B.duration - G * 2.2, 0.05 + r * P.span + (Math.random() - 0.5) * 0.04);
+        const n = c.createBufferSource(); n.buffer = B; n.playbackRate.value = P.rate0 + r * P.rateK + load * 0.04;
         const g = c.createGain(); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(1, at + G / 2); g.gain.linearRampToValueAtTime(0, at + G);
         n.connect(g); g.connect(e.ga); n.start(at, Math.max(0, pos)); n.stop(at + G + 0.01);
         e.nextG += hop;
+      }
+      // (the wind-down's grains the same way: read from where along the fall the revs are now, high
+      // revs near its start)
+      if (cm > 0.01) {
+        const Cb = S[P.coast];
+        if (e.nextC < t) e.nextC = t + 0.01;
+        while (e.nextC < t + 0.14) {
+          const at = e.nextC, pos = Math.max(0, Math.min(Cb.duration - G * 2.2, (1 - r) * P.coastSpan + (Math.random() - 0.5) * 0.04));
+          const n = c.createBufferSource(); n.buffer = Cb; n.playbackRate.value = P.coastRate0 + r * P.coastRateK;
+          const g = c.createGain(); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(1, at + G / 2); g.gain.linearRampToValueAtTime(0, at + G);
+          n.connect(g); g.connect(e.gc); n.start(at, pos); n.stop(at + G + 0.01);
+          e.nextC += hop;
+        }
       }
     }
     T(e.lp.frequency, 1800 + r * 5000 + load * 4000);
@@ -962,9 +993,9 @@ export class Audio {
     const Ear = this.ear;
     if (s.pos && Ear && !s.inside) {
       const dx = s.pos.x - Ear.x, dy = s.pos.y - Ear.y, dz = s.pos.z - Ear.z; d = Math.hypot(dx, dy, dz);
-      k = falloff(d, 16); const hx = Math.hypot(dx, dz) || 1; side = (dx * Math.cos(Ear.yaw) - dz * Math.sin(Ear.yaw)) / hx;
+      k = falloff(d, P.ref); const hx = Math.hypot(dx, dz) || 1; side = (dx * Math.cos(Ear.yaw) - dz * Math.sin(Ear.yaw)) / hx;
     }
-    T(e.out.gain, k * this.mixGain('world') * (s.inside ? 0.75 : 1.0), 0.08);
+    T(e.out.gain, k * this.mixGain('world') * (s.inside ? P.inside : 1.0) * P.level, 0.08);
     T(e.far.frequency, Math.max(900, 16000 / (1 + d * 0.1)));
     if (e.pn) T(e.pn.pan, Math.max(-0.8, Math.min(0.8, side * 0.8)));
   }

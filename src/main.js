@@ -948,7 +948,7 @@ class Game {
         const vf = Math.abs(v.vel.dot(v.axis(2, _v)));
         const want = v.kind !== 'heli' ? (v.onGround ? clampN(vf / 24, 0, 1) * 0.75 + Math.abs(v.input.thr) * 0.25 : Math.abs(v.input.thr)) : clampN(v.col / 1.4, 0, 1);
         v.rpm += (want - v.rpm) * Math.min(1, dt * (want > v.rpm ? 4 : 2));
-        this.audio.engine?.(v.id, { kind: v.truck ? 'truck' : v.kind, on: !!v.rider && v.fuel > 0, rpm: v.rpm, load: v.kind !== 'heli' ? Math.abs(v.input.thr) : v.load || 0, rotor: v.rotor, pos: v.pos, inside: (v.rider === pl && (this.vcam.fp > 0.5 || v.truck)) });
+        this.audio.engine?.(v.id, { kind: v.car ? v.kind : v.truck ? 'truck' : v.kind, on: !!v.rider && v.fuel > 0, rpm: v.rpm, load: v.kind !== 'heli' ? Math.abs(v.input.thr) : v.load || 0, rotor: v.rotor, pos: v.pos, inside: (v.rider === pl && (this.vcam.fp > 0.5 || v.truck)) });
       }
       // the tyres: rolling and sliding (heard), and the dust they throw up off loose ground
       if (v.kind !== 'heli') this.vehicleTires(v, dt);
