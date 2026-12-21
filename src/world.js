@@ -1335,6 +1335,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
             const lean = R(-0.16, 0.16), ry = R(0, 6), hh = tall * R(0.55, 0.85) * k;
             o.rotation.order = 'YXZ'; o.rotation.set(lean, ry, 0); o.position.set(x, y - 0.3, z); o.scale.set(0.62 * k, hh, 0.62 * k); o.updateMatrix(); tr.setMatrixAt(i, o.matrix); o.rotation.order = 'XYZ';
             const top = new THREE.Vector3(0, hh, 0).applyEuler(new THREE.Euler(lean, ry, 0, 'YXZ')); palm.top = [x + top.x, y - 0.3 + top.y, z + top.z, k];
+            if (part[i].box) part[i].box.wtree = { mesh: tr, i, x, y: y - 0.3, z, k: 0.62 * k, th: hh, ry, lean };   // (carved like the rest)
             return;
           }
           const th = (pine ? tall * 0.55 : tall * 0.7) * k, ry = R(0, 6);

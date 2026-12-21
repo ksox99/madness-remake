@@ -616,6 +616,10 @@ export class Audio {
     A.air.gain.setTargetAtTime((L.air || 0) * 0.05 * mg, t, 1.2);
     A.airLp.frequency.setTargetAtTime(L.indoor ? 260 : 700, t, 0.5);
     A.hum.gain.setTargetAtTime((L.hum || 0) * 0.06 * mg, t, 1.2);
+    // rain: a hiss of it all round (on the roof, indoors), and the wind getting up with the weather
+    A.rain.gain.setTargetAtTime((L.rain || 0) * 0.09 * this.mixGain('amb') * (L.indoor ? 0.6 : 1), t, 1.5);
+    A.rainF.frequency.setTargetAtTime(L.indoor ? 1400 : 3200, t, 0.5);
+    if (L.gale) A.air.gain.setTargetAtTime(((L.air || 0) * 0.05 + L.gale * 0.07) * mg, t, 1.2);
     A.ins.gain.setTargetAtTime((L.insects || 0) * 0.018 * mg, t, 1.5);
     // (the gusting: the air swells and drops on its own)
     A.gT = (A.gT || 0) - dt; if (A.gT <= 0) { A.gT = 2 + Math.random() * 5; A.airLp.Q.setTargetAtTime(0.3 + Math.random() * 1.2, t, 1); A.gust.gain.setTargetAtTime(0.5 + Math.random() * 0.9, t, 1.5); }
@@ -637,6 +641,14 @@ export class Audio {
       else { this.burst(t, 2.6, 420, 0.7, 0.02 * mg, 'lowpass', pan); }
     }
   }
+  // thunder, far off: a crack (if it's near) and a long low roll
+  thunder(k = 0.5) {
+    const c = this.ctx; if (!c) return;
+    const t = c.currentTime, g = Math.max(0.05, Math.min(1, k)) * this.mixGain('amb');
+    if (k > 0.7) this.burst(t, 0.25, 900, 0.6, 0.12 * g, 'lowpass');
+    this.burst(t + 0.05, 3.5 + Math.random() * 2, 140, 0.7, 0.35 * g, 'lowpass');
+    this.burst(t + 0.4, 2.5, 70, 0.9, 0.3 * g, 'lowpass');
+  }
   makeAmb() {
     const c = this.ctx, sr = c.sampleRate, len = sr * 4, nb = c.createBuffer(1, len, sr), d = nb.getChannelData(0);
     // (pink-ish noise, looped)
@@ -651,7 +663,9 @@ export class Audio {
     const ins = c.createGain(), bp = c.createBiquadFilter(), am = c.createGain(), lfo = c.createOscillator(), lg = c.createGain();
     ins.gain.value = 0; bp.type = 'bandpass'; bp.frequency.value = 5200; bp.Q.value = 4; am.gain.value = 0.5; lfo.frequency.value = 38; lg.gain.value = 0.5; lfo.connect(lg); lg.connect(am.gain); lfo.start();
     src(1.3).connect(bp); bp.connect(am); am.connect(ins); ins.connect(this.master);
-    return { air, airLp, gust, hum, ins };
+    const rain = c.createGain(), rainF = c.createBiquadFilter(); rain.gain.value = 0; rainF.type = 'lowpass'; rainF.frequency.value = 3200;
+    const rhp = c.createBiquadFilter(); rhp.type = 'highpass'; rhp.frequency.value = 500; src(1.7).connect(rhp); rhp.connect(rainF); rainF.connect(rain); rain.connect(this.master);
+    return { air, airLp, gust, hum, ins, rain, rainF };
   }
   // wind past the mic while sprinting: a busy, gusting rumble and hiss, up with the speed (0..1)
   setWind(lvl) {

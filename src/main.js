@@ -24,6 +24,7 @@ import { GPS } from './gps.js';
 import { SmokeRibbons } from './smokeribbons.js';
 import { StreetLamps } from './lamps.js';
 import { talkTo } from './voice.js';
+import { Weather } from './weather.js';
 import { Career, SAVE_SLOTS, ITEMS, Grid, slotOf, SLOT_CAP, SLOT_ORDER, ammoClass, AMMO_ITEM, rollLoot, BOX_KINDS, BOX_N, ARMOR_MAX, CARRY_MAX, itemWeight } from './career.js';
 import { InvUI } from './invui.js';
 import { Hub, Talk } from './hub.js';
@@ -1208,6 +1209,7 @@ class Game {
       birds: veg === 'desert' ? 0.15 * day : town ? 0.4 * day : day,
       town: town ? 1 - 0.5 * n : 0,
       indoor: (this._encl ?? 1) < 0.9 || inCar,
+      rain: this.wx?.rain || 0, gale: this.wx?.wind || 0,
     } : {};
     this.audio.ambience?.(L, dt);
   }
@@ -1400,6 +1402,7 @@ class Game {
     const t0 = this.dayNight ? this.dayNight.t : (this.career?.time ?? 0.08);
     this.dayNight?.dispose(); this.dayNight = null;
     if (env.open && env.themeT) this.dayNight = new DayNight(this.scene, env, env.themeT, t0);
+    this.weather?.dispose(); this.weather = env.open && env.themeT && !env.town ? new Weather(this.scene, env) : null;   // (home stays fair: the weather's out on the jobs)
     this.lamps?.dispose(); this.lamps = (env.streetLamps || env.town?.lamps)?.length ? new StreetLamps(this, env) : null;
     this.nightLights?.dispose(); this.nightLights = env.open && env.nightLights?.length ? new NightLights(this.scene, env.nightLights, (x, z, y) => Math.max(env.groundAt(x, z, y), env.surfaceAt ? Math.min(env.surfaceAt(x, z), y) : -1e9)) : null;
     // the weapon light: always in the scene (a light coming and going would rebuild every shader),
@@ -3546,7 +3549,7 @@ class Game {
     this.updatePickups(dt);
 
     // waves (the open map has none: just who's posted about the places, see updateOpen)
-    if (this.env.open) { this.dayNight?.update(dt, this.camera); if (this.career && this.dayNight) this.career.time = this.dayNight.t; if (this.dayNight) this.nightLights?.update(dt, this.dayNight.night, this.camera, this.renderer, this.lightMovers());
+    if (this.env.open) { this.dayNight?.update(dt, this.camera); this.wx = this.weather?.update(dt, this.camera, this) || null; if (this.career && this.dayNight) this.career.time = this.dayNight.t; if (this.dayNight) this.nightLights?.update(dt, this.dayNight.night, this.camera, this.renderer, this.lightMovers());
       // what wet blood mirrors is the sky: by night there's next to nothing to mirror
       if (this.dayNight && (this._bloodLT = (this._bloodLT || 0) - dt) <= 0) { this._bloodLT = 0.5; const k = BLOOD_ENV.k * (1 - 0.85 * this.dayNight.night); this.blood?.group?.traverse(o => { if (o.material?.envMap) o.material.envMapIntensity = k; }); } this.updateOpen(dt); this.ambTick(dt); this.hub.update(dt); if ((this._cullT = (this._cullT || 0) + dt) > 0.2) { this._cullT = 0; this.cullTick(); } }
     else if (this.env.experimental) { /* (no waves: you bring them in yourself) */ }
