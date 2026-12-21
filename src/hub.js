@@ -170,11 +170,22 @@ export class DriverBrain {
     if (v.hp < this.hp0 - 4 || (this.mode === 'traffic' && g.shotAt && performance.now() - g.shotAt.t < 500 && Math.hypot(g.shotAt.x - v.pos.x, g.shotAt.z - v.pos.z) < 30)) {
       if (this.mode === 'traffic') { this.panicT = (this.panicT || 0) + 1; }
       this.hp0 = v.hp;
-      if (this.mode === 'assault' || v.hp < v.def.hp * 0.6) { this.bail(); return; }
+      // (a car chasing yours keeps coming till it's well shot up)
+      if ((this.mode === 'assault' && !(this.chasing && v.hp > v.def.hp * 0.4)) || v.hp < v.def.hp * 0.4) { this.bail(); return; }
     }
     const fwd = v.axis(2, _v), sp = v.vel.dot(fwd);
     let gx, gz, want;
-    if (this.mode === 'assault') {
+    // you're driving: they give chase, alongside or on your tail, and shoot at you out of the windows
+    // (a technical's man on the gun in the back)
+    const yours = pl.alive && pl.seat && pl.seat !== v && pl.seat.kind !== 'heli' && !pl.seat.dead ? pl.seat : null;
+    this.chasing = this.mode === 'assault' && !this.o.to && !!yours && Math.hypot(yours.pos.x - v.pos.x, yours.pos.z - v.pos.z) < 320;
+    if (this.chasing) {
+      const Y = yours, ys = Y.vel.length(), lead = Math.min(1.2, Math.hypot(Y.pos.x - v.pos.x, Y.pos.z - v.pos.z) / 30);
+      gx = Y.pos.x + Y.vel.x * lead; gz = Y.pos.z + Y.vel.z * lead;
+      const d = Math.hypot(Y.pos.x - v.pos.x, Y.pos.z - v.pos.z);
+      want = Math.max(9, ys + (d > 40 ? 9 : d > 18 ? 4 : d < 9 ? -3 : 1));
+      this.shoot(dt, Y, d);
+    } else if (this.mode === 'assault') {
       // (a carload for the block: to the block; otherwise straight at you)
       const T = this.o.to || pl.root;
       gx = T.x; gz = T.z;
@@ -217,7 +228,35 @@ export class DriverBrain {
     if (want > 2 && Math.abs(sp) < 0.6) this.stuckT += dt; else this.stuckT = Math.max(0, this.stuckT - dt);
     if (this.stuckT > 2.5) { this.reverseT = 1.6; this.stuckT = 0; }
     if (this.reverseT > 0) { this.reverseT -= dt; I.thr = -0.7; I.brake = 0; I.steer = -I.steer; }
-    if (this.mode === 'assault' && this.reverseT <= 0 && this.stuckT > 1.5 && Math.hypot(pl.root.x - v.pos.x, pl.root.z - v.pos.z) < 90) this.bail();
+    if (this.mode === 'assault' && !this.chasing && this.reverseT <= 0 && this.stuckT > 1.5 && Math.hypot(pl.root.x - v.pos.x, pl.root.z - v.pos.z) < 90) this.bail();
+  }
+  // firing on your car: out of the side window toward you (pistols, a gang's uzis), or off the
+  // technical's post. Short bursts, wild at speed
+  shoot(dt, Y, d) {
+    const g = this.game, v = this.v;
+    this.shootT = (this.shootT ?? 1.5) - dt;
+    if (this.shootT > 0 || d > (v.gunKey ? 120 : 65)) return;
+    const w = this.wpn || (this.wpn = v.gunKey ? { ...WEAPONS[v.gunKey], spread: WEAPONS[v.gunKey].spread * 0.6 } : WEAPONS[this.o.gang ? pick(['uzi', 'glock', 'm1911', 'uzi']) : pick(['glock', 'm1911', 'revolver', 'pistol'])] || WEAPONS.pistol);
+    const P = this.proxy || (this.proxy = { isPlayer: false, seat: v, root: v.pos, alive: true, focus: 0 });
+    const tgt = new THREE.Vector3(Y.pos.x + (Math.random() - 0.5) * 2.4, Y.pos.y + 0.5 + Math.random() * 0.8, Y.pos.z + (Math.random() - 0.5) * 3.2);
+    let pos;
+    if (v.gunKey) {
+      // (the gun swung round onto you)
+      const l = v.toLocal(tgt, new THREE.Vector3());
+      if (l) { v.tYaw = Math.atan2(l.x, l.z); v.tPitch = clamp(Math.atan2(l.y - 1.3, Math.hypot(l.x, l.z)), -0.3, 0.5); }
+      pos = v.gunMuzzle(new THREE.Vector3());
+    } else {
+      // (the window on your side of their car)
+      const S = v.def.seat?.pelvis || [0.36, 0.2, -0.28], side = Math.sign((Y.pos.x - v.pos.x) * v.axis(0, _v).x + (Y.pos.z - v.pos.z) * v.axis(0, _v).z) || 1;
+      pos = v.toWorld(new THREE.Vector3(side * 0.95, S[1] + 0.75, S[2] + 0.2), new THREE.Vector3());
+    }
+    const sp = v.vel.length(), dir = tgt.sub(pos).normalize();
+    dir.x += (Math.random() - 0.5) * (0.04 + sp * 0.002); dir.y += (Math.random() - 0.5) * 0.03; dir.z += (Math.random() - 0.5) * (0.04 + sp * 0.002); dir.normalize();
+    g.gunfire.fire(P, pos, dir, w);
+    g.onCombat?.(); g.shotAt = { x: v.pos.x, z: v.pos.z, t: performance.now() };
+    this.burst = (this.burst || 0) + 1;
+    const n = v.gunKey ? 8 + Math.floor(Math.random() * 10) : w.auto ? 5 : 3;
+    if (this.burst >= n) { this.burst = 0; this.shootT = rand(0.9, 2.2); } else this.shootT = Math.max(w.cd || 0.1, v.gunKey ? 0 : 0.18) * (w.auto || v.gunKey ? 1 : rand(1.5, 3));
   }
 }
 export let STEER_SIGN = 1;
@@ -672,12 +711,12 @@ export class Hub {
     return o.wave < o.waves ? `HOLD THE BLOCK · CARLOAD ${o.wave + 1} OF ${o.waves}${o.t > 0 ? ` IN ${Math.ceil(o.t)}` : ''}` : `HOLD THE BLOCK · ${o.chars.filter(c => this.inFight(c)).length} LEFT`;
   }
   // a carload of them, from off down the road
-  sendCar(to, gang, guard = null) {
+  sendCar(to, gang, guard = null, chase = false) {
     const g = this.game, pl = g.player;
     for (let k = 0; k < 20; k++) {
       const a = Math.random() * 6.28, d = rand(170, 240), x = to.x + Math.cos(a) * d, z = to.z + Math.sin(a) * d;
       if (Math.abs(x) > g.env.hx - 45 || Math.abs(z) > g.env.hx - 45) continue;
-      const v = g.placeVehicle(gang ? (Math.random() < 0.5 ? 'sedan' : 'suv') : (Math.random() < 0.17 ? 'technical' : 'truck'), { x, z }, 0);
+      const v = g.placeVehicle(gang ? (Math.random() < 0.5 ? 'sedan' : 'suv') : (Math.random() < (chase ? 0.3 : 0.17) ? 'technical' : pick(chase ? ['truck', 'sedan', 'suv'] : ['truck'])), { x, z }, 0);
       if (!v) continue;
       v.ai = new DriverBrain(v, g, { mode: 'assault', crew: gang ? 4 : 3, gang, to: guard ? to : null, guard });
       this.cars.push(v); void pl;
@@ -801,7 +840,8 @@ export class Hub {
         this.assaultT -= dt;
         // (not while you're working through a place that has to be cleared: everyone there should count)
         const inZone = (job.type === 'raid' || job.type === 'clear') && (o.pois || []).some(p => Math.hypot(p.x - pl.root.x, p.z - pl.root.z) < (p.r || 40) + 300);
-        if (this.assaultT <= 0) { this.assaultT = rand(100, 160); if (!inZone && this.cars.filter(v => v.ai && !v.dead).length < 2) this.sendCar(pl.root, false); }
+        if (pl.seat && pl.seat.kind !== 'heli' && this.assaultT > 70) this.assaultT = rand(35, 70);   // (out on the roads: they come after you sooner)
+        if (this.assaultT <= 0) { this.assaultT = rand(100, 160); if (!inZone && this.cars.filter(v => v.ai && !v.dead).length < 2) this.sendCar(pl.root, false, null, !!pl.seat); }
       } else {
         const E = o.exit, d = Math.hypot(E.x - pl.root.x, E.z - pl.root.z);
         if (job.travel === 'air') { if (d < 60 && (!this.ride || this.ride.mode === 'leave')) this.pickupRide(); }

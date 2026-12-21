@@ -797,6 +797,7 @@ class Game {
   // off it: beside it on the left (or the right, or on top, whichever's clear); dead, just let go
   leaveVehicle(c, dead = false) {
     const v = c.seat; if (!v) return;
+    if (c.isPlayer) { this.driveBy = null; this.dbReload = null; if (this._dbDot) this._dbDot.style.display = 'none'; }
     const gunner = v.gunner === c;
     c.seat = null; c.offVeh = v; c.offT = performance.now();   // (a moment's grace from your own blades as you climb out)
     if (gunner) v.gunner = null;
@@ -842,13 +843,55 @@ class Game {
     v.vel.set(0, 0, 0); v.w.set(0, 0, 0);
     this.audio.play('bodyfall', 0.6, v.pos); this.audio.play('gear', 1);
   }
+  // the gun you'd lean out of a window with: the one in hand if it's one-handed, else your first sidearm
+  driveByGun() {
+    const cur = this.inventory[this.weaponIdx], ok = (k) => { const w = WEAPONS[k]; return w && !w.melee && !w.twoHanded && w.magSize && slotOf(w) === 'side'; };
+    if (cur && ok(cur)) return cur;
+    return this.inventory.find(ok) || null;
+  }
+  driveByFire(v, dt, key) {
+    const pl = this.player, w = this.gunDef(key), A = this.ammoOf(key), cam = this.camera;
+    // (the driver's window: knocked out with the butt the first time)
+    const S = v.def.seat?.pelvis || [0.36, 0.2, -0.28], win = v.toWorld(_v.set(Math.sign(S[0] || 1) * (v.kind === 'quad' ? 0.5 : 0.92), S[1] + 0.72, S[2] + 0.25), new THREE.Vector3());
+    if (!v.winOut && v.kind !== 'quad') { v.winOut = true; this.audio.play('shatter', 0.8, win); this.debris?.burst('glass', win, null, v.axis(0, _v2).multiplyScalar(Math.sign(S[0] || 1)), 14, 0.03, 0xa8c0c8, 2.5); }
+    this.dbCd = Math.max(0, (this.dbCd || 0) - dt);
+    if (this.dbReload) {
+      this.dbReload.t -= dt;
+      if (this.dbReload.t <= 0) { const n = Math.min(w.magSize - A.mag, A.res); A.mag += n; A.res -= n; this.dbReload = null; this.audio.play('magin', 0.7); this.updateWeaponHud(); }
+      return;
+    }
+    if (!this.mouseDown || this.dbCd > 0) return;
+    if (!w.auto && this.firedThisPress) return;
+    if (A.mag <= 0) {
+      if (A.res > 0) { this.dbReload = { t: (w.reload || 1.6) * 1.2 }; this.audio.play('magout', 0.7); this.msg('RELOADING'); }
+      else { this.audio.play('dry', 1); this.firedThisPress = true; }
+      return;
+    }
+    // (at what the middle of the screen's on, out to 80 m)
+    const aim = _v3c.set(0, 0, -1).applyQuaternion(cam.quaternion), far = cam.position.clone().addScaledVector(aim, 80);
+    const dir = far.sub(win).normalize();
+    A.mag--; this.firedThisPress = true; this.dbCd = w.cd || 0.15;
+    if (this.career?.cond && this.rules) this.career.cond[key] = Math.max(0, (this.career.cond[key] ?? 1) - 0.0005);
+    this.onCombat(); this.shotAt = { x: pl.root.x, z: pl.root.z, t: performance.now() };
+    const sv = pl.focus; pl.focus = 0.3; this.gunfire.fire(pl, win, dir, { ...w, spread: (w.spread || 0.02) * 1.6 + (1 - (this.career?.cond?.[key] ?? 1)) * 0.03 }); pl.focus = sv;
+    this.ejectCasing?.(pl, w, win, dir, 0.4);
+    this.shake = Math.max(this.shake, (w.shake || 0.1) * 0.5);
+    this.updateWeaponHud();
+  }
   // driving: WASD (and the camera's own mouse look: see VehicleCam)
   vehicleInput(dt) {
     const pl = this.player, v = pl.seat, k = this.keys, I = v.input;
     const fw = (k.w ? 1 : 0) - (k.s ? 1 : 0), st = (k.a ? 1 : 0) - (k.d ? 1 : 0);
     if (v.gunner === pl) { this.mountedFire(v, dt); }
+    // a one-handed gun out of the window: right mouse held to aim (the glass knocked out the first
+    // time), left to fire. Otherwise left mouse is the horn
+    const dbk = v.rider === pl && v.kind !== 'heli' && this.focusHeld && !this.paused && !this.pda.open && !this.inv?.open ? this.driveByGun() : null;
+    this.driveBy = dbk;
+    { const el = this._dbDot || (this._dbDot = Object.assign(document.body.appendChild(document.createElement('div')), { id: 'dbdot' })); if (!el.style.cssText) el.style.cssText = 'position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:rgba(240,230,210,.85);box-shadow:0 0 2px #000;z-index:30;pointer-events:none;display:none'; el.style.display = dbk ? 'block' : 'none'; }
+    if (dbk) this.driveByFire(v, dt, dbk);
+    else if (this.dbReload) this.dbReload = null;
     // the horn: left mouse, held (a driver's got no gun out)
-    if (v.rider === pl && v.kind !== 'heli') this.audio.horn?.(v.id, this.mouseDown && !this.paused && !this.pda.open && !this.inv?.open, v.pos, v.truck ? 'truck' : v.kind);
+    if (v.rider === pl && v.kind !== 'heli') this.audio.horn?.(v.id, !dbk && this.mouseDown && !this.paused && !this.pda.open && !this.inv?.open, v.pos, v.truck ? 'truck' : v.kind);
     if (v.gunner === pl) { /* (shooting, above) */ }
     else if (v.kind !== 'heli') {
       const vf = v.vel.dot(v.axis(2, _v));
@@ -4386,7 +4429,7 @@ class Game {
       const v = pl.seat || nv, el = $('prompt');
       const gun = pl.seat && pl.seat.gunner === pl;
       const h = gun ? `<div>LMB · FIRE ${WEAPONS[v.gunKey].name} · ${v.rounds ?? 400} / 400 · F · GET OFF · G · DRIVE · M · MAP${v.heat > 0.05 ? ` · HEAT ${Math.round(v.heat * 100)}%${v.overheat ? ' · TOO HOT' : ''}` : ''}</div>`
-        : pl.seat ? `<div>F · GET OFF · V · CAMERA · M · MAP${pl.seat.kind === 'heli' ? ' · RMB · LOOK' : ''}${pl.seat.gunKey ? ' · G · GUN' : ''}</div>${this.fuelGauge(v)}`
+        : pl.seat ? `<div>F · GET OFF · V · CAMERA · M · MAP${pl.seat.kind === 'heli' ? ' · RMB · LOOK' : ''}${pl.seat.gunKey ? ' · G · GUN' : ''}${pl.seat.kind !== 'heli' && pl.seat.rider === pl && this.driveByGun() ? (this.driveBy ? ` · LMB · FIRE ${WEAPONS[this.driveBy].name} ${this.ammoOf(this.driveBy).mag}/${this.ammoOf(this.driveBy).res}${this.dbReload ? ' · RELOADING' : ''}` : ' · RMB · AIM OUT THE WINDOW') : ''}</div>${this.fuelGauge(v)}`
         : this.atTrunk(v) ? `<div>${this.trunkHold ? `OPENING ${'▮'.repeat(Math.min(6, Math.ceil(this.trunkHold.t / 0.1)))}${'▯'.repeat(Math.max(0, 6 - Math.ceil(this.trunkHold.t / 0.1)))}` : `HOLD F · ${v.truck && !v.car ? 'TRUCK BED' : 'TRUNK'} · TAP F · DRIVE ${v.name}`}</div>`
         : `<div>F · ${v.upright() < 0.5 ? 'TURN OVER' : v.kind === 'heli' ? 'FLY' : this.vehRole(v) === 'gun' ? 'MAN THE ' + WEAPONS[v.gunKey].name + ' ON THE' : 'DRIVE'} ${v.name}</div>`;
       const h2 = !pl.seat && this.env.open && v.fuel !== undefined ? h + this.fuelGauge(v) : h;
