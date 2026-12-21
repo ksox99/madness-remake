@@ -2430,6 +2430,11 @@ class Game {
           const top = this.env.groundAt(x, z, this.fpEye.y - 0.1);
           if (top - pl.rootY > 0.5 && top < this.fpEye.y - 0.12 && top > this.fpEye.y - 0.62) { rest = top; break; }
         }
+        // lying prone the legs go down on whatever's under the muzzle, anywhere
+        if (rest == null && (pl.proneAmt || 0) > 0.85) {
+          const x = this.fpEye.x + fx * 0.6, z = this.fpEye.z + fz * 0.6, top = this.env.groundAt(x, z, this.fpEye.y + 0.2);
+          if (top < this.fpEye.y - 0.08 && top > this.fpEye.y - 0.9) rest = top;
+        }
       }
       const was = (this.bipod || 0) > 0.5;
       this.bipod = Math.max(0, Math.min(1, (this.bipod || 0) + (rest != null ? 1 : -1) * dt / 0.25));

@@ -1981,7 +1981,7 @@ export class Character {
     if (this.state === 'active') {
       // balance: the controller follows the pelvis when it's shoved (stagger steps)
       const pt = p[P.PELV];
-      const ox = pt.p.x - pt.t.x, oz = pt.p.z - pt.t.z, off = this.physActive ? 0 : Math.hypot(ox, oz);
+      const ox = pt.p.x - pt.t.x, oz = pt.p.z - pt.t.z, off = this.physActive || (this.proneAmt || 0) > 0.05 ? 0 : Math.hypot(ox, oz);   // (lying prone the laid-out pelvis never quite meets its mark: following it crept you forward)
       if (off > 0.05) {
         const k = Math.min(1, dt * 7);
         this.root.x += ox * k; this.root.z += oz * k;
