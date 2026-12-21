@@ -254,6 +254,10 @@ function reach(a, c, l1, l2, pole, out) {
 }
 
 // ------------------------------------------------------------------ the rigid body
+// the cars' windows: a dark tint that lamps don't light up (lit glass turned milky white under a street
+// lamp, and you couldn't see out of it), a touch of the sky in it, and see-through
+const carGlass = () => new THREE.MeshBasicMaterial({ color: 0x2a3640, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false, fog: true });
+const _bc = { c: new THREE.Vector3(), r: new THREE.Vector3(), u: new THREE.Vector3(), f: new THREE.Vector3(), n: new THREE.Vector3(), p: new THREE.Vector3() };
 export class Vehicle {
   constructor(game, kind, x, y, z, yaw) {
     this.game = game; this.kind = kind; this.id = `veh${Vehicle.n = (Vehicle.n || 0) + 1}`;
@@ -554,7 +558,82 @@ export class Vehicle {
       }
       this.impulse(J, p); this.nHull = (this.nHull || 0) + 1;
     }
+    big = Math.max(big, this.bodyContacts(env));
     this.impact = Math.max(this.impact, big);
+  }
+  // the body as a whole box against the world's boxes. The hull points alone miss anything that
+  // lands between them (a post or a pole met square in the middle of the bumper or a door: it went
+  // through until a corner caught it), so the body's box is tried against every box near it too:
+  // overlap found on the ground plane (the four sides of each), pushed out the shallowest way, and
+  // hit at the corner that went in deepest. Floors and kerbs low enough to drive up onto are left to
+  // the wheels and hull points
+  bodyContacts(env) {
+    const D = this.def; if (!D.box || this.kind === 'heli') return 0;
+    const C = this.toWorld(this.boxC, _bc.c), R = this.axis(0, _bc.r), U = this.axis(1, _bc.u), F = this.axis(2, _bc.f);
+    if (U.y < 0.5) return 0;   // (on its side or roof: the hull points have it)
+    const hx = this.boxH.x, hy = this.boxH.y, hz = this.boxH.z;
+    const ey = Math.abs(R.y) * hx + Math.abs(U.y) * hy + Math.abs(F.y) * hz, yLo = C.y - ey, yHi = C.y + ey;
+    // the footprint's axes on the ground plane
+    const rl = Math.hypot(R.x, R.z) || 1, fl = Math.hypot(F.x, F.z) || 1;
+    const ax = [[1, 0], [0, 1], [R.x / rl, R.z / rl], [F.x / fl, F.z / fl]];
+    const Rx = R.x * hx, Rz = R.z * hx, Fx = F.x * hz, Fz = F.z * hz;
+    const mvx = this.pos.x - this.pp.x, mvz = this.pos.z - this.pp.z;   // (how far it's come this step)
+    let big = 0;
+    for (const b of env.near(C.x, C.z, Math.hypot(hx, hz) + 0.3)) {
+      if (b.max.y < yLo + 0.38 || b.min.y > yHi || b.noVeh) continue;
+      const bx = (b.min.x + b.max.x) / 2, bz = (b.min.z + b.max.z) / 2, wx = (b.max.x - b.min.x) / 2, wz = (b.max.z - b.min.z) / 2;
+      // (which way it came in from matters: at speed a thin post is well inside by the time it's found,
+      // and its shallowest way out is then sideways or straight on through. So the sides it was still
+      // clear of a step ago are the ones it's pushed back out of; the shallowest of all only failing that)
+      let pen = Infinity, ai = -1, sg = 1, penC = Infinity, aiC = -1, sgC = 1, sep = false;
+      for (let i = 0; i < 4; i++) {
+        const [a0, a1] = ax[i];
+        const rA = Math.abs(Rx * a0 + Rz * a1) + Math.abs(Fx * a0 + Fz * a1), rB = wx * Math.abs(a0) + wz * Math.abs(a1);
+        const d = (C.x - bx) * a0 + (C.z - bz) * a1, o = rA + rB - Math.abs(d);
+        if (o <= 0) { ai = -2; break; }
+        const dp = d - (mvx * a0 + mvz * a1), op = rA + rB - Math.abs(dp);
+        if (op <= 0.02) { sep = true; if (o < penC) { penC = o; aiC = i; sgC = dp >= 0 ? 1 : -1; } }
+        if (o < pen) { pen = o; ai = i; sg = d >= 0 ? 1 : -1; }
+      }
+      if (ai < 0) continue;
+      if (sep) { pen = penC; ai = aiC; sg = sgC; }
+      const n = _bc.n.set(ax[ai][0] * sg, 0, ax[ai][1] * sg);
+      // where it went in: a corner of the body into a side of the box, or a corner of the box into
+      // a side of the body
+      const p = _bc.p;
+      if (ai < 2) {
+        let best = Infinity;
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const x = C.x + sx * Rx + sz * Fx, z = C.z + sx * Rz + sz * Fz, d = x * n.x + z * n.z; if (d < best) { best = d; p.set(x, 0, z); } }
+      } else {
+        let best = -Infinity;
+        for (const x of [b.min.x, b.max.x]) for (const z of [b.min.z, b.max.z]) { const d = x * n.x + z * n.z; if (d > best) { best = d; p.set(x, 0, z); } }
+      }
+      p.y = Math.min(C.y, (Math.max(yLo, b.min.y) + Math.min(yHi, b.max.y)) / 2);
+      big = Math.max(big, this.hitAt(-1, p, n, pen, 0.8));
+    }
+    return big;
+  }
+  // a point of the frame in something: pushed back out along n, and an impulse there that stops it
+  // going further in (with a little bounce), and friction along the surface
+  hitAt(hi, p, n, pen, push = 0.35) {
+    const D = this.def;
+    const r = _v.subVectors(p, this.pos), vp = this.pointVel(p, _v4.clone()), vn = vp.dot(n);
+    this.pos.addScaledVector(n, Math.min(pen, 0.3) * push);
+    if (vn >= 0) return 0;
+    const rn = _v5.crossVectors(r, n).applyMatrix3(this.Iinv).cross(r);
+    const j = -(1 + D.bounce) * vn / (1 / this.mass + n.dot(rn));
+    this.knock(hi, p, n, j / this.mass);
+    const J = n.clone().multiplyScalar(j);
+    const vt = vp.addScaledVector(n, -vn), vtl = vt.length();
+    this.scrapeV = Math.max(this.scrapeV || 0, vtl);
+    if (vtl > 2.5) { const now = performance.now(); if (now - (this._scrT || 0) > 45) { this._scrT = now; this.game.gunfire?.spark(p, n, Math.round(3 + Math.min(10, vtl)), 0.6); } }
+    if (vtl > 1e-4) {
+      const t = vt.multiplyScalar(1 / vtl);
+      const rt = _v5.crossVectors(r, t).applyMatrix3(this.Iinv).cross(r), kT = 1 / this.mass + t.dot(rt);
+      J.addScaledVector(t, -Math.min(D.scrape * j, vtl / kT));
+    }
+    this.impulse(J, p); this.nHull = (this.nHull || 0) + 1;
+    return j / this.mass;
   }
   // a knock at world point p, pushing along n (out of whatever it hit), changing the speed there by dv:
   // kept to be turned into damage and a dent (see takeHits); the blades hitting anything snap
@@ -954,7 +1033,7 @@ function buildTruck(color, gunKey, makeGun) {
   K.build(root);
   root.add(bumpF, bumpR);
   // the glass: a pane each (windscreen, back window, the two doors), each one breakable
-  const GM = base.glass.clone(); GM.side = THREE.DoubleSide; GM.depthWrite = false;
+  const GM = carGlass();
   const panes = [];
   const pane = (g, name) => { const m = new THREE.Mesh(g, GM); m.name = name; m.renderOrder = 3; g.computeBoundingBox(); m.userData.box = g.boundingBox.clone().expandByScalar(0.08); root.add(m); panes.push(m); };
   pane(new THREE.PlaneGeometry(1.46, 0.85).rotateX(-Math.PI / 4).translate(0, 0.73, 0.5), 'windscreen');
@@ -1069,7 +1148,7 @@ function buildCar(color, style) {
   K.build(root);
   root.add(bumpF, bumpR);
   // the glass
-  const GM = base.glass.clone(); GM.side = THREE.DoubleSide; GM.depthWrite = false;
+  const GM = carGlass();
   const panes = [];
   const pane = (g, name) => { const m = new THREE.Mesh(g, GM); m.name = name; m.renderOrder = 3; g.computeBoundingBox(); m.userData.box = g.boundingBox.clone().expandByScalar(0.08); root.add(m); panes.push(m); };
   const wsH = Math.hypot(0.95 - roofZ0, roofY - belt);
