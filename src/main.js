@@ -324,8 +324,9 @@ class Game {
       if (this.running && !this.paused && !this.edgeAim && document.pointerLockElement !== c) { this.lockMouse(); return; }
       if (this.radial?.open) { this.radial.click(e.button); return; }
       if (this.pda?.open && e.button === 0) { this.pda.setPing(); return; }   // (the map: a ping where its cursor is)
+      if (this.pda?.open && e.button === 2) { this.pda.drag = true; return; }   // (and the right button drags it about)
       if (e.button === 0) { this.mouseDown = true; this.firedThisPress = false; } if (e.button === 2) this.focusHeld = true; if (e.button === 1) { e.preventDefault(); this.toggleTwoHand(); } });
-    window.addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseDown = false; if (e.button === 2) this.focusHeld = false; });
+    window.addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseDown = false; if (e.button === 2) { this.focusHeld = false; if (this.pda) this.pda.drag = false; } });
     c.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('wheel', (e) => {
       if (!this.running) return;
@@ -488,7 +489,7 @@ class Game {
     if (k === ']' || (k === 'n' && !(this.env.open && this.running && this.career?.bag.count('nvg')))) { if (this.music.pos < 0) this.music.play(0); else this.music.next(); return; }
     if (this.talk.open) { if (k === 'escape' || k === 'f') this.talk.close(); return; }
     if (this.inv.open) { if (k === 'escape' || k === 'i' || k === 'tab' || k === 'f') this.inv.close(); return; }   // (the inventory has the mouse)
-    if (k === 'm') { this.pda.toggle(); return; }
+    if (k === 'm') { this.pda.toggle(); this.focusHeld = false; this.mouseDown = false; return; }   // (no aiming down the sights with the map up)
     if ((k === 'i' || k === 'tab') && pl?.alive && !this.over && !pl.seat && this.rules) { this.pda.close(); this.radial?.show(false); this.inv.show(this.nearestContainer()); return; }
     if (k === 'escape' || k === 'p') {
       if (k === 'escape' && performance.now() - (this.lockLostAt || 0) < 400) return;

@@ -25,7 +25,7 @@ export class PDA {
 #pda .screw:after{content:'';position:absolute;left:20%;right:20%;top:45%;height:10%;background:#1b1c16}`;
     document.head.appendChild(css);
     const el = this.el = document.createElement('div'); el.id = 'pda';
-    el.innerHTML = `<div class="bar"><span><i></i>FIELD NAV</span><span id="pdat">GPS</span></div><div class="scr"><canvas id="pdac" width="1024" height="1024"></canvas></div><div class="btns"><b></b><b></b><b></b></div><div class="hint">SCROLL · ZOOM &nbsp; MOUSE · MOVE CURSOR &nbsp; LMB · PING &nbsp; M · CLOSE</div>`
+    el.innerHTML = `<div class="bar"><span><i></i>FIELD NAV</span><span id="pdat">GPS</span></div><div class="scr"><canvas id="pdac" width="1024" height="1024"></canvas></div><div class="btns"><b></b><b></b><b></b></div><div class="hint">SCROLL · ZOOM &nbsp; MOUSE · MOVE CURSOR · RMB · DRAG &nbsp; LMB · PING &nbsp; M · CLOSE</div>`
       + ['left:2.2%;top:1.6%', 'right:2.2%;top:1.6%', 'left:2.2%;bottom:1.6%', 'right:2.2%;bottom:1.6%'].map(s => `<div class="screw" style="${s}"></div>`).join('');
     document.body.appendChild(el);
     this.cv = el.querySelector('canvas'); this.ctx = this.cv.getContext('2d');
@@ -39,11 +39,20 @@ export class PDA {
     this.cur = null; this.pan = { x: 0, z: 0 }; this._panT = 0;
     this.draw();
   }
-  close() { if (!this.open) return; this.open = false; this.el.classList.remove('on'); }
+  close() { this.drag = false; if (!this.open) return; this.open = false; this.el.classList.remove('on'); }
   // the cursor, moved by the mouse (right button held): it starts where you are each time the map opens
   moveCursor(dx, dy) {
     const V = this.view; if (!V || !this.cur) return;
     const k = V.span / (this.cv.clientWidth || 600);
+    // (right button held: the map's dragged under the cursor, which stays put on the screen)
+    if (this.drag) {
+      const P = this.pan || (this.pan = { x: 0, z: 0 }), pl = this.game.player, lim = this.half - V.span / 2;
+      if (!pl) return;
+      const nx = Math.max(-lim, Math.min(lim, pl.root.x + P.x - dx * k)), nz = Math.max(-lim, Math.min(lim, pl.root.z + P.z - dy * k));
+      this.cur.x += nx - (pl.root.x + P.x); this.cur.z += nz - (pl.root.z + P.z);
+      P.x = nx - pl.root.x; P.z = nz - pl.root.z;
+      return;
+    }
     this.cur.x = Math.max(V.cx - V.span / 2, Math.min(V.cx + V.span / 2, this.cur.x + dx * k));
     this.cur.z = Math.max(V.cz - V.span / 2, Math.min(V.cz + V.span / 2, this.cur.z + dy * k));
   }
