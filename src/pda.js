@@ -154,6 +154,18 @@ export class PDA {
       else { ctx.fillRect(-6, -9, 12, 18); ctx.strokeRect(-6, -9, 12, 18); }
       ctx.restore();
     }
+    // what's marked for the job (the same as on the minimap): a ringed diamond and its name; past
+    // the edge of the view, pinned to the edge
+    ctx.textAlign = 'center';
+    for (const m of g.marks || []) {
+      let x = sx(m.x), y = sy(m.z); const off = x < 16 || y < 16 || x > W - 16 || y > W - 16;
+      x = Math.max(16, Math.min(W - 16, x)); y = Math.max(16, Math.min(W - 16, y));
+      const col = m.col || '#ffcf4a';
+      ctx.fillStyle = col; ctx.strokeStyle = '#000'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.moveTo(x, y - 11); ctx.lineTo(x + 9, y); ctx.lineTo(x, y + 11); ctx.lineTo(x - 9, y); ctx.closePath(); ctx.fill(); ctx.stroke();
+      if (!off) { ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 17, 0, 7); ctx.stroke(); }
+      if (m.label) { const ly = y > W - 40 ? y - 22 : y + 28; ctx.font = '700 17px monospace'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(15,15,12,.9)'; ctx.strokeText(m.label, x, ly); ctx.fillStyle = col; ctx.fillText(m.label, x, ly); }
+    }
     // you: an arrow the way you face (on a vehicle, the way it faces)
     {
       const x = sx(pl.root.x), y = sy(pl.root.z);
@@ -175,6 +187,6 @@ export class PDA {
     ctx.textAlign = 'center'; ctx.font = '700 22px monospace'; ctx.fillText('N', W - 34, 40);
     ctx.beginPath(); ctx.moveTo(W - 34, 46); ctx.lineTo(W - 42, 66); ctx.lineTo(W - 26, 66); ctx.closePath(); ctx.fill();
     // the header: where you are (grid reference) and the time
-    const t = $('pdat'); if (t) { const e = Math.round((pl.root.x + half) / 10), n = Math.round((half - pl.root.z) / 10), d = new Date(); t.textContent = `${String(e).padStart(3, '0')} ${String(n).padStart(3, '0')} · ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; }
+    const t = $('pdat'); if (t) { const e = Math.round((pl.root.x + half) / 10), n = Math.round((half - pl.root.z) / 10), d = new Date(), [hh, mm] = g.dayNight ? g.dayNight.clock() : [d.getHours(), d.getMinutes()]; t.textContent = `${String(e).padStart(3, '0')} ${String(n).padStart(3, '0')} · ${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`; }
   }
 }

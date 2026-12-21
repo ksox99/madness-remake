@@ -1,3 +1,4 @@
+import { DayNight } from './daynight.js';
 import { Music } from './music.js';
 import * as THREE from 'three';
 import { H, collideBodies } from './physics.js';
@@ -415,6 +416,17 @@ class Game {
     this.fpEyeY = null; this.ads = 0; this.adsP = 0; this.thirdPerson = false;
   }
   // capture the mouse for play (asked for on a click or key press: browsers only allow it then)
+  // take the mouse back after a panel (inventory, talk) shuts, from a key press as much as a click:
+  // ask now, then again through the desktop shell (which can ask as if clicked) if it didn't take
+  regainMouse() {
+    if (this.edgeAim || !this.running || this.paused) return;
+    this.lockMouse();
+    const c = $('c');
+    for (const t of [120, 450, 1000]) setTimeout(() => {
+      if (document.pointerLockElement === c || !this.running || this.paused || this.inv?.open || this.talk?.open) return;
+      if (window.bleedoutWindow?.relock) window.bleedoutWindow.relock(); else this.lockMouse();
+    }, t);
+  }
   lockMouse() {
     if (this.edgeAim) return;
     const c = $('c');
@@ -443,7 +455,7 @@ class Game {
     if (k === 'j') { this.toggleView('shake'); return; }
     if (k === 'n') { if (this.music.pos < 0) this.music.play(0); else this.music.next(); return; }
     if (this.talk.open) { if (k === 'escape' || k === 'f') this.talk.close(); return; }
-    if (this.inv.open) { if (k === 'escape' || k === 'i' || k === 'tab') this.inv.close(); return; }   // (the inventory has the mouse)
+    if (this.inv.open) { if (k === 'escape' || k === 'i' || k === 'tab' || k === 'f') this.inv.close(); return; }   // (the inventory has the mouse)
     if (k === 'm') { this.pda.toggle(); return; }
     if ((k === 'i' || k === 'tab') && pl?.alive && !this.over && !pl.seat && this.rules) { this.pda.close(); this.radial?.show(false); this.inv.show(this.nearestContainer()); return; }
     if (k === 'escape' || k === 'p') {
@@ -1135,6 +1147,10 @@ class Game {
     this.camera.far = env.viewFar || 120; this.camera.updateProjectionMatrix();
     this.resize();
     this.cullList = null;
+    // the open maps keep the clock going (carried across trips, and in the save)
+    const t0 = this.dayNight ? this.dayNight.t : (this.career?.time ?? 0.08);
+    this.dayNight?.dispose(); this.dayNight = null;
+    if (env.open && env.themeT) this.dayNight = new DayNight(this.scene, env, env.themeT, t0);
   }
   // ---- far-off small things not drawn at all (the open map: thousands of doors, bits of clutter,
   // wrecks, signs; parked cars; townsfolk), so the draw calls go on what you can actually see.
@@ -3016,7 +3032,7 @@ class Game {
     this.updatePickups(dt);
 
     // waves (the open map has none: just who's posted about the places, see updateOpen)
-    if (this.env.open) { this.updateOpen(dt); this.hub.update(dt); if ((this._cullT = (this._cullT || 0) + dt) > 0.2) { this._cullT = 0; this.cullTick(); } }
+    if (this.env.open) { this.dayNight?.update(dt, this.camera); if (this.career && this.dayNight) this.career.time = this.dayNight.t; this.updateOpen(dt); this.hub.update(dt); if ((this._cullT = (this._cullT || 0) + dt) > 0.2) { this._cullT = 0; this.cullTick(); } }
     else if (this.env.experimental) { /* (no waves: you bring them in yourself) */ }
     else if (this.spawnQueue.length) {
       this.spawnTimer -= dt;
@@ -3734,7 +3750,8 @@ class Game {
     if (sec !== this._osdSec) {
       this._osdSec = sec;
       const z = (n) => String(n).padStart(2, '0');
-      const dt = `${now.getFullYear()}-${z(now.getMonth() + 1)}-${z(now.getDate())} ${z(now.getHours())}:${z(now.getMinutes())}:${z(now.getSeconds())}`;
+      const [gh, gm] = this.dayNight ? this.dayNight.clock() : [now.getHours(), now.getMinutes()];   // (the open maps: their own time of day)
+      const dt = `${now.getFullYear()}-${z(now.getMonth() + 1)}-${z(now.getDate())} ${z(gh)}:${z(gm)}:${z(now.getSeconds())}`;
       osd.innerHTML = `<span class="rec">${sec % 2 ? '●' : '&nbsp;'} REC</span><br>${dt}<br>UNIT 4471-B · CAM 2`;
     }
   }
@@ -3744,6 +3761,7 @@ class Game {
   draw() {
     const r = this.renderer, gl = r.getContext(), cv = r.domElement;
     this.env.follow?.(this.camera.position);   // (the open map's sun: its shadows come with you)
+    if (this.dayNight) this.dayNight.dome.position.copy(this.camera.position);
     if (this.deform.on && this.player) this.deform.follow(this.player.root.x, this.player.root.z, performance.now());
     if (this.pda.open) this.pda.draw();
     const t0 = performance.now();

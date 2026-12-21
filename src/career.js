@@ -132,7 +132,8 @@ export class Career {
     this.rep = d.rep || {};
     this.job = d.job || null;             // the job taken (and not yet paid)
     this.offers = d.offers || {};         // what each giver's offering today
-    this.home = d.home || 'warehouse';    // where you turn up in town next
+    this.home = d.home || 'warehouse';
+    this.time = d.time ?? 0.08;           // the time of day (see daynight.js)    // where you turn up in town next
     // (anything in the bag that's not in the catalogue any more: gone)
     this.bag.cells = this.bag.cells.map(c => c && ITEMS[c.id] ? c : null);
   }
@@ -143,7 +144,7 @@ export class Career {
       this.weapons = [...game.inventory];
       this.mags = {}; for (const k of game.inventory) { const A = game.ammo[k]; if (A) this.mags[k] = A.mag; }
     }
-    try { localStorage.setItem(KEY, JSON.stringify({ seed: this.seed, cash: this.cash, bag: this.bag.cells, armor: this.armor, weapons: this.weapons, mags: this.mags, day: this.day, done: this.done, rep: this.rep, job: this.job, offers: this.offers, home: this.home })); } catch {}
+    try { localStorage.setItem(KEY, JSON.stringify({ seed: this.seed, cash: this.cash, bag: this.bag.cells, armor: this.armor, weapons: this.weapons, mags: this.mags, day: this.day, done: this.done, rep: this.rep, job: this.job, offers: this.offers, home: this.home, time: this.time })); } catch {}
   }
   // a fresh start: a pistol, a carbine, a few rounds, a couple of injectors and a plate
   starter(keys) {

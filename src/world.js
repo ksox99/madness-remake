@@ -1217,7 +1217,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   // ---- sky, haze and the sun (its shadows follow you about: see follow())
   scene.background = sky(T.sky[0], T.sky[1]);
   scene.fog = new THREE.Fog(T.fog[0], T.fog[1], T.fog[2]);
-  group.add(new THREE.HemisphereLight(T.hemi[0], T.hemi[1], T.hemi[2]));
+  const hemiL = new THREE.HemisphereLight(T.hemi[0], T.hemi[1], T.hemi[2]); group.add(hemiL);
   const key = new THREE.DirectionalLight(T.sun[0], T.sun[1]);
   key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
   const sc = key.shadow.camera; sc.left = -48; sc.right = 48; sc.top = 48; sc.bottom = -48; sc.near = 1; sc.far = 220; sc.updateProjectionMatrix();
@@ -1240,11 +1240,12 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   env.water = pois.filter(p => p.kind === 'oasis').map(p => ({ x: p.x, z: p.z, y: p.y - 1.2, r: 19 }));
   env.softGround = T.soft;   // (sand: it takes footprints and ruts, see deform.js)
   env.town = townInfo; env.airport = airInfo;
+  env.sunLight = key; env.hemiLight = hemiL; env.themeT = T; env.lightDir = sunDir;   // (day and night turn these: daynight.js)
   // the sun's shadow box goes with the camera, stepped a texel at a time so shadow edges don't crawl
   const texel = 96 / 2048;
   env.follow = (p) => {
     const x = Math.round(p.x / texel) * texel, z = Math.round(p.z / texel) * texel, y = Math.round(p.y / texel) * texel;
-    key.target.position.set(x, y, z); key.position.set(x + sunDir.x * 110, y + sunDir.y * 110, z + sunDir.z * 110);
+    const L = env.lightDir; key.target.position.set(x, y, z); key.position.set(x + L.x * 110, y + L.y * 110, z + L.z * 110);
     key.target.updateMatrixWorld();
   };
   env.follow(start);

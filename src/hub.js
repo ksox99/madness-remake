@@ -254,7 +254,7 @@ export class Talk {
     if (!this.open) return;
     this.open = false; this.el.classList.remove('on');
     const g = this.game; g.keys = {}; g.mouseDown = false; g.focusHeld = false;
-    if (g.running && !g.paused && !g.inv.open) g.lockMouse();
+    if (g.running && !g.paused && !g.inv.open) g.regainMouse();
   }
   render() {
     const g = this.game, C = g.career, n = this.npc, H = g.hub, p = $('talkp');

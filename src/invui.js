@@ -2,6 +2,7 @@
 // blade), the backpack in the middle, and on the right whatever you're going through (a crate, a
 // body, a shop's shelf), or the ground. Everything drags: between cells, onto a slot, onto USE, out
 // onto the ground. Double click (or right click) uses a thing; shift click moves it across.
+import { itemIcon } from './icons.js';
 import { ITEMS, BAG_N, slotOf, SLOT_CAP, ammoClass, ARMOR_MAX } from './career.js';
 import { WEAPONS } from './weapons.js';
 
@@ -30,6 +31,7 @@ export class InvUI {
 #inv .grid{display:grid;gap:5px}
 #inv .cell{width:62px;height:62px;border:1px solid #2a2d33;background:#0b0c0e;position:relative;box-sizing:border-box}
 #inv .it{position:absolute;inset:3px;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:grab;font-size:11px;letter-spacing:1px;font-weight:bold;border-radius:2px;text-shadow:0 1px 2px #000}
+#inv .it .tg{position:absolute;left:3px;bottom:2px;font-size:8px;color:#d8d4c8;opacity:.85}
 #inv .it b{font-size:10px;position:absolute;right:3px;bottom:2px;color:#fff;font-weight:normal}
 #inv .ov{outline:2px solid #d4a017}
 #inv .bars{margin-top:12px;font-size:10px;letter-spacing:2px;color:#9a958a}
@@ -79,7 +81,7 @@ export class InvUI {
     if (this.box?.shop) this.box = null;
     this.box = null;
     const g = this.game; g.keys = {}; g.mouseDown = false; g.focusHeld = false;
-    if (g.running && !g.paused) g.lockMouse();
+    if (g.running && !g.paused) g.regainMouse();
     g.updateWeaponHud();
   }
   // ---- what's where: a source is {where:'bag'|'box'|'slot', i}
@@ -169,7 +171,8 @@ export class InvUI {
     const it = ITEMS[c.id];
     const priceTag = shop ? `<span class="price">${it.kind === 'ammo' ? money(Math.ceil(it.price * c.n)) : money(it.price)}</span>` : '';
     if (it.kind === 'weapon') { const ic = this.game.weaponIcon(WEAPONS[it.key]); return `<div class="it" draggable="true" style="background:linear-gradient(160deg,#3a3c40,#141518)">${ic ? `<img src="${ic}" style="width:56px;height:30px;object-fit:contain" alt="">` : ''}<span style="font-size:8px">${it.tag}</span></div>`; }
-    return `<div class="it" draggable="true" style="background:linear-gradient(160deg,${it.col},#1a1b1e)">${priceTag}${it.tag}${c.n > 1 ? `<b>${c.n}</b>` : ''}</div>`;
+    const ic = itemIcon(it);
+    return `<div class="it" draggable="true" style="background:radial-gradient(circle at 50% 40%,${it.col}55,#121316 75%)">${priceTag}<img src="${ic}" style="width:52px;height:52px;pointer-events:none" alt=""><span class="tg">${it.tag}</span>${c.n > 1 ? `<b>${c.n}</b>` : ''}</div>`;
   }
   render() {
     if (!this.open) return;

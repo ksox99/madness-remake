@@ -59,6 +59,10 @@ ipcMain.on('cursor:lock', (e, on) => {
 });
 
 
+// the page wants the mouse back without a click of its own (the inventory or a talk just shut): ask for
+// the lock on its behalf, as if from a user gesture, so Chromium doesn't refuse it
+ipcMain.on('cursor:relock', (e) => { const wc = e.sender; if (!wc.isDestroyed()) wc.executeJavaScript('window.__bleedoutRelock && window.__bleedoutRelock()', true).catch(() => {}); });
+
 // ---- music: the player picks a folder; we scan it (subfolders too) for audio and serve only those files
 const AUDIO_EXT = new Set(['.mp3', '.wav', '.ogg', '.flac', '.m4a', '.aac', '.opus']);
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');

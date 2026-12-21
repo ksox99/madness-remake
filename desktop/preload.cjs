@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('bleedoutLog', {
 contextBridge.exposeInMainWorld('bleedoutWindow', {
   toggleFullscreen: () => ipcRenderer.invoke('win:fullscreen'),
   lockState: (on) => ipcRenderer.send('cursor:lock', !!on),
+  relock: () => ipcRenderer.send('cursor:relock'),
   info: () => ipcRenderer.invoke('sys:info'),
   quit: () => ipcRenderer.send('app:quit'),
   setVsync: (on) => ipcRenderer.send('app:vsync', !!on),
