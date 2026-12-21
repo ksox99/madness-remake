@@ -235,6 +235,7 @@ export class InvUI {
       const id = 'gun_' + swapKey, [w, h] = Grid.size(id);
       if (G.fits(at, w, h)) G.place(at, { id, n: 1, c: g.career.cond[swapKey] ?? 1 }); else if (G.add(id, 1)) g.dropStack(id, 1); else g.tagGun(G, swapKey);
       g.giveGun(key, this.box, s);
+      g.msg(`SWAPPED · ${WEAPONS[swapKey]?.name} OUT, ${WEAPONS[key]?.name} IN`);   // (so it's plain what just happened)
       return;
     }
     if (g.slotVictim(key) && !g.inventory.includes(key)) {
@@ -376,7 +377,7 @@ export class InvUI {
       d.addEventListener('drop', (e) => { e.preventDefault(); d.classList.remove('ov');
         const ds = this.drag && (this.drag.where === 'bag' || this.drag.where === 'box') && this.stackAt(this.drag);
         if (k && ds && ITEMS[ds.id]?.kind === 'repair' && !(this.box?.shop && this.drag.where === 'box')) { if (g.repairGun(k) && --ds.n <= 0) this.clear(this.drag); this.drag = null; this.render(); return; }
-        if (this.drag?.where === 'slot' && k && this.drag.key !== k && slotOf(WEAPONS[this.drag.key]) === slot) g.swapWeapons(this.drag.key, k);
+        if (this.drag?.where === 'slot' && k && this.drag.key !== k && slotOf(WEAPONS[this.drag.key]) === slot) { g.swapWeapons(this.drag.key, k); g.msg(`SLOTS SWAPPED · ${WEAPONS[this.drag.key]?.name} ⇄ ${WEAPONS[k]?.name}`); }
         else if (this.drag?.where === 'box' || this.drag?.where === 'bag') { const it = ITEMS[this.stackAt(this.drag)?.id]; if (it?.kind === 'weapon' && slotOf(WEAPONS[it.key]) === slot) this.takeGun(this.drag, k && k !== it.key ? k : null); }
         this.drag = null; this.render(); });
       sl.appendChild(d);
