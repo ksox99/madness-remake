@@ -9,7 +9,7 @@ const POLE = 6.8, _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = ne
 export class StreetLamps {
   constructor(game, env) {
     this.game = game; this.env = env;
-    this.list = env.town?.lamps || [];
+    this.list = env.streetLamps || env.town?.lamps || [];
     this.down = [];
     const n = Math.max(1, this.list.length);
     this.poleMat = new THREE.MeshStandardMaterial({ color: 0x55595c, roughness: 0.55, metalness: 0.6 });

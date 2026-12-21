@@ -1133,21 +1133,55 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
       }
   }
 
+  // ---- lampposts along the dirt roads: one side, every 55 m or so (not inside the places, where
+  // they've got their own lights). Drawn and knocked down by lamps.js like the town's
+  const roadLamps = [];
+  for (const pts of roads) {
+    let run = 30 + rng() * 20; const side = rng() < 0.5 ? -1 : 1;
+    for (let i = 1; i < pts.length - 1; i++) {
+      run -= Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z); if (run > 0) continue;
+      run = 50 + rng() * 12;
+      const a = pts[i - 1], b = pts[i + 1], dl = Math.hypot(b.x - a.x, b.z - a.z) || 1, nx = -(b.z - a.z) / dl * side, nz = (b.x - a.x) / dl * side;
+      const lx = pts[i].x + nx * 4.6, lz = pts[i].z + nz * 4.6;
+      if (pois.some(o => Math.hypot(lx - o.x, lz - o.z) < o.r + 12) || wadiM[at(lx, lz)] > 0.2 || Math.abs(lx) > WORLD_HALF - 10 || Math.abs(lz) > WORLD_HALF - 10) continue;
+      if (roadLamps.some(L => Math.abs(L.x - lx) < 25 && Math.abs(L.z - lz) < 25)) continue;   // (where two roads meet)
+      const ly = terrain.heightAt(lx, lz) + 0.1;
+      const box = B.ghostW(lx - 0.08, ly - 0.3, lz - 0.08, lx + 0.08, ly + 6.5, lz + 0.08, { mat: 'steel', resist: 900 });
+      const L = { x: lx, z: lz, y: ly, box, li: B.lights.length, yaw: Math.atan2(-nx, -nz) };
+      box.lamp = L; roadLamps.push(L);
+      B.lights.push({ x: lx - nx * 0.25, y: ly + 6.36, z: lz - nz * 0.25, c: 0xffd9a0, r: 16 });
+    }
+  }
   // ---- the ground, in 128 m patches
   const sand = (T.tex === 'grass' ? grassTex : T.tex === 'litter' ? litterTex : sandTex)().clone(); sand.needsUpdate = true;
-  const groundMat = new THREE.MeshStandardMaterial({ map: sand, vertexColors: true, roughness: 0.97 });
+  const groundMat = new THREE.MeshLambertMaterial({ map: sand, vertexColors: true });
+  // the dirt roads: their own packed-earth colour, not the grass (or sand) tinted darker, so they read
+  // as tracks from a long way off
+  {
+    const dirt = new THREE.Color(T.tex === 'grass' ? '#7a5f44' : T.tex === 'litter' ? '#6e6252' : '#a08262');
+    groundMat.onBeforeCompile = (sh) => {
+      sh.uniforms.uDirt = { value: dirt };
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute float dirt;\nvarying float vDirt;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvDirt = dirt;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uDirt;\nvarying float vDirt;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+        { vec3 tx = texture2D(map, vMapUv).rgb; float lu = dot(tx, vec3(0.3, 0.5, 0.2));
+          float rut = 1.0;
+          diffuseColor.rgb = mix(diffuseColor.rgb, uDirt * (0.55 + 0.9 * lu) * rut * (0.8 + 0.25 * vColor.g), smoothstep(0.08, 0.6, vDirt)); }`);
+    };
+    groundMat.customProgramCacheKey = () => 'ground-dirt';
+  }
   const TILE = 4;   // metres per repeat of the sand texture (the blood soaking into it follows the same weave)
   const nCh = Math.ceil((GN - 1) / CHUNK);
   for (let cj = 0; cj < nCh; cj++) for (let ci = 0; ci < nCh; ci++) {
     const i0 = ci * CHUNK, j0 = cj * CHUNK, i1 = Math.min(GN - 1, i0 + CHUNK), j1 = Math.min(GN - 1, j0 + CHUNK);
-    const nx = i1 - i0 + 1, nz = j1 - j0 + 1, P = new Float32Array(nx * nz * 3), N = new Float32Array(nx * nz * 3), U = new Float32Array(nx * nz * 2), Cl = new Float32Array(nx * nz * 3);
+    const nx = i1 - i0 + 1, nz = j1 - j0 + 1, P = new Float32Array(nx * nz * 3), N = new Float32Array(nx * nz * 3), U = new Float32Array(nx * nz * 2), Cl = new Float32Array(nx * nz * 3), Dt = new Float32Array(nx * nz);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const v = (j - j0) * nx + (i - i0), k = j * GN + i, x = i * CELL - WORLD_HALF, z = j * CELL - WORLD_HALF;
       P[v * 3] = x; P[v * 3 + 1] = H[k]; P[v * 3 + 2] = z;
       const hx = H[j * GN + Math.min(GN - 1, i + 1)] - H[j * GN + Math.max(0, i - 1)], hz = H[Math.min(GN - 1, j + 1) * GN + i] - H[Math.max(0, j - 1) * GN + i];
       const l = Math.hypot(hx, 2 * CELL, hz); N[v * 3] = -hx / l; N[v * 3 + 1] = 2 * CELL / l; N[v * 3 + 2] = -hz / l;
       U[v * 2] = (x + WORLD_HALF) / TILE; U[v * 2 + 1] = (WORLD_HALF - z) / TILE;
-      Cl[v * 3] = COL[k * 3]; Cl[v * 3 + 1] = COL[k * 3 + 1]; Cl[v * 3 + 2] = COL[k * 3 + 2];
+      Cl[v * 3] = COL[k * 3]; Cl[v * 3 + 1] = COL[k * 3 + 1]; Cl[v * 3 + 2] = COL[k * 3 + 2]; Dt[v] = roadM[k];
     }
     const idx = [];
     for (let j = 0; j < nz - 1; j++) for (let i = 0; i < nx - 1; i++) {
@@ -1156,7 +1190,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.BufferAttribute(N, 3));
-    geo.setAttribute('uv', new THREE.BufferAttribute(U, 2)); geo.setAttribute('color', new THREE.BufferAttribute(Cl, 3));
+    geo.setAttribute('uv', new THREE.BufferAttribute(U, 2)); geo.setAttribute('color', new THREE.BufferAttribute(Cl, 3)); geo.setAttribute('dirt', new THREE.BufferAttribute(Dt, 1));
     geo.setIndex(nx * nz > 65535 ? new THREE.Uint32BufferAttribute(idx, 1) : new THREE.Uint16BufferAttribute(idx, 1));
     geo.computeBoundingSphere();
     const m = new THREE.Mesh(geo, groundMat); m.receiveShadow = true; m.userData.deform = true; group.add(m);
@@ -1307,6 +1341,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   env.softGround = T.soft;   // (sand: it takes footprints and ruts, see deform.js)
   env.town = townInfo; env.airport = airInfo;
   env.nightLights = B.lights;
+  env.streetLamps = [...(townInfo?.lamps || []), ...roadLamps];
   // the surface underfoot outdoors: the ground, or what's laid over it (see LIFT)
   env.surfaceAt = (x, z) => {
     const i = Math.round(x + WORLD_HALF), j = Math.round(z + WORLD_HALF);
