@@ -9,7 +9,7 @@ import { generateArena, disposeLevel, THEMES, THEME_NAMES } from './level.js';
 import { generateWorld } from './world.js';
 import { FACTIONS, factionsFor } from './factions.js';
 import { BUILD } from './version.js';
-import { Gunfire, WEAPONS, sightPic, BIPOD_GUNS, HIP_GUNS, pickupKey, weaponTag, enemyLoadout, pickupLoadout, makeWeaponMesh, SCOPE, moddedWeapon, modOk, OPTICS } from './weapons.js';
+import { Gunfire, WEAPONS, sightPic, BIPOD_GUNS, HIP_GUNS, pickupKey, weaponTag, enemyLoadout, scroungeLoadout, pickupLoadout, makeWeaponMesh, SCOPE, moddedWeapon, modOk, OPTICS } from './weapons.js';
 import { Effects } from './effects.js';
 import { GlassShards } from './glass.js';
 import { Debris } from './debris.js';
@@ -617,8 +617,9 @@ class Game {
       if ((p.kind === 'gas' || p.kind === 'village' || p.kind === 'compound') && Math.random() < 0.55) this.placeVehicle('truck', p, p.r * 0.7);
       if ((p.kind === 'checkpoint' || p.kind === 'camp' || p.kind === 'outpost' || p.kind === 'compound') && Math.random() < 0.6) this.placeVehicle('technical', p, p.r * 0.7);
       if (copter) this.placeVehicle('heli', p, p.r * 0.5);
-      for (const s of env.loot.filter(l => !home && Math.hypot(l.x - p.x, l.z - p.z) < p.r + 10).slice(0, 1)) {
-        const key = pickupLoadout(1 + Math.floor(Math.random() * 6)), L = rollLoot('guncase');
+      // a gun case: raaare, but worth the trip when there is one (anything from a decent rifle to a belt-fed)
+      for (const s of env.loot.filter(l => !home && Math.random() < 0.08 && Math.hypot(l.x - p.x, l.z - p.z) < p.r + 10).slice(0, 1)) {
+        const r = Math.random(), key = pickupLoadout(r < 0.45 ? 2 : r < 0.8 ? 3 : r < 0.98 ? 4 : 6), L = rollLoot('guncase');
         if (ITEMS[gunItem(key)]) L.grid.add(gunItem(key), 1);
         const q = this.floorSpot(s, 0, 4) || { x: s.x, y: env.groundAt(s.x, s.z, s.y + 1.5), z: s.z };
         this.addContainer('guncase', q.x, q.y, q.z, Math.random() * 6.28, L.grid, L.cash);
@@ -976,10 +977,13 @@ class Game {
     v.gunCd -= dt;
     v.heat = Math.max(0, v.heat - dt * (v.overheat ? 0.12 : 0.08));
     if (v.overheat && v.heat < 0.35) v.overheat = false;
+    if (v.rounds == null) v.rounds = 200;   // (a mounted gun: one belt of 200, no reloading it)
     if (!this.mouseDown || this.paused || this.pda.open || v.dead || v.overheat) return;
     if (v.gunCd > 0) return;
+    if (v.rounds <= 0) { if (!v.dryT || performance.now() - v.dryT > 400) { v.dryT = performance.now(); this.audio.play('click', 0.8); this.msg('BELT\'S EMPTY'); } return; }
+    v.rounds--;
     v.gunCd += w.cd; if (v.gunCd < -0.05) v.gunCd = 0;
-    v.heat += 1 / 90; if (v.heat >= 1) { v.heat = 1; v.overheat = true; this.audio.play('click', 1); }
+    v.heat += 1 / 45; if (v.heat >= 1) { v.heat = 1; v.overheat = true; this.audio.play('click', 1); }
     const pos = v.gunMuzzle(new THREE.Vector3()), dir = v.gunDir(new THREE.Vector3());
     this.onCombat();
     this.shotAt = { x: pl.root.x, z: pl.root.z, t: performance.now() };
@@ -2062,7 +2066,7 @@ class Game {
       const d = (doors.length ? doors : this.env.spawns)[Math.floor(Math.random() * (doors.length || this.env.spawns.length))];
       p = { x: d.x + rand(-0.3, 0.3), y: 0, z: d.z + rand(-0.3, 0.3) };
     }
-    const wpn = wpnOverride || WEAPONS[enemyLoadout(kind, this.wave, this.env.theme, this.factions?.enemy)];
+    const wpn = wpnOverride || WEAPONS[this.env.open ? scroungeLoadout(kind) : enemyLoadout(kind, this.wave, this.env.theme, this.factions?.enemy)];
     const c = new Character(this, kind, p.x, p.z, Math.atan2(pl.root.x - p.x, pl.root.z - p.z), wpn);
     if (p.y > 0 || this.env.terrain) c.teleport(p.x, p.y, p.z);
     c.speed = 2.3;
@@ -2401,7 +2405,7 @@ class Game {
   bodyContainer(c) {
     if (!this.rules || !this.containers || c.isPlayer || c.civ) return null;
     let k = this.containers.find(q => q.body === c); if (k) { if (!c.alive) k.name = 'BODY'; return k; }
-    const cls = ammoClass(c.weapon), L = rollLoot('body', cls && !c.weapon?.noReload ? [[AMMO_ITEM[cls], 0.7]] : []);
+    const cls = ammoClass(c.weapon), L = rollLoot('body', cls && !c.weapon?.noReload ? [[AMMO_ITEM[cls], 0.25]] : []);
     const gk = c.weapon && c.weapon !== WEAPONS.fists && pickupKey(c.weapon), gi = gk && gunItem(gk); if (gi && ITEMS[gi]) L.grid.add(gi, 1);
     k = this.addContainer('body', 0, 0, 0, 0, L.grid, L.cash); k.body = c; k.name = c.alive ? 'WOUNDED' : 'BODY';
     return k;
@@ -4203,7 +4207,7 @@ class Game {
     else if (pl.seat || nv) {
       const v = pl.seat || nv, el = $('prompt');
       const gun = pl.seat && pl.seat.gunner === pl;
-      const h = gun ? `<div>LMB · FIRE ${WEAPONS[v.gunKey].name} · F · GET OFF · G · DRIVE · M · MAP${v.heat > 0.05 ? ` · HEAT ${Math.round(v.heat * 100)}%${v.overheat ? ' · TOO HOT' : ''}` : ''}</div>`
+      const h = gun ? `<div>LMB · FIRE ${WEAPONS[v.gunKey].name} · ${v.rounds ?? 200} / 200 · F · GET OFF · G · DRIVE · M · MAP${v.heat > 0.05 ? ` · HEAT ${Math.round(v.heat * 100)}%${v.overheat ? ' · TOO HOT' : ''}` : ''}</div>`
         : pl.seat ? `<div>F · GET OFF · V · CAMERA · M · MAP${pl.seat.kind === 'heli' ? ' · RMB · LOOK' : ''}${pl.seat.gunKey ? ' · G · GUN' : ''}</div>${this.fuelGauge(v)}`
         : `<div>F · ${v.upright() < 0.5 ? 'TURN OVER' : v.kind === 'heli' ? 'FLY' : this.vehRole(v) === 'gun' ? 'MAN THE ' + WEAPONS[v.gunKey].name + ' ON THE' : 'DRIVE'} ${v.name}</div>`;
       const h2 = !pl.seat && this.env.open && v.fuel !== undefined ? h + this.fuelGauge(v) : h;

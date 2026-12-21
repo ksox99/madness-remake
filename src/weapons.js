@@ -284,6 +284,20 @@ export function enemyLoadout(kind, wave, theme, faction) {
     ...(wave >= 4 ? ['aug', 'l85', 'saiga', 'hk416', 'mk18', 'scarl', 'ak12', 'ak103', 'm14', 'garand', 'svd', 'rpk', 'stg44', 'svt40', 'g43', 'm1903', 'arisaka', 'bar'] : [])]);
   return pick(['axe', 'bat', 'baton', 'urinal', 'shotgun', 'trench97', ...(wave >= 4 ? ['m60', 'm249', 'flamegun', 'gl', 'm79', 'bar', 'lewis', 'mg42'] : []), ...(wave >= 6 ? ['minigun', 'rpg', 'railgun'] : [])]);
 }
+// out in the open world nobody's well armed: junk pistols, blades, old bolt guns and pumps. A full auto
+// longarm is a rare find; a belt-fed, a launcher or a flamethrower almost never turns up
+export function scroungeLoadout(kind) {
+  const r = Math.random(), one = (a) => { a = a.filter(k => WEAPONS[k]); return a[Math.floor(Math.random() * a.length)]; };
+  const junkSide = ['pistol', 'luger', 'p38', 'm1911', 'c96', 'webley', 'revolver', 'glock'];
+  const junkLong = ['mosin', 'kar98k', 'smle', 'arisaka', 'm1903', 'obrez', 'ithaca', 'trench97', 'shotgun'];
+  const semi = ['sks', 'm1carbine', 'mini14', 'garand', 'svt40', 'g43'];
+  const auto = ['ak47', 'akm', 'type56', 'm70', 'm16', 'ar15', 'ppsh', 'thompson', 'mp40', 'stg44'];
+  const smg = ['uzi', 'sten', 'm3grease', 'smg'];
+  const heavy = ['m60', 'm249', 'rpk', 'bar', 'mg42', 'lewis'], exotic = ['minigun', 'flamegun', 'gl', 'm79', 'rpg'];
+  if (kind === 'drone') return r < 0.03 ? one(smg) : one(junkSide);
+  if (kind === 'enforcer') return r < 0.03 ? one(auto) : r < 0.07 ? one(smg) : r < 0.2 ? one(semi) : r < 0.75 ? one(junkLong) : one(junkSide);
+  return r < 0.004 ? one(exotic) : r < 0.02 ? one(heavy) : r < 0.05 ? one(auto) : r < 0.6 ? one(['shotgun', 'ithaca', 'trench97', 'obrez']) : one(junkLong);
+}
 // weapons lying around a wave-mode map: better stuff turns up in later waves
 export function pickupLoadout(wave) {
   const pick = (a) => { a = a.filter(k => typeof k !== 'string' || noMelee(k)); return a[Math.floor(Math.random() * a.length)]; };

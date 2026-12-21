@@ -53,7 +53,7 @@ export class InvUI {
       <div class="pan"><h3>LOADOUT</h3><div class="slots" id="invslots"></div>
         <div class="bars"><div>HEALTH <span id="invhp" style="float:right"></span></div><div class="b"><div id="invhpb" style="background:#b3121e"></div></div>
         <div>ARMOR <span id="invar" style="float:right"></span></div><div class="b"><div id="invarb" style="background:#5a86b8"></div></div></div>
-        <div class="lbl" style="font-size:10px;letter-spacing:3px;color:#9a958a">WALLET</div><div class="wallet" id="invcash"></div></div>
+        <div class="lbl" style="font-size:10px;letter-spacing:3px;color:#9a958a">WALLET</div><div class="wallet" id="invcash"></div><div id="invlvl" style="font-size:10px;letter-spacing:2px;color:#c9b27a;margin-top:2px"></div></div>
       <div class="pan"><h3>BACKPACK <i id="invfree"></i></h3><div class="grid" id="invbag" style="grid-template-columns:repeat(6,62px)"></div>
         <div class="zones"><div class="zone" id="invuse">USE</div><div class="zone" id="invdrop">DROP</div></div>
         <div class="info" id="invinfo"></div></div>
@@ -324,7 +324,7 @@ export class InvUI {
     const hp = pl ? Math.max(0, pl.hp / pl.hpMax) : 0;
     $('invhp').textContent = `${Math.ceil(hp * 100)}%`; $('invhpb').style.width = `${hp * 100}%`;
     $('invar').textContent = `${Math.ceil(C.armor)}`; $('invarb').style.width = `${C.armor / ARMOR_MAX * 100}%`;
-    $('invcash').textContent = money(C.cash);
+    $('invcash').textContent = money(C.cash); $('invlvl') && ($('invlvl').textContent = `LEVEL ${C.level} · ${C.toNext} TO NEXT`);
     $('invfree').textContent = `${C.bag.free()} / ${BAG_N} FREE`;
     this.fill($('invbag'), 'bag', C.bag, false);
     const bp = $('invboxp');

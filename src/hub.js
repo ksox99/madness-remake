@@ -18,6 +18,10 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const _v = new THREE.Vector3();
 
 // ---- guns for sale, and what they cost
+// what the gun counter will sell you at each level (a level for every five jobs)
+export const GUN_LEVEL = { pistol: 1, glock: 1, m1911: 1, mosin: 1, shotgun: 1, revolver: 2, kar98k: 2, sks: 2, ithaca: 2, mini14: 2, uzi: 3, ar15: 3, fiveseven: 3, m14: 3, ak47: 4, akm: 4, ump: 4, deagle: 4, saiga: 4, m4: 5, mk18: 5, svd: 5, hk416: 6, scarl: 6, rpk: 6, m249: 8 };
+// and the shelf behind it
+const SHELF_LEVEL = [['fl_light', 2, 2], ['opt_dot', 3, 2], ['opt_scope', 4, 1], ['ammo_grenade', 4, 4], ['nvg', 5, 1], ['opt_nvdot', 6, 1], ['opt_nvscope', 7, 1]];
 export const GUN_PRICES = {
   glock: 450, m1911: 500, pistol: 380, revolver: 650, fiveseven: 900, deagle: 1200,
   shotgun: 600, ithaca: 700, saiga: 1800, uzi: 1100, ump: 1600, ar15: 1400, mini14: 1200, sks: 900,
@@ -261,13 +265,13 @@ export class Talk {
     const btn = (label, fn, cls = '', dis = false) => { const b = document.createElement('button'); b.className = 'btn ' + cls; b.textContent = label; b.disabled = dis; b.onclick = () => { fn(); }; return b; };
     p.innerHTML = `<span class="cash">${money(C.cash)}</span><h2>${n.name}</h2><h4>${n.title}</h4><div class="say">"${n.line}"</div>`;
     if (this.tab === 'guns') {
-      p.insertAdjacentHTML('beforeend', '<h4>FIREARMS · A GUN TAKES A FREE SLOT, OR IS LEFT ON THE COUNTER FOR YOU TO SWAP IN</h4>');
-      for (const k of n.guns) {
+      p.insertAdjacentHTML('beforeend', `<h4>FIREARMS · YOU'RE LEVEL ${C.level} (${C.toNext} JOB${C.toNext > 1 ? 'S' : ''} TO THE NEXT) · BETTER IRON COMES OUT FOR PEOPLE WHO'VE PROVEN THEMSELVES</h4>`);
+      for (const k of [...n.guns].sort((a, b) => (GUN_LEVEL[a] || 1) - (GUN_LEVEL[b] || 1))) {
         const w = WEAPONS[k]; if (!w) continue;
         const row = document.createElement('div'); row.className = 'gun';
         row.innerHTML = `<span>${w.name} <small style="color:#7e796e">${slotOf(w) === 'long' ? 'LONGARM' : 'SIDEARM'} · ${(ammoClass(w) || '').toUpperCase()}</small></span><i>${money(GUN_PRICES[k])}</i>`;
-        const own = g.inventory.includes(k);
-        row.appendChild(btn(own ? 'OWNED' : 'BUY', () => { H.buyGun(k); this.render(); }, '', own || C.cash < GUN_PRICES[k]));
+        const own = g.inventory.includes(k), lv = GUN_LEVEL[k] || 1, locked = C.level < lv;
+        row.appendChild(btn(locked ? `LEVEL ${lv}` : own ? 'OWNED' : 'BUY', () => { H.buyGun(k); this.render(); }, '', locked || own || C.cash < GUN_PRICES[k]));
         p.appendChild(row);
       }
       p.appendChild(btn('BACK', () => { this.tab = 'main'; this.render(); }));
@@ -317,7 +321,7 @@ export class Hub {
   }
   spawnHostile(kind, at, gang) {
     const g = this.game, pl = g.player;
-    g.spawnArena(kind, gang ? WEAPONS[pick(['glock', 'uzi', 'm1911', 'shotgun', 'ak47', 'revolver'])] : null, at);
+    g.spawnArena(kind, gang ? WEAPONS[Math.random() < 0.05 ? pick(['uzi', 'ak47']) : pick(['glock', 'm1911', 'revolver', 'pistol', 'shotgun', 'obrez'])] : null, at);
     const c = g.characters[g.characters.length - 1];
     if (gang) { /* (the clothes: see civDress) */ }
     c.heading = c.wantHeading = Math.atan2(pl.root.x - at.x, pl.root.z - at.z);
@@ -608,13 +612,13 @@ export class Hub {
   // ---- buying
   openShop(kind) {
     const g = this.game, grid = new Grid(BOX_N);
-    if (kind === 'guns') { for (const c of ['pistol', 'magnum', 'rifle', 'shell', 'belt']) { const id = AMMO_ITEM[c]; grid.add(id, ITEMS[id].box * 2); } grid.add('plate', 6); grid.add('ammo_grenade', 4); for (const [id, n] of [['opt_dot', 2], ['fl_light', 2], ['opt_scope', 1], ['opt_nvdot', 1], ['opt_nvscope', 1], ['nvg', 1]]) grid.add(id, n); }
+    if (kind === 'guns') { for (const c of ['pistol', 'magnum', 'rifle', 'shell', 'belt']) { const id = AMMO_ITEM[c]; grid.add(id, ITEMS[id].box * 2); } grid.add('plate', 6); for (const [id, lv, n] of SHELF_LEVEL) if (this.C.level >= lv) grid.add(id, n); }
     else { for (const [id, n] of [['injector', 4], ['mre', 6], ['beans', 8], ['jerky', 12], ['bar', 16], ['water', 12], ['cola', 12], ['cigs', 10], ['lighter', 3], ['gascan', 4]]) grid.add(id, n); }
     g.inv.show({ name: kind === 'guns' ? 'GUNS & AMMO' : 'GENERAL STORE', grid, shop: true, cash: 0 });
   }
   buyGun(k) {
     const g = this.game, C = this.C, w = WEAPONS[k], price = GUN_PRICES[k];
-    if (!w || C.cash < price) return;
+    if (!w || C.cash < price || C.level < (GUN_LEVEL[k] || 1)) return;
     C.cash -= price;
     if (!g.giveGun(k)) { g.dropStack(gunItem(k), 1); g.msg(`NO FREE SLOT · ${w.name} LEFT ON THE COUNTER (F)`); }
     const cls = ammoClass(w); if (cls) C.bag.add(AMMO_ITEM[cls], w.magSize || 0);
@@ -698,7 +702,9 @@ export class Hub {
         if ((job.type === 'raid' || job.type === 'clear') && o.Gs.every(G => this.cleared(G))) this.complete(job.type === 'raid' ? 'SETTLEMENT CLEARED' : 'ALL POSTS CLEARED');
         // a carload of them now and then
         this.assaultT -= dt;
-        if (this.assaultT <= 0) { this.assaultT = rand(100, 160); if (this.cars.filter(v => v.ai && !v.dead).length < 2) this.sendCar(pl.root, false); }
+        // (not while you're working through a place that has to be cleared: everyone there should count)
+        const inZone = (job.type === 'raid' || job.type === 'clear') && (o.pois || []).some(p => Math.hypot(p.x - pl.root.x, p.z - pl.root.z) < (p.r || 40) + 300);
+        if (this.assaultT <= 0) { this.assaultT = rand(100, 160); if (!inZone && this.cars.filter(v => v.ai && !v.dead).length < 2) this.sendCar(pl.root, false); }
       } else {
         const E = o.exit, d = Math.hypot(E.x - pl.root.x, E.z - pl.root.z);
         if (job.travel === 'air') { if (d < 60 && (!this.ride || this.ride.mode === 'leave')) this.pickupRide(); }

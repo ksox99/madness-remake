@@ -60,6 +60,22 @@ export const ITEMS = {
   fl_light: { name: 'WEAPON LIGHT', tag: 'LGT', kind: 'mod', slot: 'light', icon: 'flashlight', stack: 1, price: 150, col: '#3a3c42', desc: 'A light under the barrel. Drag it onto a gun\'s LIGHT socket; L switches it on and off.' },
   nvg: { name: 'NIGHT VISION GOGGLES', tag: 'NVG', kind: 'gear', icon: 'nvg', stack: 1, price: 2400, col: '#2a4a32', desc: 'Kept in the bag: N flips them down and up.' },
   gascan: { name: 'GAS CAN', tag: 'GAS', kind: 'fuel', icon: 'gascan', fuel: 0.5, stack: 2, price: 60, col: '#a8201a', desc: 'Half a tank. Stand by a car and use it (or drag it to USE) to fill up.' },
+  // junk: worth something to a buyer, no use to you
+  scrap: { name: 'SCRAP METAL', tag: 'SCRP', kind: 'valuable', value: 14, stack: 5, col: '#7a7a74' },
+  wire: { name: 'COPPER WIRE', tag: 'CU', kind: 'valuable', value: 35, stack: 4, col: '#c86a2a' },
+  battery: { name: 'CAR BATTERY', tag: 'BATT', kind: 'valuable', value: 85, stack: 1, col: '#2a2c30', size: [2, 1] },
+  radio: { name: 'OLD RADIO', tag: 'RAD', kind: 'valuable', value: 70, stack: 1, col: '#5a4a3a' },
+  coffee: { name: 'TIN OF COFFEE', tag: 'COF', kind: 'valuable', value: 22, stack: 3, col: '#6a3a1a' },
+  whiskey: { name: 'BOTTLE OF WHISKEY', tag: 'WHSK', kind: 'valuable', value: 55, stack: 2, col: '#a86a1a' },
+  tapes: { name: 'CASSETTE TAPES', tag: 'TAPE', kind: 'valuable', value: 6, stack: 8, col: '#2a2a2e' },
+  tools: { name: 'TOOL ROLL', tag: 'TOOL', kind: 'valuable', value: 80, stack: 1, col: '#4a3a2a', size: [2, 1] },
+  binos: { name: 'BINOCULARS', tag: 'BINO', kind: 'valuable', value: 110, stack: 1, col: '#2a2e2a' },
+  laptop: { name: 'BEAT-UP LAPTOP', tag: 'LAP', kind: 'valuable', value: 160, stack: 1, col: '#3a3c40', size: [2, 1] },
+  ring: { name: 'WEDDING RING', tag: 'RING', kind: 'valuable', value: 140, stack: 3, col: '#d8b84a' },
+  coins: { name: 'OLD COINS', tag: 'COIN', kind: 'valuable', value: 40, stack: 6, col: '#b8a070' },
+  tooth: { name: 'GOLD TOOTH', tag: 'TTH', kind: 'valuable', value: 45, stack: 6, col: '#e0c050' },
+  dogtags: { name: 'DOG TAGS', tag: 'TAGS', kind: 'valuable', value: 18, stack: 6, col: '#a8acb0' },
+  fuses: { name: 'BOX OF FUSES', tag: 'FUSE', kind: 'valuable', value: 28, stack: 3, col: '#8a2a1a' },
   lighter: { name: 'ZIPPO', tag: 'ZIP', kind: 'valuable', value: 25, stack: 3, col: '#9a9aa0' },
 };
 for (const [id, it] of Object.entries(ITEMS)) it.id = id;
@@ -83,6 +99,13 @@ export function registerItem(id, def) { ITEMS[id] = { stack: 1, kind: 'mission',
 const R = (a, b) => a + Math.random() * (b - a);
 const RI = (a, b) => Math.floor(R(a, b + 1));
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
+// a piece of junk worth selling, for a kind of place
+const JUNK = {
+  home: ['radio', 'coffee', 'whiskey', 'tapes', 'coins', 'ring', 'fuses', 'laptop', 'binos'],
+  work: ['scrap', 'wire', 'battery', 'tools', 'fuses', 'scrap', 'wire'],
+  body: ['tooth', 'dogtags', 'coins', 'ring', 'tapes', 'whiskey'],
+};
+const junk = (k) => pick(JUNK[k]);
 
 // ---------------------------------------------------------------- a grid of stacks
 export class Grid {
@@ -144,22 +167,22 @@ export class Grid {
 
 // what's in a container, by its kind
 export const BOX_KINDS = {
-  crate: { name: 'SUPPLY CRATE', loot: () => [[pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell', 'ammo_belt', 'ammo_magnum']), 1], [pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell']), 0.6], ['plate', 0.25], ['injector', 0.2], ['mre', 0.4], ['ammo_grenade', 0.12], ['cash', 0.3], ['gascan', 0.15]] },
-  locker: { name: 'FOOTLOCKER', loot: () => [['cash', 0.8], [pick(['ammo_rifle', 'ammo_pistol', 'ammo_magnum']), 0.8], ['plate', 0.3], ['watch', 0.15], ['chain', 0.2], ['cigs', 0.5], ['lighter', 0.25], ['jerky', 0.4]] },
+  crate: { name: 'SUPPLY CRATE', loot: () => [[pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell', 'ammo_belt', 'ammo_magnum']), 1], [pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell']), 0.6], ['plate', 0.25], ['injector', 0.2], ['mre', 0.4], ['ammo_grenade', 0.12], ['cash', 0.3], ['gascan', 0.15], [junk('work'), 0.6], [junk('work'), 0.3]] },
+  locker: { name: 'FOOTLOCKER', loot: () => [['cash', 0.8], [pick(['ammo_rifle', 'ammo_pistol', 'ammo_magnum']), 0.8], ['plate', 0.3], ['watch', 0.15], ['chain', 0.2], ['cigs', 0.5], ['lighter', 0.25], ['jerky', 0.4], [junk('home'), 0.7], [junk('body'), 0.4]] },
   medbox: { name: 'MEDICAL CABINET', loot: () => [['injector', 0.9], ['injector', 0.35], ['water', 0.6], ['bar', 0.5]] },
-  cooler: { name: 'COOLER', loot: () => [['water', 0.9], ['cola', 0.7], ['beans', 0.6], ['jerky', 0.5], ['mre', 0.3], ['bar', 0.5]] },
-  cabinet: { name: 'CABINET', loot: () => [['beans', 0.6], ['cigs', 0.4], ['phone', 0.25], ['cash', 0.5], ['lighter', 0.2], ['ammo_pistol', 0.3], ['bar', 0.4], ['gascan', 0.12]] },
-  body: { name: 'BODY', loot: () => [['cash', 0.6], ['cigs', 0.35], ['phone', 0.15], ['jerky', 0.2], ['water', 0.2], ['injector', 0.06], ['plate', 0.05], ['chain', 0.06]] },
+  cooler: { name: 'COOLER', loot: () => [['water', 0.9], ['cola', 0.7], ['beans', 0.6], ['jerky', 0.5], ['mre', 0.3], ['bar', 0.5], ['whiskey', 0.2]] },
+  cabinet: { name: 'CABINET', loot: () => [['beans', 0.6], ['cigs', 0.4], ['phone', 0.25], ['cash', 0.5], ['lighter', 0.2], ['ammo_pistol', 0.3], ['bar', 0.4], ['gascan', 0.12], [junk('home'), 0.8], [junk('home'), 0.45], [junk('work'), 0.3]] },
+  body: { name: 'BODY', loot: () => [['cash', 0.6], ['cigs', 0.35], ['phone', 0.15], ['jerky', 0.2], ['water', 0.2], ['injector', 0.06], ['plate', 0.05], ['chain', 0.06], [junk('body'), 0.55], [junk('body'), 0.2]] },
   stash: { name: 'DROPPED', loot: () => [] },
-  guncase: { name: 'GUN CASE', loot: () => [[pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell']), 1], [pick(['ammo_rifle', 'ammo_pistol', 'ammo_magnum']), 0.5], ['plate', 0.2], [pick(['opt_dot', 'opt_dot', 'fl_light', 'fl_light', 'opt_scope', 'opt_nvdot', 'opt_nvscope', 'nvg']), 0.3]] },
+  guncase: { name: 'GUN CASE', loot: () => [[pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell']), 1], [pick(['ammo_rifle', 'ammo_pistol', 'ammo_magnum']), 0.5], ['plate', 0.5], [pick(['opt_dot', 'fl_light', 'opt_scope', 'opt_scope', 'opt_nvdot', 'opt_nvscope', 'nvg']), 0.55], [pick(['opt_dot', 'fl_light', 'opt_scope']), 0.2]] },
 };
 // fill a grid from a kind's table (cash goes in as money: returned separately)
 export function rollLoot(kind, extra = []) {
   const g = new Grid(BOX_N); let cash = 0;
   for (const [id, p] of [...BOX_KINDS[kind].loot(), ...extra]) {
-    if (Math.random() > (ITEMS[id]?.kind === 'ammo' ? p * 0.5 : p)) continue;   // (rounds turn up half as often as the table says)
+    if (Math.random() > (ITEMS[id]?.kind === 'ammo' ? p * 0.2 : p)) continue;   // (rounds are scarce: a fifth as often as the table says)
     if (id === 'cash') { cash += RI(2, 30) * 5 * (kind === 'locker' ? 3 : 1); continue; }
-    const it = ITEMS[id]; g.add(id, it.kind === 'ammo' ? Math.round(it.box * R(0.4, 1.2)) : 1);
+    const it = ITEMS[id]; g.add(id, it.kind === 'ammo' ? Math.max(1, Math.round(it.box * R(0.15, 0.5))) : 1);   // (and a handful, not a box)
   }
   return { grid: g, cash };
 }
@@ -188,6 +211,8 @@ export class Career {
     // (anything in the bag that's not in the catalogue any more: gone)
     this.bag = Grid.from(BAG_N, this.bag.cells);
   }
+  get level() { return 1 + Math.floor(this.done.length / 5); }   // a level for every five jobs done
+  get toNext() { return 5 - this.done.length % 5; }
   static load() { try { const s = localStorage.getItem(KEY); return s ? new Career(JSON.parse(s)) : null; } catch { return null; } }
   static wipe() { try { localStorage.removeItem(KEY); } catch {} }
   save(game) {
