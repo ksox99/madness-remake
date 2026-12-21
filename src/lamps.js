@@ -79,6 +79,9 @@ export class StreetLamps {
     d.mesh.quaternion.setFromUnitVectors(_up, dir);
   }
   update(dt) {
+    // after dark: the head lit and a little of its light down the pole (or the pole's lost against the sky)
+    const on = Math.min(1, Math.max(0, ((this.game.dayNight?.night ?? 0) - 0.25) / 0.35));
+    if (on !== this._on) { this._on = on; this.headMat.emissive.setHex(0xffd9a0).multiplyScalar(0.9 * on); this.poleMat.emissive.setScalar(0.07 * on); }
     if (!this.down.length) return;
     const env = this.env, g = this.game, h = 1 / 240, n = Math.min(24, Math.ceil(dt / h));
     for (const d of this.down) {

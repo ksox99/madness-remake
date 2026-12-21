@@ -297,7 +297,7 @@ export class Talk {
         p.appendChild(d);
       }
     }
-    if (n.shop) p.appendChild(btn(n.shop === 'guns' ? 'AMMO & PLATES' : 'BROWSE THE SHELVES', () => { this.close(); H.openShop(n.shop); }, 'go'));
+    if (n.shop) p.appendChild(btn(n.shop === 'guns' ? 'AMMO & PLATES' : 'BROWSE THE SHELVES', () => { H.openShop(n.shop); this.close(); }, 'go'));
     if (n.guns) p.appendChild(btn('FIREARMS', () => { this.tab = 'guns'; this.render(); }, 'go'));
     p.appendChild(btn('LEAVE', () => this.close()));
   }

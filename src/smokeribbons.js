@@ -73,7 +73,7 @@ export class SmokeRibbons {
         n.v.y += s.rise * dt;
         n.p.addScaledVector(n.v, dt);
       }
-      while (N.length && N[0].t > N[0].T) N.shift();
+      for (let j = N.length - 1; j >= 0; j--) if (N[j].t > N[j].T) N.splice(j, 1);
       if (!s.on && !N.length) ss.splice(i, 1);
     }
     // the strips, facing the camera
@@ -90,7 +90,7 @@ export class SmokeRibbons {
         _s.subVectors(n.p, eye).cross(_t);
         const sl = _s.length();
         if (sl < 1e-9) _s.set(0, 1, 0); else _s.multiplyScalar(1 / sl);
-        const k = n.t / n.T, w = (n.w + (s.w1 - n.w) * Math.sqrt(k)) * 0.5;
+        const k = Math.min(1, n.t / n.T), w = (n.w + (s.w1 - n.w) * Math.sqrt(k)) * 0.5;
         // fades in just off the source, out with age (and at the old end of the chain)
         let al = n.a * Math.min(1, n.t / 0.08) * Math.pow(1 - k, 1.6);
         if (j === 0) al = 0;

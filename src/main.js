@@ -685,7 +685,7 @@ class Game {
       if ((v.rider && (!v.gunKey || v.gunner)) || v.dead) continue;
       let d = Math.hypot(v.pos.x - pl.root.x, v.pos.z - pl.root.z) - (v.kind === 'heli' ? 0.3 : 0);
       if (v.def.pbox) { const l = this.vehLocal(v, pl.root.x, pl.root.z); d = Math.hypot(Math.max(0, Math.abs(l.x) - v.def.pbox[0]), Math.max(0, Math.abs(l.z) - v.def.pbox[2])) + 0.6; }
-      if (d < bd && Math.abs(v.pos.y - pl.rootY - 0.7) < 1.6) { bd = d; best = v; }
+      if (d < bd && Math.abs(v.pos.y - pl.rootY - 0.7) < 1.6 && (pl.seat || this.lookingAtVehicle(v))) { bd = d; best = v; }
     }
     // (a body or a crate you're looking at, nearer your line of sight than the car is: that's what F
     // is for, not getting in)
@@ -699,6 +699,23 @@ class Game {
       }
     }
     return best;
+  }
+  // is the way you're facing (on the ground plane) into the machine's footprint, close by? You have to
+  // look at a car to be offered it: one parked beside a body you're looting stays out of the way
+  lookingAtVehicle(v) {
+    const pl = this.player, yaw = this.look?.yaw || 0;
+    const B = v.def.pbox || [0.9, 0, 1.1], ex = B[0] + 0.25, ez = B[2] + 0.25;
+    const l = this.vehLocal(v, pl.root.x, pl.root.z), ox = l.x, oz = l.z;
+    const dl = _v.set(-Math.sin(yaw), 0, -Math.cos(yaw)).applyQuaternion(_qf.copy(v.q).invert()), dx = dl.x, dz = dl.z;
+    // (standing in it already: yes)
+    if (Math.abs(ox) < ex && Math.abs(oz) < ez) return true;
+    let t0 = 0, t1 = 3.2;
+    for (const [o, d, e] of [[ox, dx, ex], [oz, dz, ez]]) {
+      if (Math.abs(d) < 1e-6) { if (Math.abs(o) > e) return false; continue; }
+      let a = (-e - o) / d, b = (e - o) / d; if (a > b) [a, b] = [b, a];
+      t0 = Math.max(t0, a); t1 = Math.min(t1, b); if (t0 > t1) return false;
+    }
+    return true;
   }
   // a world point (x, z) in a vehicle's own frame
   // what's moving near you (cars going, people about): the street lamps over them redraw their shadows
@@ -1270,7 +1287,7 @@ class Game {
     this.dayNight?.dispose(); this.dayNight = null;
     if (env.open && env.themeT) this.dayNight = new DayNight(this.scene, env, env.themeT, t0);
     this.lamps?.dispose(); this.lamps = env.town?.lamps?.length ? new StreetLamps(this, env) : null;
-    this.nightLights?.dispose(); this.nightLights = env.open && env.nightLights?.length ? new NightLights(this.scene, env.nightLights, (x, z, y) => env.groundAt(x, z, y)) : null;
+    this.nightLights?.dispose(); this.nightLights = env.open && env.nightLights?.length ? new NightLights(this.scene, env.nightLights, (x, z, y) => Math.max(env.groundAt(x, z, y), env.surfaceAt ? Math.min(env.surfaceAt(x, z), y) : -1e9)) : null;
     // the weapon light: always in the scene (a light coming and going would rebuild every shader),
     // dark until it's switched on
     if (env.open && !this.headL) {

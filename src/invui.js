@@ -133,6 +133,9 @@ export class InvUI {
       g.audio.play('switch', 0.3); return;
     }
     if (src.where === 'bag' && dst.where === 'box' && this.box?.shop) { this.quick(src); return; }   // (selling: anywhere on the shelf)
+    // buying, let go over something already in the bag (or where it won't fit): into the first room
+    // there is, paying only for what fits; nothing of yours is ever swapped out onto the shelf
+    if (src.where === 'box' && dst.where === 'bag' && this.box?.shop && !B.fits(dst.i, wa, ha)) { undo(); this.quick(src); return; }
     // into the room there (what's being moved doesn't count against itself)
     let ok = B.fits(dst.i, wa, ha, A === B ? si : -1);
     if (ok) {
