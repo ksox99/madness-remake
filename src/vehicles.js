@@ -377,7 +377,7 @@ export class Vehicle {
     const up = this.axis(1, new THREE.Vector3()), fwd = this.axis(2, new THREE.Vector3()), left = this.axis(0, new THREE.Vector3());
     // ---- wheels
     let onGround = 0;
-    const steerMax = D.steer * (1 - 0.72 * clamp(sp / 20, 0, 1));
+    const steerMax = D.steer * (1 - (D.steerFade ?? 0.72) * clamp(sp / 20, 0, 1));
     this.steer += (I.steer * steerMax - this.steer) * Math.min(1, h * 5);
     for (const w of this.wheels) {
       if (w.gone) { w.contact = false; continue; }
@@ -415,6 +415,7 @@ export class Vehicle {
       if (I.brake > 0) Fl += -clamp(vL * m * 0.25 / h / this.wheels.length, -1, 1) * D.brakeF * I.brake / this.wheels.length * 4;
       if (I.hand && w.hand) Fl = -clamp(vL * 4, -1, 1) * mu * Fs * 0.9;
       Fl += -clamp(vL * 3, -1, 1) * Fs * D.roll;   // (rolling resistance)
+      if (D.coast && w.drive && I.thr === 0 && !(I.brake > 0)) Fl += -clamp(vL / 5, -1, 1) * Fs * D.coast * 2;   // (off the gas: the engine holding it back, so it slows, even downhill)
       // grip across the tyre: whatever stops the slide, up to what the tyre can take
       const mS = m / this.wheels.length;
       let Fsd = -vS * mS / h * 0.35;
@@ -1105,6 +1106,15 @@ const SEDAN = {
   box: { c: [0, 0.1, 0], h: [0.87, 0.34, 2.3] }, box2: { c: [0, 0.76, -0.3], h: [0.8, 0.32, 0.8] }, hp: 340,
   seat: { ...CAR.seat, pelvis: [0.38, 0.17, -0.08] }, eye: [0.38, 0.82, -0.02],
 };
+// the road cars (pickup, SUV, sedan) tuned the GTA IV way: soft, barely damped springs with a long
+// stroke (ridden a bit higher, so the sag on them doesn't sit them on the bump stops), a weak anti-roll
+// bar and more of the weight thrown up toward the body, so they wallow, lean hard into a bend, dive
+// under the brakes and squat away, and bob a few times after a bump. Brakes and tyres a bit stronger
+// to go with it (it's floaty, not vague), and the engine holding it back when you come off the gas
+for (const D of [TRUCK, CAR, SEDAN]) {
+  D.arb *= 0.35; D.leverL = 0.3; D.leverK = 0.45; D.brakeF *= 1.35; D.steer *= 1.1; D.steerFade = 0.6; D.coast = 0.09; D.angDamp = 0.35;
+  D.wheels = D.wheels.map(w => ({ ...w, k: w.k * 0.58, c: w.c * 0.5, rest: w.rest + 0.08, travel: w.travel + 0.14, grip: w.grip * 1.12 }));
+}
 export { CAR_PAINT, buildCar };
 // the technical's gun: where it pivots, how far it swings, where the gunner's hands and eye go (in the
 // gun's own frame: pitch group, barrel along z)

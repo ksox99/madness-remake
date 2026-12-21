@@ -189,10 +189,13 @@ export function rollLoot(kind, extra = []) {
 
 // ---------------------------------------------------------------- the save
 const KEY = 'bleedout.career';
+const slotKey = (n) => n > 1 ? `${KEY}.${n}` : KEY;   // (slot 1 is the old single save)
+export const SAVE_SLOTS = 3;
 export class Career {
   constructor(data) {
     const d = data || {};
     if (d.job?.item) registerItem(d.job.item.id, { name: d.job.item.name, tag: d.job.item.tag, col: d.job.item.col, desc: 'What you came for.' });
+    this.key = slotKey(Career.slot);       // (the slot it was loaded from, and saves back to)
     this.seed = d.seed ?? Math.floor(Math.random() * 2 ** 31);
     this.cash = d.cash ?? 400;
     this.bag = Grid.from(BAG_N, d.bag);
@@ -213,14 +216,19 @@ export class Career {
   }
   get level() { return 1 + Math.floor(this.done.length / 5); }   // a level for every five jobs done
   get toNext() { return 5 - this.done.length % 5; }
-  static load() { try { const s = localStorage.getItem(KEY); return s ? new Career(JSON.parse(s)) : null; } catch { return null; } }
-  static wipe() { try { localStorage.removeItem(KEY); } catch {} }
+  // three save slots: the one picked on the title screen is the one loaded and saved to
+  static slot = 1;
+  static load() { try { const s = localStorage.getItem(slotKey(Career.slot)); return s ? new Career(JSON.parse(s)) : null; } catch { return null; } }
+  static wipe(n = Career.slot) { try { localStorage.removeItem(slotKey(n)); } catch {} }
+  // what's in a slot, for the title screen (null: empty)
+  static peek(n) { try { const s = localStorage.getItem(slotKey(n)); if (!s) return null; const d = JSON.parse(s); const done = (d.done || []).length; return { level: 1 + Math.floor(done / 5), done, cash: d.cash ?? 0, day: d.day ?? 1 }; } catch { return null; } }
   save(game) {
     if (game) {
       this.weapons = [...game.inventory];
       this.mags = {}; for (const k of game.inventory) { const A = game.ammo[k]; if (A) this.mags[k] = A.mag; }
     }
-    try { localStorage.setItem(KEY, JSON.stringify({ seed: this.seed, cash: this.cash, bag: this.bag.cells, armor: this.armor, weapons: this.weapons, mags: this.mags, day: this.day, done: this.done, rep: this.rep, job: this.job, offers: this.offers, home: this.home, time: this.time, mods: this.mods, snap: this.snap })); } catch {}
+    if (this.temp) return;   // (an arena's kit: not a career)
+    try { localStorage.setItem(this.key || slotKey(Career.slot), JSON.stringify({ seed: this.seed, cash: this.cash, bag: this.bag.cells, armor: this.armor, weapons: this.weapons, mags: this.mags, day: this.day, done: this.done, rep: this.rep, job: this.job, offers: this.offers, home: this.home, time: this.time, mods: this.mods, snap: this.snap })); } catch {}
   }
   // a fresh start: a pistol, a carbine, a few rounds, a couple of injectors and a plate
   starter(keys) {

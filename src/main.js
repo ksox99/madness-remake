@@ -20,7 +20,7 @@ import { Vehicle, VehicleCam, collideVehicles } from './vehicles.js';
 import { Deform } from './deform.js';
 import { PDA } from './pda.js';
 import { gunItem } from './career.js';
-import { Career, ITEMS, Grid, slotOf, SLOT_CAP, SLOT_ORDER, ammoClass, AMMO_ITEM, rollLoot, BOX_KINDS, BOX_N, ARMOR_MAX } from './career.js';
+import { Career, SAVE_SLOTS, ITEMS, Grid, slotOf, SLOT_CAP, SLOT_ORDER, ammoClass, AMMO_ITEM, rollLoot, BOX_KINDS, BOX_N, ARMOR_MAX } from './career.js';
 import { InvUI } from './invui.js';
 import { Hub, Talk } from './hub.js';
 import { WeaponRadial } from './radial.js';
@@ -138,6 +138,19 @@ class Game {
       el.addEventListener('click', () => { this.view.mode = m; saveView(); });
       $('modes').appendChild(el);
     }
+    // open world: three save slots (pick one to carry on in, or start fresh in an empty one)
+    Career.slot = this.view.slot || 1;
+    this.renderSaves = () => {
+      const box = $('saves'); box.innerHTML = '';
+      for (let n = 1; n <= SAVE_SLOTS; n++) {
+        const d = Career.peek(n), el = document.createElement('div');
+        el.className = 'slot' + (n === Career.slot ? ' sel' : '');
+        el.innerHTML = d ? `<b>SLOT ${n}</b>LEVEL ${d.level} · DAY ${d.day}<br>${d.done} JOB${d.done === 1 ? '' : 'S'} · $${d.cash.toLocaleString()}` : `<b>SLOT ${n}</b>EMPTY<br>NEW GAME`;
+        el.addEventListener('click', () => { this.view.slot = Career.slot = n; if (this.career && !this.career.temp) this.career = null; saveView(); });
+        if (d) { const x = document.createElement('button'); x.className = 'del'; x.textContent = 'DELETE'; x.addEventListener('click', (e) => { e.stopPropagation(); if (!confirm(`Delete the save in slot ${n}? This can't be undone.`)) return; Career.wipe(n); if (n === Career.slot && this.career && !this.career.temp) this.career = null; this.renderSaves(); }); el.appendChild(x); }
+        box.appendChild(el);
+      }
+    };
     for (const m of ['random', ...THEMES]) {
       const el = document.createElement('div'); el.className = 'mapt'; el.dataset.map = m;
       el.innerHTML = `<img src="assets/maps/${m}.jpg" alt=""><span>${m === 'random' ? 'RANDOM' : THEME_NAMES[m]}</span>`;
@@ -366,7 +379,7 @@ class Game {
     $('gameover').style.display = 'none';
     this.running = false;
     this.reset();
-    $('title').style.display = 'flex';
+    $('title').style.display = 'flex'; this.renderView();
   }
 
   begin() {
@@ -2456,6 +2469,7 @@ class Game {
     for (const el of $('modes').children) el.classList.toggle('sel', el.dataset.mode === this.view.mode);
     $('mapblock').style.display = this.view.mode === 'arena' ? '' : 'none';
     $('modenote').style.display = this.view.mode === 'arena' ? 'none' : '';
+    $('saves').style.display = this.view.mode === 'open' ? 'flex' : 'none'; if (this.view.mode === 'open') this.renderSaves?.();
     $('modenote').innerHTML = this.view.mode === 'exp' ? '<b>X</b> weapon wheel · <b>T</b> an enemy where you look · <b>SHIFT+T</b> a dummy that stands still · <b>Z</b> clear the bodies'
       : 'the open desert: towns, outposts and compounds, a quad or a minicopter about them, guards posted here and there';
     $('fovcamval').textContent = `${this.view.fov}°`; $('fovvmval').textContent = `${this.view.vmfov}°`;

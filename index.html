@@ -53,6 +53,12 @@
   #mapblock{display:flex;flex-direction:column;align-items:center;margin-bottom:clamp(8px,2.5vh,22px)}
   #modenote{font-size:12px;letter-spacing:2px;color:#9a958a;margin:4px 0 26px;text-align:center;max-width:720px;line-height:1.8}
   #modenote b{color:#d4a017;font-weight:normal}
+  #saves{display:flex;gap:14px;margin:-12px 0 26px}
+  #saves .slot{width:clamp(150px,15vw,220px);padding:10px 12px;border:1px solid #3a3730;background:rgba(20,19,17,.8);cursor:pointer;letter-spacing:2px;font-size:11px;color:#9a958a;position:relative}
+  #saves .slot b{display:block;color:#e8e2d4;font-weight:normal;font-size:13px;letter-spacing:4px;margin-bottom:4px}
+  #saves .slot.sel{border-color:#d4a017;box-shadow:0 0 0 1px #d4a017 inset} #saves .slot.sel b{color:#d4a017}
+  #saves .slot .del{position:absolute;right:6px;top:6px;font-size:10px;color:#a84a3a;padding:2px 5px;border:1px solid #5a2a20;background:none;cursor:pointer;letter-spacing:1px}
+  #saves .slot .del:hover{background:#5a2a20;color:#fff}
   .ctl{columns:2 430px;column-gap:48px;text-align:left;width:min(910px,92vw)}
   .ctlg{display:grid;grid-template-columns:130px 1fr;gap:5px 14px;font-size:13px;align-content:start;break-inside:avoid;margin-bottom:20px}
   .ctlg .lbl2{grid-column:1/-1;margin:0 0 4px;border-bottom:1px solid #2b2f35;padding-bottom:4px}
@@ -241,6 +247,7 @@
     <div id="maps"></div>
   </div>
   <div id="modenote"></div>
+  <div id="saves"></div>
   <div style="display:flex;gap:16px"><button id="start">START</button><button id="ctlbtn" class="alt">CONTROLS</button><button id="optbtn" class="alt">OPTIONS</button><button id="sfxbtn" class="alt">SOUND TEST</button><button id="exit" class="alt">EXIT GAME</button></div>
 </div>
 <div class="overlay" id="sfxroom" style="display:none"><h2 style="letter-spacing:12px;margin:0 0 6px">SOUND TEST</h2>
