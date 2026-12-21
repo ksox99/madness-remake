@@ -463,6 +463,7 @@ class Game {
       else if (k === 'g' && pl.seat.gunKey) { const v = pl.seat, to = v.gunner === pl ? 'drive' : 'gun'; if (to === 'gun') v.rider = null; else v.gunner = null; this.enterVehicle(v, to); }   // (over into the other seat)
       return;
     }
+    if (k === 'f' && this.env.open && this.hub.use()) return;   // (someone to talk to, a ride to take: before the car beside them)
     if (k === 'f') { const v = this.nearestVehicle(); if (v) { if (v.upright() < 0.5) this.flipVehicle(v); else this.enterVehicle(v); return; } }
     if (k === 'v' && pl.chute) { this.chuteCam = this.chuteCam ? 0 : 1; return; }   // (the parachute's camera: first or third person)
     if (k === 'r') { this.startReload(pl); return; }
@@ -475,7 +476,6 @@ class Game {
     if (k === 'f') {
       // F is use: a vehicle (above), a door (shut it, or kick it open), a weapon lying there
       const fw = _fw.set(-Math.sin(this.look?.yaw || 0), 0, -Math.cos(this.look?.yaw || 0)), eye = _fe.set(pl.root.x, pl.rootY + 1.2, pl.root.z);
-      if (this.env.open && this.hub.use()) return;
       const D = this.fixtures?.doorNear(eye, 1.7, fw);
       if (D) { this.fixtures.use(D, pl.root); return; }
       const box = this.nearestContainer(); if (box) { this.search(box); return; }
@@ -1134,6 +1134,47 @@ class Game {
     this.audio.setRoom(env);
     this.camera.far = env.viewFar || 120; this.camera.updateProjectionMatrix();
     this.resize();
+    this.cullList = null;
+  }
+  // ---- far-off small things not drawn at all (the open map: thousands of doors, bits of clutter,
+  // wrecks, signs; parked cars; townsfolk), so the draw calls go on what you can actually see.
+  // (each a sphere: where it is and how far off it's still worth drawing)
+  buildCull() {
+    const env = this.env, L = [], box = new THREE.Box3(), sph = new THREE.Sphere();
+    if (env.open && env.group) for (const o of env.group.children) {
+      if (o.isLight || o.isInstancedMesh || (!o.isGroup && !o.isMesh)) continue;
+      box.setFromObject(o); if (box.isEmpty()) continue; box.getBoundingSphere(sph);
+      if (sph.radius > 8) continue;   // (the merged buildings and ground: never)
+      L.push({ o, x: sph.center.x, y: sph.center.y, z: sph.center.z, r2: (sph.radius < 1.2 ? 60 : sph.radius < 3.5 ? 150 : 230) ** 2, move: false });
+    }
+    this.cullList = L;
+  }
+  cullTick() {
+    if (!this.env.open) return;
+    if (!this.cullList) this.buildCull();
+    const c = this.camera.position, cx = c.x, cz = c.z;
+    for (const e of this.cullList) {
+      const dx = e.x - cx, dz = e.z - cz, show = dx * dx + dz * dz < e.r2;
+      if (show !== !e.hid) { e.hid = !show; e.o.visible = show; }
+    }
+    // the machines: out past 280 m nothing of them is worth the draws (the one you're on always is)
+    for (const v of this.vehicles) {
+      const dx = v.pos.x - cx, dz = v.pos.z - cz, d2 = dx * dx + dz * dz, mine = v === this.player?.seat, show = mine || d2 < 280 * 280;
+      if (v.mesh.visible !== show) v.mesh.visible = show;
+      // (and past 45 m, the little bits of it: handles, mirrors, lamps, badges)
+      if (!v._detail) { v._detail = []; v.mesh.traverse(o => { if (!o.isMesh) return; o.geometry.boundingSphere || o.geometry.computeBoundingSphere(); if (o.geometry.boundingSphere.radius * Math.max(o.scale.x, o.scale.y, o.scale.z) < 0.3) v._detail.push(o); }); }
+      const fine = mine || d2 < 45 * 45;
+      if (fine !== !v._coarse) { v._coarse = !fine; for (const o of v._detail) o.layers.mask = fine ? 1 : 0; }
+    }
+    // townsfolk past 140 m (those with guns stay: they can be seen through a scope)
+    for (const ch of this.characters) {
+      if (!ch.civ) continue;
+      const dx = ch.root.x - cx, dz = ch.root.z - cz, show = dx * dx + dz * dz < 140 * 140;
+      if (show === !ch._culled) continue;
+      ch._culled = !show;
+      for (const { m } of ch.meshes) m.layers.mask = show ? 1 : 0;
+      if (ch.gunMesh) ch.gunMesh.layers.mask = show ? 1 : 0;
+    }
   }
 
   // weapons lying around the map (wave mode)
@@ -2970,7 +3011,7 @@ class Game {
     this.updatePickups(dt);
 
     // waves (the open map has none: just who's posted about the places, see updateOpen)
-    if (this.env.open) { this.updateOpen(dt); this.hub.update(dt); }
+    if (this.env.open) { this.updateOpen(dt); this.hub.update(dt); if ((this._cullT = (this._cullT || 0) + dt) > 0.2) { this._cullT = 0; this.cullTick(); } }
     else if (this.env.experimental) { /* (no waves: you bring them in yourself) */ }
     else if (this.spawnQueue.length) {
       this.spawnTimer -= dt;

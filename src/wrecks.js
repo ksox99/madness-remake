@@ -54,6 +54,7 @@ export function wreckCar(group, B, x, y, z, yaw, kind, rnd = Math.random) {
     lift = 0.42;
     for (const [wx, wz] of W) { const t = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.14, 10), rimMat); t.rotation.z = Math.PI / 2; t.position.set(wx, -lift + 0.25, wz); m.add(t); }
   }
+  mergeByMaterial(m);
   m.position.set(x, y + lift, z); m.rotation.y = yaw;
   group.add(m);
   // its collision: a box round it (squared to the nearest quarter turn)
@@ -63,4 +64,30 @@ export function wreckCar(group, B, x, y, z, yaw, kind, rnd = Math.random) {
     B.ghostW(x - hx * (along ? 0.6 : 1), y + lift + 0.45, z - hz * (along ? 1 : 0.6), x + hx * (along ? 0.6 : 1), y + lift + 1.1, z + hz * (along ? 1 : 0.6), { mat: 'paint', resist: 150, deck: true });
   }
   return m;
+}
+
+// a thing that never moves, put together from dozens of little meshes: one mesh per material (a
+// wreck goes from forty-odd draws to about ten)
+export function mergeByMaterial(root) {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), by = new Map();
+  root.traverse(o => { if (o.isMesh && o.visible && !Array.isArray(o.material)) { const l = by.get(o.material) || []; l.push(o); by.set(o.material, l); } });
+  const m4 = new THREE.Matrix4(), n3 = new THREE.Matrix3(), v = new THREE.Vector3();
+  for (const o of [...root.children]) root.remove(o);
+  for (const [mat, list] of by) {
+    const P = [], N = [], U = [];
+    for (const o of list) {
+      m4.multiplyMatrices(inv, o.matrixWorld); n3.getNormalMatrix(m4);
+      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry, pa = g.attributes.position, na = g.attributes.normal, ua = g.attributes.uv;
+      for (let i = 0; i < pa.count; i++) {
+        v.fromBufferAttribute(pa, i).applyMatrix4(m4); P.push(v.x, v.y, v.z);
+        if (na) { v.fromBufferAttribute(na, i).applyMatrix3(n3).normalize(); N.push(v.x, v.y, v.z); } else N.push(0, 1, 0);
+        if (ua) U.push(ua.getX(i), ua.getY(i)); else U.push(0, 0);
+      }
+      if (g !== o.geometry) g.dispose();
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+    const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = true; mesh.receiveShadow = true; root.add(mesh);
+  }
 }

@@ -21,7 +21,8 @@ function signMesh(text, w, h, bg = '#1c2a3a', fg = '#f0e8d0') {
   while (c.measureText(text).width > cv.width * 0.88 && fs > 10) { fs -= 2; c.font = `bold ${fs}px Georgia, serif`; }
   c.fillText(text, cv.width / 2, cv.height / 2 + 2);
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace;
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.08), [0, 1, 2, 3].map(() => new THREE.MeshStandardMaterial({ color: 0x2a2a2a })).concat([new THREE.MeshStandardMaterial({ map: t, roughness: 0.7 }), new THREE.MeshStandardMaterial({ color: 0x2a2a2a })]));
+  // (one material, one draw: the lettering on both faces, the thin edges just smears of the board)
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.08), new THREE.MeshStandardMaterial({ map: t, roughness: 0.7 }));
   m.castShadow = true;
   return m;
 }
