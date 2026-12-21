@@ -5,7 +5,7 @@
 // are in the scene all the time (adding or removing one recompiles every shader); by day they're dark.
 import * as THREE from 'three';
 
-const POOL = 4;
+const POOL = 8, REACH = 210, FULL = 140;   // (real lights: how many, how far off they start fading in, and where they're full)
 
 export class NightLights {
   constructor(scene, list) {
@@ -57,23 +57,35 @@ export class NightLights {
     this.mat.uniforms.uOn.value = on;
     this.mat.uniforms.uScale.value = renderer.domElement.height / (2 * Math.tan(cam.fov * Math.PI / 360));
     this.points.visible = on > 0.01;
-    // the nearest few (sorted now and then: they don't move, and the camera doesn't jump)
+    // the nearest few (sorted now and then: they don't move, and the camera doesn't jump). A lamp keeps
+    // the light it has while it's still among them; a light let go of fades out before it's moved, and
+    // fades in at its new lamp: nothing snaps on
     if (on > 0.01 && (this.t > (this.sortT || 0) || !this.near.length)) {
-      this.sortT = this.t + 0.5;
+      this.sortT = this.t + 0.4;
       const p = cam.position;
-      this.near = this.lit.map(L => [L, (L.x - p.x) ** 2 + (L.y - p.y) ** 2 * 2 + (L.z - p.z) ** 2]).filter(a => a[1] < 70 * 70).sort((a, b) => a[1] - b[1]).slice(0, POOL).map(a => a[0]);
+      this.near = this.lit.map(L => [L, (L.x - p.x) ** 2 + (L.y - p.y) ** 2 * 2 + (L.z - p.z) ** 2]).filter(a => a[1] < REACH * REACH).sort((a, b) => a[1] - b[1]).slice(0, POOL).map(a => a[0]);
     }
-    this.pool.forEach((l, i) => {
-      const L = on > 0.01 ? this.near[i] : null;
-      if (!L) { l.intensity = 0; return; }
-      l.position.set(L.x, L.y - 0.15, L.z); l.color.set(L.c ?? 0xffc070); l.distance = (L.r || 10) * 1.6;
-      l.intensity = on * (L.r || 10) * 9;
-    });
+    const want = on > 0.01 ? this.near : [];
+    for (const l of this.pool) if (l.lamp && !want.includes(l.lamp)) l.goal = 0; else if (l.lamp) l.goal = 1;
+    for (const L of want) {
+      if (this.pool.some(l => l.lamp === L)) continue;
+      const l = this.pool.find(l => !l.lamp || (l.goal === 0 && (l.f || 0) < 0.02));
+      if (l) { l.lamp = L; l.f = 0; l.goal = 1; l.position.set(L.x, L.y - 0.15, L.z); l.color.set(L.c ?? 0xffc070); l.distance = (L.r || 10) * 1.6; }
+    }
+    const p = cam.position, k = Math.min(1, dt / 0.6);
+    for (const l of this.pool) {
+      const L = l.lamp;
+      if (!L) { l.intensity = 0; continue; }
+      l.f = (l.f || 0) + ((l.goal || 0) - (l.f || 0)) * k;
+      if (l.goal === 0 && l.f < 0.02) { l.lamp = null; l.intensity = 0; continue; }
+      const d = Math.hypot(L.x - p.x, L.z - p.z), fd = Math.min(1, Math.max(0, (REACH - d) / (REACH - FULL)));
+      l.intensity = on * (L.r || 10) * 9 * l.f * fd * fd * (3 - 2 * fd);
+    }
   }
   // a lamp knocked down: dark from now on
   kill(i) {
     const L = this.list[i]; if (!L || !L.on) return;
-    L.on = false; this.lit = this.lit.filter(q => q !== L); this.near = this.near.filter(q => q !== L); this.sortT = 0;
+    L.on = false; this.lit = this.lit.filter(q => q !== L); this.near = this.near.filter(q => q !== L); this.sortT = 0; for (const l of this.pool) if (l.lamp === L) { l.lamp = null; l.intensity = 0; }
     const S = this.points.geometry.attributes.size; S.array[i] = 0; S.needsUpdate = true;
   }
   dispose() {
