@@ -101,6 +101,19 @@ export class CivBrain {
       else c.wantHeading = this.home.h;
       return;
     }
+    // about their village: from one spot to another round home, stopping a while at each
+    if (this.mode === 'roam') {
+      const H = this.home, R = H.r || 25;
+      if (this.wait > 0) { this.wait -= dt; c.moveIntent.set(0, 0, 0); if (pl && Math.hypot(pl.root.x - c.root.x, pl.root.z - c.root.z) < 6) c.wantHeading = Math.atan2(pl.root.x - c.root.x, pl.root.z - c.root.z); return; }
+      if (!this.goal || Math.hypot(this.goal.x - c.root.x, this.goal.z - c.root.z) < 0.9 || this.stuck > 2) {
+        if (this.goal) { this.wait = rand(3, 14); this.goal = null; return; }
+        const a = Math.random() * 6.28, r = Math.sqrt(Math.random()) * R; this.goal = { x: H.x + Math.cos(a) * r, z: H.z + Math.sin(a) * r }; this.stuck = 0;
+      }
+      const a = Math.atan2(this.goal.x - c.root.x, this.goal.z - c.root.z);
+      c.moveIntent.set(Math.sin(a), 0, Math.cos(a)); c.speed = 1.15; c.wantHeading = a;
+      this.checkStuck(dt);
+      return;
+    }
     // walking: corner to corner along the sidewalks (and across at the corners)
     const nav = this.nav; if (!nav?.length) { c.moveIntent.set(0, 0, 0); return; }
     if (!this.goal || Math.hypot(this.goal.x - c.root.x, this.goal.z - c.root.z) < 0.8 || this.stuck > 2.5) {
@@ -199,6 +212,7 @@ export class DriverBrain {
       const Y = yours, ys = Y.vel.length(), lead = Math.min(1.2, Math.hypot(Y.pos.x - v.pos.x, Y.pos.z - v.pos.z) / 30);
       gx = Y.pos.x + Y.vel.x * lead; gz = Y.pos.z + Y.vel.z * lead;
       const d = Math.hypot(Y.pos.x - v.pos.x, Y.pos.z - v.pos.z);
+      { const R = this.roadGoal(gx, gz, dt); gx = R.x; gz = R.z; }
       want = Math.max(9, ys + (d > 40 ? 9 : d > 18 ? 4 : d < 9 ? -3 : 1));
       this.shoot(dt, Y, d);
     } else if (this.mode === 'assault') {
@@ -206,11 +220,12 @@ export class DriverBrain {
       const T = this.o.to || pl.root;
       gx = T.x; gz = T.z;
       const d = Math.hypot(gx - v.pos.x, gz - v.pos.z);
+      { const R = this.roadGoal(gx, gz, dt); gx = R.x; gz = R.z; }
       if (d < 28) { I.thr = 0; I.brake = 1; I.steer = 0; if (Math.abs(sp) < 1.5) this.bail(); return; }
       want = d < 60 ? 9 : 17;
       // (not getting any closer: wedged on something, or lost: out on foot)
       this.progT = (this.progT || 0) + dt;
-      if (this.progT > 6) { if (this.progD != null && this.progD - d < 3) { this.bail(); return; } this.progT = 0; this.progD = d; }
+      if (this.progT > 10) { if (this.progD != null && this.progD - d < 3 && Math.abs(sp) < 3) { this.bail(); return; } this.progT = 0; this.progD = d; }
     } else {
       if (Math.hypot(this.goal.x - v.pos.x, this.goal.z - v.pos.z) < 6) this.pickNext();
       gx = this.goal.x; gz = this.goal.z;
@@ -245,6 +260,24 @@ export class DriverBrain {
     if (this.stuckT > 2.5) { this.reverseT = 1.6; this.stuckT = 0; }
     if (this.reverseT > 0) { this.reverseT -= dt; I.thr = -0.7; I.brake = 0; I.steer = -I.steer; }
     if (this.mode === 'assault' && !this.chasing && this.reverseT <= 0 && this.stuckT > 1.5 && Math.hypot(pl.root.x - v.pos.x, pl.root.z - v.pos.z) < 90) this.bail();
+    // chasing you off the road: bogged down or wedged and backing off hasn't helped, so out and after
+    // you on foot (only when you're near enough to be worth running at)
+    if (this.chasing) {
+      this.bogT = Math.abs(sp) < 2.5 && want > 4 ? (this.bogT || 0) + dt : Math.max(0, (this.bogT || 0) - dt * 2);
+      if (this.bogT > 7 && Math.hypot(pl.root.x - v.pos.x, pl.root.z - v.pos.z) < 140) { this.bail(); return; }
+    }
+  }
+  // the way there by road (off it the going's hard): the next point along the GPS's route that's a
+  // little way ahead, worked out again every couple of seconds; the last stretch straight at it
+  roadGoal(tx, tz, dt) {
+    const g = this.game, v = this.v, d = Math.hypot(tx - v.pos.x, tz - v.pos.z);
+    if (d < 70 || !g.env.offroad) return { x: tx, z: tz };
+    if (!g.gps || g.gps.env !== g.env) return { x: tx, z: tz };
+    this.rT = (this.rT || 0) - dt;
+    if (this.rT <= 0 || !this.path) { this.rT = 2; this.path = g.gps.route(v.pos.x, v.pos.z, tx, tz); }
+    const P = this.path; let best = P[P.length - 1];
+    for (let i = 1; i < P.length; i++) if (Math.hypot(P[i].x - v.pos.x, P[i].z - v.pos.z) > 14) { best = P[i]; break; }
+    return best;
   }
   // firing on your car: out of the side window toward you (pistols, a gang's uzis), or off the
   // technical's post. Short bursts, wild at speed
@@ -746,6 +779,7 @@ export class Hub {
     for (let k = 0; k < 20; k++) {
       const a = Math.random() * 6.28, d = rand(170, 240), x = to.x + Math.cos(a) * d, z = to.z + Math.sin(a) * d;
       if (Math.abs(x) > g.env.hx - 45 || Math.abs(z) > g.env.hx - 45) continue;
+      if (g.env.offroad && g.env.offroad(x, z) > 0.2 && k < 17) continue;   // (on a road: they'd only bog down out in the rough)
       const v = g.placeVehicle(gang ? (Math.random() < 0.5 ? 'sedan' : 'suv') : (Math.random() < (chase ? 0.3 : 0.17) ? 'technical' : pick(chase ? ['truck', 'sedan', 'suv'] : ['truck'])), { x, z }, 0);
       if (!v) continue;
       v.ai = new DriverBrain(v, g, { mode: 'assault', crew: gang ? 4 : 3, gang, to: guard ? to : null, guard });
@@ -822,6 +856,20 @@ export class Hub {
   update(dt) {
     const g = this.game, pl = g.player, env = g.env, C = this.C; if (!pl || g.travelling) return;
     for (const v of g.vehicles) v.ai?.update(dt);
+    // the communities out on the map: their people about the place once you're near (not one that's
+    // the job: a settlement to be cleared is held by the ones you're there for)
+    if (env.open && !env.town && (this._comT = (this._comT || 0) - dt) <= 0) {
+      this._comT = 1;
+      for (const p of env.pois) {
+        if (!p.community || p.peopled || this.obj?.pois?.includes(p) || Math.hypot(p.x - pl.root.x, p.z - pl.root.z) > p.r + 220) continue;
+        p.peopled = true;
+        for (let i = 0; i < p.pop; i++) {
+          const s = g.floorSpot?.(p, 2, p.r * 0.6) || (() => { const a = Math.random() * 6.28, r = rand(5, p.r * 0.6), x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r; return { x, y: env.groundAt(x, z, 1e4), z }; })();
+          const c = this.spawnCiv(s, { mode: Math.random() < 0.25 ? 'stand' : 'roam', home: { x: s.x, z: s.z, h: Math.random() * 6.28, r: Math.min(30, p.r * 0.6) } });
+          c.community = p;
+        }
+      }
+    }
     // the ride: lifting off after it set you down; coming in for you at the LZ
     const R = this.ride;
     if (R) {

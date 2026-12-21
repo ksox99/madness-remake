@@ -655,6 +655,23 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   const PAD = { village: 60, compound: 42, oasis: 40, gas: 28, outpost: 22, crash: 26, ruins: 40, camp: 22, checkpoint: 18, farm: 46, cabins: 36 };
   for (const p of pois) { p.r = p.r || PAD[p.kind]; p.y = terrain.heightAt(p.x, p.z); }
   if (theme !== 'desert') for (const p of pois) if (p.kind === 'oasis') p.name = 'POND';
+  // the places people live (the main locations: villages, farms, hamlets), named for the land; the
+  // rest (camps, posts, wrecks, ruins) are what's out between them
+  const nearWater = (p) => pois.some(q => q.kind === 'oasis' && q !== p && Math.hypot(q.x - p.x, q.z - p.z) < q.r + p.r + 160);
+  // (a village or two by the water: the pond, or the oasis, moved up beside it)
+  for (const o of pois.filter(q => q.kind === 'oasis')) {
+    const v = pois.find(q => q.kind === 'village' && !nearWater(q)); if (!v || rng() < 0.3) continue;
+    for (let k = 0; k < 8; k++) { const a = rng() * 6.28, d = v.r + o.r + 14, x = v.x + Math.cos(a) * d, z = v.z + Math.sin(a) * d; if (Math.abs(x) > WORLD_HALF * 0.85 || Math.abs(z) > WORLD_HALF * 0.85 || pois.some(q => q !== o && q !== v && Math.hypot(q.x - x, q.z - z) < q.r + o.r + 60)) continue; o.x = x; o.z = z; o.y = terrain.heightAt(x, z); break; }
+  }
+  for (const p of pois) {
+    if (!['village', 'farm', 'cabins'].includes(p.kind)) continue;
+    p.community = true; p.big = p.kind === 'village' && rng() < 0.45;
+    const wet = nearWater(p);
+    p.name = p.kind === 'village' ? (theme === 'jungle' ? (wet ? 'FISHING VILLAGE' : 'JUNGLE VILLAGE') : theme === 'desert' ? (p.big ? 'MARKET TOWN' : wet ? 'OASIS VILLAGE' : 'HILL VILLAGE') : wet ? 'FISHING VILLAGE' : p.big ? 'MARKET VILLAGE' : 'VILLAGE')
+      : p.kind === 'farm' ? (theme === 'forest' ? 'HOMESTEAD' : 'FARMSTEAD') : theme === 'forest' ? 'LOGGING CAMP' : 'HAMLET';
+    p.pop = p.big ? 12 : p.kind === 'village' ? 7 : 4;
+    if (p.big) p.r = 78;
+  }
 
   // ---- roads: every place joined to its nearest (a spanning tree), plus a couple of loops
   const roadM = new Float32Array(GN * GN);
@@ -833,8 +850,8 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     if (p.kind === 'village') {
       // houses round a square with a well, market stalls, palms, a car or two
       const rects = [[-11, -11, 11, 11]];
-      for (let tries = 0, n = 0; tries < 200 && n < 13; tries++) {
-        const w = Math.round(R(5.5, 10.5) * 2) / 2, d = Math.round(R(5.5, 9.5) * 2) / 2, a = R(0, Math.PI * 2), r = R(14, 50);
+      for (let tries = 0, n = 0; tries < (p.big ? 320 : 200) && n < (p.big ? 22 : 13); tries++) {
+        const w = Math.round(R(5.5, 10.5) * 2) / 2, d = Math.round(R(5.5, 9.5) * 2) / 2, a = R(0, Math.PI * 2), r = R(14, p.big ? 66 : 50);
         const hx = Math.cos(a) * r, hz = Math.sin(a) * r;
         // face the door (south in the house's frame) toward the square
         const face = ((Math.round(Math.atan2(-hx, -hz) / (Math.PI / 2)) % 4) + 4) % 4, ww = face % 2 ? d : w, dd = face % 2 ? w : d;
@@ -1369,6 +1386,10 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   env.nightLights = B.lights;
   env.streetLamps = [...(townInfo?.lamps || []), ...roadLamps];
   // the surface underfoot outdoors: the ground, or what's laid over it (see LIFT)
+  // how far off the road a spot is, for a wheel: 0 on a road or in a settlement, 1 out in the
+  // wilds (the dunes' soft sand, the forest's roots and stumps, the jungle's swamp)
+  { const inPoi = (x, z) => pois.some(p => p.kind !== 'oasis' && Math.hypot(p.x - x, p.z - z) < (p.r || 40) * 0.85);
+    env.offroad = (x, z) => { const r = roadM[at(x, z)]; if (r > 0.35) return 0; return inPoi(x, z) ? 0.1 : 1 - r / 0.35; }; }
   env.surfaceAt = (x, z) => {
     const i = Math.round(x + WORLD_HALF), j = Math.round(z + WORLD_HALF);
     return terrain.heightAt(x, z) + (i >= 0 && j >= 0 && i < LN && j < LN ? LIFT[j * LN + i] * 0.01 : 0);

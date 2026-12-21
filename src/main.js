@@ -23,6 +23,7 @@ import { gunItem } from './career.js';
 import { GPS } from './gps.js';
 import { SmokeRibbons } from './smokeribbons.js';
 import { StreetLamps } from './lamps.js';
+import { talkTo } from './voice.js';
 import { Career, SAVE_SLOTS, ITEMS, Grid, slotOf, SLOT_CAP, SLOT_ORDER, ammoClass, AMMO_ITEM, rollLoot, BOX_KINDS, BOX_N, ARMOR_MAX, CARRY_MAX, itemWeight } from './career.js';
 import { InvUI } from './invui.js';
 import { Hub, Talk } from './hub.js';
@@ -493,6 +494,12 @@ class Game {
       this.setPaused(!this.paused); return;
     }
     if (!pl || !pl.alive) return;
+    // T: hail whoever you're facing (not fighting you); Y: give them some lip
+    if ((k === 't' || k === 'y') && this.env.open && !this.env.experimental) {
+      const c = this.facingCiv();
+      if (c) { const r = talkTo(this, c, k === 'y'); const br = this.brains.find(b => b.c === c); if (r.scared && br?.scare) br.scare(pl.root.x, pl.root.z, 25); else if (k === 'y' && br?.scare && Math.random() < 0.2) br.scare(pl.root.x, pl.root.z, 8); }
+      return;
+    }
     if (this.env.experimental && !pl.seat) {
       if (k === 'x') { this.radial.show(!this.radial.open); this.mouseDown = false; this.focusHeld = false; return; }
       if (k === 't') { this.expSpawn(!!this.keys.shift); return; }
@@ -627,7 +634,7 @@ class Game {
     const env = this.env, pl = this.player, home = !!env.town?.places?.warehouse && !this.mission;
     for (const p of env.pois) {
       const near = Math.hypot(p.x - pl.root.x, p.z - pl.root.z) < p.r + 60;
-      if (p.kind === 'town' || p.kind === 'airport') continue;
+      if (p.kind === 'town' || p.kind === 'airport' || (p.community && Math.random() > 0.3)) continue;   // (where people live: mostly nobody posted with guns; now and then they're there among them, and you find out when you get there)
       // (a minicopter: hardly ever, and somewhere well guarded)
       const copter = !home && p.kind === 'compound' && !near && Math.random() < 0.08;
       if (!home && (copter || Math.random() < (near ? 0.15 : this.mission ? 0.35 : 0.55))) {
@@ -750,6 +757,16 @@ class Game {
     const pl = this.player; if (!pl || !v || v.dead || v.kind === 'heli' || v.kind === 'quad' || v.upright() < 0.5) return false;
     const l = this.vehLocal(v, pl.root.x, pl.root.z), H = v.boxH;
     return l.z < -H.z + 0.3 && l.z > -H.z - 1.7 && Math.abs(l.x) < H.x + 0.2;
+  }
+  // the nearest person ahead of you who isn't out to kill you (within 14 m)
+  facingCiv() {
+    const pl = this.player, yaw = this.look?.yaw || 0, fx = -Math.sin(yaw), fz = -Math.cos(yaw); let best = null, bd = 14;
+    for (const c of this.characters) {
+      if (!c.civ || !c.alive || !c.conscious) continue;
+      const dx = c.root.x - pl.root.x, dz = c.root.z - pl.root.z, d = Math.hypot(dx, dz);
+      if (d < bd && (d < 2 || (dx * fx + dz * fz) / d > 0.8)) { bd = d; best = c; }
+    }
+    return best;
   }
   // the car whose trunk you're standing at (looking at it or not)
   trunkVehicle() {
@@ -4479,7 +4496,9 @@ class Game {
     const np = pl.alive && pl.state === 'active' && !this.env.open ? this.nearestPickup() : null;
     const nv = !np && pl.alive && pl.state === 'active' ? (this.trunkVehicle() || this.nearestVehicle()) : null;
     const chuteHint = pl.alive && pl.state === 'active' && pl.airborne && !pl.seat && !pl.jetpack && (pl.chute || pl.chuteHeight() > 6);
-    $('prompt').style.display = np || nv || pl.seat || chuteHint ? 'block' : 'none';
+    const fc = !np && !nv && !pl.seat && !chuteHint && this.env.open && pl.alive && !this.env.experimental ? this.facingCiv() : null;
+    $('prompt').style.display = np || nv || pl.seat || chuteHint || fc ? 'block' : 'none';
+    if (fc) { const el = $('prompt'), h = `<div>T · HAIL · Y · TAUNT${fc.npc ? ` · F · TALK TO ${fc.npc.name}` : ''}</div>`; if (el._h !== h) { el._h = h; el.innerHTML = h; } }
     if (chuteHint && !pl.seat) { const el = $('prompt'), h = `<div>SPACE · ${pl.chute ? 'CUT AWAY' : 'PARACHUTE'}${pl.chute ? ' · A/D · TURN · W · DIVE · S · FLARE · V · CAMERA' : ''}</div>`; if (el._h !== h) { el._h = h; el.innerHTML = h; } }
     else if (pl.seat || nv) {
       const v = pl.seat || nv, el = $('prompt');

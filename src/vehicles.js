@@ -17,6 +17,8 @@ const _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vecto
 const _vi = new THREE.Vector3(), _v6 = new THREE.Vector3();
 const _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion(), _m3 = new THREE.Matrix3(), _m4 = new THREE.Matrix4(), _e = new THREE.Euler();
 const UP = new THREE.Vector3(0, 1, 0);
+// off-road, by the lie of the land: grip lost, top speed lost, drag on the wheels
+const OFFROAD = { desert: { grip: 0.3, top: 0.55, roll: 0.09 }, jungle: { grip: 0.45, top: 0.65, roll: 0.14 }, forest: { grip: 0.25, top: 0.55, roll: 0.08 }, farm: { grip: 0.12, top: 0.3, roll: 0.04 }, def: { grip: 0.15, top: 0.35, roll: 0.05 } };
 const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
 const rand = (a, b) => a + Math.random() * (b - a);
 const WHEEL_TURN = 2.6;   // (the steering wheel goes round this many times the road wheels' angle)
@@ -407,18 +409,22 @@ export class Vehicle {
       const ws = _v4.crossVectors(n, wf).normalize();   // (points left)
       const vp = this.pointVel(cp, _v5);
       const vL = vp.dot(wf), vS = vp.dot(ws);
-      const mu = w.grip * (env.terrain ? 0.95 : 1.05);
+      // off the road the going's hard: sand that bogs you down, a swamp that sucks at the wheels,
+      // forest floor all roots and ruts. A quad copes better than a car, a car better than a truck
+      const off = env.offroad ? (w._offT = (w._offT || 0) - 1) <= 0 ? (w._offT = 6, w._off = env.offroad(cp.x, cp.z)) : w._off : 0;
+      const OF = OFFROAD[env.themeT?.veg] || OFFROAD.def, ok = this.kind === 'quad' ? 0.35 : this.truck && !this.car ? 1.15 : 1;
+      const mu = w.grip * (env.terrain ? 0.95 : 1.05) * (1 - off * OF.grip * ok);
       // drive and brakes along the tyre
       let Fl = 0;
       const dir = Math.sign(I.thr);
       if (w.drive && I.thr !== 0 && !(I.hand && w.hand)) {
         const P = D.power * Math.abs(I.thr) * (this.hp < D.hp * 0.25 ? 0.55 : 1) * (this.drowned ? 0 : 1) * (this.fuel > 0 ? 1 : 0), f = Math.min(D.maxForce, P / Math.max(2, Math.abs(vL)));
-        const vmax = dir > 0 ? D.vmax : D.vrev;
+        const vmax = (dir > 0 ? D.vmax : D.vrev) * (1 - off * OF.top * ok);
         Fl += dir * f * w.drive * (vL * dir > vmax ? 0 : 1);
       }
       if (I.brake > 0) Fl += -clamp(vL * m * 0.25 / h / this.wheels.length, -1, 1) * D.brakeF * I.brake / this.wheels.length * 4;
       if (I.hand && w.hand) Fl = -clamp(vL * 4, -1, 1) * mu * Fs * 0.9;
-      Fl += -clamp(vL * 3, -1, 1) * Fs * D.roll;   // (rolling resistance)
+      Fl += -clamp(vL * 3, -1, 1) * Fs * (D.roll + off * OF.roll * ok);   // (rolling resistance; heavy off the road)
       if (D.coast && w.drive && I.thr === 0 && !(I.brake > 0)) Fl += -clamp(vL / 5, -1, 1) * Fs * D.coast * 2;   // (off the gas: the engine holding it back, so it slows, even downhill)
       // grip across the tyre: whatever stops the slide, up to what the tyre can take
       const mS = m / this.wheels.length;
