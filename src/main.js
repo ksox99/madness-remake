@@ -23,7 +23,7 @@ import { gunItem } from './career.js';
 import { GPS } from './gps.js';
 import { SmokeRibbons } from './smokeribbons.js';
 import { StreetLamps } from './lamps.js';
-import { Career, SAVE_SLOTS, ITEMS, Grid, slotOf, SLOT_CAP, SLOT_ORDER, ammoClass, AMMO_ITEM, rollLoot, BOX_KINDS, BOX_N, ARMOR_MAX } from './career.js';
+import { Career, SAVE_SLOTS, ITEMS, Grid, slotOf, SLOT_CAP, SLOT_ORDER, ammoClass, AMMO_ITEM, rollLoot, BOX_KINDS, BOX_N, ARMOR_MAX, CARRY_MAX, itemWeight } from './career.js';
 import { InvUI } from './invui.js';
 import { Hub, Talk } from './hub.js';
 import { WeaponRadial } from './radial.js';
@@ -639,12 +639,12 @@ class Game {
       if ((p.kind === 'gas' || p.kind === 'village' || p.kind === 'camp' || p.kind === 'checkpoint') && Math.random() < 0.6) this.placeVehicle('quad', p, p.r * 0.7);
       // pickups: plain ones about the villages and fuel stops, technicals at the armed places
       if ((p.kind === 'gas' || p.kind === 'village' || p.kind === 'compound') && Math.random() < 0.55) this.placeVehicle('truck', p, p.r * 0.7);
-      if ((p.kind === 'checkpoint' || p.kind === 'camp' || p.kind === 'outpost' || p.kind === 'compound') && Math.random() < 0.6) this.placeVehicle('technical', p, p.r * 0.7);
+      if ((p.kind === 'checkpoint' || p.kind === 'camp' || p.kind === 'outpost' || p.kind === 'compound') && Math.random() < 0.2) this.placeVehicle('technical', p, p.r * 0.7);
       if (copter) this.placeVehicle('heli', p, p.r * 0.5);
       // a gun case: raaare, but worth the trip when there is one (anything from a decent rifle to a belt-fed)
       for (const s of env.loot.filter(l => !home && Math.random() < 0.08 && Math.hypot(l.x - p.x, l.z - p.z) < p.r + 10).slice(0, 1)) {
         const r = Math.random(), key = pickupLoadout(r < 0.45 ? 2 : r < 0.8 ? 3 : r < 0.98 ? 4 : 6), L = rollLoot('guncase');
-        if (ITEMS[gunItem(key)]) L.grid.add(gunItem(key), 1);
+        if (ITEMS[gunItem(key)]) { L.grid.add(gunItem(key), 1); const gc = L.grid.cells.find(c => c?.id === gunItem(key)); if (gc) { gc.c = 0.7 + Math.random() * 0.3; gc.a = WEAPONS[key].magSize || 0; } }
         const q = this.floorSpot(s, 0, 4) || { x: s.x, y: env.groundAt(s.x, s.z, s.y + 1.5), z: s.z };
         this.addContainer('guncase', q.x, q.y, q.z, Math.random() * 6.28, L.grid, L.cash);
         const m = env.randomSpot(2, 30, s); this.addItemPickup(Math.random() < 0.6 ? 'injector' : 'plate', 1, m.x, m.y, m.z);
@@ -1072,7 +1072,7 @@ class Game {
     v.gunCd -= dt;
     v.heat = Math.max(0, v.heat - dt * (v.overheat ? 0.12 : 0.08));
     if (v.overheat && v.heat < 0.35) v.overheat = false;
-    if (v.rounds == null) v.rounds = 200;   // (a mounted gun: one belt of 200, no reloading it)
+    if (v.rounds == null) v.rounds = 400;   // (a mounted gun: one belt of 400, no reloading it)
     if (!this.mouseDown || this.paused || this.pda.open || v.dead || v.overheat) return;
     if (v.gunCd > 0) return;
     if (v.rounds <= 0) { if (!v.dryT || performance.now() - v.dryT > 400) { v.dryT = performance.now(); this.audio.play('click', 0.8); this.msg('BELT\'S EMPTY'); } return; }
@@ -1636,7 +1636,7 @@ class Game {
     const w = WEAPONS[key], A = this.ammo[key];
     // (what was in it goes back with the spares)
     const cls = ammoClass(w); if (A && cls && !w.noReload && A.mag > 0 && this.rules) this.career.bag.add(AMMO_ITEM[cls], A.mag);
-    if (this.env.open || into) { if (into) into.add(gunItem(key), 1); else this.dropStack(gunItem(key), 1); }
+    if (this.env.open || into) { if (into) { into.add(gunItem(key), 1); this.tagGun(into, key); } else this.dropStack(gunItem(key), 1); }
     else this.spawnWeaponProp(key, A ? A.mag : 0, null).rounds = A ? A.mag : 0;
     const held = i === this.weaponIdx;
     this.inventory.splice(i, 1); delete this.ammo[key];
@@ -1647,12 +1647,13 @@ class Game {
     this.updateWeaponHud();
   }
   // a gun into the loadout (out of a body, a case, the shop): loaded, and in your hands
-  giveGun(key, from) {
+  giveGun(key, from, cell) {
     const w = WEAPONS[key]; if (!w) return false;
     if (this.inventory.includes(key)) { const cls = ammoClass(w); if (cls && w.magSize) this.career.bag.add(AMMO_ITEM[cls], w.magSize); this.msg(`+${w.magSize || 0} ${w.name} ROUNDS`); return true; }
     if (this.slotVictim(key)) return false;
     this.inventory.push(key);
-    if (w.magSize) { delete this.ammo[key]; this.ammoOf(key).mag = w.magSize; }
+    if (w.magSize) { delete this.ammo[key]; this.ammoOf(key).mag = cell ? Math.min(w.magSize, cell.a || 0) : w.magSize; }
+    if (this.career) this.career.cond[key] = cell?.c ?? 1;
     this.sortInventory();
     // (off a body: the gun it dropped is the one you took)
     if (from?.body) { for (const pr of this.props.filter(q => q.thrower === from.body)) { pr.release?.(); this.props.splice(this.props.indexOf(pr), 1); this.scene.remove(pr.mesh); } if (from.body.gunMesh) from.body.gunMesh.visible = false; if (from.body.alive) { from.body.hasGun = false; from.body.setWeapon?.(WEAPONS.fists); } }
@@ -1660,6 +1661,24 @@ class Game {
     this.msg(`TOOK ${w.name}`);
     this.updateWeaponHud();
     return true;
+  }
+  // what you're carrying (kg): the bag and the guns in the loadout (worked out twice a second)
+  carryWeight() {
+    const now = performance.now(); if (this._wtT && now - this._wtT < 500) return this._wt;
+    this._wtT = now; if (!this.career || !this.rules) return (this._wt = 0);
+    return (this._wt = this.career.bag.weight() + this.inventory.reduce((k, key) => k + itemWeight(gunItem(key)), 0));
+  }
+  repairGun(key) {
+    const C = this.career; if ((C.cond[key] ?? 1) >= 0.98) { this.msg('IT\'S IN GOOD ORDER'); return false; }
+    C.cond[key] = 1; this.audio.play('gear', 0.7); this.audio.play('magin', 0.5); this.msg(`${WEAPONS[key].name} REPAIRED`); return true;
+  }
+  // a gun just put in a grid: the cell carries its wear
+  tagGun(G, key) { const c = [...G.cells].reverse().find(c => c?.id === gunItem(key) && c.c == null); if (c) c.c = this.career?.cond?.[key] ?? 1; }
+  // the rounds out of a carried gun, into the bag
+  unloadSlot(key) {
+    const w = WEAPONS[key], A = this.ammo[key], cls = ammoClass(w); if (!A || !cls || w.noReload || A.mag <= 0) return;
+    if (this.career.bag.add(AMMO_ITEM[cls], A.mag)) { this.msg('NO ROOM IN THE BAG'); return; }
+    A.mag = 0; this.audio.play('magout', 0.5); this.updateWeaponHud();
   }
   // two of a kind trade places in the order (which is 1, which is 2)
   swapWeapons(a, b) {
@@ -1696,6 +1715,12 @@ class Game {
       const before = pl.hp; pl.heal(pl.hpMax * (it.heal || 0)); if (it.stamina) { this.stamina = 1; this.blown = false; }
       this.audio.play('gear', 0.4); this.msg(`${it.name}${pl.hp > before ? ` +${Math.round((pl.hp - before) / pl.hpMax * 100)}%` : ''}`);
       return true;
+    }
+    if (it.kind === 'repair') {
+      const k = this.inventory.filter(k => !WEAPONS[k].melee).sort((a, b) => (C.cond[a] ?? 1) - (C.cond[b] ?? 1))[0];
+      if (k && pl.weapon?.key && !pl.weapon.melee && (C.cond[pl.weapon.key] ?? 1) < 0.98) return this.repairGun(pl.weapon.key);
+      if (!k || (C.cond[k] ?? 1) >= 0.98) { this.msg('NOTHING NEEDS FIXING'); return false; }
+      return this.repairGun(k);
     }
     if (it.kind === 'ammo') { this.msg('LOADED FROM THE BAG AS YOU RELOAD'); return false; }
     // (a sight or light: onto the gun in hand; the goggles: on or off; a gas can: into the car beside you)
@@ -2201,6 +2226,7 @@ class Game {
         return;
       }
       A.mag--;
+      if (c.isPlayer && this.career?.cond && !w.melee) this.career.cond[w.key] = Math.max(0, (this.career.cond[w.key] ?? 1) - (w.cat === 'heavy' ? 0.00025 : 0.0005));
       // the Garand's last round throws the empty clip out: that ping
       if (w.key === 'garand' && A.mag === 0) this.audio.play('ping', c.isPlayer ? 1 : 0.7, c.root);
     }
@@ -2517,7 +2543,7 @@ class Game {
     if (!this.rules || !this.containers || c.isPlayer || c.civ) return null;
     let k = this.containers.find(q => q.body === c); if (k) { if (!c.alive) k.name = 'BODY'; return k; }
     const cls = ammoClass(c.weapon), L = rollLoot('body', cls && !c.weapon?.noReload ? [[AMMO_ITEM[cls], 0.25]] : []);
-    const gk = c.weapon && c.weapon !== WEAPONS.fists && pickupKey(c.weapon), gi = gk && gunItem(gk); if (gi && ITEMS[gi]) L.grid.add(gi, 1);
+    const gk = c.weapon && c.weapon !== WEAPONS.fists && pickupKey(c.weapon), gi = gk && gunItem(gk); if (gi && ITEMS[gi]) { L.grid.add(gi, 1); const gc = L.grid.cells.find(c => c?.id === gi); if (gc) { gc.c = 0.35 + Math.random() * 0.5; const A = this.ammo?.[c.id] ?? null; gc.a = c.weapon.magSize ? Math.max(0, Math.round((c.mag ?? c.weapon.magSize * Math.random()))) : 0; void A; } }
     k = this.addContainer('body', 0, 0, 0, 0, L.grid, L.cash); k.body = c; k.name = c.alive ? 'WOUNDED' : 'BODY';
     return k;
   }
@@ -2690,17 +2716,21 @@ class Game {
       const cam = new THREE.OrthographicCamera(-hw, hw, hh, -hh, 0.01, 10);
       cam.position.set(ctr.x - 3, ctr.y, ctr.z); cam.lookAt(ctr);   // from the left side: the muzzle points right
       const sc = new THREE.Scene(); sc.add(mesh);
-      sc.overrideMaterial = new THREE.MeshBasicMaterial({ color: 0xffffff });
+      // (in its own colours: lit soft from the front and above, with a rim from behind)
+      sc.add(new THREE.HemisphereLight(0xffffff, 0x8a8478, 2.6));
+      const kl = new THREE.DirectionalLight(0xffffff, 2.2); kl.position.set(ctr.x - 3, ctr.y + 3, ctr.z - 1); kl.target.position.copy(ctr); sc.add(kl, kl.target);
+      const rl = new THREE.DirectionalLight(0xffffff, 1.2); rl.position.set(ctr.x + 2, ctr.y + 1, ctr.z + 2); rl.target.position.copy(ctr); sc.add(rl, rl.target);
       const r = this.renderer, rt = this.iconRT || (this.iconRT = new THREE.WebGLRenderTarget(W, H, { samples: 4 }));
       const prev = r.getRenderTarget(), cc = r.getClearColor(new THREE.Color()), ca = r.getClearAlpha();
       r.setRenderTarget(rt); r.setClearColor(0x000000, 0); r.clear(); r.render(sc, cam);
       const px = new Uint8Array(W * H * 4); r.readRenderTargetPixels(rt, 0, 0, W, H, px);
       r.setRenderTarget(prev); r.setClearColor(cc, ca);
-      mesh.traverse(o => o.geometry?.dispose()); sc.overrideMaterial.dispose();
+      mesh.traverse(o => o.geometry?.dispose());
       const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
       const cx = cv.getContext('2d'), img = cx.createImageData(W, H);
       for (let y = 0; y < H; y++) img.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4);   // (GL rows run bottom up)
-      for (let i = 0; i < img.data.length; i += 4) { const a = img.data[i + 3]; img.data[i] = 230; img.data[i + 1] = 225; img.data[i + 2] = 213; img.data[i + 3] = a; }
+      // (premultiplied by the target's blending: undone where it's see-through at the edges)
+      for (let i = 0; i < img.data.length; i += 4) { const a = img.data[i + 3]; if (a > 0) for (let j = 0; j < 3; j++) img.data[i + j] = 255 * Math.pow(Math.min(1, img.data[i + j] / a), 1 / 2.2); }   // (and the target holds linear light: into sRGB)
       cx.putImageData(img, 0, 0);
       C[key] = cv.toDataURL();
     } catch (e) { this.logEvent?.('icon failed: ' + e.message); }
@@ -2809,6 +2839,8 @@ class Game {
     const sy = Math.sin(L.yaw), cy = Math.cos(L.yaw);
     const mv = pl.moveIntent.set(-sy * fw + cy * st, 0, -cy * fw - sy * st);
     if (mv.lengthSq() > 1) mv.normalize();
+    // (carrying more than you can: slower, down to half pace at twice the load)
+    const over = this.carryWeight() / CARRY_MAX; if (over > 1) mv.multiplyScalar(Math.max(0.5, 1 - (over - 1) * 0.5));
     pl.chuteIn = { f: fw, t: st };   // (under a canopy W/S and A/D fly it: see Character.updateChute)
     if ((k.control || k.c) && this.prone) this.prone = false;   // (crouch from prone: up onto the knees)
     if (this.prone && (pl.airborne || pl.state !== 'active' || pl.seat)) this.prone = false;
@@ -3191,7 +3223,7 @@ class Game {
     this.fpFiring = (this.fpFiring || 0) * Math.exp(-dt * 5);
     // the punch snaps back fast (faster the further out it is)
     if (this.fpPunch) for (const a of ['p', 'y']) { const v = this.fpPunch[a]; this.fpPunch[a] = v - Math.sign(v) * Math.min(Math.abs(v), dt * (0.25 + Math.abs(v) * 9)); }
-    pl.extraSpread = (this.fpHeat + Math.min(1, pl.rootVel.length() / 4.2) * 0.022 + (pl.airborne ? 0.035 : 0)) * (1 - AK.spread * ads);
+    pl.extraSpread = (1 - (this.career?.cond?.[w.key] ?? 1)) * 0.03 + (this.fpHeat + Math.min(1, pl.rootVel.length() / 4.2) * 0.022 + (pl.airborne ? 0.035 : 0)) * (1 - AK.spread * ads);
     if (this.fMelee && !w.melee) this.fMelee = false;
     if ((this.mouseDown && !this.firedThisPress || this.fMelee) && pl.state === 'active' && w.melee && !this.fpSwing && pl.cooldown <= 0 && (document.pointerLockElement || this.edgeAim)) {
       if (this.mouseDown) this.firedThisPress = true;
@@ -4325,7 +4357,7 @@ class Game {
     else if (pl.seat || nv) {
       const v = pl.seat || nv, el = $('prompt');
       const gun = pl.seat && pl.seat.gunner === pl;
-      const h = gun ? `<div>LMB · FIRE ${WEAPONS[v.gunKey].name} · ${v.rounds ?? 200} / 200 · F · GET OFF · G · DRIVE · M · MAP${v.heat > 0.05 ? ` · HEAT ${Math.round(v.heat * 100)}%${v.overheat ? ' · TOO HOT' : ''}` : ''}</div>`
+      const h = gun ? `<div>LMB · FIRE ${WEAPONS[v.gunKey].name} · ${v.rounds ?? 400} / 400 · F · GET OFF · G · DRIVE · M · MAP${v.heat > 0.05 ? ` · HEAT ${Math.round(v.heat * 100)}%${v.overheat ? ' · TOO HOT' : ''}` : ''}</div>`
         : pl.seat ? `<div>F · GET OFF · V · CAMERA · M · MAP${pl.seat.kind === 'heli' ? ' · RMB · LOOK' : ''}${pl.seat.gunKey ? ' · G · GUN' : ''}</div>${this.fuelGauge(v)}`
         : this.atTrunk(v) ? `<div>${this.trunkHold ? `OPENING ${'▮'.repeat(Math.min(6, Math.ceil(this.trunkHold.t / 0.1)))}${'▯'.repeat(Math.max(0, 6 - Math.ceil(this.trunkHold.t / 0.1)))}` : `HOLD F · ${v.truck && !v.car ? 'TRUCK BED' : 'TRUNK'} · TAP F · DRIVE ${v.name}`}</div>`
         : `<div>F · ${v.upright() < 0.5 ? 'TURN OVER' : v.kind === 'heli' ? 'FLY' : this.vehRole(v) === 'gun' ? 'MAN THE ' + WEAPONS[v.gunKey].name + ' ON THE' : 'DRIVE'} ${v.name}</div>`;

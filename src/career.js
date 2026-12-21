@@ -4,7 +4,7 @@
 // your home town.
 import { WEAPONS } from './weapons.js';
 
-export const BAG_N = 24;        // backpack cells
+export const BAG_N = 48;        // backpack cells
 export const BOX_N = 18;        // a container's cells
 export const ARMOR_MAX = 100;
 
@@ -79,6 +79,7 @@ export const ITEMS = {
   tooth: { name: 'GOLD TOOTH', tag: 'TTH', kind: 'valuable', value: 45, stack: 6, col: '#e0c050' },
   dogtags: { name: 'DOG TAGS', tag: 'TAGS', kind: 'valuable', value: 18, stack: 6, col: '#a8acb0' },
   fuses: { name: 'BOX OF FUSES', tag: 'FUSE', kind: 'valuable', value: 28, stack: 3, col: '#8a2a1a' },
+  repkit: { name: 'WEAPON REPAIR KIT', tag: 'FIX', kind: 'repair', icon: 'tools', stack: 2, price: 450, col: '#5a6a4a', desc: 'Oils, springs and a brush. Drag it onto a gun in your loadout (or use it) to put it back in good order.' },
   lighter: { name: 'ZIPPO', tag: 'ZIP', kind: 'valuable', value: 25, stack: 3, col: '#9a9aa0' },
 };
 for (const [id, it] of Object.entries(ITEMS)) it.id = id;
@@ -94,8 +95,18 @@ for (const [k, w] of Object.entries(WEAPONS)) {
   // two rows; and a gun sells well)
   const len = w.len || 0.5, cat = w.cat;
   const size = w.melee ? [2, 1] : cat === 'pistols' ? [2, 1] : cat === 'smgs' ? [3, 1] : (cat === 'heavy' || cat === 'special' || cat === 'explosives') ? [len < 0.75 ? 4 : 5, 2] : [len < 0.7 ? 4 : 5, 1];
-  const value = { pistols: 250, smgs: 450, ars: 700, aks: 650, rifles: 700, semi: 550, bolt: 600, shotguns: 450, heavy: 1200, melee: 80, explosives: 900, special: 1000 }[cat] ?? 300;
-  ITEMS['gun_' + k] = { id: 'gun_' + k, name: w.name, tag: w.name.replace(/[^A-Z0-9-]/g, '').slice(0, 5), kind: 'weapon', key: k, stack: 1, col: '#4a4c50', size, value, price: Math.round(value * 2.2), desc: 'Drag it onto a loadout slot to carry it, or into the bag to sell it later.' };
+  const base = { pistols: 250, smgs: 450, ars: 700, aks: 650, rifles: 700, semi: 550, bolt: 600, shotguns: 450, heavy: 1200, melee: 80, explosives: 900, special: 1000 }[cat] ?? 300, value = Math.round(base / 2);   // (a buyer pays half what it used to)
+  ITEMS['gun_' + k] = { id: 'gun_' + k, name: w.name, tag: w.name.replace(/[^A-Z0-9-]/g, '').slice(0, 5), kind: 'weapon', key: k, stack: 1, col: '#4a4c50', size, value, price: Math.round(base * 2.2), desc: 'Drag it onto a loadout slot to carry it, or into the bag to sell it later.' };
+}
+// what a thing weighs (kg): guns are the heavy part of a load
+export const CARRY_MAX = 32;
+export function itemWeight(id) {
+  const it = ITEMS[id]; if (!it) return 0;
+  if (it.wt != null) return it.wt;
+  if (it.kind === 'weapon') { const w = WEAPONS[it.key]; return w?.melee ? 0.8 : ({ pistols: 1.1, smgs: 3, heavy: 10, explosives: 7, special: 8 }[w?.cat] ?? 4.2); }
+  if (it.kind === 'ammo') return { pistol: 0.012, magnum: 0.016, rifle: 0.02, shell: 0.04, belt: 0.025, grenade: 1.2, fuel: 0.02, cell: 0.3 }[it.cls] ?? 0.02;
+  if (it.kind === 'fuel') return 1 + 14 * (it.fuel || 0);
+  return { battery: 14, laptop: 2.2, tools: 3, radio: 1.8, binos: 0.9, whiskey: 1, scrap: 1.5, wire: 0.8, plate: 2.6, mre: 0.6, beans: 0.45, water: 0.55, cola: 0.4, nvg: 1, repkit: 1.2 }[id] ?? 0.25;
 }
 export function registerItem(id, def) { ITEMS[id] = { stack: 1, kind: 'mission', col: '#d4a017', ...def, id }; return ITEMS[id]; }
 
@@ -109,6 +120,9 @@ const JUNK = {
   body: ['tooth', 'dogtags', 'coins', 'ring', 'tapes', 'whiskey'],
 };
 const junk = (k) => pick(JUNK[k]);
+// junk turns up far less than it did, and fetches three times what it did
+const JUNK_SET = new Set(Object.values(JUNK).flat());
+for (const id of JUNK_SET) ITEMS[id].value *= 3;
 
 // ---------------------------------------------------------------- a grid of stacks
 export class Grid {
@@ -158,12 +172,36 @@ export class Grid {
   }
   free() { return this.cells.filter(c => !c).length; }
   toJSON() { return this.cells; }
+  // a cell's thing, copied (with its turn, a gun's condition and the rounds in it)
+  static copy(c) { const o = { id: c.id, n: c.n }; if (c.r) o.r = 1; if (c.c != null) o.c = c.c; if (c.a) o.a = c.a; return o; }
+  // tidy up: like things stacked together, sorted by kind and then size, packed from the top left
+  sort() {
+    const ORD = { weapon: 0, mod: 1, gear: 2, ammo: 3, med: 4, armor: 5, food: 6, fuel: 7, repair: 8, smoke: 9, valuable: 10, mission: 11 };
+    const all = [], keep = [];
+    for (const c of this.cells) if (c && c.ref == null) { if (c.c != null || c.a) keep.push(Grid.copy(c)); else all.push(c); }
+    const merged = new Map(); for (const c of all) merged.set(c.id, (merged.get(c.id) || 0) + c.n);
+    const list = [...keep];
+    for (const [id, n0] of merged) { const st = ITEMS[id].stack; for (let n = n0; n > 0; n -= st) list.push({ id, n: Math.min(st, n) }); }
+    const area = (c) => { const [w, h] = Grid.size(c.id); return w * h; };
+    list.sort((a, b) => (ORD[ITEMS[a.id].kind] ?? 20) - (ORD[ITEMS[b.id].kind] ?? 20) || area(b) - area(a) || a.id.localeCompare(b.id) || b.n - a.n);
+    const old = this.cells; this.cells = new Array(this.n).fill(null);
+    for (const c of list) {
+      delete c.r; let [w, h] = Grid.size(c.id), i = -1;
+      for (let k = 0; k < this.n && i < 0; k++) if (this.fits(k, w, h)) i = k;
+      if (i < 0 && w !== h) { for (let k = 0; k < this.n && i < 0; k++) if (this.fits(k, h, w)) i = k; if (i >= 0) c.r = 1; }
+      if (i < 0) { this.cells = old; return false; }   // (it won't pack: left as it was)
+      this.place(i, c);
+    }
+    return true;
+  }
+  // what it all weighs (kg)
+  weight() { let k = 0; for (const c of this.cells) if (c && c.ref == null) k += itemWeight(c.id) * c.n; return k; }
   static from(n, cells) {
     const g = new Grid(n), late = [];
     (cells || []).slice(0, n).forEach((c, i) => {
       if (!c || !ITEMS[c.id]) return;
       const [w, h] = Grid.dims(c);
-      if (g.fits(i, w, h)) g.place(i, c.r ? { id: c.id, n: c.n, r: 1 } : { id: c.id, n: c.n }); else late.push(c);
+      if (g.fits(i, w, h)) g.place(i, Grid.copy(c)); else late.push(c);
     });
     for (const c of late) g.add(c.id, c.n);
     return g;
@@ -172,7 +210,7 @@ export class Grid {
 
 // what's in a container, by its kind
 export const BOX_KINDS = {
-  crate: { name: 'SUPPLY CRATE', loot: () => [[pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell', 'ammo_belt', 'ammo_magnum']), 1], [pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell']), 0.6], ['plate', 0.25], ['injector', 0.2], ['mre', 0.4], ['ammo_grenade', 0.12], ['cash', 0.3], ['gascan', 0.15], [junk('work'), 0.6], [junk('work'), 0.3]] },
+  crate: { name: 'SUPPLY CRATE', loot: () => [[pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell', 'ammo_belt', 'ammo_magnum']), 1], [pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell']), 0.6], ['plate', 0.25], ['injector', 0.2], ['mre', 0.4], ['ammo_grenade', 0.12], ['cash', 0.3], ['gascan', 0.15], ['repkit', 0.06], [junk('work'), 0.6], [junk('work'), 0.3]] },
   locker: { name: 'FOOTLOCKER', loot: () => [['cash', 0.8], [pick(['ammo_rifle', 'ammo_pistol', 'ammo_magnum']), 0.8], ['plate', 0.3], ['watch', 0.15], ['chain', 0.2], ['cigs', 0.5], ['lighter', 0.25], ['jerky', 0.4], [junk('home'), 0.7], [junk('body'), 0.4]] },
   medbox: { name: 'MEDICAL CABINET', loot: () => [['injector', 0.9], ['injector', 0.35], ['water', 0.6], ['bar', 0.5]] },
   cooler: { name: 'COOLER', loot: () => [['water', 0.9], ['cola', 0.7], ['beans', 0.6], ['jerky', 0.5], ['mre', 0.3], ['bar', 0.5], ['whiskey', 0.2]] },
@@ -181,14 +219,14 @@ export const BOX_KINDS = {
   stash: { name: 'DROPPED', loot: () => [] },
   // a car's trunk: a gas can (anywhere from fumes to full) more often than not, and whatever the owner
   // left rattling round in there
-  trunk: { name: 'TRUNK', loot: () => [[pick(['gascan_l', 'gascan_q', 'gascan_q', 'gascan', 'gascan', 'gascan_f']), 0.6], [pick(['gascan_l', 'gascan_q', 'gascan']), 0.15], ['tools', 0.25], [junk('work'), 0.5], [junk('home'), 0.3], ['water', 0.25], ['cigs', 0.15], [pick(['ammo_pistol', 'ammo_shell', 'ammo_rifle']), 0.25], ['plate', 0.04], ['injector', 0.08]] },
-  guncase: { name: 'GUN CASE', loot: () => [[pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell']), 1], [pick(['ammo_rifle', 'ammo_pistol', 'ammo_magnum']), 0.5], ['plate', 0.5], [pick(['opt_dot', 'fl_light', 'opt_scope', 'opt_scope', 'opt_nvdot', 'opt_nvscope', 'nvg']), 0.55], [pick(['opt_dot', 'fl_light', 'opt_scope']), 0.2]] },
+  trunk: { name: 'TRUNK', loot: () => [[pick(['gascan_l', 'gascan_q', 'gascan_q', 'gascan', 'gascan', 'gascan_f']), 0.6], [pick(['gascan_l', 'gascan_q', 'gascan']), 0.15], ['tools', 0.25], ['repkit', 0.04], [junk('work'), 0.5], [junk('home'), 0.3], ['water', 0.25], ['cigs', 0.15], [pick(['ammo_pistol', 'ammo_shell', 'ammo_rifle']), 0.25], ['plate', 0.04], ['injector', 0.08]] },
+  guncase: { name: 'GUN CASE', loot: () => [[pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell']), 1], [pick(['ammo_rifle', 'ammo_pistol', 'ammo_magnum']), 0.5], ['plate', 0.5], [pick(['opt_dot', 'fl_light', 'opt_scope', 'opt_scope', 'opt_nvdot', 'opt_nvscope', 'nvg']), 0.55], [pick(['opt_dot', 'fl_light', 'opt_scope']), 0.2], ['repkit', 0.15]] },
 };
 // fill a grid from a kind's table (cash goes in as money: returned separately)
 export function rollLoot(kind, extra = []) {
   const g = new Grid(BOX_N); let cash = 0;
   for (const [id, p] of [...BOX_KINDS[kind].loot(), ...extra]) {
-    if (Math.random() > (ITEMS[id]?.kind === 'ammo' ? p * 0.2 : p)) continue;   // (rounds are scarce: a fifth as often as the table says)
+    if (Math.random() > (ITEMS[id]?.kind === 'ammo' ? p * 0.2 : JUNK_SET.has(id) ? p * 0.25 : p)) continue;   // (rounds are scarce: a fifth as often as the table says)
     if (id === 'cash') { cash += RI(2, 30) * 5 * (kind === 'locker' ? 3 : 1); continue; }
     const it = ITEMS[id]; g.add(id, it.kind === 'ammo' ? Math.max(1, Math.round(it.box * R(0.15, 0.5))) : 1);   // (and a handful, not a box)
   }
@@ -217,7 +255,9 @@ export class Career {
     this.offers = d.offers || {};         // what each giver's offering today
     this.home = d.home || 'warehouse';
     this.time = d.time ?? 0.08;           // the time of day (see daynight.js)
+    this.cond = d.cond || {};             // how worn each gun carried is (0 to 1; 1 is like new)
     this.mods = d.mods || {};             // attachments on each gun carried: { key: { optic, light } }    // where you turn up in town next
+    this.garage = d.garage || [];          // registered cars, kept at the warehouse
     this.snap = d.snap || null;            // what you set out on the job with (put back if it's quit)
     // (anything in the bag that's not in the catalogue any more: gone)
     this.bag = Grid.from(BAG_N, this.bag.cells);
@@ -236,7 +276,7 @@ export class Career {
       this.mags = {}; for (const k of game.inventory) { const A = game.ammo[k]; if (A) this.mags[k] = A.mag; }
     }
     if (this.temp) return;   // (an arena's kit: not a career)
-    try { localStorage.setItem(this.key || slotKey(Career.slot), JSON.stringify({ seed: this.seed, cash: this.cash, bag: this.bag.cells, armor: this.armor, weapons: this.weapons, mags: this.mags, day: this.day, done: this.done, rep: this.rep, job: this.job, offers: this.offers, home: this.home, time: this.time, mods: this.mods, snap: this.snap })); } catch {}
+    try { localStorage.setItem(this.key || slotKey(Career.slot), JSON.stringify({ seed: this.seed, cash: this.cash, bag: this.bag.cells, armor: this.armor, weapons: this.weapons, mags: this.mags, day: this.day, done: this.done, rep: this.rep, job: this.job, offers: this.offers, home: this.home, time: this.time, mods: this.mods, snap: this.snap, cond: this.cond, garage: this.garage })); } catch {}
   }
   // a fresh start: a pistol, a carbine, a few rounds, a couple of injectors and a plate
   starter(keys) {

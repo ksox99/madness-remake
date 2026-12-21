@@ -3,7 +3,7 @@
 // body, a shop's shelf), or the ground. Everything drags: between cells, onto a slot, onto USE, out
 // onto the ground. Double click (or right click) uses a thing; shift click moves it across.
 import { itemIcon } from './icons.js';
-import { ITEMS, Grid, BAG_N, slotOf, SLOT_CAP, ammoClass, ARMOR_MAX } from './career.js';
+import { ITEMS, Grid, BAG_N, slotOf, SLOT_CAP, ammoClass, ARMOR_MAX, AMMO_ITEM, CARRY_MAX } from './career.js';
 import { WEAPONS, modOk } from './weapons.js';
 
 const $ = (id) => document.getElementById(id);
@@ -32,7 +32,7 @@ export class InvUI {
 #inv .pan{background:rgba(16,17,20,.95);border:1px solid #2f3238;padding:14px 16px}
 #inv h3{margin:0 0 10px;font-size:12px;letter-spacing:5px;color:#d4a017;font-weight:normal;display:flex;justify-content:space-between;gap:20px}
 #inv h3 i{font-style:normal;color:#9a958a;letter-spacing:2px}
-#inv .slots{display:flex;flex-direction:column;gap:7px;width:290px}
+#inv .slots{display:flex;flex-direction:column;gap:7px;width:380px}
 #inv .slot{height:58px;border:1px solid #33363c;background:#0c0d0f;display:flex;align-items:center;gap:10px;padding:0 10px;position:relative;cursor:grab}
 #inv .slot.empty{cursor:default}
 #inv .slot .lab{position:absolute;left:6px;top:3px;font-size:9px;letter-spacing:3px;color:#6e6a62}
@@ -114,6 +114,7 @@ export class InvUI {
   // stack of the same, or swap two small things
   moveTo(src, dst) {
     const g = this.game, C = g.career;
+    if (src.where === 'mod') { if (dst.where === 'bag' || (dst.where === 'box' && this.box && !this.box.shop)) g.unfitMod(src.key, src.sl, dst.where === 'box' ? this.box.grid : null); return; }
     if (src.where === 'slot' && (dst.where === 'box' || dst.where === 'bag')) { this.stowGun(src.key, dst.i, dst.where); return; }
     if (src.where === 'slot' || dst.where === 'slot') return;
     const A = this.gridOf(src.where), B = this.gridOf(dst.where); if (!A || !B) return;
@@ -190,7 +191,7 @@ export class InvUI {
       g.career.cash -= cost; g.audio.play('magin', 0.4); return true;
     }
     if (src.where === 'bag' && dst.where === 'box') {
-      const v = Math.floor((it.value ?? it.price * 0.4) * n);
+      const v = Math.floor((it.value ?? it.price * 0.4) * n * (it.kind === 'weapon' ? 0.4 + 0.6 * (s.c ?? 1) : 1));
       if (it.kind === 'mission') { g.msg('THAT\'S NOT FOR SALE'); return false; }
       g.career.cash += v; g.audio.play('magin', 0.4); if (v >= 100) g.msg(`SOLD · ${money(v)}`); return true;
     }
@@ -199,7 +200,7 @@ export class InvUI {
   // double click / USE: in your bag, use it (a gun: carry it); in a container, take it
   useFrom(src) {
     const g = this.game;
-    if (src.where === 'slot') return;
+    if (src.where === 'slot' || src.where === 'mod') return;
     const s = this.stackAt(src); if (!s) return;
     if (src.where === 'box') { if (this.box?.shop) { g.msg('DRAG IT TO YOUR BAG TO BUY IT'); return; } this.quick(src); return; }
     if (ITEMS[s.id].kind === 'weapon') { this.takeGun(src); return; }
@@ -215,6 +216,7 @@ export class InvUI {
   dropFrom(src) {
     const g = this.game;
     if (src.where === 'slot') { g.dropSlotWeapon(src.key); return; }
+    if (src.where === 'mod') { const id = g.career.mods?.[src.key]?.[src.sl]; if (id) { g.unfitMod(src.key, src.sl, { add: () => 0 }); g.dropStack(id, 1); } return; }
     if (this.box?.shop && src.where === 'box') return;
     const s = this.stackAt(src); if (!s) return;
     if (src.where === 'box') return;   // (it's already out of your bag)
@@ -231,8 +233,8 @@ export class InvUI {
       G.clearAt(at);
       g.dropSlotWeapon(swapKey, { add: () => 0 });
       const id = 'gun_' + swapKey, [w, h] = Grid.size(id);
-      if (G.fits(at, w, h)) G.place(at, { id, n: 1 }); else if (G.add(id, 1)) g.dropStack(id, 1);
-      g.giveGun(key, this.box);
+      if (G.fits(at, w, h)) G.place(at, { id, n: 1, c: g.career.cond[swapKey] ?? 1 }); else if (G.add(id, 1)) g.dropStack(id, 1); else g.tagGun(G, swapKey);
+      g.giveGun(key, this.box, s);
       return;
     }
     if (g.slotVictim(key) && !g.inventory.includes(key)) {
@@ -240,14 +242,14 @@ export class InvUI {
       if (src.where === 'box') { if (g.career.bag.add(s.id, 1) === 0) { G.clearAt(at); g.msg('NO FREE SLOT · PUT IT IN YOUR BAG'); g.audio.play('gear', 0.5); } else g.msg('NO FREE SLOT · NO ROOM IN THE BAG'); return; }
       g.msg('NO FREE SLOT · DRAG IT ONTO ONE TO SWAP'); return;
     }
-    if (g.giveGun(key, this.box)) G.clearAt(at);
+    if (g.giveGun(key, this.box, s)) G.clearAt(at);
   }
   stowGun(key, i, where = 'box') {
     const g = this.game, G = this.gridOf(where); if (!G || (where === 'box' && (!this.box || this.box.shop))) return;
     const id = 'gun_' + key, [w, h] = Grid.size(id);
     if (!G.fits(i, w, h)) i = G.spot(id); if (i < 0) { g.msg('NO ROOM'); return; }
     // (the rounds in it go back into the bag: the room for it is held while they do)
-    G.place(i, { id, n: 1 });
+    G.place(i, { id, n: 1, c: g.career.cond[key] ?? 1 });
     g.dropSlotWeapon(key, { add: () => 0 });
   }
   // the right click menu: what can be done with a thing, where it is
@@ -255,6 +257,7 @@ export class InvUI {
     const g = this.game, s = this.stackAt(src); if (!s) return;
     const it = ITEMS[s.id], shop = this.box?.shop, opts = [];
     const usable = it.kind !== 'weapon' && it.kind !== 'mission' && it.kind !== 'valuable' && it.kind !== 'ammo' && it.kind !== 'mod';
+    if (it.kind === 'weapon' && s.a > 0 && !(shop && src.where === 'box')) opts.push([`UNLOAD · ${s.a}`, () => this.unloadCell(src)]);
     if (src.where === 'bag') {
       if (it.kind === 'weapon') opts.push(['CARRY', () => this.takeGun(src)]);
       else if (usable) opts.push(['USE', () => this.useNow(src)]);
@@ -281,6 +284,40 @@ export class InvUI {
     }
     this.el.appendChild(m);
   }
+  unloadCell(src) {
+    const g = this.game, s = this.stackAt(src); if (!s?.a) return;
+    const cls = ammoClass(WEAPONS[ITEMS[s.id].key]); if (!cls) return;
+    const left = g.career.bag.add(AMMO_ITEM[cls], s.a); s.a = left;
+    if (left) g.msg('NO ROOM IN THE BAG'); g.audio.play('magout', 0.5);
+  }
+  // the right click menu on a carried gun
+  slotMenu(k, x, y) {
+    const g = this.game, w = WEAPONS[k], A = w.magSize ? g.ammoOf(k) : null, opts = [];
+    if (A && A.mag > 0 && !w.noReload && ammoClass(w)) opts.push([`UNLOAD · ${A.mag}`, () => g.unloadSlot(k)]);
+    if (!w.melee && (g.career.cond[k] ?? 1) < 0.98 && g.career.bag.count('repkit') > 0) opts.push(['REPAIR', () => { if (g.repairGun(k)) g.career.bag.take('repkit', 1); }]);
+    opts.push(['DROP', () => g.dropSlotWeapon(k)]);
+    this.popMenu(opts, x, y);
+  }
+  popMenu(opts, x, y) {
+    this.closeMenu();
+    const m = this.menuEl = document.createElement('div');
+    m.style.cssText = `position:fixed;left:${x}px;top:${y}px;z-index:47;background:#15161a;border:1px solid #4a4d55;min-width:130px;font:11px "Courier New",monospace;letter-spacing:3px;box-shadow:0 4px 14px #000`;
+    for (const [lab, fn] of opts) {
+      const b = document.createElement('div'); b.textContent = lab;
+      b.style.cssText = 'padding:8px 12px;cursor:pointer;color:#e6e1d5';
+      b.onmouseenter = () => { b.style.background = '#2b2f35'; }; b.onmouseleave = () => { b.style.background = ''; };
+      b.onmousedown = (e) => { e.stopPropagation(); if (e.button !== 0) return; this.closeMenu(); fn(); this.render(); };
+      m.appendChild(b);
+    }
+    this.el.appendChild(m);
+  }
+  // what a gun is, for the info line: its rounds, what it takes, how worn it is
+  gunInfo(key, loaded, cond) {
+    const w = WEAPONS[key], cls = ammoClass(w), cal = cls ? ITEMS[AMMO_ITEM[cls]]?.tag : null, pc = Math.round((cond ?? 1) * 100);
+    const cw = pc >= 80 ? '#7dcf7a' : pc >= 45 ? '#d4a017' : '#d4503a';
+    return `${w.magSize ? `${loaded ?? 0} / ${w.magSize} LOADED · ` : ''}${cal ? `${cal} · ` : ''}<span style="color:${cw}">CONDITION ${pc}%</span>`;
+  }
+  sortGrid(G) { if (!G.sort()) this.game.msg('WON\'T PACK ANY TIGHTER'); this.game.audio.play('gear', 0.4); this.render(); }
   closeMenu() { this.menuEl?.remove(); this.menuEl = null; }
   // ---- drawing
   itemHTML(c, shop, w = 1, h = 1) {
@@ -304,14 +341,17 @@ export class InvUI {
         const A = w.magSize ? g.ammoOf(k) : null, ic = g.weaponIcon(w);
         d.innerHTML = `<span class="lab">${lab} ${n + 1}</span>${ic ? `<img src="${ic}" alt="">` : ''}<div class="nm">${w.name}${A ? `<small>${w.noReload ? Math.ceil(A.mag / w.magSize * 100) + '% FUEL' : `${A.mag} / ${A.res} · ${(ammoClass(w) || '').toUpperCase()}`}</small>` : ''}</div>`;
         d.draggable = true;
+        if (g.env?.open) d.style.paddingRight = '88px';
+        d.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); this.slotMenu(k, e.clientX, e.clientY); });
         // the attachment sockets: a sight and a light (drag one on; click to take it off)
         if (g.env?.open) for (const sl of ['optic', 'light']) {
           if (!modOk(w, sl)) continue;
           const id = C.mods?.[k]?.[sl], it = id && ITEMS[id], so = document.createElement('div');
           so.className = 'sock' + (it ? ' fit' : ''); so.style.cssText = `position:absolute;top:4px;${sl === 'optic' ? 'right:44px' : 'right:4px'};width:36px;height:36px;border:1px dashed #4a4d55;background:#0b0c0e;display:flex;align-items:center;justify-content:center;font-size:7px;color:#6a6d75;letter-spacing:1px;cursor:pointer`;
           so.innerHTML = it ? `<img src="${itemIcon(it)}" style="width:34px;height:34px;pointer-events:none" alt="">` : (sl === 'optic' ? 'OPTIC' : 'LIGHT');
-          so.addEventListener('mouseenter', (e) => { e.stopPropagation(); this.info(it ? `<b>${it.name}</b> on the ${w.name}. Click to take it off.` : `Drag a ${sl === 'optic' ? 'sight' : 'weapon light'} here to fit it to the ${w.name}.`); });
+          so.addEventListener('mouseenter', (e) => { e.stopPropagation(); this.info(it ? `<b>${it.name}</b> on the ${w.name}. Click or drag it off.` : `Drag a ${sl === 'optic' ? 'sight' : 'weapon light'} here to fit it to the ${w.name}.`); });
           so.addEventListener('click', (e) => { e.stopPropagation(); if (it) { g.unfitMod(k, sl); this.render(); } });
+          if (it) { so.draggable = true; so.style.cursor = 'grab'; so.addEventListener('dragstart', (e) => { e.stopPropagation(); this.closeMenu(); this.drag = { where: 'mod', key: k, sl }; }); }
           so.addEventListener('dragover', (e) => { const st = this.drag && this.drag.where !== 'slot' && this.stackAt(this.drag), mi = st && ITEMS[st.id]; if (mi?.kind === 'mod' && mi.slot === sl) { e.preventDefault(); e.stopPropagation(); so.style.borderColor = '#d4a017'; } });
           so.addEventListener('dragleave', () => { so.style.borderColor = ''; });
           so.addEventListener('drop', (e) => {
@@ -328,12 +368,15 @@ export class InvUI {
         }
         d.addEventListener('dragstart', () => { this.drag = { where: 'slot', key: k }; });
         d.addEventListener('dblclick', () => { const i = g.inventory.indexOf(k); if (i >= 0) g.switchWeapon(i); this.render(); });
-        d.addEventListener('mouseenter', () => this.info(`<b>${w.name}</b><br>${A ? `${A.mag} loaded, ${A.res} spare. ` : ''}Double click to take it in hand; drag to DROP to leave it.`));
+        d.addEventListener('mouseenter', () => this.info(`<b>${w.name}</b><br>${w.melee ? '' : this.gunInfo(k, A?.mag, C.cond[k]) + (A && !w.noReload ? ` · ${A.res} SPARE` : '') + '<br>'}Double click to take it in hand; right click to unload or repair; drag to DROP to leave it.`));
       } else d.innerHTML = `<span class="lab">${lab} ${n + 1}</span><div class="nm" style="color:#4a4c52">EMPTY</div>`;
       // (a slot dropped on another of the same kind: they swap places in the order)
-      d.addEventListener('dragover', (e) => { if (this.drag?.where === 'slot' || ((this.drag?.where === 'box' || this.drag?.where === 'bag') && ITEMS[this.stackAt(this.drag)?.id]?.kind === 'weapon')) { e.preventDefault(); d.classList.add('ov'); } });
+      d.addEventListener('dragover', (e) => { if (k && (this.drag?.where === 'bag' || this.drag?.where === 'box') && ITEMS[this.stackAt(this.drag)?.id]?.kind === 'repair') { e.preventDefault(); d.classList.add('ov'); return; } if (this.drag?.where === 'slot' || ((this.drag?.where === 'box' || this.drag?.where === 'bag') && ITEMS[this.stackAt(this.drag)?.id]?.kind === 'weapon')) { e.preventDefault(); d.classList.add('ov'); } });
       d.addEventListener('dragleave', () => d.classList.remove('ov'));
-      d.addEventListener('drop', (e) => { e.preventDefault(); d.classList.remove('ov'); if (this.drag?.where === 'slot' && k && this.drag.key !== k && slotOf(WEAPONS[this.drag.key]) === slot) g.swapWeapons(this.drag.key, k);
+      d.addEventListener('drop', (e) => { e.preventDefault(); d.classList.remove('ov');
+        const ds = this.drag && (this.drag.where === 'bag' || this.drag.where === 'box') && this.stackAt(this.drag);
+        if (k && ds && ITEMS[ds.id]?.kind === 'repair' && !(this.box?.shop && this.drag.where === 'box')) { if (g.repairGun(k) && --ds.n <= 0) this.clear(this.drag); this.drag = null; this.render(); return; }
+        if (this.drag?.where === 'slot' && k && this.drag.key !== k && slotOf(WEAPONS[this.drag.key]) === slot) g.swapWeapons(this.drag.key, k);
         else if (this.drag?.where === 'box' || this.drag?.where === 'bag') { const it = ITEMS[this.stackAt(this.drag)?.id]; if (it?.kind === 'weapon' && slotOf(WEAPONS[it.key]) === slot) this.takeGun(this.drag, k && k !== it.key ? k : null); }
         this.drag = null; this.render(); });
       sl.appendChild(d);
@@ -345,7 +388,9 @@ export class InvUI {
     $('invhp').textContent = `${Math.ceil(hp * 100)}%`; $('invhpb').style.width = `${hp * 100}%`;
     $('invar').textContent = `${Math.ceil(C.armor)}`; $('invarb').style.width = `${C.armor / ARMOR_MAX * 100}%`;
     $('invcash').textContent = money(C.cash); $('invlvl') && ($('invlvl').textContent = `LEVEL ${C.level} · ${C.toNext} TO NEXT`);
-    $('invfree').textContent = `${C.bag.free()} / ${BAG_N} FREE`;
+    const kg = g.carryWeight ? (g._wtT = 0, g.carryWeight()) : 0;
+    $('invfree').innerHTML = `${C.bag.free()} / ${BAG_N} FREE · <span style="color:${kg > CARRY_MAX ? '#d4503a' : '#9a958a'}">${kg.toFixed(1)} / ${CARRY_MAX} KG</span> <button class="btn" id="invsort" style="margin:0 0 0 8px;padding:2px 8px;font-size:9px">SORT</button>`;
+    $('invsort').onclick = () => this.sortGrid(C.bag);
     this.fill($('invbag'), 'bag', C.bag, false);
     const bp = $('invboxp');
     if (this.box) {
@@ -354,6 +399,7 @@ export class InvUI {
       this.fill($('invbox'), 'box', this.box.grid, !!this.box.shop);
       const x = $('invboxx'); x.innerHTML = '';
       if (!this.box.shop && this.box.grid.cells.some(c => c)) { const b = document.createElement('button'); b.className = 'btn'; b.textContent = 'TAKE ALL'; b.onclick = () => { this.box.grid.cells.forEach((c, i) => c && c.id && this.quick({ where: 'box', i })); this.render(); }; x.appendChild(b); }
+      if (!this.box.shop) { const b2 = document.createElement('button'); b2.className = 'btn'; b2.style.marginLeft = '6px'; b2.textContent = 'SORT'; b2.onclick = () => this.sortGrid(this.box.grid); x.appendChild(b2); }
     } else bp.style.display = 'none';
   }
   fill(host, where, G, shop) {
@@ -376,7 +422,7 @@ export class InvUI {
           if (ev.button === 2) { ev.stopPropagation(); this.menu({ where, i }, ev.clientX, ev.clientY); }
           else if (ev.button === 0 && ev.shiftKey) { this.quick({ where, i }); this.render(); }
         });
-        const worth = it.kind === 'weapon' ? `<br>Sells for about ${money(it.value)}.` : '';
+        const worth = it.kind === 'weapon' ? `<br>${WEAPONS[it.key]?.melee ? '' : this.gunInfo(it.key, c.a, c.c) + '<br>'}Sells for about ${money(Math.round(it.value * (0.4 + 0.6 * (c.c ?? 1))))}.` : '';
         e.addEventListener('mouseenter', () => this.info(`<b>${it.name}</b>${c.n > 1 ? ` × ${c.n}` : ''}<br>${it.desc || (it.kind === 'ammo' ? 'Spare rounds: every gun that takes them draws from here.' : it.kind === 'valuable' ? `Worth about ${money(it.value)} to a buyer.` : it.kind === 'mission' ? 'For the job.' : '')}${worth}${shop && where === 'box' ? `<br>${money(Math.ceil(it.price * (it.kind === 'ammo' ? c.n : 1)))}` : ''}`));
       }
       // (a drop lands the thing's top left corner on the cell it's let go over)
