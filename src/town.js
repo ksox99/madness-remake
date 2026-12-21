@@ -30,135 +30,230 @@ function signMesh(text, w, h, bg = '#1c2a3a', fg = '#f0e8d0') {
 export function buildTown(kind, C) { return kind === 'airport' ? airport(C) : town(C); }
 
 function town(C) {
-  const { B, house, palm, crates, p, rng, R, hub, group, theme } = C;
-  const px = p.x, pz = p.z, y = p.y, n = Math.max(1, Math.min(hub ? 3 : 2, Math.floor(p.r / BLK - 0.5)));
+  const { B, house, palm, crates, p, rng, R, hub, group, terrain, pad, drape, ribbon, noise, pois, markRoad } = C;
+  const px = p.x, pz = p.z, n = Math.max(1, Math.min(hub ? 3 : 2, Math.floor(p.r / BLK - 0.5)));
   const pick = (a) => a[Math.floor(rng() * a.length)];
-  // street centre lines (local): the middle block is centred on the town
-  const lines = []; for (let i = 0; i <= 2 * n + 1; i++) lines.push((i - n - 0.5) * BLK);
-  const L0 = lines[0], L1 = lines[lines.length - 1];
   const W = (lx, lz) => [px + lx, pz + lz];
-  const top = (key, x0, z0, x1, z1, yy, h = 0.01) => { const [a, b] = W(x0, z0), [c, d] = W(x1, z1); B.vboxW(a, yy, b, c, yy + h, d, key, 61); };
-  // the ground: lawn over the whole grid, the streets on it, a line down each
-  top('lawn', L0 - 30, L0 - 30, L1 + 30, L1 + 30, y + 0.005);
-  for (const s of lines) {
-    top('asphalt', s - AS, L0 - AS, s + AS, L1 + AS, y + 0.02);
-    top('asphalt', L0 - AS, s - AS, L1 + AS, s + AS, y + 0.021);
-    for (let a = L0 + AS + 2; a < L1 - AS - 2; a += 6) {
-      if (lines.some(q => Math.abs(q - a) < AS + 1.5 || Math.abs(q - a - 3) < AS + 1.5)) continue;
-      top('lineY', s - 0.08, a, s + 0.08, a + 3, y + 0.035); top('lineY', a, s - 0.08, a + 3, s + 0.08, y + 0.035);
-    }
+  const G = (lx, lz) => terrain.heightAt(px + lx, pz + lz);   // the ground (it rolls: the town sits on hills)
+  const y = p.y;
+  // street centre lines (local), each way on its own: the square's block in the middle, the blocks
+  // out from it all different sizes
+  const linesOf = () => { const half = R(31, 36), a = [-half, half]; for (let k = 0; k < n; k++) { a.unshift(a[0] - R(48, 80)); a.push(a[a.length - 1] + R(48, 80)); } return a; };
+  const xs = linesOf(), zs = linesOf(), NB = xs.length - 1;
+  // which blocks there are: all of the middle, then fewer going out, so the edge of town is ragged
+  // (each one kept must touch one kept nearer the middle)
+  const has = Array.from({ length: NB }, () => new Array(NB).fill(false));
+  for (let r = 0; r <= n; r++) for (let i = 0; i < NB; i++) for (let j = 0; j < NB; j++) {
+    if (Math.max(Math.abs(i - n), Math.abs(j - n)) !== r) continue;
+    if (r <= 1) { has[i][j] = true; continue; }
+    const corner = Math.abs(i - n) === r && Math.abs(j - n) === r;
+    const keep = r === n ? (corner ? 0.2 : 0.6) : (corner ? 0.6 : 0.9);
+    const inner = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => { const u = i + a, v = j + b; return u >= 0 && v >= 0 && u < NB && v < NB && has[u][v] && Math.max(Math.abs(u - n), Math.abs(v - n)) < r; });
+    has[i][j] = inner && rng() < keep;
   }
-  // sidewalks: a curb-high ring round every block; street lamps on the corners
+  const blk = (i, j) => i >= 0 && j >= 0 && i < NB && j < NB && has[i][j];
+  // the streets: a stretch runs between two corners wherever a block lies along it
+  const nodes = new Map(), segs = [];
+  const node = (i, j) => { const k = i + ',' + j; let o = nodes.get(k); if (!o) nodes.set(k, o = { i, j, x: px + xs[i], z: pz + zs[j], adj: [] }); return o; };
+  for (let i = 0; i <= NB; i++) for (let j = 0; j < NB; j++) if (blk(i - 1, j) || blk(i, j)) segs.push([node(i, j), node(i, j + 1), 'z']);
+  for (let j = 0; j <= NB; j++) for (let i = 0; i < NB; i++) if (blk(i, j - 1) || blk(i, j)) segs.push([node(i, j), node(i + 1, j), 'x']);
+  for (const [a, b] of segs) { a.adj.push(b); b.adj.push(a); }
+  // the highway out east, off the easternmost corner of a middle street
+  const jm = n + (rng() < 0.5 ? 0 : 1);
+  let east = null; for (const o of nodes.values()) if (o.j === jm && (!east || o.i > east.i)) east = o;
+  const exitLen = 175, exit = { x: east.x + exitLen - 14, z: east.z + 2.1 };
+  // the blocks, and what each one is
   const blocks = [];
-  for (let i = 0; i < lines.length - 1; i++) for (let j = 0; j < lines.length - 1; j++) {
-    const x0 = lines[i] + AS, x1 = lines[i + 1] - AS, z0 = lines[j] + AS, z1 = lines[j + 1] - AS;
-    for (const [a, b, c, d] of [[x0, z0, x1, z0 + SW], [x0, z1 - SW, x1, z1], [x0, z0 + SW, x0 + SW, z1 - SW], [x1 - SW, z0 + SW, x1, z1 - SW]]) { const [wa, wb] = W(a, b), [wc, wd] = W(c, d); B.boxW(wa, y - 0.2, wb, wc, y + 0.14, wd, 'walk', { deck: true }); }
-    for (const [cx, cz] of [[x0 + 0.6, z0 + 0.6], [x1 - 0.6, z1 - 0.6]]) {
-      const [lx, lz] = W(cx, cz); B.boxW(lx - 0.08, y + 0.14, lz - 0.08, lx + 0.08, y + 6.5, lz + 0.08, 'steel', {}, 1);
-      B.addGeo(new THREE.BoxGeometry(0.5, 0.18, 0.3), 'white', lx, y + 6.5, lz);
-    }
+  for (let i = 0; i < NB; i++) for (let j = 0; j < NB; j++) {
+    if (!has[i][j]) continue;
+    const x0 = xs[i] + AS, x1 = xs[i + 1] - AS, z0 = zs[j] + AS, z1 = zs[j + 1] - AS;
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, ring = Math.max(Math.abs(i - n), Math.abs(j - n));
-    blocks.push({ i, j, x0: x0 + SW, x1: x1 - SW, z0: z0 + SW, z1: z1 - SW, cx, cz, ring, d: Math.hypot(cx, cz) });
+    blocks.push({ i, j, ox0: x0, ox1: x1, oz0: z0, oz1: z1, x0: x0 + SW, x1: x1 - SW, z0: z0 + SW, z1: z1 - SW, cx, cz, ring, d: Math.hypot(cx, cz), diag: Math.abs(i - n) === 1 && Math.abs(j - n) === 1 });
   }
-  // what each block is: the square in the middle, downtown round it, houses beyond; home also has
-  // its industrial block (your warehouse) and the gangs' block, both out on the edge
   const centre = blocks.find(b => b.ring === 0);
-  for (const b of blocks) b.type = b === centre ? 'square' : b.ring === 1 ? 'downtown' : 'houses';
-  const edge = blocks.filter(b => b.ring === n).sort(() => rng() - 0.5);
+  for (const b of blocks) b.type = b === centre ? 'square' : b.ring === 1 && (!b.diag || rng() < 0.4) ? 'downtown' : 'houses';
+  const maxRing = Math.max(...blocks.map(b => b.ring));
+  const edge = blocks.filter(b => b.ring === maxRing).sort(() => rng() - 0.5);
   const ind = edge[0]; ind.type = 'industrial';
-  const gang = edge.find(b => Math.abs(b.cx + ind.cx) + Math.abs(b.cz + ind.cz) < BLK * 1.5) || edge[1]; gang.type = 'gang';
-  const places = {}, posts = [];
-  const shops = [];
-  const nav = [];   // sidewalk waypoints
-  const parked = [];
-  // a parked car (a shell: not driveable), on the street or a drive
+  const gang = edge.filter(b => b !== ind).sort((a, b) => Math.hypot(b.cx - ind.cx, b.cz - ind.cz) - Math.hypot(a.cx - ind.cx, a.cz - ind.cz))[0] || edge[1]; if (gang) gang.type = 'gang';
+  // the odd block round the middle left to a park or a church
+  for (const b of blocks) if (b.type === 'houses' && b.ring <= 2 && rng() < 0.22) b.type = rng() < 0.5 ? 'park' : 'church';
+  // the warehouse's yard levelled before anything's laid over the ground
+  let whSide = null;
+  if (ind) {
+    whSide = Math.abs(ind.cx) > Math.abs(ind.cz) ? (ind.cx > 0 ? 'w' : 'e') : (ind.cz > 0 ? 'n' : 's');
+    const [a, b] = W(ind.x0, ind.z0), [c, d] = W(ind.x1, ind.z1);
+    pad(a + 2, b + 2, c - 2, d - 2, terrain.heightAt(px + ind.cx, pz + ind.cz), 7);
+  }
+  // ---- the streets laid over the hills, a yellow line down each; the highway out
+  for (const [a, b, ax] of segs) {
+    if (ax === 'z') { drape(B, 'asphalt', a.x - AS, a.z + AS, a.x + AS, b.z - AS, 0.04); for (let t = a.z + AS + 2; t < b.z - AS - 3; t += 6) drape(B, 'lineY', a.x - 0.08, t, a.x + 0.08, t + 3, 0.06); }
+    else { drape(B, 'asphalt', a.x + AS, a.z - AS, b.x - AS, a.z + AS, 0.04); for (let t = a.x + AS + 2; t < b.x - AS - 3; t += 6) drape(B, 'lineY', t, a.z - 0.08, t + 3, a.z + 0.08, 0.06); }
+  }
+  for (const o of nodes.values()) drape(B, 'asphalt', o.x - AS, o.z - AS, o.x + AS, o.z + AS, 0.045);
+  // (the country's scrub kept off the streets and sidewalks)
+  for (const [a, b] of segs) markRoad(Math.min(a.x, b.x) - AS - SW, Math.min(a.z, b.z) - AS - SW, Math.max(a.x, b.x) + AS + SW, Math.max(a.z, b.z) + AS + SW);
+  markRoad(east.x, east.z - AS - 2, east.x + exitLen + 4, east.z + AS + 2);
+  drape(B, 'asphalt', east.x + AS, east.z - AS, east.x + exitLen, east.z + AS, 0.04);
+  for (let t = east.x + AS + 2; t < east.x + exitLen - 3; t += 6) drape(B, 'lineY', t, east.z - 0.08, t + 3, east.z + 0.08, 0.06);
+  // white edge lines, and a green highway sign over the shoulder on the way out
+  drape(B, 'lineW', east.x + AS + 1, east.z - AS + 0.3, east.x + exitLen, east.z - AS + 0.45, 0.06); drape(B, 'lineW', east.x + AS + 1, east.z + AS - 0.45, east.x + exitLen, east.z + AS - 0.3, 0.06);
+  for (const [sx, txt] of [[east.x + 30, 'HWY 60 EAST'], [exit.x - 6, 'LEAVING SPRINGDALE']]) {
+    const sz = east.z + AS + 1.6, sy = terrain.heightAt(sx, sz);
+    for (const o of [-1.4, 1.4]) B.boxW(sx + o - 0.06, sy - 0.3, sz - 0.06, sx + o + 0.06, sy + 3.2, sz + 0.06, 'steel', {}, 1);
+    const m = signMesh(txt, 3.6, 1.1, '#1e5a32', '#f0f0f0'); m.position.set(sx, sy + 3.6, sz); m.rotation.y = -Math.PI / 2; group.add(m);
+  }
+  // ---- country lanes winding off out of town from corners on its edge (houses get strung along them below)
+  const inBlock = (lx, lz, m) => blocks.some(b => lx > b.ox0 - m && lx < b.ox1 + m && lz > b.oz0 - m && lz < b.oz1 + m);
+  const lanes = [];
+  {
+    const cand = [...nodes.values()].filter(o => o !== east && o.adj.length <= 3).sort((a, b) => Math.hypot(b.x - px, b.z - pz) - Math.hypot(a.x - px, a.z - pz));
+    const angs = [Math.atan2(east.z - pz, east.x - px)];
+    for (const o of cand) {
+      if (lanes.length >= (hub ? 4 : 2)) break;
+      const lx = o.x - px, lz = o.z - pz, ang = Math.atan2(lz, lx);
+      if (angs.some(a => Math.abs(Math.atan2(Math.sin(a - ang), Math.cos(a - ang))) < 1.0)) continue;
+      // out the way no street goes from that corner, away from the middle
+      const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([a, c]) => !o.adj.some(q => Math.sign(q.x - o.x) === a && Math.sign(q.z - o.z) === c) && a * lx + c * lz > 0);
+      if (!dirs.length) continue;
+      const [dx0, dz0] = dirs.sort((u, v) => (v[0] * lx + v[1] * lz) - (u[0] * lx + u[1] * lz))[0];
+      let h = Math.atan2(dz0, dx0); const h0 = h, len = R(170, 280), ph = rng() * 100, pts = [{ x: o.x, z: o.z }];
+      let x = o.x, z = o.z;
+      for (let t = 4; t < len; t += 4) {
+        if (t > 24) h += 0.05 * noise(t / 60 + ph, ph, 2) * 4; h = h0 + Math.max(-0.9, Math.min(0.9, Math.atan2(Math.sin(h - h0), Math.cos(h - h0))));
+        x += Math.cos(h) * 4; z += Math.sin(h) * 4;
+        if (Math.abs(x) > 780 || Math.abs(z) > 780 || (pois || []).some(q => q !== p && Math.hypot(q.x - x, q.z - z) < q.r + 25)) break;
+        if (t > 12 && inBlock(x - px, z - pz, 2)) break;
+        pts.push({ x, z });
+      }
+      if (pts.length < 12) continue;
+      angs.push(ang); lanes.push(pts);
+      ribbon(B, 'asphalt', pts, 3.2, 0.05);
+      for (const q of pts) markRoad(q.x - 5, q.z - 5, q.x + 5, q.z + 5);
+    }
+  }
+  // ---- sidewalks round every block (a curb's height up off the street); street lamps on the corners
+  const nav = [];
+  for (const b of blocks) {
+    for (const [a, c, d, e] of [[b.ox0, b.oz0, b.ox1, b.oz0 + SW], [b.ox0, b.oz1 - SW, b.ox1, b.oz1], [b.ox0, b.oz0 + SW, b.ox0 + SW, b.oz1 - SW], [b.ox1 - SW, b.oz0 + SW, b.ox1, b.oz1 - SW]]) { const [wa, wb] = W(a, c), [wc, wd] = W(d, e); drape(B, 'walk', wa, wb, wc, wd, 0.13); }
+    for (const [cx, cz] of [[b.ox0 + 0.6, b.oz0 + 0.6], [b.ox1 - 0.6, b.oz1 - 0.6]]) {
+      const [lx, lz] = W(cx, cz), ly = G(cx, cz) + 0.1; B.boxW(lx - 0.08, ly - 0.3, lz - 0.08, lx + 0.08, ly + 6.5, lz + 0.08, 'steel', {}, 1);
+      B.addGeo(new THREE.BoxGeometry(0.5, 0.18, 0.3), 'white', lx, ly + 6.5, lz);
+    }
+    for (const [a, c] of [[b.ox0 + 1.1, b.oz0 + 1.1], [b.ox1 - 1.1, b.oz0 + 1.1], [b.ox0 + 1.1, b.oz1 - 1.1], [b.ox1 - 1.1, b.oz1 - 1.1]]) { const [x, z] = W(a, c); nav.push({ x, z, y: G(a, c) + 0.13 }); }
+  }
+  const places = {}, posts = [], shops = [], parked = [], curb = [];
   // a car left in a drive: up on blocks or rusting (wrecks.js); the ones at the curbs downtown are
   // real, driveable cars (put there by the game: see Hub.parkCurb)
-  const parkCar = (x, z, yaw) => { wreckCar(group, B, x, y, z, yaw, rng() < 0.6 ? 'blocks' : 'rust', rng); parked.push({ x, z }); };
-  const curb = [];
-  // a building along one side of a block: side 's' faces +z, 'n' -z, 'e' +x, 'w' -x
+  const parkCar = (x, z, yaw) => { wreckCar(group, B, x, terrain.heightAt(x, z), z, yaw, rng() < 0.6 ? 'blocks' : 'rust', rng); parked.push({ x, z }); };
+  // a building on the slope: its floor level with the highest corner of its lot, a foundation showing
+  // down the low side, steps up to the front door
   const ROT = { s: 0, e: 1, n: 2, w: 3 };
+  const build = (wx, wz, rot, w, d, o) => {
+    const ex = rot % 2 ? d / 2 : w / 2, ez = rot % 2 ? w / 2 : d / 2;
+    const hs = [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]].map(([a, c]) => terrain.heightAt(wx + a * ex, wz + c * ez));
+    const hi = Math.max(...hs), lo = Math.min(...hs), fy = hi + 0.03;
+    if (fy - lo > 1.3) B.boxW(wx - ex - 0.15, lo - 0.4, wz - ez - 0.15, wx + ex + 0.15, fy - 1.3, wz + ez + 0.15, 'concrete', { deck: true });
+    const res = house(B, wx, wz, rot, w, d, fy, o); posts.push(...res.posts);
+    const door = res.doors?.find(q => q[0] === 's'), c = door ? door[1] : 0;
+    B.frame(wx, wz, rot);
+    const floor = fy + 0.2, [gx, gz] = B.tx(c, d / 2 + 0.8), g0 = terrain.heightAt(gx, gz), rise = floor - g0;
+    if (rise > 0.14) { const k = Math.min(8, Math.ceil(rise / 0.2)); for (let s2 = 0; s2 < k; s2++) B.box(c - 0.8, g0 - 0.4, d / 2 + 0.15 + s2 * 0.32, c + 0.8, floor - s2 * rise / k, d / 2 + 0.15 + (s2 + 1) * 0.32, 'concrete', { deck: true }); }
+    const out = B.tx(c, d / 2 + 0.6 + Math.max(0, Math.ceil(rise / 0.2)) * 0.32 + 1.2), ins = B.tx(c, d / 2 - 2.2);
+    return { ...res, x: wx, z: wz, rot, w, d, y: fy, out: { x: out[0], z: out[1], y: terrain.heightAt(out[0], out[1]) }, in: { x: ins[0], z: ins[1], y: floor + 0.01 } };
+  };
+  // a building along one side of a block: side 's' faces +z, 'n' -z, 'e' +x, 'w' -x
   const onSide = (b, side, along, w, d, setback, o) => {
-    const rot = ROT[side];
     const [lx, lz] = side === 's' ? [along, b.z1 - setback - d / 2] : side === 'n' ? [along, b.z0 + setback + d / 2] : side === 'e' ? [b.x1 - setback - d / 2, along] : [b.x0 + setback + d / 2, along];
     const [wx, wz] = W(lx, lz);
-    const res = house(B, wx, wz, rot, w, d, y + 0.01, o); posts.push(...res.posts);
-    const door = res.doors?.find(q => q[0] === 's');
-    const c = door ? door[1] : 0;
-    const out = B.tx(c, d / 2 + 2.2), ins = B.tx(c, d / 2 - 2.2);
-    return { ...res, x: wx, z: wz, rot, w, d, out: { x: out[0], z: out[1], y }, in: { x: ins[0], z: ins[1], y: y + 0.01 }, side };
+    return { ...build(wx, wz, ROT[side], w, d, o), side };
   };
   const sign = (bld, text, bg, fg) => {
     const m = signMesh(text, Math.min(bld.w - 1, 6), 0.9, bg, fg);
-    const [sx, sz] = (() => { B.frame(bld.x, bld.z, bld.rot); return B.tx(0, bld.d / 2 + 0.12); })();
-    m.position.set(sx, y + 3.4, sz); m.rotation.y = bld.rot * Math.PI / 2; group.add(m);
+    B.frame(bld.x, bld.z, bld.rot); const [sx, sz] = B.tx(0, bld.d / 2 + 0.12);
+    m.position.set(sx, bld.y + 3.4, sz); m.rotation.y = bld.rot * Math.PI / 2; group.add(m);
   };
   const awning = (bld, col) => {
     B.frame(bld.x, bld.z, bld.rot);
-    B.vbox(-bld.w / 2 + 0.3, y + 2.7, bld.d / 2, bld.w / 2 - 0.3, y + 2.78, bld.d / 2 + 1.4, col, 0);
+    B.vbox(-bld.w / 2 + 0.3, bld.y + 2.7, bld.d / 2, bld.w / 2 - 0.3, bld.y + 2.78, bld.d / 2 + 1.4, col, 0);
   };
+  const tree = (lx, lz, k) => { const [x, z] = W(lx, lz); palm(x, z, terrain.heightAt(x, z) - 0.05, k); };
+  const bench = (lx, lz) => { const [bx, bz] = W(lx, lz), by = terrain.heightAt(bx, bz); B.boxW(bx - 1, by - 0.2, bz - 0.25, bx + 1, by + 0.45, bz + 0.25, 'wood', { deck: true }); };
   for (const b of blocks) {
     const sides = ['s', 'n', 'e', 'w'];
-    // sidewalk corners for walkers
-    for (const [a, c] of [[b.x0 - 1.1, b.z0 - 1.1], [b.x1 + 1.1, b.z0 - 1.1], [b.x0 - 1.1, b.z1 + 1.1], [b.x1 + 1.1, b.z1 + 1.1]]) { const [x, z] = W(a, c); nav.push({ x, z, y: y + 0.14 }); }
     if (b.type === 'square') {
       // the courthouse (city hall) in its square, a flagpole, trees, benches
       const [hx, hz] = W(b.cx, b.cz + 4);
-      const res = house(B, hx, hz, 0, 22, 14, y + 0.01, { floors: 2, wall: 'brickD', floorMat: 'concrete', trim: 'white' });
-      const out = B.tx(0, 7 + 2.5), ins = B.tx(0, 7 - 2.2);
-      places.cityhall = { x: hx, z: hz, out: { x: out[0], z: out[1], y }, in: { x: ins[0], z: ins[1], y: y + 0.01 }, name: 'CITY HALL' };
-      sign({ x: hx, z: hz, rot: 0, w: 10, d: 14 }, 'CITY HALL', '#e8e4d8', '#2a2a2a');
-      { const [fx, fz] = W(b.cx, b.cz + 18); B.boxW(fx - 0.06, y, fz - 0.06, fx + 0.06, y + 10, fz + 0.06, 'steel', {}, 1); B.vboxW(fx + 0.06, y + 8.6, fz - 0.02, fx + 1.9, y + 9.8, fz + 0.02, 'clothB', 0); }
-      for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 2, [tx, tz] = W(b.cx + Math.cos(a) * 24, b.cz + Math.sin(a) * 24); palm(tx, tz, y, R(0.9, 1.2)); }
-      for (const [a, c] of [[-8, 16], [8, 16]]) { const [bx, bz] = W(b.cx + a, b.cz + c); B.boxW(bx - 1, y, bz - 0.25, bx + 1, y + 0.45, bz + 0.25, 'wood', { deck: true }); }
+      const res = build(hx, hz, 0, 22, 14, { floors: 2, wall: 'brickD', floorMat: 'concrete', trim: 'white' });
+      places.cityhall = { x: hx, z: hz, out: res.out, in: res.in, name: 'CITY HALL' };
+      sign({ x: hx, z: hz, rot: 0, w: 10, d: 14, y: res.y }, 'CITY HALL', '#e8e4d8', '#2a2a2a');
+      { const [fx, fz] = W(b.cx, b.cz + 18), fy = terrain.heightAt(fx, fz); B.boxW(fx - 0.06, fy - 0.3, fz - 0.06, fx + 0.06, fy + 10, fz + 0.06, 'steel', {}, 1); B.vboxW(fx + 0.06, fy + 8.6, fz - 0.02, fx + 1.9, fy + 9.8, fz + 0.02, 'clothB', 0); }
+      for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 2; tree(b.cx + Math.cos(a) * 24, b.cz + Math.sin(a) * 24, R(0.9, 1.2)); }
+      bench(b.cx - 8, b.cz + 16); bench(b.cx + 8, b.cz + 16);
     } else if (b.type === 'downtown') {
-      // brick storefronts shoulder to shoulder along the streets (the corners left for the side streets)
+      // brick storefronts shoulder to shoulder along the streets, each stepping with the hill
       for (const side of sides) {
         const long = side === 's' || side === 'n';
         const a0 = (long ? b.x0 : b.z0) + (long ? 2 : 16), a1 = (long ? b.x1 : b.z1) - (long ? 2 : 16);
         let a = a0;
         while (a < a1 - 7) {
           const w = Math.min(a1 - a, R(9, 14)); if (w < 7) break;
-          const bld = onSide(b, side, a + w / 2, w - 0.2, 13, 0.4, { floors: rng() < 0.6 ? 2 : 1, wall: pick(['brick', 'brick', 'brickD', 'sidingY']), floorMat: 'concrete', trim: 'darkwood' });
-          shops.push(bld);
+          shops.push(onSide(b, side, a + w / 2, w - 0.2, 13, 0.4, { floors: rng() < 0.6 ? 2 : 1, wall: pick(['brick', 'brick', 'brickD', 'sidingY']), floorMat: 'concrete', trim: 'darkwood' }));
           a += w;
         }
       }
+    } else if (b.type === 'park') {
+      // a park: trees about a lawn, benches, a little bandstand
+      for (let k = 0; k < 14; k++) tree(R(b.x0 + 3, b.x1 - 3), R(b.z0 + 3, b.z1 - 3), R(0.9, 1.3));
+      for (let k = 0; k < 4; k++) bench(R(b.x0 + 5, b.x1 - 5), R(b.z0 + 5, b.z1 - 5));
+      { const [gx, gz] = W(b.cx, b.cz), gy = terrain.heightAt(gx, gz); B.boxW(gx - 3, gy - 0.5, gz - 3, gx + 3, gy + 0.4, gz + 3, 'wood', { deck: true });
+        for (const [a, c] of [[-2.7, -2.7], [2.7, -2.7], [-2.7, 2.7], [2.7, 2.7]]) B.boxW(gx + a - 0.1, gy + 0.4, gz + c - 0.1, gx + a + 0.1, gy + 3, gz + c + 0.1, 'white', {});
+        B.boxW(gx - 3.3, gy + 3, gz - 3.3, gx + 3.3, gy + 3.25, gz + 3.3, 'shingleR', {}); }
+    } else if (b.type === 'church') {
+      // a white clapboard church, its steeple over the street, and the churchyard's trees
+      const side = pick(sides), long = side === 's' || side === 'n';
+      const ch = onSide(b, side, long ? b.cx : b.cz, 11, 20, 6, { wall: 'sidingW', gable: true, roofKey: 'shingle', floorMat: 'wood' });
+      B.frame(ch.x, ch.z, ch.rot); B.box(-1.8, ch.y + 0.2, 6, 1.8, ch.y + 12, 9.6, 'sidingW', {}); B.box(-2, ch.y + 12, 5.8, 2, ch.y + 12.3, 9.8, 'white', {});
+      B.addGeo(new THREE.ConeGeometry(2.2, 6, 4), 'shingle', ...(() => { const [sx, sz] = B.tx(0, 7.8); return [sx, ch.y + 15.3, sz]; })(), Math.PI / 4);
+      for (let k = 0; k < 8; k++) tree(R(b.x0 + 3, b.x1 - 3), R(b.z0 + 3, b.z1 - 3), R(0.9, 1.25));
     } else if (b.type === 'industrial') {
       // a big tin warehouse (home: yours), its roller door open on the street; sheds; a water tower
-      const side = Math.abs(b.cx) > Math.abs(b.cz) ? (b.cx > 0 ? 'w' : 'e') : (b.cz > 0 ? 'n' : 's');
-      const rot = ROT[side], WW = 30, DD = 22, HH = 7;
+      const side = whSide, rot = ROT[side], WW = 30, DD = 22, HH = 7;
       const [lx, lz] = side === 's' ? [b.cx, b.z1 - 3 - DD / 2] : side === 'n' ? [b.cx, b.z0 + 3 + DD / 2] : side === 'e' ? [b.x1 - 3 - DD / 2, b.cz] : [b.x0 + 3 + DD / 2, b.cz];
-      const [wx, wz] = W(lx, lz);
+      const [wx, wz] = W(lx, lz), yw = terrain.heightAt(wx, wz);
       B.frame(wx, wz, rot);
-      const t = 0.25, x0 = -WW / 2, x1 = WW / 2, z0 = -DD / 2, z1 = DD / 2, gate = 7;
-      B.box(x0 - 0.2, y - 1, z0 - 0.2, x1 + 0.2, y + 0.06, z1 + 0.2, 'concrete', { deck: true });
+      const t = 0.25, x0 = -WW / 2, x1 = WW / 2, z0 = -DD / 2, z1 = DD / 2, gate = 7, y = yw;
+      B.box(x0 - 0.2, y - 1.5, z0 - 0.2, x1 + 0.2, y + 0.06, z1 + 0.2, 'concrete', { deck: true });
       B.box(x0, y, z0, x1, y + HH, z0 + t, 'metal'); B.box(x0, y, z0 + t, x0 + t, y + HH, z1, 'metal'); B.box(x1 - t, y, z0 + t, x1, y + HH, z1, 'metal');
       B.box(x0, y, z1 - t, -gate / 2, y + HH, z1, 'metal'); B.box(gate / 2, y, z1 - t, x1, y + HH, z1, 'metal'); B.box(-gate / 2, y + 4.6, z1 - t, gate / 2, y + HH, z1, 'metal');
       B.box(-gate / 2, y + 4.6, z1 - 0.6, gate / 2, y + 5.1, z1 - t, 'rust');   // the rolled-up door
       B.box(x0, y + HH, z0, x1, y + HH + 0.2, z1, 'metal', { deck: true });
-      // inside: a desk, a cot, shelves, lockers; the strip light
+      // inside: a desk, a cot, shelves, lockers
       B.box(x0 + 1, y, z0 + 1, x0 + 3.2, y + 0.78, z0 + 2.1, 'wood', { deck: true });
       B.box(x1 - 3, y, z0 + 1, x1 - 1, y + 0.45, z0 + 3, 'darkwood', { deck: true });
       for (let k = 0; k < 3; k++) B.box(x0 + 6 + k * 3, y, z0 + 0.3, x0 + 8.5 + k * 3, y + 2.2, z0 + 1, 'steel');
+      // (a ramp of concrete down from the door to the yard, if the yard's fallen away from it)
+      { const [ox, oz] = B.tx(0, z1 + 1.5), drop = y - terrain.heightAt(ox, oz); if (drop > 0.08) B.box(-gate / 2 - 0.5, y - 1.5 - drop, z1 + 0.2, gate / 2 + 0.5, y + 0.06, z1 + 1.2, 'concrete', { deck: true }); }
       const desk = B.tx(x0 + 2.1, z0 + 3.0), stash = B.tx(x0 + 1.5, z0 + 5.5), carAt = B.tx(4, 2), ins = B.tx(-4, 4), out = B.tx(0, z1 + 4);
-      places.warehouse = { x: wx, z: wz, rot, contact: { x: desk[0], z: desk[1], y: y + 0.06 }, stash: { x: stash[0], z: stash[1], y: y + 0.06 }, car: { x: carAt[0], z: carAt[1], y: y + 0.06, yaw: rot * Math.PI / 2 }, in: { x: ins[0], z: ins[1], y: y + 0.06 }, out: { x: out[0], z: out[1], y }, name: hub ? 'YOUR WAREHOUSE' : 'WAREHOUSE' };
+      places.warehouse = { x: wx, z: wz, rot, contact: { x: desk[0], z: desk[1], y: y + 0.06 }, stash: { x: stash[0], z: stash[1], y: y + 0.06 }, car: { x: carAt[0], z: carAt[1], y: y + 0.06, yaw: rot * Math.PI / 2 }, in: { x: ins[0], z: ins[1], y: y + 0.06 }, out: { x: out[0], z: out[1], y: terrain.heightAt(out[0], out[1]) }, name: hub ? 'YOUR WAREHOUSE' : 'WAREHOUSE' };
       const sm = signMesh(hub ? 'STORAGE' : 'FEED & SEED', 6, 1.1, '#5a2a1a', '#f0e8d0'); const sp = B.tx(0, z1 + 0.16); sm.position.set(sp[0], y + 5.8, sp[1]); sm.rotation.y = rot * Math.PI / 2; group.add(sm);
       // a water tower on the lot beside it
-      { const [tx, tz] = W(b.cx + (side === 'e' || side === 'w' ? 0 : 20), b.cz + (side === 'e' || side === 'w' ? 20 : 0)); const th = 22;
-        for (const [a, c] of [[-2.6, -2.6], [2.6, -2.6], [-2.6, 2.6], [2.6, 2.6]]) { B.ghostW(tx + a - 0.15, y, tz + c - 0.15, tx + a + 0.15, y + th, tz + c + 0.15); B.addGeo(new THREE.CylinderGeometry(0.16, 0.2, th, 6), 'steel', tx + a, y + th / 2, tz + c); }
-        B.addGeo(new THREE.CylinderGeometry(5, 5, 6, 20), 'white', tx, y + th + 3, tz); B.addGeo(new THREE.ConeGeometry(5.2, 2, 20), 'white', tx, y + th + 7, tz);
-        B.ghostW(tx - 5, y + th, tz - 5, tx + 5, y + th + 7, tz + 5);
-        const tm = signMesh('SPRINGDALE', 7, 1.4, '#e8e8e8', '#1a3a6a'); tm.position.set(tx, y + th + 3.2, tz + 5.05); group.add(tm); }
-      for (let k = 0; k < 2; k++) { const [cx2, cz2] = B.tx(R(-12, 12), z1 + R(4, 9)); crates(cx2, cz2, y); }
+      { const along = side === 'e' || side === 'w', room = (along ? b.z1 - b.z0 : b.x1 - b.x0) / 2 - 6, off = Math.max(17, Math.min(22, room)) * (rng() < 0.5 ? 1 : -1), [tx, tz] = W(b.cx + (along ? 0 : off), b.cz + (along ? off : 0)), th = 22, ty = terrain.heightAt(tx, tz);
+        for (const [a, c] of [[-2.6, -2.6], [2.6, -2.6], [-2.6, 2.6], [2.6, 2.6]]) { B.ghostW(tx + a - 0.15, ty, tz + c - 0.15, tx + a + 0.15, ty + th, tz + c + 0.15); B.addGeo(new THREE.CylinderGeometry(0.16, 0.2, th + 1, 6), 'steel', tx + a, ty + th / 2 - 0.5, tz + c); }
+        B.addGeo(new THREE.CylinderGeometry(5, 5, 6, 20), 'white', tx, ty + th + 3, tz); B.addGeo(new THREE.ConeGeometry(5.2, 2, 20), 'white', tx, ty + th + 7, tz);
+        B.ghostW(tx - 5, ty + th, tz - 5, tx + 5, ty + th + 7, tz + 5);
+        const tm = signMesh('SPRINGDALE', 7, 1.4, '#e8e8e8', '#1a3a6a'); tm.position.set(tx, ty + th + 3.2, tz + 5.05); group.add(tm); }
+      B.frame(wx, wz, rot);
+      for (let k = 0; k < 2; k++) { const [cx2, cz2] = B.tx(R(-12, 12), z1 + R(4, 9)); crates(cx2, cz2, terrain.heightAt(cx2, cz2)); }
     } else {
-      // houses: each side a row of lots facing its street, a drive, a tree or two in the yard
-      const rough = b.type === 'gang';
+      // houses: each side a row of lots facing its street, a drive, a tree or two in the yard; out at
+      // the edge of town the lots thin out into trees
+      const rough = b.type === 'gang', outer = b.ring === maxRing && !rough;
       for (const side of sides) {
         const long = side === 's' || side === 'n';
-        const a0 = (long ? b.x0 : b.z0) + (long ? 3 : 20), a1 = (long ? b.x1 : b.z1) - (long ? 3 : 20), lot = long ? 17 : 14;
+        const a0 = (long ? b.x0 : b.z0) + (long ? 3 : 20), a1 = (long ? b.x1 : b.z1) - (long ? 3 : 20), lot = long ? R(15, 19) : R(13, 16);
         for (let a = a0; a + lot <= a1 + 0.1; a += lot) {
-          if (rng() < (rough ? 0.12 : 0.08)) continue;   // an empty lot
+          if (rng() < (rough ? 0.12 : outer ? 0.35 : 0.08)) { if (rng() < 0.6) { const [lx, lz] = side === 's' ? [a + lot / 2, b.z1 - 8] : side === 'n' ? [a + lot / 2, b.z0 + 8] : side === 'e' ? [b.x1 - 8, a + lot / 2] : [b.x0 + 8, a + lot / 2]; tree(lx + R(-3, 3), lz + R(-3, 3), R(0.9, 1.3)); } continue; }   // an empty lot
           const w = R(8, Math.min(11, lot - 4)), d = R(7, 9);
           const bld = onSide(b, side, a + lot / 2, w, d, R(5, 7), { floors: rng() < 0.3 ? 2 : 1, wall: rough ? pick(['sidingG', 'brickD', 'wood']) : pick(['sidingW', 'sidingW', 'sidingY', 'sidingB', 'sidingG', 'brick']), gable: true, roofKey: rough ? 'shingle' : pick(['shingle', 'shingle', 'shingleR']) });
           if (rough) { (places.gangHouses || (places.gangHouses = [])).push(bld); }
@@ -167,16 +262,35 @@ function town(C) {
           const dside = bld.w / 2 + 1.6;
           if (a + lot / 2 + dside + 1.5 < a1 + lot) {
             const [d0x, d0z, d1x, d1z] = B.world(dside - 1.4, bld.d / 2 - 1, dside + 1.4, bld.d / 2 + 7.5);
-            B.vboxW(d0x, y + 0.012, d0z, d1x, y + 0.02, d1z, 'walk', 61);
-            if (rng() < (rough ? 0.35 : 0.15)) { const c = B.tx(dside, bld.d / 2 + 3.4); parkCar(c[0], c[1], bld.rot * Math.PI / 2 + (rng() < 0.5 ? 0 : Math.PI)); }
+            drape(B, 'walk', d0x, d0z, d1x, d1z, 0.05);
+            if (rng() < (rough ? 0.35 : 0.15)) { B.frame(bld.x, bld.z, bld.rot); const c = B.tx(dside, bld.d / 2 + 3.4); parkCar(c[0], c[1], bld.rot * Math.PI / 2 + (rng() < 0.5 ? 0 : Math.PI)); }
           }
-          if (rng() < 0.7) { const t = B.tx(-bld.w / 2 - 1, bld.d / 2 + 4); palm(t[0], t[1], y, R(0.8, 1.15)); }
-          if (rough && rng() < 0.4) { const c = B.tx(R(-3, 3), bld.d / 2 + 4); crates(c[0], c[1], y); }
+          B.frame(bld.x, bld.z, bld.rot);
+          if (rng() < 0.7) { const t = B.tx(-bld.w / 2 - 1, bld.d / 2 + 4); palm(t[0], t[1], terrain.heightAt(t[0], t[1]) - 0.05, R(0.8, 1.15)); }
+          if (rng() < 0.4) { const t = B.tx(R(-bld.w / 2, bld.w / 2), -bld.d / 2 - R(3, 5)); palm(t[0], t[1], terrain.heightAt(t[0], t[1]) - 0.05, R(0.9, 1.3)); }   // (out back)
+          if (rough && rng() < 0.4) { const c = B.tx(R(-3, 3), bld.d / 2 + 4); crates(c[0], c[1], terrain.heightAt(c[0], c[1])); }
         }
       }
-      if (rough) places.gang = { x: px + b.cx, z: pz + b.cz, r: BLK / 2, name: 'EAST SIDE' };
+      if (rough) places.gang = { x: px + b.cx, z: pz + b.cz, r: Math.max(b.x1 - b.x0, b.z1 - b.z0) / 2 + 4, name: 'EAST SIDE' };
     }
   }
+  // houses out along the lanes, set back in big yards facing the road, with woods between
+  { const spots = [];
+    for (const pts of lanes) for (let k = 6; k < pts.length - 2; k += 6 + Math.floor(rng() * 5)) {
+      const a = pts[k - 1], c = pts[k + 1], dx = c.x - a.x, dz = c.z - a.z, L = Math.hypot(dx, dz) || 1, nx = -dz / L, nz = dx / L;
+      const sd = rng() < 0.5 ? 1 : -1, off = R(13, 17), hx = pts[k].x + nx * sd * off, hz = pts[k].z + nz * sd * off;
+      if (rng() < 0.25) { palm(hx, hz, terrain.heightAt(hx, hz) - 0.05, R(0.9, 1.3)); continue; }
+      if (inBlock(hx - px, hz - pz, 8) || spots.some(q => Math.hypot(q.x - hx, q.z - hz) < 18) || lanes.some(l => l.some(q => Math.hypot(q.x - hx, q.z - hz) < 10))) continue;
+      const fx = -nx * sd, fz = -nz * sd, rot = Math.abs(fx) > Math.abs(fz) ? (fx > 0 ? 1 : 3) : (fz > 0 ? 0 : 2);
+      const w = R(8, 11), d = R(7, 9);
+      const bld = build(hx, hz, rot, w, d, { floors: rng() < 0.25 ? 2 : 1, wall: pick(['sidingW', 'sidingY', 'sidingB', 'sidingG', 'wood', 'brick']), gable: true, roofKey: pick(['shingle', 'shingleR']) });
+      spots.push({ x: hx, z: hz });
+      ribbon(B, 'walk', [{ x: bld.out.x, z: bld.out.z }, { x: pts[k].x + nx * sd * 3, z: pts[k].z + nz * sd * 3 }], 1.4, 0.06);
+      if (rng() < 0.3) { B.frame(bld.x, bld.z, bld.rot); const cpos = B.tx(w / 2 + 2.5, d / 2 + 2); parkCar(cpos[0], cpos[1], bld.rot * Math.PI / 2); }
+      for (let t = 0; t < 3; t++) { const tx = hx + R(-14, 14), tz = hz + R(-14, 14); if (Math.hypot(tx - hx, tz - hz) > 8 && !lanes.some(l => l.some(q => Math.hypot(q.x - tx, q.z - tz) < 5))) palm(tx, tz, terrain.heightAt(tx, tz) - 0.05, R(0.9, 1.3)); }
+    }
+  }
+  B.frame(0, 0, 0);
   // the special shops among the storefronts: the gun store, the general store, the police station, a bar
   const free = shops.slice().sort(() => rng() - 0.5);
   const take = (name, text, bg, fg, awn) => { const s = free.pop(); if (!s) return; places[name] = { x: s.x, z: s.z, out: s.out, in: s.in, name: text }; sign(s, text, bg, fg); if (awn) awning(s, awn); };
@@ -189,17 +303,16 @@ function town(C) {
   // cars parked along the downtown curbs
   for (const b of blocks.filter(q => q.type === 'downtown')) for (let k = 0; k < 3; k++) {
     const side = pick(['s', 'n', 'e', 'w']), a = R(-18, 18);
-    const [x, z, yaw] = side === 's' ? [b.cx + a, b.z1 + SW + 1.4, Math.PI / 2] : side === 'n' ? [b.cx + a, b.z0 - SW - 1.4, -Math.PI / 2] : side === 'e' ? [b.x1 + SW + 1.4, b.cz + a, Math.PI] : [b.x0 - SW - 1.4, b.cz + a, 0];
+    const [x, z, yaw] = side === 's' ? [b.cx + a, b.oz1 + 1.4, Math.PI / 2] : side === 'n' ? [b.cx + a, b.oz0 - 1.4, -Math.PI / 2] : side === 'e' ? [b.ox1 + 1.4, b.cz + a, Math.PI] : [b.ox0 - 1.4, b.cz + a, 0];
     const [wx, wz] = W(x, z); curb.push({ x: wx, z: wz, yaw });
   }
   B.frame(0, 0, 0);
   // the start (home): inside the warehouse beside your car
   const start = hub && places.warehouse ? places.warehouse.in : null;
-  return { x: px, z: pz, y, posts, curb, lines: lines.map(l => l), cx: px, cz: pz, half: L1 + AS, places, nav, parked, start, blocks: blocks.map(b => ({ x0: px + b.x0, z0: pz + b.z0, x1: px + b.x1, z1: pz + b.z1, type: b.type })) };
+  const half = Math.max(-xs[0], xs[xs.length - 1], -zs[0], zs[zs.length - 1]) + AS;
+  return { x: px, z: pz, y, posts, curb, nodes: [...nodes.values()], exit, lanes, cx: px, cz: pz, half, places, nav, parked, start, blocks: blocks.map(b => ({ x0: px + b.x0, z0: pz + b.z0, x1: px + b.x1, z1: pz + b.z1, type: b.type })) };
 }
 
-// ---- the airfield: a runway, an apron, a hangar, a tower, a little terminal; a private jet and a
-// helicopter waiting on the apron (they take you to jobs a long way off)
 function airport(C) {
   const { B, house, p, rng, group } = C;
   const px = p.x, pz = p.z, y = p.y, along = rng() < 0.5;

@@ -485,7 +485,7 @@ export const WORLD_THEMES = {
   smalltown: { name: 'SMALL TOWN', relief: 0.35, dunes: false, rocky: 0, wadi: false, rocks: 0.15, veg: 'farm', tex: 'grass', soft: 0, town: { R: 230 },
     kinds: ['farm', 'farm', 'farm', 'gas', 'camp', 'checkpoint', 'compound', 'cabins'], walls: ['sidingW', 'sidingY', 'sidingB', 'brick'],
     sky: ['#d8dcd8', '#6a96c8'], fog: [0xc8d0d0, 100, 700], hemi: [0xdde8f0, 0x4a5030, 1.4], sun: [0xfff0d8, 3.0], rockCol: [0.62, 0.62, 0.6], roadCol: [0.7, 0.62, 0.52], poiCol: [0.72, 0.64, 0.52] },
-  hub: { name: 'HOME', relief: 0.3, dunes: false, rocky: 0, wadi: false, rocks: 0.1, veg: 'farm', tex: 'grass', soft: 0, town: { R: 300, hub: true },
+  hub: { name: 'HOME', relief: 1.0, hills: 14, dunes: false, rocky: 0, wadi: false, rocks: 0.1, veg: 'farm', tex: 'grass', soft: 0, town: { R: 300, hub: true },
     kinds: ['farm', 'farm', 'farm', 'gas', 'cabins'], walls: ['sidingW', 'sidingY', 'sidingB', 'brick'],
     sky: ['#d8dcd8', '#6a96c8'], fog: [0xc8d0d0, 110, 760], hemi: [0xdde8f0, 0x4a5030, 1.4], sun: [0xfff0d8, 3.0], rockCol: [0.62, 0.62, 0.6], roadCol: [0.7, 0.62, 0.52], poiCol: [0.72, 0.64, 0.52] },
 };
@@ -521,6 +521,8 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     // rocky highlands: ridges and knolls
     const r = T.rocky * clamp01((noise(x / 700 - 30, z / 700 + 50, 3) - 0.12) * 3);
     if (r > 0) { const q = 1 - Math.abs(noise(x / 170 + 9, z / 170 + 4, 4)); h += r * 28 * q * q; }
+    // rolling hills (home, in the Ozarks: up and down all the time)
+    if (T.hills) h += T.hills * noise(x / 230 + 3, z / 230 - 9, 3) + T.hills * 0.35 * noise(x / 105 - 17, z / 105 + 6, 2);
     h += 0.5 * noise(x / 18, z / 18, 2);   // small lumps
     H[k] = h; rocky[k] = r; duneM[k] = m;
   }
@@ -541,6 +543,34 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     }
     for (const [k, [w, t]] of best) { H[k] += (t - H[k]) * w; if (mark) mark[k] = Math.max(mark[k], w); }
   };
+  // smooth the ground over a round area (a box blur of radius rad cells, passes times), blended
+  // back to the real ground between r and reach
+  function smoothArea(cx, cz, reach, r, rad, passes) {
+    const i0 = Math.max(0, Math.floor((cx - reach + WORLD_HALF) / CELL)), i1 = Math.min(GN - 1, Math.ceil((cx + reach + WORLD_HALF) / CELL));
+    const j0 = Math.max(0, Math.floor((cz - reach + WORLD_HALF) / CELL)), j1 = Math.min(GN - 1, Math.ceil((cz + reach + WORLD_HALF) / CELL));
+    const nx = i1 - i0 + 1, nz = j1 - j0 + 1; let A = new Float32Array(nx * nz), Bf = new Float32Array(nx * nz);
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) A[j * nx + i] = H[(j + j0) * GN + i + i0];
+    // (a running box sum along each row, then each column; the edges clamped)
+    const S = new Float64Array(Math.max(nx, nz) + 1);
+    const blur1 = (src, dst, n, get, set) => { S[0] = 0; for (let t = 0; t < n; t++) S[t + 1] = S[t] + get(src, t); for (let t = 0; t < n; t++) { const lo = Math.max(0, t - rad), hi = Math.min(n - 1, t + rad); set(dst, t, (S[hi + 1] - S[lo]) / (hi - lo + 1)); } };
+    for (let ps = 0; ps < passes; ps++) {
+      for (let j = 0; j < nz; j++) blur1(A, Bf, nx, (q, t) => q[j * nx + t], (q, t, v) => { q[j * nx + t] = v; });
+      for (let i = 0; i < nx; i++) blur1(Bf, A, nz, (q, t) => q[t * nx + i], (q, t, v) => { q[t * nx + i] = v; });
+    }
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const x = (i + i0) * CELL - WORLD_HALF, z = (j + j0) * CELL - WORLD_HALF, w = 1 - sstep(r, reach, Math.hypot(x - cx, z - cz));
+      if (w <= 0) continue; const k = (j + j0) * GN + i + i0; H[k] += (A[j * nx + i] - H[k]) * w;
+    }
+  }
+  // level the ground over a rectangle at height y, sloping back to the ground within m round it
+  function pad(x0, z0, x1, z1, y, m = 5) {
+    const i0 = Math.max(0, Math.floor((x0 - m + WORLD_HALF) / CELL)), i1 = Math.min(GN - 1, Math.ceil((x1 + m + WORLD_HALF) / CELL));
+    const j0 = Math.max(0, Math.floor((z0 - m + WORLD_HALF) / CELL)), j1 = Math.min(GN - 1, Math.ceil((z1 + m + WORLD_HALF) / CELL));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = i * CELL - WORLD_HALF, z = j * CELL - WORLD_HALF, dx = Math.max(0, x0 - x, x - x1), dz = Math.max(0, z0 - z, z - z1);
+      const w = 1 - sstep(0, m, Math.hypot(dx, dz)); if (w <= 0) continue; const k = j * GN + i; H[k] += (y - H[k]) * w;
+    }
+  }
   // the dry riverbed: a winding channel right across
   const wadi = [];
   {
@@ -627,6 +657,8 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     p.y = terrain.heightAt(p.x, p.z);
     if (p.kind === 'oasis') p.y -= 1.5;
     const bl = p.kind === 'town' || p.kind === 'airport' ? 90 : 34;
+    // a town keeps the lie of its hills, only smoothed out (the streets climb and fall with them)
+    if (p.kind === 'town') { smoothArea(p.x, p.z, p.r + bl, p.r, 8, 3); continue; }
     stamp([p], p.r + bl, (dd) => 1 - sstep(p.r, p.r + bl, dd), (x, z, q, dd) => p.kind === 'oasis' ? p.y - 3 * (1 - sstep(0, 26, dd)) : p.y);
   }
   // the start: on a road, a little way out of the place nearest the middle
@@ -673,6 +705,38 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   const clearAt = (x0, z0, x1, z1) => !B.clear.some(r => x0 < r[2] && x1 > r[0] && z0 < r[3] && z1 > r[1]);
   const posts = [];   // {x, y, z, poi}
   const loot = [];
+  // a flat surface laid over the ground (a street, a sidewalk, a painted line), lift above it, on
+  // the ground's own grid and triangles so it lies on it exactly
+  // a stretch of town road kept clear of the scrub and trees strewn about the country (rect, or points and a reach)
+  const markRoad = (x0, z0, x1, z1) => {
+    for (let j = Math.max(0, Math.floor((z0 + WORLD_HALF) / CELL)); j <= Math.min(GN - 1, Math.ceil((z1 + WORLD_HALF) / CELL)); j++)
+      for (let i = Math.max(0, Math.floor((x0 + WORLD_HALF) / CELL)); i <= Math.min(GN - 1, Math.ceil((x1 + WORLD_HALF) / CELL)); i++) roadM[j * GN + i] = Math.max(roadM[j * GN + i], 0.5);
+  };
+  // a strip of road along a winding line of points (half-width hw), laid on the ground
+  const ribbon = (B, key, pts, hw, lift = 0.06) => {
+    const g = B.geo(key), sc = mats[key].s, V = [];
+    let run = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)], dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1, nx = -dz / L, nz = dx / L;
+      if (i) run += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z);
+      const side = (s2) => { const x = pts[i].x + nx * hw * s2, z = pts[i].z + nz * hw * s2, n = terrain.normalAt(x, z); return [x, terrain.heightAt(x, z) + lift, z, n.x, n.y, n.z, s2 * hw / sc, run / sc]; };
+      V.push([side(-1), side(1)]);
+    }
+    for (let i = 0; i < V.length - 1; i++) {
+      const [a, b] = V[i], [c, d] = V[i + 1];
+      for (const q of [a, b, c, b, d, c]) { g.p.push(q[0], q[1], q[2]); g.n.push(q[3], q[4], q[5]); g.u.push(q[6], q[7]); }
+    }
+  };
+  const drape = (B, key, x0, z0, x1, z1, lift = 0.04) => {
+    const g = B.geo(key), sc = mats[key].s;
+    const cut = (a, b) => { const o = [a]; for (let v = Math.floor((a + WORLD_HALF) / CELL + 1) * CELL - WORLD_HALF; v < b - 0.05; v += CELL) if (v > a + 0.05) o.push(v); o.push(b); return o; };
+    const xs = cut(x0, x1), zs = cut(z0, z1);
+    const V = zs.map(z => xs.map(x => { const n = terrain.normalAt(x, z); return [x, terrain.heightAt(x, z) + lift, z, n.x, n.y, n.z]; }));
+    for (let j = 0; j < zs.length - 1; j++) for (let i = 0; i < xs.length - 1; i++) {
+      const a = V[j][i], b = V[j][i + 1], c = V[j + 1][i], d = V[j + 1][i + 1];
+      for (const q of [a, c, b, b, c, d]) { g.p.push(q[0], q[1], q[2]); g.n.push(q[3], q[4], q[5]); g.u.push(q[0] / sc, q[2] / sc); }
+    }
+  };
 
   // a tree by a house: a palm where palms grow, a broadleaf or a pine elsewhere
   const palm = (x, z, y, k = 1) => theme === 'desert' || theme === 'jungle' ? palmTree(x, z, y, k) : leafTree(x, z, y, k);
@@ -938,7 +1002,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
       { const [x, z] = B.tx(16, -10); car(x, z, py, rng() < 0.5, false); }
       loot.push({ x: px + 3, y: py, z: pz });
     } else if (p.kind === 'town' || p.kind === 'airport') {
-      const info = buildTown(p.kind, { B, house, palm, car, crates, clearAt, terrain, p, rng, R, theme, hub: !!p.hub, group, boxes, mats, loot });
+      const info = buildTown(p.kind, { B, house, palm, car, crates, clearAt, terrain, p, rng, R, theme, hub: !!p.hub, group, boxes, mats, loot, pad, drape, ribbon, noise, pois, markRoad });
       if (p.kind === 'town') townInfo = info; else airInfo = info;
       B.frame(0, 0, 0);
     }

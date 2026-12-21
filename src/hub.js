@@ -99,7 +99,7 @@ export class CivBrain {
     const nav = this.nav; if (!nav?.length) { c.moveIntent.set(0, 0, 0); return; }
     if (!this.goal || Math.hypot(this.goal.x - c.root.x, this.goal.z - c.root.z) < 0.8 || this.stuck > 2.5) {
       const here = this.goal || nav.reduce((b, p) => Math.hypot(p.x - c.root.x, p.z - c.root.z) < Math.hypot(b.x - c.root.x, b.z - c.root.z) ? p : b, nav[0]);
-      const next = nav.filter(p => p !== here && p !== this.prev && (Math.abs(p.x - here.x) < 0.6 || Math.abs(p.z - here.z) < 0.6) && Math.hypot(p.x - here.x, p.z - here.z) < 70);
+      const next = nav.filter(p => p !== here && p !== this.prev && (Math.abs(p.x - here.x) < 0.6 || Math.abs(p.z - here.z) < 0.6) && Math.hypot(p.x - here.x, p.z - here.z) < 95);
       this.prev = this.goal ? here : null;
       this.goal = next.length ? pick(next) : here; this.stuck = 0;
       if (this.goal === here && !this.prev) { this.goal = { x: here.x, z: here.z }; }
@@ -121,7 +121,7 @@ export class DriverBrain {
   constructor(v, game, o) {
     this.v = v; this.game = game; this.o = o; this.mode = o.mode;   // 'traffic' | 'assault'
     this.stuckT = 0; this.hp0 = v.hp; this.done = false;
-    if (o.mode === 'traffic') { this.dir = o.dir; this.at = o.at; this.pickNext(); }
+    if (o.mode === 'traffic') { this.dir = o.dir; this.at = o.at; if (o.to) { this.from = o.at; this.at = o.to; const L = Math.hypot(o.to.x - o.at.x, o.to.z - o.at.z) || 1, rx = -(o.to.z - o.at.z) / L, rz = (o.to.x - o.at.x) / L; this.goal = { x: o.to.x - rx * 2.1, z: o.to.z - rz * 2.1 }; } else this.pickNext(); }
     // somebody in the driver's seat
     const S = v.def.seat?.pelvis || [0.36, 0.2, -0.28], col = o.mode === 'assault' ? 0x3a3a30 : pick([0x2a2c30, 0x5a5e62, 0x6a1e1e, 0x3a4a2a, 0xa8732a, 0x34445e]);
     const d = this.dummy = new THREE.Group();
@@ -131,13 +131,13 @@ export class DriverBrain {
   }
   // traffic: on to the next corner, keeping to the right; at each, left, right or on (rarely back)
   pickNext() {
-    const T = this.o.town, L = T.lines, n = L.length;
-    const [i, j] = this.at; let dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]].filter(([a, b]) => i + a >= 0 && i + a < n && j + b >= 0 && j + b < n);
-    const fwd = dirs.filter(d => !(d[0] === -this.dir[0] && d[1] === -this.dir[1]));
-    if (fwd.length) dirs = fwd;
-    this.dir = pick(dirs); this.at = [i + this.dir[0], j + this.dir[1]];
+    // (the streets are a graph of corners: on to one joined to this, not back the way it came unless it's a dead end)
+    const here = this.at; let opts = here.adj.filter(o => o !== this.from);
+    if (!opts.length) opts = here.adj;
+    const next = pick(opts); this.from = here; this.at = next;
+    const L = Math.hypot(next.x - here.x, next.z - here.z) || 1; this.dir = [(next.x - here.x) / L, (next.z - here.z) / L];
     const rx = -this.dir[1], rz = this.dir[0];   // (the right-hand side of the street, going that way: (dx, dz) turned a quarter left in x-z, z being south)
-    this.goal = { x: T.x + L[this.at[0]] - rx * 2.1, z: T.z + L[this.at[1]] - rz * 2.1 };
+    this.goal = { x: next.x - rx * 2.1, z: next.z - rz * 2.1 };
   }
   bail() {
     if (this.done) return; this.done = true;
@@ -347,7 +347,7 @@ export class Hub {
     // your car: at the warehouse (or wherever you came back to)
     const home = C.home || 'warehouse';
     const carAt = home === 'exit' ? this.exitSpot(4) : home === 'airport' && env.airport ? { x: env.airport.jet.board.x + 12, z: env.airport.jet.board.z + 14, yaw: 0 } : P.warehouse?.car;
-    if (carAt) { const v = new (g.VehicleClass)(g, 'suv', carAt.x, env.groundAt(carAt.x, carAt.z, 1e4), carAt.z, carAt.yaw ?? 0); v.mine = true; g.vehicles.push(v); this.myCar = v; }
+    if (carAt) { const v = new (g.VehicleClass)(g, 'suv', carAt.x, env.groundAt(carAt.x, carAt.z, carAt.y != null ? carAt.y + 1 : 1e4), carAt.z, carAt.yaw ?? 0); v.mine = true; g.vehicles.push(v); this.myCar = v; }
     // and where you start: home in the warehouse, off the plane at the airfield, or back down the highway
     const st = home === 'airport' && env.airport ? env.airport.jet.board : home === 'exit' ? this.exitSpot(0) : null;
     if (st) g.player.teleport(st.x, env.groundAt(st.x, st.z, 1e4), st.z);
@@ -360,8 +360,8 @@ export class Hub {
     if (C.job?.travel === 'local') this.startLocal();
   }
   exitSpot(off = 0) {
-    const T = this.game.env.town, L = T.lines, x = T.x + L[L.length - 1] + 40 + off, z = T.z + L[Math.floor(L.length / 2)] + 2.1;
-    return { x, z, yaw: Math.PI / 2 };
+    const e = this.game.env.town.exit;
+    return { x: e.x + off, z: e.z, yaw: Math.PI / 2 };
   }
   // cars parked at the curbs downtown: real ones, keys in (it's that kind of town)
   parkCurb(n) {
@@ -373,15 +373,15 @@ export class Hub {
     }
   }
   addTraffic() {
-    const g = this.game, T = g.env.town, L = T.lines, n = L.length;
+    const g = this.game, T = g.env.town;
     for (let tries = 0; tries < 10; tries++) {
-      const i = Math.floor(Math.random() * n), j = Math.floor(Math.random() * n), dir = pick([[1, 0], [-1, 0], [0, 1], [0, -1]]);
-      const x = T.x + L[i], z = T.z + L[j];
+      const at = pick(T.nodes), to = pick(at.adj), x = at.x, z = at.z;
+      const dir = [Math.sign(to.x - at.x), Math.sign(to.z - at.z)];
       if (Math.hypot(x - g.player.root.x, z - g.player.root.z) < 40) continue;
       if (g.vehicles.some(v => Math.hypot(v.pos.x - x, v.pos.z - z) < 14)) continue;
       const v = new (g.VehicleClass)(g, Math.random() < 0.6 ? 'sedan' : 'suv', x, g.env.groundAt(x, z, 1e4), z, Math.atan2(dir[0], dir[1]));
       g.vehicles.push(v);
-      v.ai = new DriverBrain(v, g, { mode: 'traffic', town: T, at: [i, j], dir });
+      v.ai = new DriverBrain(v, g, { mode: 'traffic', town: T, at, to, dir });
       this.cars.push(v);
       return v;
     }
