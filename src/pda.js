@@ -25,7 +25,7 @@ export class PDA {
 #pda .screw:after{content:'';position:absolute;left:20%;right:20%;top:45%;height:10%;background:#1b1c16}`;
     document.head.appendChild(css);
     const el = this.el = document.createElement('div'); el.id = 'pda';
-    el.innerHTML = `<div class="bar"><span><i></i>FIELD NAV</span><span id="pdat">GPS</span></div><div class="scr"><canvas id="pdac" width="1024" height="1024"></canvas></div><div class="btns"><b></b><b></b><b></b></div><div class="hint">SCROLL · ZOOM &nbsp;&nbsp; M · CLOSE</div>`
+    el.innerHTML = `<div class="bar"><span><i></i>FIELD NAV</span><span id="pdat">GPS</span></div><div class="scr"><canvas id="pdac" width="1024" height="1024"></canvas></div><div class="btns"><b></b><b></b><b></b></div><div class="hint">SCROLL · ZOOM &nbsp; HOLD RMB · MOVE CURSOR &nbsp; LMB · PING &nbsp; M · CLOSE</div>`
       + ['left:2.2%;top:1.6%', 'right:2.2%;top:1.6%', 'left:2.2%;bottom:1.6%', 'right:2.2%;bottom:1.6%'].map(s => `<div class="screw" style="${s}"></div>`).join('');
     document.body.appendChild(el);
     this.cv = el.querySelector('canvas'); this.ctx = this.cv.getContext('2d');
@@ -36,9 +36,44 @@ export class PDA {
     this.game.audio.play('gear', 0.6);
     const env = this.game.env;
     if (this.baseFor !== env) this.makeBase(env);
+    this.cur = null;
     this.draw();
   }
   close() { if (!this.open) return; this.open = false; this.el.classList.remove('on'); }
+  // the cursor, moved by the mouse (right button held): it starts where you are each time the map opens
+  moveCursor(dx, dy) {
+    const V = this.view; if (!V || !this.cur) return;
+    const k = V.span / (this.cv.clientWidth || 600);
+    this.cur.x = Math.max(V.cx - V.span / 2, Math.min(V.cx + V.span / 2, this.cur.x + dx * k));
+    this.cur.z = Math.max(V.cz - V.span / 2, Math.min(V.cz + V.span / 2, this.cur.z + dy * k));
+  }
+  // a ping where the cursor is (the GPS shows the way, in aqua); on the ping already there: taken off
+  setPing() {
+    const g = this.game, V = this.view; if (!this.cur || !V) return;
+    if (g.ping && Math.hypot(g.ping.x - this.cur.x, g.ping.z - this.cur.z) < V.span * 0.03) { g.ping = null; g.audio.play('switch', 0.5); }
+    else { g.ping = { x: this.cur.x, z: this.cur.z }; g.audio.play('beep', 0.4); }
+    g._gpsT = 0;
+  }
+  // the GPS's lines: dark under, coloured over
+  routes(ctx, sx, sy, w) {
+    for (const r of this.game.routes || []) {
+      if (!r.pts || r.pts.length < 2) continue;
+      ctx.lineCap = ctx.lineJoin = 'round';
+      for (const [lw, col, a] of [[w + 4, '#0a0b08', 0.75], [w, r.col, 0.95]]) {
+        ctx.globalAlpha = a; ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.beginPath();
+        r.pts.forEach((p, i) => i ? ctx.lineTo(sx(p.x), sy(p.z)) : ctx.moveTo(sx(p.x), sy(p.z))); ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+    }
+  }
+  // the ping: an aqua pin (rot: turned back upright on the minimap, which turns with you)
+  pin(ctx, x, y, k, rot) {
+    ctx.save(); ctx.translate(x, y); ctx.rotate(rot); ctx.scale(k, k);
+    ctx.fillStyle = '#4ad6c8'; ctx.strokeStyle = '#0a0b08'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.bezierCurveTo(-4, -8, -11, -12, -11, -20); ctx.arc(0, -20, 11, Math.PI, 0); ctx.bezierCurveTo(11, -12, 4, -8, 0, 0); ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#0a0b08'; ctx.beginPath(); ctx.arc(0, -20, 4, 0, 7); ctx.fill();
+    ctx.restore();
+  }
   zoom(dy) { this.zoomK = Math.max(1, Math.min(14, this.zoomK * (dy > 0 ? 0.85 : 1.18))); }
   // the land, once per map: colour by height, lit from the north-west, contours every 5 m (bold every
   // 25), the roads, the buildings' footprints
@@ -66,7 +101,14 @@ export class PDA {
       const tmp = document.createElement('canvas'); tmp.width = tmp.height = n; tmp.getContext('2d').putImageData(img, 0, 0);
       ctx.imageSmoothingEnabled = true; ctx.drawImage(tmp, 0, 0, N, N);
     } else { ctx.fillStyle = '#8f8f88'; ctx.fillRect(0, 0, N, N); ctx.fillStyle = '#b8b6aa'; ctx.fillRect(toPx(-env.hx), toPx(-env.hz), env.hx * 2 * s, env.hz * 2 * s); }
-    // roads
+    // roads (the dirt roads between the places), then the town's streets, paved
+    if (env.streets?.length) {
+      ctx.lineCap = ctx.lineJoin = 'round';
+      for (const [w, col] of [[Math.max(3, 10 * s), '#3e3a34'], [Math.max(1.6, 7 * s), '#77736a']]) {
+        ctx.strokeStyle = col; ctx.lineWidth = w;
+        for (const pts of env.streets) { ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(toPx(p.x), toPx(p.z)) : ctx.moveTo(toPx(p.x), toPx(p.z))); ctx.stroke(); }
+      }
+    }
     if (env.roads) {
       ctx.lineCap = ctx.lineJoin = 'round';
       for (const [w, col] of [[Math.max(2.5, 7 * s), '#6d5a43'], [Math.max(1.2, 4 * s), '#b49a74']]) {
@@ -104,6 +146,8 @@ export class PDA {
     const d = span * 0.75;   // (the corners show when it turns)
     ctx.drawImage(this.base, (pl.root.x - d + half) * bs, (pl.root.z - d + half) * bs, d * 2 * bs, d * 2 * bs, -d * k, -d * k, d * 2 * k, d * 2 * k);
     ctx.fillStyle = 'rgba(0,0,0,.18)'; ctx.fillRect(-W, -W, W * 2, W * 2);
+    this.routes(ctx, sx, sy, 6);
+    if (g.ping) this.pin(ctx, sx(g.ping.x), sy(g.ping.z), 0.8, -yaw);
     for (const p of env.pois || []) { const x = sx(p.x), y = sy(p.z); if (Math.hypot(x, y) > W) continue; ctx.strokeStyle = 'rgba(160,30,14,.8)'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(x, y, Math.max(5, p.r * k), 0, 7); ctx.stroke(); ctx.setLineDash([]); }
     for (const m of g.marks || []) { const x = sx(m.x), y = sy(m.z), r = Math.hypot(x, y), lim = W / 2 - 10, q = r > lim ? lim / r : 1; ctx.fillStyle = m.col || '#ffcf4a'; ctx.beginPath(); ctx.arc(x * q, y * q, 6, 0, 7); ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5; ctx.stroke(); }
     for (const v of g.vehicles) { if (v.rider === pl || v.gunner === pl) continue; const x = sx(v.pos.x), y = sy(v.pos.z); ctx.save(); ctx.translate(x, y); ctx.rotate(-v.yaw()); ctx.fillStyle = '#2a6a90'; ctx.fillRect(-4, -6, 8, 12); ctx.restore(); }
@@ -133,6 +177,7 @@ export class PDA {
     ctx.strokeStyle = 'rgba(40,44,30,.22)'; ctx.lineWidth = 1; ctx.font = '600 15px monospace'; ctx.fillStyle = 'rgba(30,32,24,.65)';
     for (let x = Math.ceil((cx - span / 2) / gs) * gs; x < cx + span / 2; x += gs) { ctx.beginPath(); ctx.moveTo(sx(x), 0); ctx.lineTo(sx(x), W); ctx.stroke(); ctx.fillText(String(Math.round((x + half) / 10)).padStart(3, '0'), sx(x) + 4, 18); }
     for (let z = Math.ceil((cz - span / 2) / gs) * gs; z < cz + span / 2; z += gs) { ctx.beginPath(); ctx.moveTo(0, sy(z)); ctx.lineTo(W, sy(z)); ctx.stroke(); ctx.fillText(String(Math.round((half - z) / 10)).padStart(3, '0'), 4, sy(z) - 4); }
+    this.routes(ctx, sx, sy, 8);
     // the places
     ctx.textAlign = 'center';
     for (const p of env.pois || []) {
@@ -166,6 +211,13 @@ export class PDA {
       if (!off) { ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 17, 0, 7); ctx.stroke(); }
       if (m.label) { const ly = y > W - 40 ? y - 22 : y + 28; ctx.font = '700 17px monospace'; ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(15,15,12,.9)'; ctx.strokeText(m.label, x, ly); ctx.fillStyle = col; ctx.fillText(m.label, x, ly); }
     }
+    // the ping, and the cursor (moved with the mouse while the right button's held)
+    if (g.ping) this.pin(ctx, sx(g.ping.x), sy(g.ping.z), 1.3, 0);
+    if (!this.cur) this.cur = { x: pl.root.x, z: pl.root.z };
+    this.view = { cx, cz, span, W };
+    { const x = Math.max(0, Math.min(W, sx(this.cur.x))), y = Math.max(0, Math.min(W, sy(this.cur.z)));
+      ctx.strokeStyle = '#0c0d09'; ctx.lineWidth = 5; ctx.beginPath(); ctx.moveTo(x - 22, y); ctx.lineTo(x - 7, y); ctx.moveTo(x + 7, y); ctx.lineTo(x + 22, y); ctx.moveTo(x, y - 22); ctx.lineTo(x, y - 7); ctx.moveTo(x, y + 7); ctx.lineTo(x, y + 22); ctx.stroke();
+      ctx.strokeStyle = '#4ad6c8'; ctx.lineWidth = 2.5; ctx.stroke(); ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.stroke(); }
     // you: an arrow the way you face (on a vehicle, the way it faces)
     {
       const x = sx(pl.root.x), y = sy(pl.root.z);

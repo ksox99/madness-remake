@@ -347,7 +347,11 @@ function town(C) {
   // the start (home): inside the warehouse beside your car
   const start = hub && places.warehouse ? places.warehouse.in : null;
   const half = Math.max(-xs[0], xs[xs.length - 1], -zs[0], zs[zs.length - 1]) + AS;
-  return { x: px, z: pz, y, posts, curb, nodes: [...nodes.values()], exit, lanes, cx: px, cz: pz, half, places, nav, parked, start, blocks: blocks.map(b => ({ x0: px + b.x0, z0: pz + b.z0, x1: px + b.x1, z1: pz + b.z1, type: b.type })) };
+  // (the streets as lines, for the map and the GPS: every block's edge, the highway out, the lanes)
+  const streets = segs.map(([a, b]) => [{ x: a.x, z: a.z }, { x: b.x, z: b.z }]);
+  streets.push([{ x: east.x, z: east.z }, { x: east.x + exitLen, z: east.z }]);
+  for (const l of lanes) streets.push(l.map(q => ({ x: q.x, z: q.z })));
+  return { x: px, z: pz, y, posts, curb, nodes: [...nodes.values()], exit, lanes, streets, cx: px, cz: pz, half, places, nav, parked, start, blocks: blocks.map(b => ({ x0: px + b.x0, z0: pz + b.z0, x1: px + b.x1, z1: pz + b.z1, type: b.type })) };
 }
 
 function airport(C) {

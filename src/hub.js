@@ -433,9 +433,9 @@ export class Hub {
       if (env.town.places.gas) M.push({ x: env.town.places.gas.x, z: env.town.places.gas.z, col: '#4ad6c8', label: 'GAS STATION' });
       // the shops: anyone with something to sell
       for (const c of this.npcs) if (c.alive && c.npc && (c.npc.shop || c.npc.guns) && !(c.npc.role in GIVERS)) M.push({ x: c.root.x, z: c.root.z, col: '#4ad6c8', label: c.npc.title.toUpperCase() });
-      if (C.job?.travel === 'air' && env.airport) M.push({ x: env.airport.x, z: env.airport.z, col: '#5aa8ff', label: 'AIRFIELD' });
-      if (C.job?.travel === 'road') { const e = this.exitSpot(); M.push({ x: e.x, z: e.z, col: '#5aa8ff', label: 'HIGHWAY' }); }
-      if (C.job?.travel === 'local' && env.town.places.gang) { const p = env.town.places.gang; M.push({ x: p.x, z: p.z, col: '#ff4a3a', label: 'THE BLOCK' }); }
+      if (C.job?.travel === 'air' && env.airport) M.push({ x: env.airport.x, z: env.airport.z, col: '#5aa8ff', label: 'AIRFIELD', gps: true });
+      if (C.job?.travel === 'road') { const e = this.exitSpot(); M.push({ x: e.x, z: e.z, col: '#5aa8ff', label: 'HIGHWAY', gps: true }); }
+      if (C.job?.travel === 'local' && env.town.places.gang) { const p = env.town.places.gang; M.push({ x: p.x, z: p.z, col: '#ff4a3a', label: 'THE BLOCK', gps: true }); }
     }
     if (g.mission) for (const m of this.objMarks()) M.push(m);
     g.marks = M;
@@ -552,10 +552,10 @@ export class Hub {
   objMarks() {
     const o = this.obj, M = []; if (!o) return M;
     if (!o.done) {
-      for (const p of o.pois) { const cleared = o.Gs && o.Gs[o.pois.indexOf(p)] && this.cleared(o.Gs[o.pois.indexOf(p)]); if (!cleared) M.push({ x: p.x, z: p.z, col: '#ff4a3a', label: 'TARGET' }); }
+      for (const p of o.pois) { const cleared = o.Gs && o.Gs[o.pois.indexOf(p)] && this.cleared(o.Gs[o.pois.indexOf(p)]); if (!cleared) M.push({ x: p.x, z: p.z, col: '#ff4a3a', label: 'TARGET', gps: true }); }
       if (o.target?.alive) M.push({ x: o.target.root.x, z: o.target.root.z, col: '#ff2a1a' });
     }
-    if (o.exit && (o.done || this.game.mission?.travel === 'road')) M.push({ x: o.exit.x, z: o.exit.z, col: o.done ? '#7dcf7a' : '#5aa8ff', label: o.exit.label });
+    if (o.exit && (o.done || this.game.mission?.travel === 'road')) M.push({ x: o.exit.x, z: o.exit.z, col: o.done ? '#7dcf7a' : '#5aa8ff', label: o.exit.label, gps: true });
     return M;
   }
   cleared(G) { return G.made && G.chars.length && G.chars.every(c => !c.alive || !c.conscious); }

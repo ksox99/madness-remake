@@ -20,6 +20,7 @@ import { Vehicle, VehicleCam, collideVehicles } from './vehicles.js';
 import { Deform } from './deform.js';
 import { PDA } from './pda.js';
 import { gunItem } from './career.js';
+import { GPS } from './gps.js';
 import { Career, SAVE_SLOTS, ITEMS, Grid, slotOf, SLOT_CAP, SLOT_ORDER, ammoClass, AMMO_ITEM, rollLoot, BOX_KINDS, BOX_N, ARMOR_MAX } from './career.js';
 import { InvUI } from './invui.js';
 import { Hub, Talk } from './hub.js';
@@ -269,6 +270,7 @@ class Game {
       if (e.movementY < 0) mv.u -= e.movementY; else mv.d += e.movementY;
       if (this.skipMove > 0) { this.skipMove--; if (locked) return; }   // (the jump of a re-centred pointer)
       if (locked && this.radial?.open) { this.radial.move(e.movementX, e.movementY); return; }   // (the weapon wheel has the mouse)
+      if (locked && this.pda?.open && this.focusHeld) { this.pda.moveCursor(e.movementX, e.movementY); return; }   // (the map's cursor: right mouse held)
       if (locked) { const sn = (this.view.sens ?? 0.8) / 0.8; this.lookDX += e.movementX * sn; this.lookDY += e.movementY * sn; }
       else if (this.running && !this.paused && !this.inv?.open) { const sn = (this.view.sens ?? 0.8) / 0.8; this.freeDX += (e.movementX || 0) * sn; this.freeDY += (e.movementY || 0) * sn; }   // (sensitivity: 80%, the default, is how it's always been)
       else this.mousePx.set(e.clientX, e.clientY);
@@ -316,6 +318,7 @@ class Game {
       if (this.inv?.open || this.talk?.open) return;
       if (this.running && !this.paused && !this.edgeAim && document.pointerLockElement !== c) { this.lockMouse(); return; }
       if (this.radial?.open) { this.radial.click(e.button); return; }
+      if (this.pda?.open && e.button === 0) { this.pda.setPing(); return; }   // (the map: a ping where its cursor is)
       if (e.button === 0) { this.mouseDown = true; this.firedThisPress = false; } if (e.button === 2) this.focusHeld = true; if (e.button === 1) { e.preventDefault(); this.toggleTwoHand(); } });
     window.addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseDown = false; if (e.button === 2) this.focusHeld = false; });
     c.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -695,6 +698,20 @@ class Game {
     return best;
   }
   // a world point (x, z) in a vehicle's own frame
+  // the GPS: a green line along the roads to the job (the nearest thing marked for it), an aqua one to
+  // the ping you put on the map. Worked out again every half second or so, on the open maps only
+  gpsTick() {
+    const pl = this.player, env = this.env;
+    if (!env?.open || !pl || !this.running) { this.routes = null; return; }
+    const now = performance.now(); if (now - (this._gpsT || 0) < 500) return; this._gpsT = now;
+    if (!this.gps || this.gps.env !== env) { this.gps = new GPS(env); this.ping = null; }
+    const at = pl.seat ? pl.seat.pos : pl.root, R = [];
+    let goal = null, gd = Infinity;
+    for (const m of this.marks || []) if (m.gps) { const d = Math.hypot(m.x - at.x, m.z - at.z); if (d < gd) { gd = d; goal = m; } }
+    if (goal && gd > 25) R.push({ col: '#5aff6a', pts: this.gps.route(at.x, at.z, goal.x, goal.z) });
+    if (this.ping) { const d = Math.hypot(this.ping.x - at.x, this.ping.z - at.z); if (d < 12) { this.ping = null; this.msg('REACHED YOUR PING'); } else R.push({ col: '#4ad6c8', pts: this.gps.route(at.x, at.z, this.ping.x, this.ping.z) }); }
+    this.routes = R.reverse();   // (the job's line drawn last: on top where they share a road)
+  }
   // standing at the back of a car or a pickup (its trunk or tailgate), facing it more or less
   atTrunk(v) {
     const pl = this.player; if (!pl || !v || v.dead || v.kind === 'heli' || v.kind === 'quad' || v.upright() < 0.5) return false;
@@ -4040,6 +4057,7 @@ class Game {
     if (this.dayNight) this.dayNight.dome.position.copy(this.camera.position);
     this.nightGear();
     this.trunkTick();
+    this.gpsTick();
     this.smokeTick();
     if (this.deform.on && this.player) this.deform.follow(this.player.root.x, this.player.root.z, performance.now());
     if (this.pda.open) this.pda.draw();

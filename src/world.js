@@ -1300,7 +1300,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   env.spawns = []; env.lamps = []; env.spots = []; env.nav = B.nav.map(n => new THREE.Vector3(n.x, n.y, n.z)); env.features = []; env.stepFeatures = () => {};
   env.layout = 'open'; env.group = group; env.viewFar = 720;
   env.start = start; env.startFace = face;
-  env.pois = pois; env.roads = roads; env.loot = loot;
+  env.pois = pois; env.roads = roads; env.loot = loot; env.streets = townInfo?.streets || [];
   env.seed = seed;
   // the oasis pool: wade in the shallows, swim in the middle (see Env.waterAt)
   env.water = pois.filter(p => p.kind === 'oasis').map(p => ({ x: p.x, z: p.z, y: p.y - 1.2, r: 19 }));
