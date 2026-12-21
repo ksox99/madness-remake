@@ -14,7 +14,7 @@ export class NightLights {
     this.list.forEach((L, i) => {
       P[i * 3] = L.x; P[i * 3 + 1] = L.y; P[i * 3 + 2] = L.z;
       col.set(L.c ?? 0xffc070); C[i * 3] = col.r; C[i * 3 + 1] = col.g; C[i * 3 + 2] = col.b;
-      S[i] = 0.9 + (L.r || 10) / 22 + Math.random() * 0.2;   // (a big floodlight glows bigger)
+      S[i] = L.candle ? 0.35 : L.inside ? 0.7 : 0.9 + (L.r || 10) / 22 + Math.random() * 0.2;   // (a big floodlight glows bigger)
       L.phase = Math.random() * 100; L.on = Math.random() < 0.93;   // (a few bulbs are out)
       if (!L.on) S[i] = 0;
     });
@@ -73,7 +73,7 @@ export class NightLights {
     for (const L of want) {
       if (this.pool.some(l => l.lamp === L)) continue;
       const l = this.pool.find(l => !l.lamp || (l.goal === 0 && (l.f || 0) < 0.02));
-      if (l) { l.lamp = L; l.f = 0; l.goal = 1; l.position.set(L.x, L.y - 0.15, L.z); l.color.set(L.c ?? 0xffc070); l.distance = (L.r || 10) * 1.6; }
+      if (l) { l.lamp = L; l.f = 0; l.goal = 1; l.position.set(L.x, L.y - 0.15, L.z); l.color.set(L.c ?? 0xffc070); l.distance = (L.r || 10) * (L.inside || L.candle ? 1.15 : 1.6); }
     }
     const p = cam.position, k = Math.min(1, dt / 0.4);
     for (const l of this.pool) {
@@ -82,7 +82,9 @@ export class NightLights {
       l.f = (l.f || 0) + ((l.goal || 0) - (l.f || 0)) * k;
       if (l.goal === 0 && l.f < 0.02) { l.lamp = null; l.intensity = 0; continue; }
       const big = (L.r || 10) >= 13, R0 = big ? REACH : 160, R1 = big ? FULL : 20, d = Math.hypot(L.x - p.x, L.z - p.z), fd = Math.min(1, Math.max(0, (R0 - d) / (R0 - R1)));
-      l.intensity = on * (L.r || 10) * 9 * l.f * fd * fd * (3 - 2 * fd);
+      l.intensity = on * (L.r || 10) * (L.candle ? 5 : L.inside ? 7 : 9) * l.f * fd * fd * (3 - 2 * fd);
+      // (a candle wavers)
+      if (L.candle) l.intensity *= 0.82 + 0.1 * Math.sin(this.t * 9 + L.phase) + 0.08 * Math.sin(this.t * 23.7 + L.phase * 3);
     }
   }
   // a lamp knocked down: dark from now on

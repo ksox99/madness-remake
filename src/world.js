@@ -455,6 +455,25 @@ function house(B, cx, cz, rot, w, d, y, o = {}) {
     }
     if (rnd() < 0.6) { const rw = Math.min(2.4, rb - ra - 1), rd = Math.min(1.6, d - 2 * t - 1.5), cx2 = (ra + rb) / 2; if (free(cx2 - rw / 2, -rd / 2, cx2 + rw / 2, rd / 2)) B.vbox(cx2 - rw / 2, fy + 0.012, -rd / 2, cx2 + rw / 2, fy + 0.022, rd / 2, rnd() < 0.5 ? 'clothR' : 'clothB'); }
     posts.push({ ...xyz(B, (ra + rb) / 2 + (rnd() - 0.5), (rnd() - 0.5) * (d - 3)), y: fy + 0.01 });
+    // a light in the room for the night: a fixture on the ceiling, or out in the desert and the jungle
+    // (and in a mud hut anywhere) a candle or two on a ledge, a dim flicker of orange
+    if (B.lights && rnd() < 0.85) {
+      const cx2 = (ra + rb) / 2;
+      if (wall === 'adobe' || (B.candles && rnd() < 0.7)) {
+        const n = rnd() < 0.5 ? 1 : 2;
+        for (let q = 0; q < n; q++) {
+          let lx = ra + 0.5 + rnd() * Math.max(0.1, rb - ra - 1), lz = (rnd() < 0.5 ? z0 + t + 0.25 : z1 - t - 0.25);
+          if (!free(lx - 0.1, lz - 0.1, lx + 0.1, lz + 0.1) && q === 0) { lx = cx2 + (rnd() - 0.5); lz = (rnd() - 0.5) * 1.2; }
+          else if (!free(lx - 0.1, lz - 0.1, lx + 0.1, lz + 0.1)) continue;
+          const cy = fy + 0.01;
+          B.vbox(lx - 0.035, cy, lz - 0.035, lx + 0.035, cy + 0.16, lz + 0.035, 'clothC');
+          const [x, z] = B.tx(lx, lz); B.lights.push({ x, y: cy + 0.3, z, c: 0xff8a30, r: 4.5, candle: true });
+        }
+      } else {
+        B.vbox(cx2 - 0.14, fy + H - 0.08, -0.14, cx2 + 0.14, fy + H - 0.02, 0.14, 'steel');
+        const [x, z] = B.tx(cx2, 0); B.lights.push({ x, y: fy + H - 0.25, z, c: wall.startsWith('plaster') ? 0xffd090 : 0xffe2b0, r: 7.5, inside: true });
+      }
+    }
   }
   // waypoints for getting in and out: a step inside and outside each door, the foot and head of the stairs
   const nav = [];
@@ -712,6 +731,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   };
   for (const k of ['sidingW', 'sidingY', 'sidingB', 'sidingG', 'woodR', 'brick', 'brickD', 'shingle', 'shingleR', 'asphalt', 'walk', 'lawn']) if (mats[k].m.map) mats[k].m.map.needsUpdate = true;
   const B = new Builder(boxes, group, mats);
+  B.candles = theme === 'desert' || T.veg === 'jungle';   // (no wiring out there: candles indoors)
   B.nav = []; B.panes = []; B.doors = []; B.clear = []; B.props = []; B.trees = [];
   // somewhere outdoor clutter can go: not in front of a door or a window (see house())
   const clearAt = (x0, z0, x1, z1) => !B.clear.some(r => x0 < r[2] && x1 > r[0] && z0 < r[3] && z1 > r[1]);
