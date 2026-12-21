@@ -5,7 +5,7 @@
 // are in the scene all the time (adding or removing one recompiles every shader); by day they're dark.
 import * as THREE from 'three';
 
-const POOL = 12, REACH = 420, FULL = 140;   // (real lights: how many, how far off they start fading in, and where they're full)
+const POOL = 16, REACH = 700, FULL = 60;   // (real lights: how many, how far off they start fading in, and where they're full)
 
 export class NightLights {
   constructor(scene, list) {
@@ -66,7 +66,7 @@ export class NightLights {
       // (ranked by how far off they are for how big a light they throw: a street lamp down the road comes
       // before the porch lamp of the house beside you; a porch lamp's only lit up close)
       this.near = this.lit.map(L => { const d2 = (L.x - p.x) ** 2 + (L.y - p.y) ** 2 * 2 + (L.z - p.z) ** 2, big = (L.r || 10) >= 13; return [L, d2, d2 / ((L.r || 10) / 10) ** 3, big]; })
-        .filter(a => a[1] < (a[3] ? REACH * REACH : 104 * 104)).sort((a, b) => a[2] - b[2]).slice(0, POOL).map(a => a[0]);
+        .filter(a => a[1] < (a[3] ? REACH * REACH : 160 * 160)).sort((a, b) => a[2] - b[2]).slice(0, POOL).map(a => a[0]);
     }
     const want = on > 0.01 ? this.near : [];
     for (const l of this.pool) if (l.lamp && !want.includes(l.lamp)) l.goal = 0; else if (l.lamp) l.goal = 1;
@@ -75,13 +75,13 @@ export class NightLights {
       const l = this.pool.find(l => !l.lamp || (l.goal === 0 && (l.f || 0) < 0.02));
       if (l) { l.lamp = L; l.f = 0; l.goal = 1; l.position.set(L.x, L.y - 0.15, L.z); l.color.set(L.c ?? 0xffc070); l.distance = (L.r || 10) * 1.6; }
     }
-    const p = cam.position, k = Math.min(1, dt / 1.8);
+    const p = cam.position, k = Math.min(1, dt / 0.4);
     for (const l of this.pool) {
       const L = l.lamp;
       if (!L) { l.intensity = 0; continue; }
       l.f = (l.f || 0) + ((l.goal || 0) - (l.f || 0)) * k;
       if (l.goal === 0 && l.f < 0.02) { l.lamp = null; l.intensity = 0; continue; }
-      const big = (L.r || 10) >= 13, R0 = big ? REACH : 104, R1 = big ? FULL : 32, d = Math.hypot(L.x - p.x, L.z - p.z), fd = Math.min(1, Math.max(0, (R0 - d) / (R0 - R1)));
+      const big = (L.r || 10) >= 13, R0 = big ? REACH : 160, R1 = big ? FULL : 20, d = Math.hypot(L.x - p.x, L.z - p.z), fd = Math.min(1, Math.max(0, (R0 - d) / (R0 - R1)));
       l.intensity = on * (L.r || 10) * 9 * l.f * fd * fd * (3 - 2 * fd);
     }
   }
