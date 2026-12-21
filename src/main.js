@@ -918,7 +918,11 @@ class Game {
         for (const pt of c.particles) {
           if (pt.detached) continue;
           const l = _v.subVectors(pt.p, v.pos).applyQuaternion(_qf);
-          const ex = box[0] + pt.r, ey = box[1] + pt.r, ez = box[2] + pt.r;
+          // (a car's top isn't flat: the hood and the boot are well below the roof, so what lands on them
+          // lies on them, not up in the air at roof height)
+          let top = box[1];
+          if (v.car) { const z = l.z; top = z > 1.3 ? 0.44 : z > 0.7 ? box[1] + (0.44 - box[1]) * (z - 0.7) / 0.6 : z < -1.75 ? (v.kind === 'sedan' ? 0.42 : 0.78) : top; }
+          const ex = box[0] + pt.r, ey = top + pt.r, ez = box[2] + pt.r;
           if (Math.abs(l.x) > ex || l.y > ey || l.y < -0.6 - pt.r || Math.abs(l.z) > ez) continue;
           hitAny = true;
           // out the nearest side. Only the push the machine gives along that side's normal is taken (and a

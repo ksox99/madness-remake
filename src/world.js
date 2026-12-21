@@ -621,7 +621,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     let best = null;
     for (let tries = 0; tries < 400; tries++) {
       const x = R(-0.8, 0.8) * WORLD_HALF, z = R(-0.8, 0.8) * WORLD_HALF;
-      if (pois.some(p => Math.hypot(p.x - x, p.z - z) < Math.max(250, p.r + 150)) || nearWadi(x, z, 70)) continue;
+      if (pois.some(p => Math.hypot(p.x - x, p.z - z) < Math.max(250, (p.r || 50) + 150)) || nearWadi(x, z, 70)) continue;
       // the outpost wants a hilltop; the others want flattish ground
       const h = terrain.heightAt(x, z), rough = Math.abs(terrain.heightAt(x + 30, z) - terrain.heightAt(x - 30, z)) + Math.abs(terrain.heightAt(x, z + 30) - terrain.heightAt(x, z - 30));
       const score = kind === 'outpost' ? h - rough * 0.2 : -rough;
