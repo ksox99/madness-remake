@@ -913,12 +913,11 @@ export class Hub {
   openShop(kind) {
     const g = this.game, grid = new Grid(BOX_N);
     if (kind === 'guns') { for (const c of ['pistol', 'magnum', 'rifle', 'shell', 'belt']) { const id = AMMO_ITEM[c]; grid.add(id, ITEMS[id].box * 2); } grid.add('plate', 6); for (const [id, lv, n] of SHELF_LEVEL) if (this.C.level >= lv) grid.add(id, n); }
-    else { for (const [id, n] of [['gascan', 4], ['gascan_f', 2], ['injector', 4], ['mre', 6], ['beans', 8], ['jerky', 12], ['bar', 16], ['water', 12], ['cola', 12], ['cigs', 10], ['lighter', 3]]) grid.add(id, n); }
+    else { for (const [id, n] of [['injector', 4], ['mre', 6], ['beans', 8], ['jerky', 12], ['bar', 16], ['water', 12], ['cola', 12], ['cigs', 10], ['lighter', 3]]) grid.add(id, n); }
     if (kind === 'trader') {
       grid.cells.fill(null);
       for (const c of ['pistol', 'rifle', 'shell']) if (Math.random() < 0.8) { const id = AMMO_ITEM[c]; grid.add(id, ITEMS[id].box); }
-      if (Math.random() < 0.8) grid.add('gascan', 2);   // (cans: on the shelf first, or there's no room left)
-      for (const [id, n, ch] of [['plate', 2, 0.7], ['injector', 2, 0.8], ['mre', 3, 0.7], ['water', 4, 0.9], ['jerky', 4, 0.6], ['cigs', 4, 0.5], ['repkit', 1, 0.35]]) if (ITEMS[id] && Math.random() < ch) grid.add(id, n);
+      for (const [id, n, ch] of [['plate', 2, 0.7], ['injector', 2, 0.8], ['mre', 3, 0.7], ['water', 4, 0.9], ['jerky', 4, 0.6], ['cigs', 4, 0.5], ['gascan', 2, 0.6], ['repkit', 1, 0.35]]) if (ITEMS[id] && Math.random() < ch) grid.add(id, n);
     }
     g.inv.show({ name: kind === 'guns' ? 'GUNS & AMMO' : kind === 'trader' ? 'TRADER' : 'GENERAL STORE', grid, shop: true, cash: 0, markup: kind === 'trader' ? 1.5 : 1 });
   }
