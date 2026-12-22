@@ -83,6 +83,136 @@ const C = (h) => new THREE.Color(h);
 const mixC = (a, b, t) => a.clone().lerp(b, Math.max(0, Math.min(1, t)));
 const ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
+// things crossing the sky, drawn out at the far plane like the dome (behind everything, the hills in
+// front): now and then an airliner high over, a contrail behind it by day and its winking lights by
+// night; and, very rarely in the dark, a shooting star
+const SKY_V = `attribute vec4 col; attribute float sz; varying vec4 vC;
+  void main() { vC = col; vec4 p = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_Position = p.xyww; gl_Position.z *= 0.99999; gl_PointSize = sz; }`;
+const SKY_F = `varying vec4 vC; uniform float uPt;
+  void main() { float a = vC.a; if (uPt > 0.5) { vec2 d = gl_PointCoord - 0.5; a *= smoothstep(0.5, 0.15, length(d)); } if (a < 0.004) discard; gl_FragColor = vec4(vC.rgb, a); }`;
+class SkyTraffic {
+  constructor(parent) {
+    const mk = (n, pts) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3).setUsage(THREE.DynamicDrawUsage));
+      g.setAttribute('col', new THREE.BufferAttribute(new Float32Array(n * 4), 4).setUsage(THREE.DynamicDrawUsage));
+      g.setAttribute('sz', new THREE.BufferAttribute(new Float32Array(n), 1).setUsage(THREE.DynamicDrawUsage));
+      g.setDrawRange(0, 0);
+      const m = new THREE.ShaderMaterial({ vertexShader: SKY_V, fragmentShader: SKY_F, uniforms: { uPt: { value: pts ? 1 : 0 } }, transparent: true, depthWrite: false, blending: pts ? THREE.AdditiveBlending : THREE.NormalBlending });
+      const o = pts ? new THREE.Points(g, m) : new THREE.LineSegments(g, m);
+      o.frustumCulled = false; o.renderOrder = -9; parent.add(o); return o;
+    };
+    this.lines = mk(96, false); this.pts = mk(40, true);
+    this.planes = []; this.nextPlane = 20 + Math.random() * 60; this.nextHeli = 60 + Math.random() * 120; this.star = null; this.t = 0;
+    this.sounds = [];   // (what's up there to be heard: { id, kind, g, pan }, for the audio)
+  }
+  update(dt, night, dpr, cam) {
+    this.t += dt;
+    // a light plane: a little Cessna droning over, lower than the airliners
+    if ((this.nextCessna = (this.nextCessna ?? 40 + Math.random() * 100) - dt) <= 0 && !this.planes.some(q => q.cessna)) {
+      this.nextCessna = 110 + Math.random() * 200;
+      const h = Math.random() * 6.28, off = (Math.random() - 0.5) * 900, d = new THREE.Vector3(Math.cos(h), 0, Math.sin(h)), side = new THREE.Vector3(-d.z, 0, d.x);
+      this.planes.push({ cessna: true, id: 'c' + Math.random(), p: d.clone().multiplyScalar(-1050).addScaledVector(side, off).setY(110 + Math.random() * 70), d, v: 20 + Math.random() * 6, t: 0, ph: Math.random() * 6 });
+    }
+    // a helicopter: low, and closer, chopping across on its way somewhere
+    if ((this.nextHeli -= dt) <= 0 && !this.planes.some(q => q.heli)) {
+      this.nextHeli = 120 + Math.random() * 200;
+      const h = Math.random() * 6.28, off = (Math.random() < 0.5 ? -1 : 1) * (120 + Math.random() * 380), d = new THREE.Vector3(Math.cos(h), 0, Math.sin(h)), side = new THREE.Vector3(-d.z, 0, d.x);
+      this.planes.push({ heli: true, id: 'h' + Math.random(), p: d.clone().multiplyScalar(-1000).addScaledVector(side, off).setY(55 + Math.random() * 60), d, v: 32 + Math.random() * 12, t: 0, ph: Math.random() * 6 });
+    }
+    // an airliner now and then (one or two up at once at most), crossing the whole sky in a couple of minutes
+    if ((this.nextPlane -= dt) <= 0 && this.planes.length < 2) {
+      this.nextPlane = 70 + Math.random() * 150;
+      const h = Math.random() * 6.28, off = (Math.random() - 0.5) * 500, d = new THREE.Vector3(Math.cos(h), 0, Math.sin(h)), side = new THREE.Vector3(-d.z, 0, d.x);
+      this.planes.push({ id: 'j' + Math.random(), p: d.clone().multiplyScalar(-1100).addScaledVector(side, off).setY(240 + Math.random() * 120), d, v: 9 + Math.random() * 5, t: 0, ph: Math.random() * 6 });
+    }
+    // a shooting star: very rare, and only well after dark
+    if (!this.star && night > 0.85 && Math.random() < dt / 900) {
+      const az = Math.random() * 6.28, el = 0.5 + Math.random() * 0.6, p = new THREE.Vector3(Math.cos(az) * Math.cos(el), Math.sin(el), Math.sin(az) * Math.cos(el)).multiplyScalar(400);
+      const v = new THREE.Vector3().randomDirection(); v.addScaledVector(p.clone().normalize(), -v.dot(p.clone().normalize())); v.y -= 0.4 * v.length(); v.setLength(260 + Math.random() * 200);
+      this.star = { p, v, t: 0, T: 0.5 + Math.random() * 0.6 };
+    }
+    const L = this.lines.geometry, P = this.pts.geometry, lp = L.attributes.position.array, lc = L.attributes.col.array, pp = P.attributes.position.array, pc = P.attributes.col.array, ps = P.attributes.sz.array;
+    let nl = 0, np = 0;
+    const line = (a, b, ca, cb) => { lp.set([a.x, a.y, a.z, b.x, b.y, b.z], nl * 3); lc.set(ca, nl * 4); lc.set(cb, nl * 4 + 4); nl += 2; };
+    const pt = (a, c, s) => { pp.set([a.x, a.y, a.z], np * 3); pc.set(c, np * 4); ps[np] = s * dpr; np++; };
+    const day = 1 - night, _a = new THREE.Vector3(), _b = new THREE.Vector3();
+    for (let i = this.planes.length - 1; i >= 0; i--) {
+      const q = this.planes[i]; q.t += dt; q.p.addScaledVector(q.d, q.v * dt);
+      if (q.p.dot(q.d) > 1100) { this.planes.splice(i, 1); continue; }
+      if (q.heli) {
+        // (a dark body, the rotor a blur over it; a red beacon by night)
+        const el = q.p.y / q.p.length(), vis = Math.min(1, Math.max(0, (el - 0.03) / 0.06)), side = _b.set(-q.d.z, 0, q.d.x);
+        const c0 = [0.12, 0.13, 0.14, 0.9 * day * vis];
+        line(_a.copy(q.p).addScaledVector(q.d, 1.1), _b.copy(q.p).addScaledVector(q.d, -1.4), c0, c0);
+        const rs = Math.sin(this.t * 40) * 1.6; side.set(-q.d.z, 0, q.d.x);
+        const c1 = [0.12, 0.13, 0.14, 0.4 * day * vis];
+        line(_a.copy(q.p).addScaledVector(side, rs).setY(q.p.y + 0.45), _b.copy(q.p).addScaledVector(side, -rs).setY(q.p.y + 0.45), c1, c1);
+        if (night > 0.2) {
+          const n = night * vis; side.set(-q.d.z, 0, q.d.x);
+          pt(_a.copy(q.p).addScaledVector(side, 0.5), [1, 0.15, 0.1, n * 0.8], 2.6); pt(_a.copy(q.p).addScaledVector(side, -0.5), [0.2, 1, 0.3, n * 0.8], 2.6);   // (port red, starboard green: steady)
+          if (((this.t + q.ph) % 1.1) < 0.15) pt(_a.copy(q.p).setY(q.p.y - 0.3), [1, 0.1, 0.05, n], 3.8);   // (the red beacon under it, flashing)
+        }
+        continue;
+      }
+      if (q.cessna) {
+        // (a small dark cross: fuselage and wing)
+        const el = q.p.y / q.p.length(), vis = Math.min(1, Math.max(0, (el - 0.05) / 0.08)), side = _b.set(-q.d.z, 0, q.d.x).clone();
+        const c0 = [0.16, 0.17, 0.19, 0.85 * day * vis];
+        line(_a.copy(q.p).addScaledVector(q.d, 0.8), _b.copy(q.p).addScaledVector(q.d, -0.9), c0, c0);
+        line(_a.copy(q.p).addScaledVector(side, 1.1), _b.copy(q.p).addScaledVector(side, -1.1), c0, c0);
+        if (night > 0.2) {
+          const n = night * vis, cyc = (this.t + q.ph) % 1.4;
+          pt(_a.copy(q.p).addScaledVector(side, 1.1), [1, 0.15, 0.1, n * 0.8], 2.6); pt(_a.copy(q.p).addScaledVector(side, -1.1), [0.2, 1, 0.3, n * 0.8], 2.6);   // (nav lights, steady)
+          if (cyc < 0.06) { pt(_a.copy(q.p).addScaledVector(side, 1.1), [1, 1, 1, n], 4); pt(_a.copy(q.p).addScaledVector(side, -1.1), [1, 1, 1, n], 4); }   // (wingtip strobes)
+        }
+        continue;
+      }
+      // (fading in and out near the horizon, where the haze has it)
+      const el = q.p.y / q.p.length(), vis = Math.min(1, Math.max(0, (el - 0.08) / 0.12));
+      // the plane itself: a dark speck by day
+      _a.copy(q.p).addScaledVector(q.d, 1.6); _b.copy(q.p).addScaledVector(q.d, -1.6);
+      line(_a, _b, [0.2, 0.21, 0.24, 0.85 * day * vis], [0.2, 0.21, 0.24, 0.85 * day * vis]);
+      // its contrail: white, thin, a long way back, fading
+      for (let k = 0; k < 6; k++) {
+        _a.copy(q.p).addScaledVector(q.d, -3 - k * 14); _b.copy(q.p).addScaledVector(q.d, -3 - (k + 1) * 14);
+        const al = 0.55 * day * vis * Math.min(1, q.t / 8);
+        line(_a, _b, [0.96, 0.96, 0.98, al * (1 - k / 6)], [0.96, 0.96, 0.98, al * (1 - (k + 1) / 6)]);
+      }
+      // by night: red and green at the wingtips, a white strobe
+      if (night > 0.2) {
+        // (nav lights steady, red port and green starboard; the red beacon on the belly flashing; the
+        // white wingtip strobes in a double flash)
+        const side = _b.set(-q.d.z, 0, q.d.x).clone(), n = night * vis, cyc = (this.t + q.ph) % 1.2;
+        pt(_a.copy(q.p).addScaledVector(side, 1.4), [1, 0.15, 0.1, n * 0.85], 3);
+        pt(_a.copy(q.p).addScaledVector(side, -1.4), [0.2, 1, 0.3, n * 0.85], 3);
+        if (((this.t + q.ph + 0.5) % 1) < 0.12) pt(_a.copy(q.p).setY(q.p.y - 0.2), [1, 0.1, 0.05, n], 3.8);
+        if (cyc < 0.05 || (cyc > 0.15 && cyc < 0.2)) { pt(_a.copy(q.p).addScaledVector(side, 1.4), [1, 1, 1, n], 4.5); pt(_a.copy(q.p).addScaledVector(side, -1.4), [1, 1, 1, n], 4.5); }
+      }
+    }
+    if (this.star) {
+      const S = this.star; S.t += dt; S.p.addScaledVector(S.v, dt);
+      const k = S.t / S.T, al = Math.sin(Math.min(1, k) * Math.PI) * night;
+      if (k >= 1) this.star = null;
+      else {
+        _a.copy(S.p).addScaledVector(S.v, -0.12);
+        line(S.p, _a, [0.95, 0.97, 1, al], [0.7, 0.8, 1, 0]);
+        pt(S.p, [1, 1, 1, al], 3);
+      }
+    }
+    // what can be heard: jets a far rumble that swells overhead, helis a thudding chop that comes and goes with distance
+    this.sounds.length = 0;
+    const R = cam ? _b.set(1, 0, 0).applyQuaternion(cam.quaternion) : null;
+    for (const q of this.planes) {
+      const d = q.p.length(), el = q.p.y / d, pan = R ? Math.max(-1, Math.min(1, (q.p.x * R.x + q.p.z * R.z) / d * 1.2)) : 0;
+      const g = q.heli ? Math.max(0, 1 - (d - 120) / 950) ** 2 : Math.max(0, (el - 0.05) / 0.5) ** 1.5 * Math.min(1, q.t / 10);
+      this.sounds.push({ id: q.id, kind: q.heli ? 'heli' : q.cessna ? 'prop' : 'jet', g: q.cessna ? Math.max(0, 1 - (d - 150) / 1000) ** 2 : g, pan });
+    }
+    for (const g of [L, P]) for (const k of ['position', 'col', 'sz']) g.attributes[k].needsUpdate = true;
+    L.setDrawRange(0, nl); P.setDrawRange(0, np);
+  }
+}
+
 export class DayNight {
   // theme: the map's day colours (sky [horizon, top], fog [col, near, far], hemi [sky, ground, k], sun [col, k])
   constructor(scene, env, theme, t0 = 0.08) {
@@ -100,6 +230,7 @@ export class DayNight {
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(500, 48, 24), mat);
     this.dome.frustumCulled = false; this.dome.renderOrder = -10;
     scene.add(this.dome);
+    this.traffic = new SkyTraffic(this.dome);
     scene.background = null;
     this.sunDir = new THREE.Vector3(); this.lightDir = new THREE.Vector3(0.4, 0.8, 0.4);
     this.update(0, null);
@@ -130,6 +261,7 @@ export class DayNight {
     U.uCloudLit.value.copy(mixC(mixC(C('#f4f2ee'), C('#f0b080'), gold), C('#2a3040'), night));
     U.uCloudDark.value.copy(mixC(mixC(C('#9aa4b0'), C('#7a5a6a'), gold), C('#0c1018'), night));
     U.uNight.value = night; U.uTime.value = this.time;
+    this.traffic.update(dt, night, Math.min(2, window.devicePixelRatio || 1), cam);
     if (cam) this.dome.position.copy(cam.position);
     // the fog takes the horizon's colour
     if (this.scene.fog) this.scene.fog.color.copy(haze);

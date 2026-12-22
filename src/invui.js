@@ -12,6 +12,7 @@ const money = (n) => '$' + Math.round(n).toLocaleString('en-US');
 export class InvUI {
   constructor(game) {
     this.game = game; this.open = false; this.box = null; this.drag = null;
+    document.addEventListener('dragend', () => this.ghost(null));
     // R turns a gun: the one being dragged (dropped turned), or the one under the cursor, in place
     const turn = (e) => {
       if (!this.open || e.code !== 'KeyR' || e.repeat) return;
@@ -420,6 +421,24 @@ export class InvUI {
       if (!this.box.shop) { const b2 = document.createElement('button'); b2.className = 'btn'; b2.style.marginLeft = '6px'; b2.textContent = 'SORT'; b2.onclick = () => this.sortGrid(this.box.grid); x.appendChild(b2); }
     } else bp.style.display = 'none';
   }
+  // while dragging: the cells the thing would take up there, outlined (red where it won't go)
+  ghost(host, where, G, i) {
+    const old = this._ghost;
+    if (!host) { if (old) old.remove(); this._ghost = null; return; }
+    let id = null, r = false, ign = -1, same = false;
+    if (this.drag.where === 'slot') id = 'gun_' + this.drag.key;
+    else if (this.drag.where === 'mod') id = this.game.career.mods?.[this.drag.key]?.[this.drag.sl] || null;
+    else { const st = this.stackAt(this.drag); if (st) { id = st.id; r = !!st.r !== !!this.drag.r; const A = this.gridOf(this.drag.where); if (A === G) ign = A.owner(this.drag.i); const b = G.owner(i) >= 0 ? G.cells[G.owner(i)] : null; same = !!b && b !== st && b.id === st.id && b.n < (ITEMS[st.id]?.stack || 1); } }
+    if (!id || !ITEMS[id]) { if (old) old.remove(); this._ghost = null; return; }
+    let [w, h] = Grid.size(id); if (r) [w, h] = [h, w];
+    const C = G.cols || 6, x = i % C, y = Math.floor(i / C), rows = Math.ceil(G.n / C);
+    const ok = same || G.fits(i, w, h, ign), ww = Math.min(w, C - x), hh = Math.min(h, rows - y);
+    const el = old && old.parentNode === host ? old : document.createElement('div');
+    if (el !== old) { if (old) old.remove(); el.style.cssText = 'pointer-events:none;z-index:5;border-radius:3px;position:relative'; host.appendChild(el); this._ghost = el; }
+    el.style.gridColumn = `${x + 1} / span ${ww}`; el.style.gridRow = `${y + 1} / span ${hh}`;
+    el.style.background = ok ? 'rgba(212,160,23,0.18)' : 'rgba(212,60,40,0.28)';
+    el.style.boxShadow = ok ? 'inset 0 0 0 2px #d4a017, 0 0 10px rgba(212,160,23,.5)' : 'inset 0 0 0 2px #d43c28, 0 0 10px rgba(212,60,40,.6)';
+  }
   fill(host, where, G, shop) {
     host.innerHTML = '';
     const C = G.cols || 6;
@@ -445,9 +464,9 @@ export class InvUI {
       }
       // (a drop lands the thing's top left corner on the cell it's let go over)
       const at = (e) => { if (!c) return i; const r = d.getBoundingClientRect(); return i + Math.min(w - 1, Math.max(0, Math.floor((e.clientX - r.left) / (r.width / w)))) + Math.min(h - 1, Math.max(0, Math.floor((e.clientY - r.top) / (r.height / h)))) * C; };
-      d.addEventListener('dragover', (e) => { if (this.drag && (this.drag.where !== 'slot' || where === 'bag' || (where === 'box' && this.box && !this.box.shop))) { e.preventDefault(); d.classList.add('ov'); } });
+      d.addEventListener('dragover', (e) => { if (this.drag && (this.drag.where !== 'slot' || where === 'bag' || (where === 'box' && this.box && !this.box.shop))) { e.preventDefault(); d.classList.add('ov'); this.ghost(host, where, G, at(e)); } });
       d.addEventListener('dragleave', () => d.classList.remove('ov'));
-      d.addEventListener('drop', (e) => { e.preventDefault(); d.classList.remove('ov'); if (this.drag) this.moveTo(this.drag, { where, i: at(e) }); this.drag = null; this.render(); });
+      d.addEventListener('drop', (e) => { e.preventDefault(); d.classList.remove('ov'); this.ghost(null); if (this.drag) this.moveTo(this.drag, { where, i: at(e) }); this.drag = null; this.render(); });
       host.appendChild(d);
     });
   }

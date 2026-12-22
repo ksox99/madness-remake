@@ -792,7 +792,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   for (const k of ['sidingW', 'sidingY', 'sidingB', 'sidingG', 'woodR', 'brick', 'brickD', 'shingle', 'shingleR', 'asphalt', 'walk', 'lawn']) if (mats[k].m.map) mats[k].m.map.needsUpdate = true;
   const B = new Builder(boxes, group, mats);
   B.candles = theme === 'desert' || T.veg === 'jungle';   // (no wiring out there: candles indoors)
-  B.nav = []; B.panes = []; B.doors = []; B.clear = []; B.props = []; B.trees = [];
+  B.nav = []; B.panes = []; B.doors = []; B.clear = []; B.tents = []; B.props = []; B.trees = [];
   // somewhere outdoor clutter can go: not in front of a door or a window (see house())
   const clearAt = (x0, z0, x1, z1) => !B.clear.some(r => x0 < r[2] && x1 > r[0] && z0 < r[3] && z1 > r[1]);
   const posts = [];   // {x, y, z, poi}
@@ -1132,6 +1132,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     B.addGeo(new THREE.BoxGeometry(0.06, h, 0.06), 'darkwood', x + ca * L / 2, y + h / 2, z - sa * L / 2);
     B.addGeo(new THREE.BoxGeometry(0.06, h, 0.06), 'darkwood', x - ca * L / 2, y + h / 2, z + sa * L / 2);
     B.ghostW(x - 0.1, y, z - 0.1, x + 0.1, y + h, z + 0.1);
+    B.tents.push({ x, y, z, ca, sa, L, W, h });   // (its cloth hides whoever's behind or under it: see AI.hasLOS)
     for (const s of [-1, 1]) { const px = x + s * ca * L / 2, pz = z - s * sa * L / 2; B.ghostW(px - 0.06, y, pz - 0.06, px + 0.06, y + h, pz + 0.06); }   // (the poles)
   }
 
@@ -1464,7 +1465,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   env.buildGrid(8);
   env.arena = true; env.open = true;
   env.theme = theme; env.worldTheme = T.name; env.outdoor = true; env.floorTex = sand; env.floorTile = TILE;
-  env.panes = B.panes; env.doors = B.doors; env.props = B.props; env.trees = B.trees; env.barkMat = B.barkMat; env.stoneMat = mats.stone.m; env.doorMat = mats.darkwood.m;
+  env.tents = B.tents; env.panes = B.panes; env.doors = B.doors; env.props = B.props; env.trees = B.trees; env.barkMat = B.barkMat; env.stoneMat = mats.stone.m; env.doorMat = mats.darkwood.m;
   env.spawns = []; env.lamps = []; env.spots = []; env.nav = B.nav.map(n => new THREE.Vector3(n.x, n.y, n.z)); env.features = []; env.stepFeatures = () => {};
   env.layout = 'open'; env.group = group; env.viewFar = 720;
   if (cityRing && inRing(start.x, start.z)) {   // (the start's not to be in the city's water: out along its road to dry ground)

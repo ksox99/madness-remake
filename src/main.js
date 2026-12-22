@@ -3704,7 +3704,7 @@ class Game {
     if (!this.rules) this.updatePickups(dt);   // (out in the world they can't be picked up off the ground: no glow, no ammo boxes)
 
     // waves (the open map has none: just who's posted about the places, see updateOpen)
-    if (this.env.open) { this.dayNight?.update(dt, this.camera); this.wx = this.weather?.update(dt, this.camera, this) || null; if (this.career && this.dayNight) this.career.time = this.dayNight.t; if (this.dayNight && this.env.winLitMat) this.env.winLitMat.emissiveIntensity = 0.15 + this.dayNight.night * 1.6; if (this.dayNight) this.nightLights?.update(dt, this.dayNight.night, this.camera, this.renderer, this.lightMovers());
+    if (this.env.open) { this.dayNight?.update(dt, this.camera); this.audio.skyCraft?.(this.dayNight?.traffic?.sounds || []); this.wx = this.weather?.update(dt, this.camera, this) || null; if (this.career && this.dayNight) this.career.time = this.dayNight.t; if (this.dayNight && this.env.winLitMat) this.env.winLitMat.emissiveIntensity = 0.15 + this.dayNight.night * 1.6; if (this.dayNight) this.nightLights?.update(dt, this.dayNight.night, this.camera, this.renderer, this.lightMovers());
       // what wet blood mirrors is the sky: by night there's next to nothing to mirror
       if (this.dayNight && (this._bloodLT = (this._bloodLT || 0) - dt) <= 0) { this._bloodLT = 0.5; const k = BLOOD_ENV.k * (1 - 0.85 * this.dayNight.night); this.blood?.group?.traverse(o => { if (o.material?.envMap) o.material.envMapIntensity = k; }); } this.updateOpen(dt); this.ambTick(dt); this.hub.update(dt); if ((this._cullT = (this._cullT || 0) + dt) > 0.2) { this._cullT = 0; this.cullTick(); } }
     else if (this.env.experimental) { /* (no waves: you bring them in yourself) */ }

@@ -2,6 +2,27 @@
 // Melee enemies swing by sweeping their aim point through an arc, so the blow is fully physical.
 import * as THREE from 'three';
 
+// a tent's cloth: a ridge prism (along its length u, across it v, from the ground up to the ridge).
+// It hides anything the line of sight crosses on its way through it, unless one end's inside (looking
+// out of the open front, or in at someone standing in it)
+function inTent(T, x, y, z) {
+  const dx = x - T.x, dz = z - T.z, u = dx * T.ca - dz * T.sa, v = dx * T.sa + dz * T.ca, k = (y - T.y) / T.h;
+  return k > 0 && k < 1 && Math.abs(u) < T.L / 2 && Math.abs(v) < T.W / 2 * (1 - k);
+}
+function tentBlocks(tents, a, b) {
+  if (!tents?.length) return false;
+  const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z, L2 = dx * dx + dz * dz;
+  for (const T of tents) {
+    // (only near enough the line to matter)
+    const t0 = L2 > 1e-6 ? Math.max(0, Math.min(1, ((T.x - a.x) * dx + (T.z - a.z) * dz) / L2)) : 0;
+    if (Math.hypot(a.x + dx * t0 - T.x, a.z + dz * t0 - T.z) > 3.2) continue;
+    if (inTent(T, a.x, a.y, a.z) || inTent(T, b.x, b.y, b.z)) continue;
+    const n = Math.max(8, Math.ceil(Math.sqrt(L2 + dy * dy) / 0.2));
+    for (let i = 1; i < n; i++) { const t = i / n; if (inTent(T, a.x + dx * t, a.y + dy * t, a.z + dz * t)) return true; }
+  }
+  return false;
+}
+
 const _to = new THREE.Vector3(), _v = new THREE.Vector3(), _d = new THREE.Vector3();
 const rand = (a, b) => a + Math.random() * (b - a);
 
@@ -26,7 +47,8 @@ export class ArenaBrain {
   }
   hasLOS(from, to) {
     _d.subVectors(to, from); const dist = _d.length(); _d.multiplyScalar(1 / dist);
-    return !this.game.env.raycast(from, _d, dist, true);
+    if (this.game.env.raycast(from, _d, dist, true)) return false;
+    return !tentBlocks(this.game.env.tents, from, to);
   }
   // steer toward `want` (xz unit vector), swinging round anything waist-high in the way
   steer(want, out) {

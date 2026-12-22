@@ -609,6 +609,37 @@ export class Audio {
   // ---- the world around you, quietly: air moving through the place, a town's far-off hum, insects
   // by day in the jungle, crickets at night, birds in the trees, a dog or a car horn in town now and
   // then. L: { air, hum, insects, crickets, birds, town, indoor } each 0..1; eased toward
+  // aircraft overhead (see SkyTraffic): a looped rumble each, panned and swelled as it goes over
+  skyCraft(list) {
+    const c = this.ctx; if (!c || !this.noise) return;
+    const V = this.skyV || (this.skyV = new Map()), t = c.currentTime, seen = new Set(), mg = this.mixGain('amb');
+    for (const s of list) {
+      seen.add(s.id);
+      let v = V.get(s.id);
+      if (!v) {
+        const src = c.createBufferSource(); src.buffer = this.noise; src.loop = true; src.playbackRate.value = s.kind === 'heli' ? 0.7 : 0.5;
+        const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = s.kind === 'heli' ? 520 : 340; f.Q.value = 0.8;
+        const g = c.createGain(); g.gain.value = 0; const pan = c.createStereoPanner();
+        src.connect(f); f.connect(g);
+        if (s.kind === 'heli') {
+          // (the blades: the level beaten up and down eleven or twelve times a second)
+          const am = c.createGain(); am.gain.value = 0.35; const lfo = c.createOscillator(); lfo.type = 'triangle'; lfo.frequency.value = 10.5 + Math.random() * 2;
+          const dep = c.createGain(); dep.gain.value = 0.65; lfo.connect(dep); dep.connect(am.gain); g.connect(am); am.connect(pan); lfo.start(); v = { src, g, pan, f, lfo };
+        } else if (s.kind === 'prop') {
+          // (a light plane: the engine's buzz, a raspy note with a slow waver, higher than an airliner's roar)
+          const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 92 + Math.random() * 14;
+          const og = c.createGain(); og.gain.value = 0.5; const of = c.createBiquadFilter(); of.type = 'lowpass'; of.frequency.value = 900;
+          const w = c.createOscillator(); w.frequency.value = 0.4; const wd = c.createGain(); wd.gain.value = 3; w.connect(wd); wd.connect(o.frequency);
+          o.connect(of); of.connect(og); og.connect(g); f.frequency.value = 1400; g.connect(pan); o.start(); w.start(); v = { src, g, pan, f, lfo: o, lfo2: w };
+        } else { g.connect(pan); v = { src, g, pan, f }; }
+        pan.connect(this.master); src.start(); V.set(s.id, v);
+      }
+      v.g.gain.setTargetAtTime(s.g * (s.kind === 'heli' ? 0.09 : s.kind === 'prop' ? 0.04 : 0.05) * mg, t, 0.6);
+      v.pan.pan.setTargetAtTime(s.pan, t, 0.3);
+      if (s.kind === 'jet') v.f.frequency.setTargetAtTime(260 + s.g * 260, t, 1);
+    }
+    for (const [id, v] of V) if (!seen.has(id)) { v.g.gain.setTargetAtTime(0, t, 0.5); setTimeout(() => { try { v.src.stop(); v.lfo?.stop(); v.lfo2?.stop(); v.pan.disconnect(); } catch (e) {} }, 2500); V.delete(id); }
+  }
   ambience(L, dt) {
     const c = this.ctx; if (!c) return;
     const t = c.currentTime, A = this.amb || (this.amb = this.makeAmb());
