@@ -467,17 +467,18 @@ export class Talk {
       }
     }
     if (n.dmv) {
-      const cand = [g.player?.seat, g.lastVeh, H.myCar].find(v => v && !v.dead && v.kind !== 'heli' && !(v.reg >= 0) && v.fromJob && g.player && Math.hypot(v.pos.x - g.player.root.x, v.pos.z - g.player.root.z) < 80);
+      const cand = [g.player?.seat, g.lastVeh, H.myCar].find(v => v && !v.dead && v.kind !== 'heli' && !(v.reg >= 0) && g.player && Math.hypot(v.pos.x - g.player.root.x, v.pos.z - g.player.root.z) < 80);
       const G = C.garage || [];
       p.insertAdjacentHTML('beforeend', `<h4>REGISTERED · ${G.length} / ${GARAGE_MAX} · KEPT AT YOUR WAREHOUSE, AS YOU LEFT THEM</h4>`);
       G.forEach((d, i) => {
         const row = document.createElement('div'); row.className = 'gun';
         row.innerHTML = `<span><i style="display:inline-block;width:12px;height:12px;background:#${(d.paint ?? 0x777777).toString(16).padStart(6, '0')};margin-right:8px;vertical-align:middle;font-style:normal"></i>${d.kind.toUpperCase()} <small style="color:#7e796e">TANK ${Math.round((d.fuel ?? 1) * 100)}% · TRUNK ${(d.trunk || []).filter(c => c).length} THINGS</small></span>`;
-        row.appendChild(btn('SCRAP IT', () => { H.unregister(i); this.render(); }));
+        if (d.town) row.insertAdjacentHTML('beforeend', '<small style="color:#8a8a8a">OFF THE STREET HERE · CAN\'T BE SCRAPPED</small>');
+        else row.appendChild(btn('SCRAP IT', () => { H.unregister(i); this.render(); }));
         p.appendChild(row);
       });
       if (cand) p.appendChild(btn(`REGISTER THE ${cand.name} OUTSIDE · ${money(REG_FEE)}`, () => { H.register(cand); this.render(); }, 'go', G.length >= GARAGE_MAX || C.cash < REG_FEE));
-      else p.insertAdjacentHTML('beforeend', '<div class="say">Bring a car you drove home from a job round front and I\'ll do the paperwork. Not one off the street round here: those have owners.</div>');
+      else p.insertAdjacentHTML('beforeend', '<div class="say">Bring a car round front and I\'ll do the paperwork. One off the street round here, I\'ll register, but I won\'t scrap it after: those have owners.</div>');
     }
     if (n.shop) p.appendChild(btn(n.shop === 'guns' ? 'AMMO & PLATES' : n.shop === 'trader' ? 'TRADE' : 'BROWSE THE SHELVES', () => { H.openShop(n.shop); this.close(); }, 'go'));
     if (n.guns) p.appendChild(btn('FIREARMS', () => { this.tab = 'guns'; this.render(); }, 'go'));
@@ -687,9 +688,9 @@ export class Hub {
     this.fade(paid ? `JOB DONE · +${money(job.pay)}` : 'BACK HOME', () => { g.reset(); g.announce(paid ? `PAID ${money(job.pay)}` : 'HOME'); });
   }
   // ---- cars you own: what one is (to be rebuilt the same somewhere else), and building it
-  carData(v) { return { kind: v.kind, paint: v.paint, fuel: v.fuel ?? 1, trunk: v.trunk ? v.trunk.grid.cells.map(c => c && c.ref == null ? Grid.copy(c) : null) : null, reg: v.reg ?? -1 }; }
+  carData(v) { return { town: !!(v.townCar || (!this.game.mission && !v.fromJob && !(v.reg >= 0))), kind: v.kind, paint: v.paint, fuel: v.fuel ?? 1, trunk: v.trunk ? v.trunk.grid.cells.map(c => c && c.ref == null ? Grid.copy(c) : null) : null, reg: v.reg ?? -1 }; }
   dressCar(v, d) {
-    v.mine = true; v.reg = d.reg ?? -1; if (d.fuel != null) v.fuel = d.fuel;
+    v.mine = true; v.reg = d.reg ?? -1; v.townCar = !!d.town; if (d.fuel != null) v.fuel = d.fuel;
     if (d.trunk) v.trunk = { kind: 'trunk', name: v.truck && !v.car ? 'TRUCK BED' : 'TRUNK', grid: Grid.from(BOX_N, d.trunk), cash: 0, x: v.pos.x, y: v.pos.y, z: v.pos.z };
     else if (v.reg >= 0 || d.trunk === null) v.trunk = { kind: 'trunk', name: v.truck && !v.car ? 'TRUCK BED' : 'TRUNK', grid: new Grid(BOX_N), cash: 0, x: v.pos.x, y: v.pos.y, z: v.pos.z };
     return v;
@@ -710,7 +711,7 @@ export class Hub {
     const g = this.game, C = this.C; if (!C.garage) C.garage = [];
     if (C.garage.length >= GARAGE_MAX) { g.msg('YOUR WAREHOUSE HOLDS THREE'); return false; }
     if (C.cash < REG_FEE) { g.msg('NOT ENOUGH MONEY'); return false; }
-    C.cash -= REG_FEE; v.mine = true; v.reg = C.garage.length; C.garage.push({ ...this.carData(v), reg: undefined });
+    C.cash -= REG_FEE; v.mine = true; v.reg = C.garage.length; C.garage.push({ ...this.carData(v), town: !!(v.townCar || !v.fromJob), reg: undefined });
     if (!v.trunk) this.dressCar(v, { reg: v.reg, fuel: v.fuel, trunk: [] });
     g.audio.play('magin', 0.5); g.msg('REGISTERED · IT\'LL BE KEPT AT YOUR WAREHOUSE'); C.save(g); return true;
   }
