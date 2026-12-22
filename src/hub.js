@@ -233,10 +233,10 @@ export class DriverBrain {
         const D = X.door = new THREE.Group(), pm = new THREE.MeshStandardMaterial({ color: v.paint ?? 0x3a3a3a, roughness: 0.4, metalness: 0.3 });
         const p = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.75, 0.95), pm); p.position.set(0, 0, -0.47); D.add(p);
         const gl = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.38, 0.8), new THREE.MeshStandardMaterial({ color: 0x1a1e22, roughness: 0.15, metalness: 0.5 })); gl.position.set(0, 0.55, -0.5); D.add(gl);
-        D.position.set(m.side * 0.84, 0.25, m.z + 0.6); v.mesh.add(D); X.sd = m.side;
+        D.position.set(m.side * ((v.def.pbox?.[0] ?? 0.86) + 0.03), 0.25, m.z + 0.6);   // (on the outside of the body, not in the cab) v.mesh.add(D); X.sd = m.side;
         g.audio?.play?.('gear', 0.5, v.pos.clone());
       }
-      if (X.door) X.door.rotation.y = X.sd * Math.min(1.1, tt / 0.3 * 1.1);
+      if (X.door) X.door.rotation.y = -X.sd * Math.min(1.1, tt / 0.3 * 1.1);   // (swung outward, about its front edge)
       // (they lean toward the door, then they're out and standing)
       if (tt < 0.45) { m.g.position.x = m.side * (Math.abs(this.S[0]) + tt * 0.6); m.g.rotation.z = -m.side * tt * 0.4; continue; }
       X.out = true; v.mesh.remove(m.g);
