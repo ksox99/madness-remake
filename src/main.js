@@ -139,7 +139,7 @@ class Game {
     // the map (title screen only): a picture of each, or random; then the side, where the map has them
     // the mode first: arena (waves, a map per run), open world (free roam), experimental (a bare room,
     // any weapon, enemies where you want them)
-    for (const [m, name, img, blurb] of [['arena', 'ARENA', 'random', 'waves of them, a new map each time you clear one'], ['open', 'OPEN WORLD', 'open', 'a mile of desert: roam, drive, fly, find them'], ['exp', 'EXPERIMENTAL', 'facility', 'a bare room: any weapon, enemies where you look']]) {
+    for (const [m, name, img, blurb] of [['arena', 'ARENA', 'random', 'waves of them, a new map each time you clear one'], ['open', 'MISSIONS', 'open', 'a home town, jobs for pay, out into the wilds and back'], ['exp', 'EXPERIMENTAL', 'facility', 'a bare room: any weapon, enemies where you look']]) {
       const el = document.createElement('div'); el.className = 'mapt modet'; el.dataset.mode = m;
       el.innerHTML = `<img src="assets/maps/${img}.jpg" alt=""><span>${name}</span><i>${blurb}</i>`;
       el.addEventListener('click', () => { this.view.mode = m; saveView(); });
@@ -2799,7 +2799,7 @@ class Game {
     $('modenote').style.display = this.view.mode === 'arena' ? 'none' : '';
     $('saves').style.display = this.view.mode === 'open' ? 'flex' : 'none'; if (this.view.mode === 'open') this.renderSaves?.();
     $('modenote').innerHTML = this.view.mode === 'exp' ? '<b>X</b> weapon wheel · <b>T</b> an enemy where you look · <b>SHIFT+T</b> a dummy that stands still · <b>Z</b> clear the bodies'
-      : 'the open desert: towns, outposts and compounds, a quad or a minicopter about them, guards posted here and there';
+      : 'your career: a home town with shops, a DMV and your warehouse; take jobs from the people there, travel out to forest, jungle, desert or New York to do them, and come home with the pay';
     $('fovcamval').textContent = `${this.view.fov}°`; $('fovvmval').textContent = `${this.view.vmfov}°`;
     $('rscaleval').textContent = `${Math.round((this.view.quality ?? 1) * 100)}%`;
     const d = $('dot'); d.style.width = d.style.height = `${this.view.dot}px`;
