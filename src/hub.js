@@ -391,7 +391,7 @@ export class Talk {
       }
     }
     if (n.dmv) {
-      const cand = [g.player?.seat, g.lastVeh, H.myCar].find(v => v && !v.dead && v.kind !== 'heli' && !(v.reg >= 0) && g.player && Math.hypot(v.pos.x - g.player.root.x, v.pos.z - g.player.root.z) < 80);
+      const cand = [g.player?.seat, g.lastVeh, H.myCar].find(v => v && !v.dead && v.kind !== 'heli' && !(v.reg >= 0) && (v.fromJob || v.mine) && g.player && Math.hypot(v.pos.x - g.player.root.x, v.pos.z - g.player.root.z) < 80);
       const G = C.garage || [];
       p.insertAdjacentHTML('beforeend', `<h4>REGISTERED · ${G.length} / ${GARAGE_MAX} · KEPT AT YOUR WAREHOUSE, AS YOU LEFT THEM</h4>`);
       G.forEach((d, i) => {
@@ -401,7 +401,7 @@ export class Talk {
         p.appendChild(row);
       });
       if (cand) p.appendChild(btn(`REGISTER THE ${cand.name} OUTSIDE · ${money(REG_FEE)}`, () => { H.register(cand); this.render(); }, 'go', G.length >= GARAGE_MAX || C.cash < REG_FEE));
-      else p.insertAdjacentHTML('beforeend', '<div class="say">Bring the car round front and I\'ll do the paperwork.</div>');
+      else p.insertAdjacentHTML('beforeend', '<div class="say">Bring a car you drove home from a job round front and I\'ll do the paperwork. Not one off the street round here: those have owners.</div>');
     }
     if (n.shop) p.appendChild(btn(n.shop === 'guns' ? 'AMMO & PLATES' : n.shop === 'trader' ? 'TRADE' : 'BROWSE THE SHELVES', () => { H.openShop(n.shop); this.close(); }, 'go'));
     if (n.guns) p.appendChild(btn('FIREARMS', () => { this.tab = 'guns'; this.render(); }, 'go'));
@@ -467,7 +467,7 @@ export class Hub {
     this.myCar = null;
     C.garage.forEach((d, i) => { if (ride && ride.reg === i) return; const b = bays[i]; if (b) { const v = this.spawnCar({ ...d, reg: i }, b); if (!this.myCar) this.myCar = v; } });
     let rideCar = null;
-    if (ride) { const at = this.exitSpot(4); rideCar = this.myCar = this.spawnCar(ride, at); }
+    if (ride) { const at = this.exitSpot(4); rideCar = this.myCar = this.spawnCar(ride, at); rideCar.fromJob = true; }   // (driven home from a job: yours to register)
     // and where you start: home in the warehouse, off the plane at the airfield, or back down the highway
     const st = home === 'airport' && env.airport ? env.airport.jet.board : home === 'exit' ? this.exitSpot(0) : null;
     if (st) g.player.teleport(st.x, env.groundAt(st.x, st.z, 1e4), st.z);
