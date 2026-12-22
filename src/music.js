@@ -1,7 +1,8 @@
 // Music from a folder of the player's own files. In the desktop app you pick a folder once: it's
 // remembered, scanned (subfolders too) for mp3/wav/ogg/flac/m4a, and shuffled. In a browser the
 // folder picker is used instead (it can't be remembered or rescanned without picking again).
-// Playback goes through the room reverb in audio.js and slows down with the game's time.
+// It's the car radio: it plays (shuffled) only in or around a vehicle, through its little
+// speakers; inside, a full but boxy car sound; outside, muffled through the body and fading off.
 const EXT = /\.(mp3|wav|ogg|flac|m4a|aac|opus)$/i;
 const $ = (id) => document.getElementById(id);
 
@@ -20,7 +21,7 @@ export class Music {
     this.el.addEventListener('error', () => { if (this.tracks.length) { this.bad = (this.bad || 0) + 1; if (this.bad < this.tracks.length) this.next(); } });
     this.el.addEventListener('playing', () => { this.bad = 0; });
     this.node = null;
-    this.env = 0.7;                               // combat envelope (0..1), scales the volume
+    this.lvl = 0; this.muf = 1;                   // radio: how loud (0 off .. 1 in the car), how muffled
     this.buildUI();
     if (this.bridge) this.bridge.scan().then((r) => this.load(r, false)).catch(() => {});
   }
@@ -91,26 +92,27 @@ export class Music {
   prev() { this.play(this.el.currentTime > 4 ? this.pos : this.pos - 1); }
   toggleMute() { this.muted = !this.muted; this.applyVolume(); this.save(); this.renderUI(); this.nowPlaying(this.muted ? 'MUSIC MUTED' : this.current() || 'MUSIC ON'); }
   current() { return this.pos >= 0 && this.tracks.length ? this.tracks[this.order[this.pos]].name : null; }
-  // The combat envelope drives the whole sound, not just the level. Calm: a tinny, boxy ceiling
-  // speaker somewhere in the room, mostly heard through the reverb. Combat: full range, dry, up front.
+  // the car radio: in the seat it's a full but boxy little speaker; outside, it's through the
+  // body and the glass (all low end) and fades off with distance
   applyVolume(now) {
-    const v = this.muted ? 0 : this.volume * this.volume * this.env;    // perceptual curve
+    const v = this.muted ? 0 : this.volume * this.volume * this.lvl;    // perceptual curve
     if (!this.gain) { this.el.volume = Math.min(1, v); return; }
-    const t = this.audio.ctx.currentTime, tc = now ? 0.01 : 0.08;
-    const k = Math.min(1, Math.max(0, (this.env - 0.42) / 0.58));      // 0 calm .. 1 full combat
-    const ease = k * k * (3 - 2 * k);
+    const t = this.audio.ctx.currentTime, tc = now ? 0.01 : 0.08, m = this.muf;
     this.gain.gain.setTargetAtTime(v, t, tc);
-    this.hp.frequency.setTargetAtTime(420 * Math.pow(20 / 420, ease), t, tc);      // 420 Hz -> 20 Hz
-    this.lp.frequency.setTargetAtTime(2600 * Math.pow(20000 / 2600, ease), t, tc); // 2.6 kHz -> 20 kHz
-    this.mid.gain.setTargetAtTime(7 * (1 - ease), t, tc);                            // +7 dB honk -> flat
-    this.dry.gain.setTargetAtTime(0.5 + 0.5 * ease, t, tc);
-    this.audio.musicSend.gain.setTargetAtTime(1.1 - 0.85 * ease, t, tc);            // far away -> up front
+    this.hp.frequency.setTargetAtTime(95 + 60 * m, t, tc);
+    this.lp.frequency.setTargetAtTime(7500 * Math.pow(650 / 7500, m), t, tc);
+    this.mid.gain.setTargetAtTime(3, t, tc);
+    this.dry.gain.setTargetAtTime(1, t, tc);
+    this.audio.musicSend.gain.setTargetAtTime(0.08 + 0.25 * m, t, tc);
   }
-  // combat envelope: fast attack when fighting starts, slow release after it ends
-  setIntensity(target, dt) {
-    const rate = target > this.env ? 2.6 : 0.16;
-    const e = this.env + (target - this.env) * Math.min(1, dt * rate * 4);
-    if (Math.abs(e - this.env) > 0.002) { this.env = e; this.applyVolume(); }
+  // each frame: level 0..1 and muffle 0..1 (from where you are against the car); off for a while: paused
+  setRadio(level, muffle, dt) {
+    const k = Math.min(1, dt * 6);
+    const l = this.lvl + (level - this.lvl) * k, f = this.muf + (muffle - this.muf) * k;
+    if (Math.abs(l - this.lvl) > 0.002 || Math.abs(f - this.muf) > 0.002) { this.lvl = l; this.muf = f; this.applyVolume(); }
+    if (!this.tracks.length || this.muted) return;
+    if (level > 0.01) { this.offT = 0; if (this.pos < 0) { this.connect(); this.play(0); } else if (this.el.paused) this.el.play().catch(() => {}); }
+    else if (!this.el.paused && (this.offT = (this.offT || 0) + dt) > 1) this.el.pause();
   }
   save() { localStorage.setItem('bleedout.music', JSON.stringify({ volume: this.volume, muted: this.muted })); }
 

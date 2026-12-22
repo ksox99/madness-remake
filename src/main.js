@@ -404,9 +404,7 @@ class Game {
 
   begin() {
     this.audio.init();
-    // start the music with the game if a folder's been picked and nothing's playing yet
-    this.music.connect();
-    if (this.music.tracks.length && this.music.el.paused && !this.music.muted) this.music.next();
+    this.music.connect();   // (the car radio: it starts when you get in a car)
     $('title').style.display = 'none';
     this.running = true; this.startedAt = performance.now(); this.windBuild = 0;
     this.setFP(true);
@@ -838,7 +836,7 @@ class Game {
   }
   // a prompt's "KEY · WHAT IT DOES · KEY · ..." lines as a list, one control a row, the keys drawn as keycaps
   keyList(html, inline = false) {
-    const KEY = /^(HOLD |TAP )?(F|V|M|G|T|Y|R|E|Q|C|W|S|LMB|RMB|SPACE|SHIFT|A\/D|[1-9])$/;
+    const KEY = /^(HOLD |TAP )?(F|V|M|G|T|Y|R|E|Q|C|N|W|S|LMB|RMB|SPACE|SHIFT|A\/D|[1-9])$/;
     return html.replace(/<div>([^<]*·[^<]*)<\/div>/g, (_, txt) => {
       const rows = [];
       for (const t of txt.split(' · ')) {
@@ -862,6 +860,7 @@ class Game {
     if (pl.reload) { (this.rlMem || (this.rlMem = {}))[pl.reload.key] = pl.reload; pl.reload = null; }   // (remembered for later)
     pl.stumble = null; pl.mantle = null; pl.dropRope?.(); pl.setJetOn?.(false);
     pl.seat = v; pl.state = 'ride'; pl.stateTime = 0;
+    if (v.kind !== 'quad' && !this.music.tracks.length && !this._radioTip) { this._radioTip = true; setTimeout(() => this.msg('CAR RADIO · PICK A MUSIC FOLDER IN OPTIONS > MUSIC, IT PLAYS ON SHUFFLE', 6), 900); }
     if (role === 'gun') { v.gunner = pl; v.tYaw = 0; v.tPitch = 0; } else v.rider = pl;
     this.ads = 0; this.adsP = 0; this.sprinting = false; this.sprintAmt = 0; this.fpSwing = null; this.fpBash = null; this.smoke = null;
     this.vcam.start(v, this.look.yaw); v.cmd = { p: 0, r: 0, idle: 9, lock: false };
@@ -3685,12 +3684,16 @@ class Game {
       this.flameT = Math.max(0, (this.flameT || 0) - real); this.audio.flameLoop?.(!!live && this.flameT > 0);
     }
     this.music.setRate(0.6 + 0.4 * this.timeScale);
-    // music swells on an envelope with the fighting: full in combat, settling back after it
+    // the car radio: on in any car (a quad has none); heard muffled outside it, fading off by 18 m
     {
-      const since = performance.now() / 1000 - (this.lastCombat ?? -99);
-      let near = false;
-      if (pl) for (const c of this.characters) if (!c.isPlayer && c.alive && c.conscious && Math.abs(c.root.x - pl.root.x) < 16) { near = true; break; }
-      this.music.setIntensity(since < 5 ? 1 : near ? 0.62 : 0.42, real);
+      let lv = 0, mf = 1; const st = pl?.seat;
+      if (st && st.kind !== 'quad' && !st.dead) { lv = 1; mf = 0; this.radioCar = st; }
+      else if (this.radioCar && !this.radioCar.dead && this.radioCar.radio !== false && pl) {
+        const d = Math.hypot(this.radioCar.pos.x - pl.root.x, this.radioCar.pos.z - pl.root.z);
+        lv = Math.max(0, 1 - d / 18) * 0.55; mf = 1;
+      }
+      if (st && st.radio === false) lv = 0;
+      this.music.setRadio(this.running && !this.paused ? lv : 0, mf, real);
     }
     // reverb follows the space around you: low headroom (under a catwalk) is drier and darker
     if (pl) {
@@ -4704,7 +4707,7 @@ class Game {
       const v = pl.seat || nv, el = $('prompt');
       const gun = pl.seat && pl.seat.gunner === pl;
       const h = gun ? `<div>LMB · FIRE ${WEAPONS[v.gunKey].name} · ${v.rounds ?? 400} / 400 · F · GET OFF · G · DRIVE · M · MAP${v.heat > 0.05 ? ` · HEAT ${Math.round(v.heat * 100)}%${v.overheat ? ' · TOO HOT' : ''}` : ''}</div>`
-        : pl.seat ? `<div>F · GET OFF · V · CAMERA · M · MAP${pl.seat.kind === 'heli' ? ' · RMB · LOOK' : ''}${pl.seat.gunKey ? ' · G · GUN' : ''}${pl.seat.kind !== 'heli' && pl.seat.rider === pl && this.driveByGun() ? (this.driveBy ? ` · LMB · FIRE ${WEAPONS[this.driveBy].name} ${this.ammoOf(this.driveBy).mag}/${this.ammoOf(this.driveBy).res}${this.dbReload ? ' · RELOADING' : ''}` : ' · RMB · AIM OUT THE WINDOW') : ''}</div>${this.fuelGauge(v)}`
+        : pl.seat ? `<div>F · GET OFF · V · CAMERA · M · MAP${pl.seat.kind !== 'quad' && this.music.tracks.length ? ' · N · NEXT SONG' : ''}${pl.seat.kind === 'heli' ? ' · RMB · LOOK' : ''}${pl.seat.gunKey ? ' · G · GUN' : ''}${pl.seat.kind !== 'heli' && pl.seat.rider === pl && this.driveByGun() ? (this.driveBy ? ` · LMB · FIRE ${WEAPONS[this.driveBy].name} ${this.ammoOf(this.driveBy).mag}/${this.ammoOf(this.driveBy).res}${this.dbReload ? ' · RELOADING' : ''}` : ' · RMB · AIM OUT THE WINDOW') : ''}</div>${this.fuelGauge(v)}`
         : this.atTrunk(v) ? `<div>HOLD F · ${v.truck && !v.car ? 'TRUCK BED' : 'TRUNK'} · TAP F · DRIVE ${v.name}</div>${this.trunkHold ? `<!--fill ${Math.round(Math.min(1, this.trunkHold.t / 0.6) * 100)}-->` : ''}`
         : `<div>F · ${v.upright() < 0.5 ? 'TURN OVER' : v.kind === 'heli' ? 'FLY' : this.vehRole(v) === 'gun' ? 'MAN THE ' + WEAPONS[v.gunKey].name + ' ON THE' : 'DRIVE'} ${v.name}</div>`;
       const h2 = !pl.seat && this.env.open && v.fuel !== undefined ? h + this.fuelGauge(v) : h;
