@@ -1755,6 +1755,17 @@ class Game {
     // smoke: a thread off the tip, and the breath out
     // smoke: a thread off the tip the whole time, thicker off a hot cherry; and the breath, blown out
     // the moment the cigarette leaves your lips (see SmokeRibbons)
+    // (the smoke rides along with you: walking forward you don't leave it behind; it lets go as it ages)
+    {
+      const pv = this._cigPrev || (this._cigPrev = cam.position.clone()), dl = _v3c.copy(cam.position).sub(pv);
+      if (dl.lengthSq() < 4) {
+        // (backing away it trails off a little in front of you; forward and sideways it keeps up)
+        const fw = _v4c.set(0, 0, -1).applyQuaternion(cam.quaternion).setY(0).normalize(), along = dl.dot(fw);
+        if (along < 0) dl.addScaledVector(fw, -along * 0.45);
+        for (const it of this.fx.cig.items) it.p.add(dl);
+      }
+      pv.copy(cam.position);
+    }
     // (soft little puffs off the tip, left where they're made in the world: they only float up and
     // gather into a haze, never strung out after the hand)
     if (show && live) {
@@ -1776,7 +1787,7 @@ class Game {
         const k = S.puffK, p = _v.set((Math.random() - 0.5) * 0.03, -0.06, -0.14).applyMatrix4(cam.matrixWorld);
         const vel = _v2.set((Math.random() - 0.5) * 0.25, -0.1 + Math.random() * 0.15, -(0.8 + k * 1.2)).applyQuaternion(cam.quaternion);
         const tone = Math.round(0xd8 * (1 - 0.55 * (this.dayNight?.night ?? 0))), col = (tone << 16) | (tone << 8) | (tone + 4 > 255 ? 255 : tone + 4);
-        this.fx.dustAt(p.clone(), vel.clone(), 1.6 + k * 1.4, 0.12 + k * 0.1 + Math.random() * 0.05, col, 0.16 + k * 0.12, 0.7);
+        this.fx.cigPuff(p, vel, 1.6 + k * 1.4, 0.03 + k * 0.02 + Math.random() * 0.012, col, 0.3 + k * 0.15);
       }
     }
     if (S.ph === 'out' && !S.blown) {
