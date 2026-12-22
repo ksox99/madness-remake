@@ -3,6 +3,7 @@
 const { app, BrowserWindow, protocol, net, Menu, ipcMain, dialog, shell, screen } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
+const { Readable } = require('node:stream');
 const { pathToFileURL } = require('node:url');
 
 protocol.registerSchemesAsPrivileged([
@@ -150,11 +151,16 @@ app.whenReady().then(() => {
     const m = /^\/(\d+)$/.exec(new URL(req.url).pathname);
     const file = m && tracks[+m[1]];
     if (!file) return new Response('not found', { status: 404 });
-    // CORS header so the page can route it through Web Audio (room reverb)
-    return net.fetch(pathToFileURL(file).toString(), { headers: req.headers }).then((r) => {
-      const h = new Headers(r.headers); h.set('Access-Control-Allow-Origin', '*');
-      return new Response(r.body, { status: r.status, statusText: r.statusText, headers: h });
-    });
+    // served in ranges, so the radio can join a song partway in (a plain file fetch can't seek: the
+    // song would start over); CORS header so the page can route it through Web Audio
+    let size = 0; try { size = fs.statSync(file).size; } catch { return new Response('not found', { status: 404 }); }
+    const ext = path.extname(file).toLowerCase(), type = { '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.oga': 'audio/ogg', '.opus': 'audio/ogg', '.wav': 'audio/wav', '.flac': 'audio/flac', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.webm': 'audio/webm' }[ext] || 'application/octet-stream';
+    const h = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Access-Control-Allow-Origin': '*' };
+    const rg = /bytes=(\d*)-(\d*)/.exec(req.headers.get('range') || '');
+    if (!rg || !size) return new Response(Readable.toWeb(fs.createReadStream(file)), { status: 200, headers: { ...h, 'Content-Length': String(size) } });
+    let a = rg[1] === '' ? Math.max(0, size - (+rg[2] || 0)) : +rg[1], b = rg[1] !== '' && rg[2] !== '' ? Math.min(size - 1, +rg[2]) : size - 1;
+    if (a >= size || a > b) return new Response(null, { status: 416, headers: { ...h, 'Content-Range': `bytes */${size}` } });
+    return new Response(Readable.toWeb(fs.createReadStream(file, { start: a, end: b })), { status: 206, headers: { ...h, 'Content-Range': `bytes ${a}-${b}/${size}`, 'Content-Length': String(b - a + 1) } });
   });
   createWindow();
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
