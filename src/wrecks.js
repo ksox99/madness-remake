@@ -2,7 +2,7 @@
 // flat tyres with the glass out, or burnt to the frame on bare rims. Built from the real car models
 // (vehicles.js), so they're the same cars you drive, only finished.
 import * as THREE from 'three';
-import { buildCar, CAR_PAINT } from './vehicles.js';
+import { buildCar, CAR_PAINT, randomCar } from './vehicles.js';
 
 const RUST = new THREE.Color(0x6a3a22), CHAR = new THREE.Color(0x1a1612);
 const blockMat = new THREE.MeshStandardMaterial({ color: 0x8a8a84, roughness: 1 });
@@ -13,7 +13,7 @@ const blockGeo = new THREE.BoxGeometry(0.4, 0.2, 0.2);
 // kind: 'blocks' | 'rust' | 'burnt'. (x, y, z): where it stands on the ground; yaw: which way the nose
 // points. B (the world's Builder): its collision goes in there. Returns the mesh.
 export function wreckCar(group, B, x, y, z, yaw, kind, rnd = Math.random, ground = null) {
-  const style = rnd() < 0.5 ? 'suv' : 'sedan';
+  const style = randomCar(false);
   const paint = CAR_PAINT[Math.floor(rnd() * CAR_PAINT.length)];
   const built = buildCar(paint, style), m = built.root;
   // the paint gone: faded and rusting, rust all over, or burnt black

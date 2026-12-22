@@ -16,7 +16,7 @@ import { Debris } from './debris.js';
 import { Fixtures } from './fixtures.js';
 import { Damage } from './damage.js';
 import { ArenaBrain } from './ai.js';
-import { Vehicle, VehicleCam, collideVehicles } from './vehicles.js';
+import { Vehicle, VehicleCam, collideVehicles, CAR_STYLES, randomCar } from './vehicles.js';
 import { Deform } from './deform.js';
 import { PDA } from './pda.js';
 import { gunItem, SLUGGED } from './career.js';
@@ -695,7 +695,7 @@ class Game {
       // a quad or two parked about the places, a minicopter at the outposts and compounds
       const K = p.kind, lived = K === 'gas' || K === 'village' || K === 'farm' || K === 'cabins' || K === 'ranch' || K === 'hamlet';
       if ((lived || K === 'camp' || K === 'checkpoint' || K === 'outpost') && Math.random() < 0.75) this.placeVehicle('quad', p, p.r * 0.7);
-      if (lived && Math.random() < 0.55) this.placeVehicle(Math.random() < 0.55 ? 'suv' : 'sedan', p, p.r * 0.7);   // (the family car out front)
+      if (lived && Math.random() < 0.55) this.placeVehicle(randomCar(false), p, p.r * 0.7);   // (the family car out front)
       // pickups: plain ones about the villages and fuel stops, technicals at the armed places
       if ((lived || K === 'compound') && Math.random() < 0.5) this.placeVehicle('truck', p, p.r * 0.7);
       if ((p.kind === 'checkpoint' || p.kind === 'camp' || p.kind === 'outpost' || p.kind === 'compound') && Math.random() < 0.2) this.placeVehicle('technical', p, p.r * 0.7);
@@ -744,7 +744,7 @@ class Game {
       if (!s || (env.waterAt?.(s.x, s.z) && i < 110)) continue;   // (not in the water)
       const n = env.terrain ? env.terrain.normalAt(s.x, s.z) : _up;
       if (n.y < (i < 60 ? 0.96 : 0.9) || Math.abs(s.y - env.floorAt(s.x, s.z)) > 0.05) continue;
-      const r = kind === 'heli' ? 4 : kind === 'truck' || kind === 'technical' || kind === 'suv' || kind === 'sedan' ? 2.8 : 1.6;   // (room for the blades; a truck's length)
+      const r = kind === 'heli' ? 4 : kind === 'truck' || kind === 'technical' || CAR_STYLES[kind] ? 2.8 : 1.6;   // (room for the blades; a truck's length)
       if (env.near(s.x, s.z, r).some(b => b.max.x > s.x - r && b.min.x < s.x + r && b.max.z > s.z - r && b.min.z < s.z + r && b.max.y > s.y + 0.1 && b.min.y < s.y + 2.5)) continue;
       if (this.vehicles.some(v => Math.hypot(v.pos.x - s.x, v.pos.z - s.z) < r + 4)) continue;
       const v = new Vehicle(this, kind, s.x, s.y, s.z, yaw ?? Math.random() * Math.PI * 2);
@@ -852,7 +852,7 @@ class Game {
   // profile bodies landing on it use)
   carTopL(v, z) {
     const box = v.def.pbox || [0.6, 0.8, 1.05]; let top = box[1];
-    if (v.car) top = z > 1.3 ? 0.44 : z > 0.7 ? box[1] + (0.44 - box[1]) * (z - 0.7) / 0.6 : z < -1.75 ? (v.kind === 'sedan' ? 0.42 : 0.78) : top;
+    if (v.car) top = z > 1.3 ? 0.44 : z > 0.7 ? box[1] + (0.44 - box[1]) * (z - 0.7) / 0.6 : z < -1.75 ? (v.def.boot ? 0.42 : 0.78) : top;
     return top;
   }
   // stopped cars near you become things to climb onto, stand on and vault: their tops in half-metre
@@ -1168,7 +1168,7 @@ class Game {
           // (a car's top isn't flat: the hood and the boot are well below the roof, so what lands on them
           // lies on them, not up in the air at roof height)
           let top = box[1];
-          if (v.car) { const z = l.z; top = z > 1.3 ? 0.44 : z > 0.7 ? box[1] + (0.44 - box[1]) * (z - 0.7) / 0.6 : z < -1.75 ? (v.kind === 'sedan' ? 0.42 : 0.78) : top; }
+          if (v.car) { const z = l.z; top = z > 1.3 ? 0.44 : z > 0.7 ? box[1] + (0.44 - box[1]) * (z - 0.7) / 0.6 : z < -1.75 ? (v.def.boot ? 0.42 : 0.78) : top; }
           const ex = box[0] + pt.r, ey = top + pt.r, ez = box[2] + pt.r;
           if (Math.abs(l.x) > ex || l.y > ey || l.y < -0.6 - pt.r || Math.abs(l.z) > ez) continue;
           hitAny = true;

@@ -9,7 +9,7 @@ import { Character } from './body.js';
 import { WEAPONS } from './weapons.js';
 import { ITEMS, Grid, BOX_N, registerItem, ammoClass, AMMO_ITEM, slotOf, gunItem } from './career.js';
 import { makeTransportHeli } from './town.js';
-import { CAR_PAINT } from './vehicles.js';
+import { CAR_PAINT, randomCar } from './vehicles.js';
 const GARAGE_MAX = 3, REG_FEE = 2000;
 
 const $ = (id) => document.getElementById(id);
@@ -615,7 +615,7 @@ export class Hub {
     const g = this.game, T = g.env.town; if (!T?.curb) return;
     for (const c of T.curb.slice().sort(() => Math.random() - 0.5).slice(0, n)) {
       if (g.vehicles.some(v => Math.hypot(v.pos.x - c.x, v.pos.z - c.z) < 5)) continue;
-      const v = new (g.VehicleClass)(g, Math.random() < 0.6 ? 'sedan' : 'suv', c.x, g.env.groundAt(c.x, c.z, 1e4), c.z, c.yaw + (Math.random() < 0.5 ? 0 : Math.PI));
+      const v = new (g.VehicleClass)(g, randomCar(g.env.theme === 'newyork'), c.x, g.env.groundAt(c.x, c.z, 1e4), c.z, c.yaw + (Math.random() < 0.5 ? 0 : Math.PI));
       g.vehicles.push(v);
     }
   }
@@ -646,7 +646,7 @@ export class Hub {
       const dir = [Math.sign(to.x - at.x), Math.sign(to.z - at.z)];
       if (Math.hypot(x - g.player.root.x, z - g.player.root.z) < 40) continue;
       if (g.vehicles.some(v => Math.hypot(v.pos.x - x, v.pos.z - z) < 14)) continue;
-      const v = new (g.VehicleClass)(g, Math.random() < 0.6 ? 'sedan' : 'suv', x, g.env.groundAt(x, z, 1e4), z, Math.atan2(dir[0], dir[1]));
+      const v = new (g.VehicleClass)(g, randomCar(g.env.theme === 'newyork'), x, g.env.groundAt(x, z, 1e4), z, Math.atan2(dir[0], dir[1]));
       g.vehicles.push(v);
       v.ai = new DriverBrain(v, g, { mode: 'traffic', town: T, at, to, dir });
       this.cars.push(v);
@@ -839,7 +839,7 @@ export class Hub {
       this.insertRide(st);
       // (now and then something to drive left near where you're set down: a long walk otherwise)
       if (Math.random() < 0.55) {
-        const a2 = Math.random() * 6.28, d2 = rand(25, 60), kind = pick(['quad', 'quad', 'suv', 'sedan', 'truck']);
+        const a2 = Math.random() * 6.28, d2 = rand(25, 60), kind = pick(['quad', 'quad', randomCar(), randomCar(), 'truck']);
         g.placeVehicle(kind, { x: st.x + Math.cos(a2) * d2, z: st.z + Math.sin(a2) * d2 }, 0, Math.random() * 6.28);
       }
     } else {
@@ -948,11 +948,11 @@ export class Hub {
     g.logEvent?.(`encounter: ${kind}`);
     if (kind === 'patrol') { const n = 2 + Math.floor(Math.random() * 3); for (let i = 0; i < n; i++) guard(this.spawnHostile(pick(['drone', 'drone', 'enforcer']), near(8), false)); G.leash = false; }
     else if (kind === 'wreck') {
-      const v = g.placeVehicle(pick(['truck', 'sedan', 'suv', 'technical']), s, 0); if (v) { v.hp = v.def.hp * 0.12; v.fuel = Math.random() * 0.2; }
+      const v = g.placeVehicle(pick(['truck', randomCar(), randomCar(), 'technical']), s, 0); if (v) { v.hp = v.def.hp * 0.12; v.fuel = Math.random() * 0.2; }
       for (let i = 0, n = 1 + Math.floor(Math.random() * 2); i < n; i++) dead(pick(['drone', 'enforcer']));
       const q = near(5); g.addContainer(pick(['crate', 'locker']), q.x, q.y, q.z);
     } else if (kind === 'stranded') {
-      const v = g.placeVehicle(pick(['sedan', 'suv', 'truck']), s, 0); if (v) v.fuel = 0;
+      const v = g.placeVehicle(pick([randomCar(), randomCar(), 'truck']), s, 0); if (v) v.fuel = 0;
       for (let i = 0; i < 2; i++) { const q = near(4); this.spawnCiv(q); }
       for (let i = 0, n = 2 + Math.floor(Math.random() * 2); i < n; i++) guard(this.spawnHostile('drone', near(7), true));
     } else if (kind === 'drop') {
@@ -971,7 +971,7 @@ export class Hub {
     } else if (kind === 'roadblock') {   // (across the nearest road: two trucks and the men who stop people)
       let r = s, bd = Infinity; for (const pts of env.roads || []) for (const q of pts) { const d = Math.hypot(q.x - s.x, q.z - s.z); if (d < bd) { bd = d; r = q; } }
       if (bd < 60) { s.x = r.x; s.z = r.z; s.y = env.groundAt(r.x, r.z, 1e4); G.poi.x = s.x; G.poi.z = s.z; }
-      for (const k of [pick(['truck', 'technical']), pick(['truck', 'suv', 'sedan'])]) { const q = near(5); g.placeVehicle(k, q, 0, Math.random() * 6.28); }
+      for (const k of [pick(['truck', 'technical']), pick(['truck', randomCar(), randomCar()])]) { const q = near(5); g.placeVehicle(k, q, 0, Math.random() * 6.28); }
       for (let i = 0, n = 3 + Math.floor(Math.random() * 2); i < n; i++) guard(this.spawnHostile(pick(['drone', 'enforcer']), near(8), false));
       box('crate', 6);
     } else if (kind === 'sniper') {   // (a marksman out on his own, and a spotter beside him)
@@ -984,7 +984,7 @@ export class Hub {
       const v = g.placeVehicle('heli', s, 0); if (v) { v.hp = v.def.hp * 0.08; v.fuel = Math.random() * 0.3; }
       dead('enforcer'); box('guncase', 4); box('medbox', 5);
     } else if (kind === 'abandoned') {   // (a car left at the roadside, keys in, half a tank, something in the trunk)
-      const v = g.placeVehicle(pick(['sedan', 'suv', 'truck']), s, 0); if (v) v.fuel = 0.25 + Math.random() * 0.45;
+      const v = g.placeVehicle(pick([randomCar(), randomCar(), 'truck']), s, 0); if (v) v.fuel = 0.25 + Math.random() * 0.45;
     } else if (kind === 'survivor') {   // (the last one standing from a fight: his friends dead about him, the medicine he was after)
       for (let i = 0; i < 3; i++) dead(pick(['drone', 'enforcer']));
       guard(this.spawnHostile('enforcer', near(4), false)); box('medbox', 4);
@@ -1010,7 +1010,7 @@ export class Hub {
       box('locker', 3, F);
       if (Math.random() < 0.6) for (let i = 0, n = 1 + Math.floor(Math.random() * 2); i < n; i++) guard(this.spawnHostile('drone', near(7), true));
     } else {   // brokedown: a car out of gas and its people beside it, nobody bothering them (yet)
-      const v = g.placeVehicle(pick(['sedan', 'suv', 'truck']), s, 0); if (v) v.fuel = 0;
+      const v = g.placeVehicle(pick([randomCar(), randomCar(), 'truck']), s, 0); if (v) v.fuel = 0;
       for (let i = 0, n = 1 + Math.floor(Math.random() * 2); i < n; i++) this.spawnCiv(near(4), { mode: 'stand' });
     }
   }
@@ -1021,7 +1021,7 @@ export class Hub {
       const a = Math.random() * 6.28, d = rand(170, 240), x = to.x + Math.cos(a) * d, z = to.z + Math.sin(a) * d;
       if (Math.abs(x) > g.env.hx - 45 || Math.abs(z) > g.env.hx - 45) continue;
       if (g.env.offroad && g.env.offroad(x, z) > 0.2 && k < 17) continue;   // (on a road: they'd only bog down out in the rough)
-      const v = g.placeVehicle(gang ? (Math.random() < 0.5 ? 'sedan' : 'suv') : (Math.random() < (chase ? 0.3 : 0.17) ? 'technical' : pick(chase ? ['truck', 'sedan', 'suv'] : ['truck'])), { x, z }, 0);
+      const v = g.placeVehicle(gang ? randomCar() : (Math.random() < (chase ? 0.3 : 0.17) ? 'technical' : pick(chase ? ['truck', 'sedan', 'suv'] : ['truck'])), { x, z }, 0);
       if (!v) continue;
       v.ai = new DriverBrain(v, g, { mode: 'assault', crew: gang ? 4 : 3, gang, to: guard ? to : null, guard });
       this.cars.push(v); void pl;
