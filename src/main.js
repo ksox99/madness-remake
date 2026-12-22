@@ -768,7 +768,7 @@ class Game {
   facingCiv() {
     const pl = this.player, yaw = this.look?.yaw || 0, fx = -Math.sin(yaw), fz = -Math.cos(yaw); let best = null, bd = 14;
     for (const c of this.characters) {
-      if (!c.civ || !c.alive || !c.conscious) continue;
+      if (!c.civ || !c.alive || !c.conscious || !c.standing || c.dead || c.state === 'ragdoll' || c.state === 'dying') continue;   // (not someone who's down)
       const dx = c.root.x - pl.root.x, dz = c.root.z - pl.root.z, d = Math.hypot(dx, dz);
       if (d < bd && (d < 2 || (dx * fx + dz * fz) / d > 0.8)) { bd = d; best = c; }
     }
@@ -1213,6 +1213,7 @@ class Game {
       crickets: veg === 'desert' ? 0.35 * n : n,
       birds: (n > 0.25 ? 0 : 1) * (veg === 'desert' ? 0.15 : town ? 0.4 : 1) * day,
       owls: n > 0.6 && veg !== 'desert' ? (town ? 0.3 : 1) : 0,
+      toads: n > 0.5 && veg !== 'desert' ? (veg === 'jungle' ? 1 : 0.6) : 0,
       town: town ? 1 - 0.5 * n : 0,
       indoor: (this._encl ?? 1) < 0.9 || inCar,
       rain: this.wx?.rain || 0, gale: this.wx?.wind || 0,
@@ -3425,7 +3426,7 @@ class Game {
     // fire
     if (this.mouseDown && pl.hasGun && w.spinup && pl.state === 'active') pl.spinHeld = 0.12;
     if (pl.spin > 0.05 && Math.random() < pl.spin * 0.5) this.audio.play('spin', 0.3 * pl.spin);
-    if (this.mouseDown && (document.pointerLockElement || this.edgeAim) && pl.canFire() && !(this.fp && this.fpWall > 0.55) && !pl.boltNeeded && !this.fpBash && pl.state === 'active' && !w.melee && (w.auto || !this.firedThisPress)) {
+    if (this.mouseDown && (document.pointerLockElement || this.edgeAim) && pl.canFire() && !(this.fp && this.fpWall > 0.55) && !((this.fpLow || 0) > 0.4) && !pl.boltNeeded && !this.fpBash && pl.state === 'active' && !w.melee && (w.auto || !this.firedThisPress)) {
       this.fireWeapon(pl);
       this.firedThisPress = true;
     }
@@ -4537,6 +4538,7 @@ class Game {
     const chuteHint = pl.alive && pl.state === 'active' && pl.airborne && !pl.seat && !pl.jetpack && (pl.chute || pl.chuteHeight() > 6);
     const fc = !np && !nv && !pl.seat && !chuteHint && this.env.open && pl.alive && !this.env.experimental ? this.facingCiv() : null;
     $('prompt').style.display = np || nv || pl.seat || chuteHint || fc ? 'block' : 'none';
+    $('prompt').classList.toggle('seat', !!pl.seat);   // (in a seat: down at the bottom, on a dark backing)
     if (fc) { const el = $('prompt'), h = `<div>T · HAIL · Y · TAUNT${fc.npc ? ` · F · TALK TO ${fc.npc.name}` : ''}</div>`; if (el._h !== h) { el._h = h; el.innerHTML = h; } }
     if (chuteHint && !pl.seat) { const el = $('prompt'), h = `<div>SPACE · ${pl.chute ? 'CUT AWAY' : 'PARACHUTE'}${pl.chute ? ' · A/D · TURN · W · DIVE · S · FLARE · V · CAMERA' : ''}</div>`; if (el._h !== h) { el._h = h; el.innerHTML = h; } }
     else if (pl.seat || nv) {

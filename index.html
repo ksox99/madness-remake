@@ -110,7 +110,8 @@
   #nowplaying.show{animation:np 4.5s ease-out}
   @keyframes np{0%{opacity:0}10%{opacity:.9}75%{opacity:.9}100%{opacity:0}}
   #prompt{left:50%;top:62%;transform:translateX(-50%);font-size:12px;letter-spacing:3px;color:#d4a017;display:none;text-shadow:0 1px 4px #000}
-  #prompt{text-align:center} #prompt img{display:block;margin:0 auto 4px;width:128px;height:48px;object-fit:contain;opacity:.9;filter:drop-shadow(0 1px 3px #000)}
+  #prompt{text-align:center}
+  #prompt.seat{top:auto;bottom:118px;background:rgba(8,9,10,.62);padding:7px 14px;border-radius:3px;color:#f0c040;text-shadow:none;line-height:1.7} #prompt img{display:block;margin:0 auto 4px;width:128px;height:48px;object-fit:contain;opacity:.9;filter:drop-shadow(0 1px 3px #000)}
   #fade{position:fixed;inset:0;background:#000;opacity:0;pointer-events:none}
 </style>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>

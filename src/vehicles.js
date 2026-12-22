@@ -848,7 +848,7 @@ export class Vehicle {
     }
     // leaning out of the window to shoot: the body tipped out over the sill, the gun arm out along the aim
     const lo = c.isPlayer ? this.leanOut || 0 : 0, wside = Math.sign(S.pelvis[0]) || 1, gh = wside > 0 ? 0 : 1;
-    if (lo > 0.01) for (const k of Object.keys(TORSO)) { const o = out[k], h = Math.max(0, o.y - pel.y); o.x += wside * lo * 0.8 * h; o.y += lo * 0.08 * h; }
+    if (lo > 0.01) for (const k of Object.keys(TORSO)) { const o = out[k], h = Math.max(0, o.y - pel.y); o.x += wside * lo * 0.36 * h; o.y += lo * 0.04 * h; }
     // hands on the grips (the handlebar turns with the steering), feet on the pegs
     const st = this.kind === 'heli' ? 0 : this.steer;
     for (const s of [0, 1]) {

@@ -4,6 +4,38 @@
 const $ = (id) => document.getElementById(id);
 const NAMES = { village: 'VILLAGE', compound: 'COMPOUND', oasis: 'OASIS', gas: 'GAS STATION', outpost: 'OUTPOST', crash: 'CRASH SITE', ruins: 'RUINS', camp: 'CAMP', checkpoint: 'CHECKPOINT', town: 'TOWN', airport: 'AIRFIELD', farm: 'FARM', cabins: 'CABINS' };
 
+// a mark on the minimap as a little coloured badge with a picture of what it is (a pump for gas, a gun
+// for the gun shop, a bag for a store, a house for your warehouse, a car for the DMV, a plane for the
+// ride, a crosshair for trouble, a ! for someone with work), kept upright as the map turns
+const iconOf = (m) => {
+  const L = (m.label || '').toUpperCase();
+  if (/GAS/.test(L)) return 'gas'; if (/GUN|AMMO/.test(L)) return 'gun'; if (/DMV/.test(L)) return 'car';
+  if (/WAREHOUSE/.test(L)) return 'home'; if (/JET|HELI|AIRFIELD/.test(L)) return 'plane'; if (/HIGHWAY/.test(L)) return 'road';
+  if (/STORE|TRADER|SHOP|DINER|BAR|TAVERN/.test(L)) return 'shop';
+  if (m.col === '#ff4a3a' || /GANG|BLOCK|TARGET|HOSTILE/.test(L)) return 'target';
+  if (m.col === '#7dcf7a' || m.col === '#ffcf4a') return 'job';
+  return 'dot';
+};
+function markIcon(ctx, x, y, m, rot) {
+  const k = iconOf(m);
+  ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
+  ctx.fillStyle = m.col || '#ffcf4a'; ctx.strokeStyle = '#000'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(0, 0, k === 'dot' ? 6 : 10.5, 0, 7); ctx.fill(); ctx.stroke();
+  if (k !== 'dot') {
+    ctx.fillStyle = '#111'; ctx.strokeStyle = '#111'; ctx.lineWidth = 1.8; ctx.lineCap = 'round';
+    const R = (a, b, c, d) => ctx.fillRect(a, b, c, d), L = (pts) => { ctx.beginPath(); ctx.moveTo(pts[0], pts[1]); for (let i = 2; i < pts.length; i += 2) ctx.lineTo(pts[i], pts[i + 1]); ctx.stroke(); };
+    if (k === 'gas') { R(-5, -5, 6, 11); ctx.fillStyle = m.col; R(-4, -4, 4, 3); ctx.fillStyle = '#111'; L([1, -3, 4, -1, 4, 4, 2, 5]); }
+    else if (k === 'gun') { R(-6, -4, 11, 3.5); R(-6, -4, 3.5, 9); R(0, -1, 2, 2); }
+    else if (k === 'shop') { R(-5, -2, 10, 8); ctx.beginPath(); ctx.arc(0, -2, 3, Math.PI, 0); ctx.stroke(); }
+    else if (k === 'home') { ctx.beginPath(); ctx.moveTo(-6, -0.5); ctx.lineTo(0, -6); ctx.lineTo(6, -0.5); ctx.closePath(); ctx.fill(); R(-4.5, -1, 9, 7); ctx.fillStyle = m.col; R(-1.2, 2, 2.4, 4); }
+    else if (k === 'car') { R(-7, -1, 14, 4.5); R(-4, -4.5, 8, 4); ctx.beginPath(); ctx.arc(-4, 4, 2, 0, 7); ctx.arc(4, 4, 2, 0, 7); ctx.fill(); }
+    else if (k === 'plane') { L([0, -7, 0, 7]); L([-7, 0, 7, 0]); L([-3, 6, 3, 6]); }
+    else if (k === 'road') { L([0, 6, 0, -5]); L([-4, -1, 0, -6, 4, -1]); }
+    else if (k === 'target') { ctx.beginPath(); ctx.arc(0, 0, 5, 0, 7); ctx.stroke(); L([0, -8, 0, -2]); L([0, 2, 0, 8]); L([-8, 0, -2, 0]); L([2, 0, 8, 0]); }
+    else if (k === 'job') { R(-1.4, -7, 2.8, 9); R(-1.4, 4, 2.8, 2.8); }
+  }
+  ctx.restore();
+}
 export class PDA {
   constructor(game) {
     this.game = game; this.open = false; this.zoomK = 2.5; this.base = null; this.baseFor = null;
@@ -158,7 +190,7 @@ export class PDA {
     this.routes(ctx, sx, sy, 6);
     if (g.ping) this.pin(ctx, sx(g.ping.x), sy(g.ping.z), 0.8, -yaw);
     for (const p of env.pois || []) { const x = sx(p.x), y = sy(p.z); if (Math.hypot(x, y) > W) continue; ctx.strokeStyle = 'rgba(160,30,14,.8)'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(x, y, Math.max(5, p.r * k), 0, 7); ctx.stroke(); ctx.setLineDash([]); }
-    for (const m of g.marks || []) { const x = sx(m.x), y = sy(m.z), r = Math.hypot(x, y), lim = W / 2 - 10, q = r > lim ? lim / r : 1; ctx.fillStyle = m.col || '#ffcf4a'; ctx.beginPath(); ctx.arc(x * q, y * q, 6, 0, 7); ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5; ctx.stroke(); }
+    for (const m of g.marks || []) { const x = sx(m.x), y = sy(m.z), r = Math.hypot(x, y), lim = W / 2 - 13, q = r > lim ? lim / r : 1; markIcon(ctx, x * q, y * q, m, -yaw); }
     for (const v of g.vehicles) { if (v.rider === pl || v.gunner === pl) continue; const x = sx(v.pos.x), y = sy(v.pos.z); ctx.save(); ctx.translate(x, y); ctx.rotate(-v.yaw()); ctx.fillStyle = '#2a6a90'; ctx.fillRect(-4, -6, 8, 12); ctx.restore(); }
     for (const c of g.characters) if (!c.isPlayer && c.alive && c.civ) { const x = sx(c.root.x), y = sy(c.root.z); ctx.fillStyle = '#d8d0b8'; ctx.fillRect(x - 2, y - 2, 4, 4); }
     ctx.restore();

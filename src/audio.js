@@ -624,7 +624,7 @@ export class Audio {
     // (the gusting: the air swells and drops on its own)
     A.gT = (A.gT || 0) - dt; if (A.gT <= 0) { A.gT = 2 + Math.random() * 5; A.airLp.Q.setTargetAtTime(0.3 + Math.random() * 1.2, t, 1); A.gust.gain.setTargetAtTime(0.5 + Math.random() * 0.9, t, 1.5); }
     // crickets: little trills, here and there
-    if ((L.crickets || 0) > 0.05 && Math.random() < dt * 3 * L.crickets) {
+    if ((L.crickets || 0) > 0.05 && Math.random() < dt * 0.22 * L.crickets) {   // (a cricket here and there, not a chorus)
       const f = 3900 + Math.random() * 900, n = 2 + Math.floor(Math.random() * 4), g = 0.006 * L.crickets * mg, pan = c.createStereoPanner(); pan.pan.value = Math.random() * 1.6 - 0.8; pan.connect(this.master);
       for (let i = 0; i < n; i++) this.tone(t + i * 0.045, 0.03, f, f * 0.98, g, 'sine', pan);
     }
@@ -638,6 +638,12 @@ export class Audio {
       const f = 330 + Math.random() * 90, g = 0.02 * L.owls * mg, pan = c.createStereoPanner(); pan.pan.value = Math.random() * 1.6 - 0.8; pan.connect(this.master);
       const pat = Math.random() < 0.5 ? [0, 0.55, 0.8] : [0, 0.4];
       for (const o of pat) this.tone(t + o, 0.28, f * 1.04, f * 0.92, g, 'sine', pan);
+    }
+    // a toad now and then at night: a low rough croak, a couple of times
+    if ((L.toads || 0) > 0.05 && Math.random() < dt * 0.03 * L.toads) {
+      const f = 150 + Math.random() * 60, g = 0.018 * L.toads * mg, pan = c.createStereoPanner(); pan.pan.value = Math.random() * 1.6 - 0.8; pan.connect(this.master);
+      const n = 1 + Math.floor(Math.random() * 3);
+      for (let i = 0; i < n; i++) { const a = t + i * (0.35 + Math.random() * 0.15); this.tone(a, 0.16, f * 1.1, f * 0.85, g, 'square', pan); this.tone(a, 0.16, f * 2.03, f * 1.7, g * 0.4, 'sawtooth', pan); }
     }
     // town: a far dog, a far horn, a car going by a block over
     if ((L.town || 0) > 0.05 && Math.random() < dt * 0.06 * L.town) {

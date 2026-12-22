@@ -2477,6 +2477,7 @@ export class Character {
 
   // dir: unit bullet direction. Returns {killed, severed}
   applyHit(hit, dir, wpn, dmgScale = 1) {
+    if (this.god && !this.isPlayer) return;   // (the people who give you work: untouchable)
     if (this.bloodOut) this.bloodOut.src = this;
     const { bone, point } = hit;
     const blood = this.bloodOut;

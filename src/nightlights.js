@@ -27,12 +27,14 @@ export class NightLights {
       vertexShader: /* glsl */`
         attribute float size; attribute vec3 color; varying vec3 vC; varying float vA; uniform float uScale; uniform float uOn;
         void main() {
-          vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv;
-          float d = -mv.z, px = size * 1.5 * uScale / max(d, 0.1);
+          vec4 mv = modelViewMatrix * vec4(position, 1.0);
+          float d = -mv.z;
+          mv.xyz *= max(0.0, d - 0.18) / max(d, 0.01);   // (just in front of its own fixture: 18 cm toward you, in metres, not depth units, so it can't show through a wall far off)
+          gl_Position = projectionMatrix * mv;
+          float px = size * 1.5 * uScale / max(d, 0.1);
           gl_PointSize = size > 0.0 ? clamp(px, 4.0, 120.0) : 0.0;
           vA = uOn * clamp(px / 4.0, 0.5, 1.0) * clamp(2.2 - d / 650.0, 0.0, 1.0);   // (far ones fade toward the haze)
           vC = color;
-          gl_Position.z -= 0.0004 * gl_Position.w;   // (just in front of its own fixture)
         }`,
       fragmentShader: /* glsl */`
         varying vec3 vC; varying float vA;

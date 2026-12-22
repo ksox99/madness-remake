@@ -74,7 +74,8 @@ export class CivBrain {
     this.home = o.home || { x: c.root.x, z: c.root.z, h: c.heading };
     this.goal = null; this.fear = 0; this.hp0 = c.hp; this.from = null; this.stuck = 0; this.last = { x: c.root.x, z: c.root.z }; this.t = 0;
   }
-  scare(x, z, t = rand(10, 18)) { this.fear = Math.max(this.fear, t); this.from = { x, z }; if (this.c.npc) this.c.npc.spooked = true; }
+  scare(x, z, t = rand(10, 18)) {
+    if (this.c.npc?.fearless) return; this.fear = Math.max(this.fear, t); this.from = { x, z }; if (this.c.npc) this.c.npc.spooked = true; }
   update(dt) {
     const c = this.c, g = this.game, pl = g.player;
     c.aiming = false;
@@ -84,7 +85,7 @@ export class CivBrain {
     if (c.hp < this.hp0 - 0.5) { this.hp0 = c.hp; if (pl) this.scare(pl.root.x, pl.root.z, 25); }
     // a gun pointed at them (sights up, on them): they freeze with their hands up, or run, or both
     // (up a while, then off); the gun lowered, the moment passes
-    if (pl && g.aimingAt === c && this.fear <= 0 && !this.held) {
+    if (pl && g.aimingAt === c && this.fear <= 0 && !this.held && !c.npc?.fearless) {
       const r = Math.random(); this.held = r < 0.45 ? 'hands' : r < 0.75 ? 'run' : 'both'; this.heldT = rand(2, 5);
       if (this.held === 'run') this.scare(pl.root.x, pl.root.z, rand(8, 14));
       if (c.npc && Math.random() < 0.6) import('./voice.js').then(V => V.say(c, pick(['Whoa, whoa!', 'Don\'t shoot!', 'Please, no!', 'Easy! Easy!', 'I got nothing!', 'Okay, okay!']), 0.9, g.audio));
@@ -465,6 +466,7 @@ export class Hub {
       if (!at) return;
       const G = GIVERS[role] || {};
       const c = this.spawnCiv(at, { mode: 'stand', h, home: { x: at.x, z: at.z, h }, dress, npc: { role, name: extra.name || G.name, title: extra.title || G.title, line: pick(extra.hello || G.hello), ...extra } });
+      c.god = true; c.npc.fearless = true;   // (the work's givers: no harm comes to them, and nothing rattles them)
       this.npcs.push(c);
     };
     if (P.warehouse) giver('contact', P.warehouse.contact, P.warehouse.rot * Math.PI / 2 + Math.PI, { shirt: 0x22252a, pants: 0x22252a, shades: true });
