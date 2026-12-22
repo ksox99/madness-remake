@@ -37,7 +37,7 @@ void main() {
   if (uNight > 0.01 && h > -0.02) {
     vec3 bandN = normalize(vec3(0.35, 0.4, 0.85));
     float band = exp(-pow(dot(d, bandN) / 0.22, 2.0));
-    float mw = band * (0.35 + 0.65 * fbm(vec2(atan(d.z, d.x) * 6.0, d.y * 9.0)));
+    float mw = band * (0.35 + 0.65 * fbm(d.xz * 7.0 + vec2(d.y * 4.0, -d.y * 3.0)));
     col += vec3(0.05, 0.055, 0.075) * mw * uNight;
     vec3 p = d * 260.0, c = floor(p);
     float r = hash(c);
@@ -68,8 +68,8 @@ void main() {
   }
   // the far ridges along the horizon, hazed into the fog's colour
   float az = atan(d.z, d.x);
-  float ridge = 0.012 + 0.03 * (0.55 * max(0.0, sin(az * 3.0 + 1.3)) + 0.3 * abs(sin(az * 8.1 + 0.4)) + 0.15 * abs(sin(az * 21.9 + 2.0)));
-  float ridge2 = 0.006 + 0.018 * (0.6 * max(0.0, sin(az * 5.0 + 4.1)) + 0.4 * abs(sin(az * 13.3 + 1.1)));
+  float ridge = 0.012 + 0.03 * (0.55 * max(0.0, sin(az * 3.0 + 1.3)) + 0.3 * abs(sin(az * 8.0 + 0.4)) + 0.15 * abs(sin(az * 22.0 + 2.0)));
+  float ridge2 = 0.006 + 0.018 * (0.6 * max(0.0, sin(az * 5.0 + 4.1)) + 0.4 * abs(sin(az * 13.0 + 1.1)));
   if (h < ridge) col = mix(col, uRidge, 0.55);
   if (h < ridge2) col = mix(col, mix(uRidge, uHaze, 0.35), 0.75);
   // below the horizon: the haze
