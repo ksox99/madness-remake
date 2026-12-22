@@ -3515,16 +3515,22 @@ class Game {
         }
         this._civNear = near; this.aimingAt = (this.ads || 0) > 0.4 || this.mouseDown ? aimed : null;
       }
-      const want = this._civNear && !((this.ads || 0) > 0.2) && !this.mouseDown ? 1 : 0;
+      // (always carried low now: up only on the sights, on the trigger, and for 10 s after the last shot)
+      this.hotT = Math.max(0, (this.hotT || 0) - dt);
+      const want = !((this.ads || 0) > 0.2) && !this.mouseDown && !(this.hotT > 0) && !pl.seat && this.fp ? 1 : 0;
       this.fpLow = (this.fpLow || 0) + (want - (this.fpLow || 0)) * Math.min(1, dt * (want ? 5 : 10));
       const e = this.fpLow * this.fpLow * (3 - 2 * this.fpLow);
+      // (pistols sit a little higher in the frame, off the sights)
+      if (w?.cat === 'pistols') hand.addScaledVector(u, 0.025 * (1 - Math.min(1, this.ads || 0)));
       if (w && !w.melee && e > 0.001) {
         // (the muzzle dipped and turned across the body, the whole gun lowered with it: tipped about the
         // grip alone, the stock came up into your face)
         const ang = 0.55 * e, c0 = Math.cos(ang), s0 = Math.sin(ang);
         const up = _v.copy(u).addScaledVector(va, -u.dot(va)).normalize();
         va.multiplyScalar(c0).addScaledVector(up, -s0).addScaledVector(r, -0.28 * e).normalize();
-        hand.addScaledVector(u, -0.13 * e).addScaledVector(d, 0.05 * e).addScaledVector(r, 0.03 * e);
+        // (a pistol held lower than this drops right out of the frame)
+        const pz = w.cat === 'pistols' ? 0.45 : 1;
+        hand.addScaledVector(u, -0.13 * pz * e).addScaledVector(d, 0.05 * e).addScaledVector(r, 0.03 * e);
       }
     }
     (pl.fpAim || (pl.fpAim = new THREE.Vector3())).copy(va);
@@ -3569,7 +3575,7 @@ class Game {
     if (pl.spin > 0.05 && Math.random() < pl.spin * 0.5) this.audio.play('spin', 0.3 * pl.spin);
     if (this.mouseDown && (document.pointerLockElement || this.edgeAim) && pl.canFire() && !pl.swim && !(this.fp && this.fpWall > 0.55) && !((this.fpLow || 0) > 0.4) && !pl.boltNeeded && !this.fpBash && pl.state === 'active' && !w.melee && (w.auto || !this.firedThisPress)) {
       this.fireWeapon(pl);
-      this.firedThisPress = true;
+      this.firedThisPress = true; this.hotT = 10;
     }
   }
 
@@ -4093,6 +4099,8 @@ class Game {
           this.drawXhair(this.xGap, w.melee);
         }
       }
+      // (none while the gun's carried low: only up, or when there's something to search under it)
+      if ((this.fpLow || 0) > 0.5 && !this._lootCls) show = false;
       x.style.display = show ? 'block' : 'none';
       d.style.display = 'none';
     } else {
