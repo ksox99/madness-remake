@@ -1788,7 +1788,7 @@ class Game {
         const k = S.puffK, p = _v.set((Math.random() - 0.5) * 0.03, -0.06, -0.14).applyMatrix4(cam.matrixWorld);
         const vel = _v2.set((Math.random() - 0.5) * 0.12, -0.02 + Math.random() * 0.06, -(0.25 + k * 0.3)).applyQuaternion(cam.quaternion); vel.y += 0.12 + Math.random() * 0.06;   // (out of the mouth, slowly, and drifting up)
         const tone = Math.round(0xd8 * (1 - 0.55 * (this.dayNight?.night ?? 0))), col = (tone << 16) | (tone << 8) | (tone + 4 > 255 ? 255 : tone + 4);
-        this.fx.cigPuff(p, vel, 2.2 + k * 1.6, 0.025 + k * 0.015 + Math.random() * 0.01, col, 0.35 + k * 0.2).carry = true;
+        this.fx.cigPuff(p, vel, 2.2 + k * 1.6, 0.025 + k * 0.015 + Math.random() * 0.01, col, 0.35 + k * 0.2);
       }
     }
     if (S.ph === 'out' && !S.blown) {
