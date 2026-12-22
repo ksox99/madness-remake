@@ -949,12 +949,17 @@ export class Hub {
     const gas = !g.mission && env.town?.places?.gas;
     if (gas && !pl.seat) for (const q of gas.pumps) {
       if (Math.hypot(q.x - pl.root.x, q.z - pl.root.z) > 2.2) continue;
+      // (stood between the pump and a car, looking at the car: F gets in it, the pump doesn't take it)
+      const nv = g.nearestVehicle?.();
+      if (nv) { const yaw = g.look?.yaw || 0, fx = -Math.sin(yaw), fz = -Math.cos(yaw), dir = (x, z) => { const dx = x - pl.root.x, dz = z - pl.root.z, l = Math.hypot(dx, dz) || 1; return (dx * fx + dz * fz) / l; };
+        if (dir(nv.pos.x, nv.pos.z) > dir(q.x, q.z)) continue; }
       let v = null, vd = 7; for (const u of g.vehicles) { if (u.dead || u.kind === 'heli') continue; const d = Math.hypot(u.pos.x - q.x, u.pos.z - q.z); if (d < vd) { vd = d; v = u; } }
-      return v ? { kind: 'pump', v, label: `FILL UP THE ${v.name} · $500 (FUEL ${Math.round(v.fuel * 100)}%)` } : { kind: 'pump', v: null, label: 'PUMP · PULL A CAR UP TO IT' };
+      return v ? { kind: 'pump', v, label: v.fuel >= 0.99 ? `THE ${v.name}'S TANK IS FULL` : `FILL UP THE ${v.name} · $${this.fillCost(v)} (FUEL ${Math.round(v.fuel * 100)}%)` } : { kind: 'pump', v: null, label: 'PUMP · PULL A CAR UP TO IT' };
     }
     if (g.mission && this.obj?.done && this.ride?.mode === 'wait' && Math.hypot(this.ride.m.position.x - pl.root.x, this.ride.m.position.z - pl.root.z) < 6) return { kind: 'home', label: 'BOARD · HEAD HOME' };
     return null;
   }
+  fillCost(v) { return Math.max(1, Math.ceil((1 - v.fuel) * 400)); }
   use() {
     const t = this.useTarget(); if (!t) return false;
     if (t.kind === 'talk') { this.game.talk.show(t.c.npc); return true; }
@@ -964,10 +969,13 @@ export class Hub {
       const g = this.game, C = this.C, v = t.v;
       if (!v) { g.msg('PULL A CAR UP TO THE PUMP'); return true; }
       if (v.fuel >= 0.99) { g.msg('THE TANK\'S ALREADY FULL'); return true; }
-      if (C.cash < 500) { g.msg('A TANK\'S $500 · NOT ENOUGH CASH'); return true; }
-      C.cash -= 500; v.fuel = 1; C.save(g);
+      // (what it takes to fill it: $400 a whole tank, by how empty it is; short of that, as much as you can pay for)
+      const cost = this.fillCost(v);
+      if (C.cash < 1) { g.msg(`FILLING IT'S $${cost} · NO CASH`); return true; }
+      const pay = Math.min(cost, Math.floor(C.cash)), full = pay >= cost;
+      C.cash -= pay; v.fuel = full ? 1 : Math.min(1, v.fuel + pay / 400); C.save(g);
       g.audio.play('splash', 0.7, v.pos.clone()); g.audio.play('magin', 0.4);
-      g.msg(`${v.name} FILLED · -$500`);
+      g.msg(full ? `${v.name} FILLED · -$${pay}` : `ALL YOU COULD PAY FOR · ${Math.round(v.fuel * 100)}% · -$${pay}`);
       return true;
     }
     return false;
