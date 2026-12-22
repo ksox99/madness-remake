@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import { Env } from './physics.js';
 import { buildTown } from './town.js';
 import { wreckCar } from './wrecks.js';
+import { furnishRoom } from './furnish.js';
 import { grassTex, litterTex, canvasTex, grain, blots, tex, sandTex, adobeTex, plankTex, sandbagTex, hescoTex, barkTex, concreteTexture, rockGeo } from './level.js';
 
 // metres from the middle to the edge: a mile across at home, two on a job (set for each world as it's
@@ -337,7 +338,7 @@ function house(B, cx, cz, rot, w, d, y, o = {}) {
     run('z', x0, x0 + t, z0 + t, z1 - t, inStair ? runOf('w').filter(q => q[0] < sz0 - 0.6 || q[3] - q[2] < 1.5) : runOf('w'), 'w');
     run('z', x1 - t, x1, z0 + t, z1 - t, runOf('e'), 'e');
     // the floor inside: tiles on the ground floor, boards upstairs
-    if (k === 0) B.vbox(x0 + t, y0, z0 + t, x1 - t, y0 + 0.01, z1 - t, o.floorMat || 'tile');
+    if (k === 0) B.vbox(x0 + t, y0, z0 + t, x1 - t, y0 + 0.01, z1 - t, o.floorMat || (wall === 'adobe' ? 'stone' : ['tile', 'tile', 'wood', 'wood', 'clothK', 'concrete'][Math.floor(rnd() * 6)]));
     // a dividing wall (with a doorway) across bigger houses
     const iw = x1 - x0 - 2 * t;
     // (it mustn't meet the front or back wall across a window or a doorway: try along a bit)
@@ -408,6 +409,22 @@ function house(B, cx, cz, rot, w, d, y, o = {}) {
   // furniture along the walls of each room, kept out of the doorways and off the stairs
   const prop = (kind, lx, py, lz, sc = 1) => { const [x, z] = B.tx(lx, lz); B.props?.push({ kind, x, y: py, z, ry: rnd() * 6.3, s: sc }); };
   const litF = new Set();
+  // what each room's for (see furnish.js): by the kind of building, then by floor and size
+  const rustic = wall === 'adobe' || !!B.candles;
+  const ransacked = !!B.theme && !B.inHub && rnd() < 0.25;
+  const use = o.use || (o.trim === 'white' ? 'shop' : wall === 'woodR' ? 'storage' : wall === 'concrete' ? (B.theme && !B.inHub ? 'bandit' : 'office')
+    : B.theme === 'newyork' && wall.startsWith('brick') && rnd() < 0.4 ? 'office' : null);
+  const roleOf = new Map(), ground = rooms.filter(q => q[2] === y0), upper = rooms.filter(q => q[2] !== y0);
+  const setR = (q, r) => roleOf.set(q[2] * 1000 + q[0], r);
+  if (use) rooms.forEach((q, i) => setR(q, use === 'bandit' && i > 0 && rnd() < 0.4 ? 'storage' : use));
+  else {
+    if (ground.length === 1 && !upper.length) setR(ground[0], 'studio');
+    else if (ground.length === 1) setR(ground[0], rnd() < 0.5 ? 'living' : 'kitchen');
+    else ground.forEach((q, i) => setR(q, i === 0 ? 'living' : i === 1 ? 'kitchen' : 'bedroom'));
+    if (!upper.length && ground.length === 2 && rnd() < 0.4) setR(ground[1], 'bedroom');
+    upper.forEach((q, i) => setR(q, i === 1 && rnd() < 0.6 ? 'bath' : 'bedroom'));
+    if (ground.length >= 3 && rnd() < 0.5) setR(ground[2], 'bath');
+  }
   for (const [ra, rb, fy, dxm, ddc] of rooms) {
     const keep = [];
     // (the doorway through the dividing wall: clear for a pace and a half either side of it)
@@ -417,33 +434,8 @@ function house(B, cx, cz, rot, w, d, y, o = {}) {
     if (inStair) keep.push([x0, sz0 - 1.2, x0 + t + sw + 0.8, z1]);
     if (fy > y0) keep.push([x0, sz0 - 1.4, x0 + t + sw + 0.8, sz0 + sRun + 0.4]);
     const free = (a, b, c, e) => !keep.some(k => a < k[2] && c > k[0] && b < k[3] && e > k[1]);
-    const items = [['table', 1.3, 0.8, 0.75], ['bed', 0.95, 1.95, 0.5], ['shelf', 1.2, 0.42, 1.8], ['crate', 0.8, 0.8, 0.8], ['cabinet', 0.9, 0.5, 0.95]];
     const placed = [];
-    for (let i = 0, n = 2 + Math.floor(rnd() * 3); i < n; i++) {
-      const [kind, iw0, id0, ih] = items[Math.floor(rnd() * items.length)];
-      for (let tries = 0; tries < 12; tries++) {
-        const turn = rnd() < 0.5, iw = turn ? id0 : iw0, id = turn ? iw0 : id0;
-        // against a wall, or (tables) out in the room
-        let ax, az;
-        const side = Math.floor(rnd() * (kind === 'table' ? 5 : 4));
-        if (side === 0) { ax = ra + 0.05 + rnd() * (rb - ra - iw - 0.1); az = z0 + t + 0.05; }
-        else if (side === 1) { ax = ra + 0.05 + rnd() * (rb - ra - iw - 0.1); az = z1 - t - id - 0.05; }
-        else if (side === 2) { ax = ra + 0.05; az = z0 + t + 0.05 + rnd() * (d - 2 * t - id - 0.1); }
-        else if (side === 3) { ax = rb - iw - 0.05; az = z0 + t + 0.05 + rnd() * (d - 2 * t - id - 0.1); }
-        else { ax = (ra + rb) / 2 - iw / 2 + (rnd() - 0.5); az = -id / 2 + (rnd() - 0.5) * (d - 4); }
-        if (ax < ra || ax + iw > rb) continue;
-        if (!free(ax - 0.3, az - 0.3, ax + iw + 0.3, az + id + 0.3) || placed.some(p => ax < p[2] + 0.4 && ax + iw > p[0] - 0.4 && az < p[3] + 0.4 && az + id > p[1] - 0.4)) continue;
-        placed.push([ax, az, ax + iw, az + id]);
-        const fy2 = fy + (fy === y0 ? 0.01 : 0);
-        // things on top: paper on a table or a cabinet, a pot now and then
-        const topY = kind === 'table' ? fy2 + 0.75 : kind === 'cabinet' ? fy2 + 0.95 : kind === 'shelf' ? fy2 + 1.8 : kind === 'crate' ? fy2 + 0.8 : 0;
-        if (topY && rnd() < (kind === 'table' ? 0.55 : 0.3)) prop((() => { const q = rnd(); return wall === 'adobe' ? (q < 0.55 ? 'pot' : q < 0.8 ? 'bottle' : 'paper') : (q < 0.2 ? 'pot' : q < 0.45 ? 'bottle' : 'paper'); })(), ax + iw / 2 + (rnd() - 0.5) * (iw - 0.4), topY, az + id / 2 + (rnd() - 0.5) * (id - 0.35), 0.7);
-        if (kind === 'bed') { B.box(ax, fy2, az, ax + iw, fy2 + 0.32, az + id, 'darkwood', { deck: true }); B.vbox(ax + 0.03, fy2 + 0.32, az + 0.03, ax + iw - 0.03, fy2 + 0.5, az + id - 0.03, 'clothC'); }
-        else if (kind === 'table') { B.box(ax, fy2 + 0.68, az, ax + iw, fy2 + 0.75, az + id, 'wood', { deck: true }); for (const [lx, lz] of [[ax + 0.05, az + 0.05], [ax + iw - 0.1, az + 0.05], [ax + 0.05, az + id - 0.1], [ax + iw - 0.1, az + id - 0.1]]) B.vbox(lx, fy2, lz, lx + 0.05, fy2 + 0.68, lz + 0.05, 'darkwood'); B.ghost(ax + 0.1, fy2, az + 0.1, ax + iw - 0.1, fy2 + 0.6, az + id - 0.1); }
-        else B.box(ax, fy2, az, ax + iw, fy2 + ih, az + id, kind === 'crate' ? 'wood' : 'darkwood', { deck: kind !== 'shelf' });
-        break;
-      }
-    }
+    furnishRoom(B, { ra: ra + 0.02, rb: rb - 0.02, zA: z0 + t, zB: z1 - t, fy: fy + (fy === y0 ? 0.01 : 0), free, placed, prop, rnd, role: roleOf.get(fy * 1000 + ra) || 'living', rustic, ransacked });
     // on the floor by a wall: an extinguisher (not in a mud hut), pots
     for (const [kind, pch] of [['ext', wall === 'adobe' ? 0 : 0.35], ['pot', wall === 'adobe' ? 0.7 : 0.15]]) {
       if (rnd() >= pch) continue;
@@ -792,7 +784,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   };
   for (const k of ['sidingW', 'sidingY', 'sidingB', 'sidingG', 'woodR', 'brick', 'brickD', 'shingle', 'shingleR', 'asphalt', 'walk', 'lawn']) if (mats[k].m.map) mats[k].m.map.needsUpdate = true;
   const B = new Builder(boxes, group, mats);
-  B.candles = theme === 'desert' || T.veg === 'jungle';   // (no wiring out there: candles indoors)
+  B.candles = theme === 'desert' || T.veg === 'jungle'; B.theme = theme;   // (no wiring out there: candles indoors)
   B.nav = []; B.panes = []; B.doors = []; B.clear = []; B.solid = []; B.tents = []; B.props = []; B.trees = [];
   // somewhere outdoor clutter can go: not in front of a door or a window (see house())
   const clearAt = (x0, z0, x1, z1) => !B.clear.some(r => x0 < r[2] && x1 > r[0] && z0 < r[3] && z1 > r[1]);
@@ -1117,6 +1109,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
       }
     }
     if (p.kind === 'town' || p.kind === 'airport') {
+      B.inHub = !!p.hub;
       const info = buildTown(p.kind, { city: !!T.town?.city, B, house, palm, car, crates, clearAt, terrain, p, rng, R, theme, hub: !!p.hub, group, boxes, mats, loot, pad, drape, ribbon, noise, pois, markRoad, half: WORLD_HALF });
       if (p.kind === 'town') townInfo = info; else airInfo = info;
       B.frame(0, 0, 0);
@@ -1524,7 +1517,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   }
   start.y = terrain.heightAt(start.x, start.z);
   env.start = start; env.startFace = face;
-  env.pois = pois; env.roads = roads; env.loot = loot; env.streets = townInfo?.streets || [];
+  env.pois = pois; env.roads = roads; env.loot = loot; env.stores = B.stores || []; env.streets = townInfo?.streets || [];
   env.seed = seed;
   // the oasis pool: wade in the shallows, swim in the middle (see Env.waterAt)
   env.water = pois.filter(p => p.kind === 'oasis').map(p => ({ x: p.x, z: p.z, y: p.y - 1.2, r: 19 }));

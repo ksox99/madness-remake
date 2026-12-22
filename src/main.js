@@ -714,6 +714,9 @@ class Game {
         const q = this.floorSpot(p, 3, p.r * 0.85); if (q) this.addContainer(kind, q.x, q.y, q.z);
       }
     }
+    // the furniture worth going through (fridges, wardrobes, desks: see furnish.js), out on a job: about half of it
+    // (not too many: a city's full of furniture. Crates are mostly empty; a map holds forty at most)
+    if (!home && this.mission) { let n = 0; for (const s of (env.stores || []).slice().sort(() => Math.random() - 0.5)) if (n < 40 && Math.random() < (s.kind === 'crate' ? 0.15 : 0.35)) { n++; this.addContainer(s.kind, s.x, s.y, s.z, 0, undefined, undefined, s.name); } }
     // and one of each a short walk from where you start
     if (!home && !this.mission) {
       this.placeVehicle('quad', { x: pl.root.x, z: pl.root.z }, 7);
@@ -2089,14 +2092,15 @@ class Game {
     else if (kind === 'stash') { box(0.45, 0.3, 0.28, M(0x3a3a30)); box(0.3, 0.05, 0.05, M(0x2a2a24), 0, 0.3); }
     return g;
   }
-  addContainer(kind, x, y, z, rot = Math.random() * 6.28, grid, cash) {
+  addContainer(kind, x, y, z, rot = Math.random() * 6.28, grid, cash, fixed = null) {
     const L = grid ? { grid, cash: cash || 0 } : rollLoot(kind);
     const c = { kind, name: BOX_KINDS[kind].name, grid: L.grid, cash: L.cash, x, y, z };
-    if (kind !== 'body') { c.mesh = this.boxMesh(kind); c.mesh.position.set(x, y, z); c.mesh.rotation.y = rot; this.scene.add(c.mesh); }
+    if (fixed) { c.name = fixed; c.fixed = true; }   // (a piece of the furniture: a fridge, a wardrobe; drawn with the house)
+    if (kind !== 'body' && !fixed) { c.mesh = this.boxMesh(kind); c.mesh.position.set(x, y, z); c.mesh.rotation.y = rot; this.scene.add(c.mesh); }
     // a small faint marker over anything not yet gone through (it goes once you've looked inside)
-    if (kind !== 'body' && kind !== 'stash' && c.mesh) {
-      const sp = new THREE.Sprite(this.lootMarkMat()); const bb = new THREE.Box3().setFromObject(c.mesh);
-      sp.position.set(x, bb.max.y + 0.35, z); sp.scale.setScalar(0.16); sp.visible = false; this.scene.add(sp); c.mark = sp;
+    if (kind !== 'body' && kind !== 'stash' && (c.mesh || fixed)) {
+      const sp = new THREE.Sprite(this.lootMarkMat()); const top = c.mesh ? new THREE.Box3().setFromObject(c.mesh).max.y : y + 1.1;
+      sp.position.set(x, top + 0.35, z); sp.scale.setScalar(0.16); sp.visible = false; this.scene.add(sp); c.mark = sp;
     }
     this.containers.push(c);
     return c;
@@ -2113,7 +2117,7 @@ class Game {
     const p = this.camera.position;
     for (const c of this.containers || []) {
       if (!c.mark) continue;
-      if (c.searched || !c.mesh?.parent) { if (c.mark.parent) this.scene.remove(c.mark); c.mark = null; continue; }
+      if (c.searched || !(c.mesh?.parent || c.fixed)) { if (c.mark.parent) this.scene.remove(c.mark); c.mark = null; continue; }
       const d = Math.hypot(c.x - p.x, c.z - p.z); c.mark.visible = d < 18 && d > 1.2;
     }
   }
