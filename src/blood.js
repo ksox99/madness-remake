@@ -451,7 +451,28 @@ export class BloodSystem {
   // the player's blood, and a body's once it's been dead 5 s, lands without a sound (its pools still sound)
   // (your own blood is silent while you live, and heard as you die, right to the cut to black)
   hushed(src) { return !!src && (src.isPlayer ? src.alive : !src.alive && (src.deadT || 0) > 5); }
+  // blood into water: a dark red cloud on the surface that spreads, thins and goes (near ones merge)
+  inWater(x, z, amt) {
+    const w = this.env.water?.length ? this.env.waterAt?.(x, z) : null;
+    if (!w || w.depth < 0.12) return false;
+    const C = this.clouds || (this.clouds = []);
+    for (const c of C) if (Math.hypot(c.x - x, c.z - z) < c.r * 0.7 + 0.25) { c.amt = Math.min(3, c.amt + amt); c.life = Math.max(c.life, 0.6); return true; }
+    if (C.length >= 48) { const o = C.shift(); this.group.remove(o.m); o.m.material.dispose(); }
+    const m = new THREE.Mesh(this.cloudGeo || (this.cloudGeo = new THREE.CircleGeometry(1, 20).rotateX(-Math.PI / 2)),
+      new THREE.MeshBasicMaterial({ color: 0x5a0606, transparent: true, opacity: 0, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+    m.position.set(x, w.y + 0.02, z); m.renderOrder = 3; this.group.add(m);
+    C.push({ m, x, z, r: 0.15, amt, life: 1 });
+    return true;
+  }
+  updateClouds(dt) {
+    const C = this.clouds; if (!C) return;
+    for (let i = C.length - 1; i >= 0; i--) { const c = C[i];
+      c.r += dt * (0.05 + c.amt * 0.12) / (1 + c.r * 0.4); c.life -= dt / (30 + c.amt * 20);
+      c.m.scale.setScalar(c.r); c.m.material.opacity = Math.min(0.55, 0.12 + c.amt * 0.25) * Math.max(0, Math.min(1, c.life * 2)) / (1 + c.r * 0.15);
+      if (c.life <= 0) { this.group.remove(c.m); c.m.material.dispose(); C.splice(i, 1); } }
+  }
   splatFloor(x, z, size, vx, vz) {
+    if (this.inWater(x, z, size * 4)) return;
     // (for the sound of it, see main: every drop that lands, and the hard, heavy ones that splash)
     const L = this.landed || (this.landed = { n: 0, x: 0, z: 0, size: 0, big: 0, bx: 0, bz: 0 });
     if (!this.mute) {
@@ -716,6 +737,7 @@ export class BloodSystem {
 
   // a droplet landing in or next to a pool adds to it (doesn't start new ones: spray stays spatter)
   feedPool(x, z, litres) {
+    if (this.inWater(x, z, litres * 3)) return;
     if (this.env.holes.length && this.env.floorY(x) < 0) return;
     for (const p of this.pools) if (Math.abs(p.x - x) < p.drawn + 0.3 && Math.abs(p.z - z) < p.drawn + 0.3) { p.vol += litres; p.grow = (p.grow || 0) + litres; return; }
   }
@@ -874,7 +896,7 @@ export class BloodSystem {
   }
 
   update(dt, cam) {
-    this.updateStreams(dt, cam);
+    this.updateStreams(dt, cam); this.updateClouds(dt);
     // (blood on the open ground: not drawn past 70 m; a smear that far off is a pixel, and at a low
     // angle over the dunes it can only z-fight)
     if (cam && this.floor?.tiles && (this._farT = (this._farT || 0) - dt) <= 0) {

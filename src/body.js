@@ -1968,6 +1968,16 @@ export class Character {
     // (tased: the seized pose holds with little damping, so it judders and topples freely as one piece)
     const loose = this.shockT > 0 ? 0.06 : standing ? (this.stumble ? 0.45 : 0.75) : 0.6;
     applyMuscles(p, tone, standing ? (this.parA || PAR_ACTIVE) : PAR_LIMP, standing, loose);
+    // a body down in deep water floats: lifted where it's under, slowed by the water, and bleeds into it
+    if (!standing && !this.isPlayer && env.water?.length) {
+      const w = env.waterAt?.(this.root.x, this.root.z);
+      if (w && w.depth > 0.5) {
+        this.inWater = w.y;
+        for (const pt of p) { const sub = Math.min(1, Math.max(0, (w.y + 0.06 - pt.p.y) / 0.25)); if (!sub) continue;
+          pt.p.y += 9.81 * H * H * 1.3 * sub;   // (a little lighter than water: it rides just at the surface)
+          const k = 0.045 * sub; pt.o.x += (pt.p.x - pt.o.x) * k; pt.o.y += (pt.p.y - pt.o.y) * k * 2; pt.o.z += (pt.p.z - pt.o.z) * k; }
+      } else this.inWater = null;
+    }
     integrate(p, 0.997);
     const cs = this.constraints;
     for (let it = 0; it < 6; it++) {

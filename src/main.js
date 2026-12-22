@@ -682,6 +682,18 @@ class Game {
     }
     this.announce(this.startLine());
   }
+  // hunger and thirst (open maps, with a career): each runs empty in 15 minutes (sooner sprinting, thirst
+  // sooner in the desert heat); low, your wind comes back slowly; empty, you weaken, a little at a time
+  needs(dt) {
+    const C = this.career, pl = this.player; if (!C || !this.env.open || !pl?.alive || this.paused) return;
+    if (this._needPl !== pl) { this._needPl = pl; C.food = Math.max(C.food ?? 1, 0.5); C.drink = Math.max(C.drink ?? 1, 0.5); }   // (a new life starts fed enough)
+    const k = dt / 900 * (this.sprinting ? 1.4 : 1), hot = this.env.themeT?.veg === 'desert' ? 1.3 : 1;
+    const f0 = C.food ?? 1, d0 = C.drink ?? 1;
+    C.food = Math.max(0, f0 - k); C.drink = Math.max(0, d0 - k * hot);
+    for (const [a, b, w] of [[f0, C.food, 'HUNGRY'], [d0, C.drink, 'THIRSTY']]) { if (a >= 0.2 && b < 0.2) this.msg(`${w} · EAT OR DRINK SOMETHING`); if (a > 0 && b <= 0) this.msg(`STARVING · ${w === 'HUNGRY' ? 'FIND FOOD' : 'FIND WATER'}`); }
+    const empty = (C.food <= 0) + (C.drink <= 0);
+    if (empty && (this._needT = (this._needT || 0) + dt) > 4) { this._needT = 0; pl.hp = Math.max(0, pl.hp - pl.hpMax * 0.01 * empty); if (pl.hp <= 0) pl.kill('starved'); }
+  }
   // a vehicle parked on open, fairly level ground about `from`, at least minD off
   placeVehicle(kind, from, minD, yaw) {
     const env = this.env;
@@ -1836,8 +1848,10 @@ class Game {
       return true;
     }
     if (it.kind === 'food') {
-      if (pl.hp >= pl.hpMax && !it.stamina) { this.msg('NOT HUNGRY'); return false; }
+      const Cn = this.career;
+      if (pl.hp >= pl.hpMax && !it.stamina && !(Cn && ((it.food && (Cn.food ?? 1) < 0.95) || (it.drink && (Cn.drink ?? 1) < 0.95)))) { this.msg('NOT HUNGRY'); return false; }
       const before = pl.hp; pl.heal(pl.hpMax * (it.heal || 0)); if (it.stamina) { this.stamina = 1; this.blown = false; }
+      if (Cn) { if (it.food) Cn.food = Math.min(1, (Cn.food ?? 1) + it.food); if (it.drink) Cn.drink = Math.min(1, (Cn.drink ?? 1) + it.drink); }
       this.audio.play('gear', 0.4); this.msg(`${it.name}${pl.hp > before ? ` +${Math.round((pl.hp - before) / pl.hpMax * 100)}%` : ''}`);
       return true;
     }
@@ -2952,7 +2966,8 @@ class Game {
     this.sprinting = !!(k.shift && moving && pl.state === 'active' && !(pl.tasedT > 0) && !this.blown && (pl.proneAmt || 0) < 0.2);
     // (the more you carry past half the limit, the faster it goes and the slower it comes back)
     const ld = this.env?.open ? Math.max(0, this.carryWeight() / CARRY_MAX - 0.5) : 0;
-    this.stamina = Math.max(0, Math.min(1, this.stamina + (this.sprinting ? -dt / 10 * (1 + ld * 1.6) : dt / 5 / (1 + ld * 1.4))));
+    this.needs(dt);
+    this.stamina = Math.max(0, Math.min(1, this.stamina + (this.sprinting ? -dt / 10 * (1 + ld * 1.6) : dt / 5 / (1 + ld * 1.4) * (this.career && Math.min(this.career.food ?? 1, this.career.drink ?? 1) < 0.2 ? 0.5 : 1))));
     this.sprintAmt = (this.sprintAmt || 0) + ((this.sprinting ? 1 : 0) - (this.sprintAmt || 0)) * Math.min(1, dt * 7);
     // a bipod: a machine gun up on the sights, standing on solid ground, facing a ledge at about
     // chest height within reach, rests its legs on it (eased in and out; shown on the hold below)
@@ -4510,6 +4525,7 @@ class Game {
     if (!pl) return;
     const frac = pl.alive ? Math.max(0, pl.hp / pl.hpMax) : 0;
     $('hpbar').style.width = `${(frac * 100).toFixed(1)}%`;
+    { const Cn = this.career, ne = $('needs'); if (ne) { ne.style.display = Cn && this.env.open ? '' : 'none'; if (Cn) { const f = Cn.food ?? 1, d = Cn.drink ?? 1, fb = $('fdbar'), db = $('dkbar'); fb.style.width = `${(f * 100).toFixed(1)}%`; db.style.width = `${(d * 100).toFixed(1)}%`; fb.style.background = f < 0.2 ? '#c84a2a' : '#b89a4a'; db.style.background = d < 0.2 ? '#c84a2a' : '#5a9ac8'; } } }
     { const sb = $('stbar'), st = this.stamina ?? 1; sb.style.width = `${(st * 100).toFixed(1)}%`; sb.style.background = this.blown ? '#7a4a2a' : '#c9c3b2'; }
     $('hpbar').style.background = frac > 0.5 ? '#b3121e' : frac > 0.25 ? '#d8571a' : '#f0d020';
     $('hpval').textContent = `${Math.max(0, Math.ceil(frac * 100))}%`;
