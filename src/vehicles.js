@@ -530,7 +530,7 @@ export class Vehicle {
       let pen = 0; const n = _v2;
       const gy = env.floorAt(p.x, p.z);
       if (p.y < gy) { pen = gy - p.y; if (env.terrain) n.copy(env.terrain.normalAt(p.x, p.z)); else n.set(0, 1, 0); pen *= n.y; }
-      for (const b of env.near(p.x, p.z, 0.05)) {
+      for (const b of env.near(p.x, p.z, 0.05)) { if (b.car) continue;
         if (p.x < b.min.x || p.x > b.max.x || p.y < b.min.y || p.y > b.max.y || p.z < b.min.z || p.z > b.max.z) continue;
         // (a street lamp met at speed: snapped off, not a wall)
         if (b.lamp && env.breakLamp && this.kind !== 'heli' && this.vel.length() > 3.5) { env.breakLamp(b, this, p); continue; }
@@ -587,7 +587,7 @@ export class Vehicle {
     const Rx = R.x * hx, Rz = R.z * hx, Fx = F.x * hz, Fz = F.z * hz;
     const mvx = this.pos.x - this.pp.x, mvz = this.pos.z - this.pp.z;   // (how far it's come this step)
     let big = 0;
-    for (const b of env.near(C.x, C.z, Math.hypot(hx, hz) + 0.3)) {
+    for (const b of env.near(C.x, C.z, Math.hypot(hx, hz) + 0.3)) { if (b.car) continue;
       if (b.max.y < yLo + 0.38 || b.min.y > yHi || b.noVeh) continue;
       if (b.lamp && env.breakLamp && this.vel.length() > 3.5) { const bxc = (b.min.x + b.max.x) / 2, bzc = (b.min.z + b.max.z) / 2; if (Math.abs((bxc - C.x) * R.x + (bzc - C.z) * R.z) < hx + 0.1 && Math.abs((bxc - C.x) * F.x + (bzc - C.z) * F.z) < hz + 0.1) env.breakLamp(b, this, new THREE.Vector3(bxc, C.y, bzc)); continue; }
       const bx = (b.min.x + b.max.x) / 2, bz = (b.min.z + b.max.z) / 2, wx = (b.max.x - b.min.x) / 2, wz = (b.max.z - b.min.z) / 2;

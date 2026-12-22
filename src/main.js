@@ -845,6 +845,40 @@ class Game {
       this.audio.play('gear', 0.7, v.pos.clone()); this.search(v.trunk);
     }
   }
+  // a car's top in its own frame, from front (z+) to back: hood, windscreen, roof, boot (the same
+  // profile bodies landing on it use)
+  carTopL(v, z) {
+    const box = v.def.pbox || [0.6, 0.8, 1.05]; let top = box[1];
+    if (v.car) top = z > 1.3 ? 0.44 : z > 0.7 ? box[1] + (0.44 - box[1]) * (z - 0.7) / 0.6 : z < -1.75 ? (v.kind === 'sedan' ? 0.42 : 0.78) : top;
+    return top;
+  }
+  // stopped cars near you become things to climb onto, stand on and vault: their tops in half-metre
+  // cells (env.extra, which env.near hands out with the level's boxes)
+  carTops() {
+    const env = this.env, pl = this.player; if (!env) return;
+    const L = env.extra || (env.extra = []); L.length = 0;
+    if (!pl || pl.seat || !this.running) return;
+    for (const v of this.vehicles) {
+      if (!v.car || v.kind === 'heli' || v.vel.lengthSq() > 0.25 || v.rider) continue;
+      if (Math.abs(v.pos.x - pl.root.x) > 12 || Math.abs(v.pos.z - pl.root.z) > 12) continue;
+      const up = v.axis ? v.axis(1, _v3c) : null; if (up && up.y < 0.9) continue;   // (on its side or roof: no)
+      const box = v.def.pbox || [0.6, 0.8, 1.05], G = v._tops || (v._tops = { cells: [] });
+      const nx = Math.max(1, Math.round(box[0] * 2 / 0.5)), nz = Math.max(1, Math.round(box[2] * 2 / 0.5)), dx = box[0] * 2 / nx, dz = box[2] * 2 / nz;
+      let k = 0; G.x0 = G.z0 = Infinity; G.x1 = G.z1 = -Infinity;
+      for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+        const lx0 = -box[0] + i * dx, lz0 = -box[2] + j * dz, top = this.carTopL(v, lz0 + dz / 2);
+        const b = G.cells[k] || (G.cells[k] = { min: new THREE.Vector3(), max: new THREE.Vector3(), car: v });
+        b.min.set(Infinity, v.pos.y - 0.55, Infinity); b.max.set(-Infinity, v.pos.y + top, -Infinity);
+        for (const [cx, cz] of [[lx0, lz0], [lx0 + dx, lz0], [lx0, lz0 + dz], [lx0 + dx, lz0 + dz]]) {
+          const w = _v.set(cx, 0, cz).applyQuaternion(v.q);
+          b.min.x = Math.min(b.min.x, v.pos.x + w.x); b.max.x = Math.max(b.max.x, v.pos.x + w.x); b.min.z = Math.min(b.min.z, v.pos.z + w.z); b.max.z = Math.max(b.max.z, v.pos.z + w.z);
+        }
+        G.x0 = Math.min(G.x0, b.min.x); G.x1 = Math.max(G.x1, b.max.x); G.z0 = Math.min(G.z0, b.min.z); G.z1 = Math.max(G.z1, b.max.z);
+        k++;
+      }
+      G.cells.length = k; L.push(G);
+    }
+  }
   vehLocal(v, x, z) { return _v.set(x - v.pos.x, 0, z - v.pos.z).applyQuaternion(_qf.copy(v.q).invert()); }
   // a technical: whichever seat's nearer (the cab or the gun in the bed) unless that one's taken
   vehRole(v) {
@@ -1102,6 +1136,7 @@ class Game {
         if (c.seat || c.removed) continue;
         const pv = c.pelvis;
         if (Math.abs(pv.x - v.pos.x) > 3 || Math.abs(pv.z - v.pos.z) > 3) continue;
+        if (vs < 0.5 && v.car && c.standing && c.rootY > v.pos.y + 0.2) continue;   // (up on it: standing on the hood or the roof)
         _qf.copy(v.q).invert();
         let hitAny = false;
         for (const pt of c.particles) {
@@ -4554,7 +4589,7 @@ class Game {
     this.env.follow?.(this.camera.position);   // (the open map's sun: its shadows come with you)
     if (this.dayNight) this.dayNight.dome.position.copy(this.camera.position);
     this.nightGear();
-    this.trunkTick(); this.keepMouse();
+    this.trunkTick(); this.keepMouse(); this.carTops();
     this.gpsTick();
     this.smokeTick();
     if (this.deform.on && this.player) this.deform.follow(this.player.root.x, this.player.root.z, performance.now());

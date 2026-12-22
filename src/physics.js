@@ -135,6 +135,12 @@ export class Env {
       const a = this.grid.get((i + 4096) * 8192 + (j + 4096));
       if (a) for (const b of a) if (b._s !== s) { b._s = s; out.push(b); }
     }
+    // (stopped cars near the player: their tops, to climb and stand on; see Game.carTops. Not in
+    // alongRay, so shots don't meet them: the car's own hull takes those)
+    if (this.extra) for (const G of this.extra) {
+      if (x + r < G.x0 || x - r > G.x1 || z + r < G.z0 || z - r > G.z1) continue;
+      for (const b of G.cells) if (x + r >= b.min.x && x - r <= b.max.x && z + r >= b.min.z && z - r <= b.max.z) out.push(b);
+    }
     return out;
   }
   // the boxes in every cell a ray crosses (in the xz plane), out to maxT
