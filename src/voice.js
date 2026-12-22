@@ -37,8 +37,8 @@ const FRIC = { s: 5000, f: 3200, h: 1500, x: 4200, c: 4500, z: 4800 };
 const PLOS = { p: 900, t: 3500, k: 2000, b: 600, d: 2600, g: 1600, q: 2000 };
 export function robotSay(audio, c, text, vol = 1) {
   const ctx = audio?.ctx; if (!ctx || !text) return;
-  const V = voiceOf(c), t0 = ctx.currentTime + 0.03, f0 = 70 + V.pitch * 75, rate = 1 / V.rate;
-  const out = ctx.createGain(); out.gain.value = Math.max(0, Math.min(1, vol)) * 1.4 * (audio.mixGain?.('voice') ?? 1);
+  const V = voiceOf(c), t0 = ctx.currentTime + 0.03, f0 = c?.isPlayer ? 48 : 70 + V.pitch * 75, rate = 1 / V.rate;
+  const out = ctx.createGain(); out.gain.value = Math.max(0, Math.min(1, vol)) * 0.6 * (audio.mixGain?.('voice') ?? 1);
   out.connect(audio.master || ctx.destination);
   const src = ctx.createOscillator(); src.type = 'sawtooth';
   const vg = ctx.createGain(); vg.gain.value = 0;

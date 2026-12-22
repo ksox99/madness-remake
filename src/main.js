@@ -3451,10 +3451,12 @@ class Game {
       this.fpLow = (this.fpLow || 0) + (want - (this.fpLow || 0)) * Math.min(1, dt * (want ? 5 : 10));
       const e = this.fpLow * this.fpLow * (3 - 2 * this.fpLow);
       if (w && !w.melee && e > 0.001) {
-        const ang = 0.75 * e, c0 = Math.cos(ang), s0 = Math.sin(ang);
+        // (the muzzle dipped and turned across the body, the whole gun lowered with it: tipped about the
+        // grip alone, the stock came up into your face)
+        const ang = 0.55 * e, c0 = Math.cos(ang), s0 = Math.sin(ang);
         const up = _v.copy(u).addScaledVector(va, -u.dot(va)).normalize();
-        va.multiplyScalar(c0).addScaledVector(up, -s0).addScaledVector(r, -0.15 * e).normalize();
-        hand.addScaledVector(u, -0.07 * e).addScaledVector(d, -0.04 * e);
+        va.multiplyScalar(c0).addScaledVector(up, -s0).addScaledVector(r, -0.28 * e).normalize();
+        hand.addScaledVector(u, -0.13 * e).addScaledVector(d, 0.05 * e).addScaledVector(r, 0.03 * e);
       }
     }
     (pl.fpAim || (pl.fpAim = new THREE.Vector3())).copy(va);
