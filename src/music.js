@@ -89,6 +89,7 @@ export class Music {
     this.renderUI();
   }
   next() { this.play(this.pos + 1); }
+  stopRadio() { this.el.pause(); this.host = false; this.pos = -1; this.lvl = 0; this.applyVolume(true); if (this.tracks.length) this.shuffle(); }
   // between songs, the station's host has a word (a folder of one song gets its own line about that)
   ended() {
     if (this.host || !this.tracks.length) { this.host = false; this.next(); return; }

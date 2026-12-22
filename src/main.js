@@ -405,6 +405,7 @@ class Game {
     else document.documentElement.requestFullscreen?.().catch(() => {});
   }
   quitToTitle() {
+    this.music.stopRadio();   // (silence on the menu; the next game starts on a fresh random song)
     if (this.env?.open && this.player?.alive) this.career?.save(this);
     this.running = false;   // (first, so unpausing doesn't grab the mouse again)
     this.setPaused(false);
@@ -418,7 +419,7 @@ class Game {
 
   begin() {
     this.audio.init();
-    this.music.connect();   // (the car radio: it starts when you get in a car)
+    this.music.connect(); this.music.stopRadio();   // (the car radio: it starts, on a random song, when you get in a car)
     $('title').style.display = 'none';
     this.running = true; this.startedAt = performance.now(); this.windBuild = 0;
     this.setFP(true);
@@ -513,7 +514,11 @@ class Game {
       if (!v.trunk) { const L = v.reg >= 0 ? { grid: new Grid(BOX_N), cash: 0 } : rollLoot('trunk'); v.trunk = { kind: 'trunk', name: v.truck && !v.car ? 'TRUCK BED' : 'TRUNK', grid: L.grid, cash: L.cash, x: v.pos.x, y: v.pos.y, z: v.pos.z }; }
       this.pda.close(); this.radial?.show(false); this.search(v.trunk); return;
     }
-    if ((k === 'i' || k === 'tab') && pl?.alive && !this.over && !pl.seat && this.rules) { this.pda.close(); this.radial?.show(false); this.inv.show(this.nearestContainer()); return; }
+    if ((k === 'i' || k === 'tab') && pl?.alive && !this.over && !pl.seat && this.rules) { this.pda.close(); this.radial?.show(false);
+      // (at the back of a car: its trunk, even an empty one)
+      const tv = !this.nearestContainer() && this.trunkVehicle();
+      if (tv) { if (!tv.trunk) { const L = tv.reg >= 0 ? { grid: new Grid(BOX_N), cash: 0 } : rollLoot('trunk'); tv.trunk = { kind: 'trunk', name: tv.truck && !tv.car ? 'TRUCK BED' : 'TRUNK', grid: L.grid, cash: L.cash, x: tv.pos.x, y: tv.pos.y, z: tv.pos.z }; } this.search(tv.trunk); return; }
+      this.inv.show(this.nearestContainer()); return; }
     if (k === 'escape' || k === 'p') {
       if (k === 'escape' && performance.now() - (this.lockLostAt || 0) < 400) return;
       this.setPaused(!this.paused); return;
