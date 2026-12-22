@@ -513,8 +513,11 @@ class Game {
     if (k === 'k') { this.toggleView('reticle'); return; }
     if (k === 'j') { this.toggleView('shake'); return; }
     if (k === ']' || (k === 'n' && !(this.env.open && this.running && this.career?.bag.count('nvg')))) { if (this.music.pos < 0) this.music.play(0); else this.music.next(); return; }
-    if (this.talk.open) { if (k === 'escape' || k === 'f') this.talk.close(); return; }
-    if (this.inv.open) { if (k === 'escape' || k === 'i' || k === 'tab' || k === 'f') this.inv.close(); return; }   // (the inventory has the mouse)
+    // (Esc isn't a key the browser lets take the mouse back with: closing with it, the desktop shell
+    // takes it back instead, or it stayed loose until a click)
+    const escBack = () => { if (k === 'escape') setTimeout(() => { if (document.pointerLockElement !== $('c') && this.running && !this.paused) (window.bleedoutWindow?.relock || (() => this.lockMouse()))(); }, 30); };
+    if (this.talk.open) { if (k === 'escape' || k === 'f') { this.talk.close(); escBack(); } return; }
+    if (this.inv.open) { if (k === 'escape' || k === 'i' || k === 'tab' || k === 'f') { this.inv.close(); escBack(); } return; }   // (the inventory has the mouse)
     if (k === 'm') { this.pda.toggle(); this.focusHeld = false; this.mouseDown = false; return; }   // (no aiming down the sights with the map up)
     // (in a car: the backpack with the car's trunk beside it, empty or not)
     if ((k === 'i' || k === 'tab') && pl?.alive && !this.over && pl.seat && this.rules && (pl.seat.car || pl.seat.truck)) {
