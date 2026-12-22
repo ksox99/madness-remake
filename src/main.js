@@ -628,7 +628,7 @@ class Game {
     this.fx.reset(); this.debris.reset(); this.glass.reset(); this.damage.reset();
     this.radial?.show(false);
     this.picking = false; $('teampick').style.display = 'none';
-    if (this.running && !keepLevel) { const th = this.pickTheme(); if (th === 'open') this.career = Career.load() || new Career(); this.setLevel(th === 'open' ? generateWorld(this.scene, this.mission ? this.mission.seed : this.career.seed, { theme: this.mission?.theme || 'hub' }) : th === 'exp' ? generateArena(this.scene, 1, 'facility', { empty: true }) : generateArena(this.scene, 1, th)); if (th === 'exp') this.env.experimental = true; }
+    if (this.running && !keepLevel) { const th = this.pickTheme(); if (th === 'open') { this.career = Career.load() || new Career(); if (this.mission && this.career.job?.id !== this.mission.id) this.mission = null; } this.setLevel(th === 'open' ? generateWorld(this.scene, this.mission ? this.mission.seed : this.career.seed, { theme: this.mission?.theme || 'hub' }) : th === 'exp' ? generateArena(this.scene, 1, 'facility', { empty: true }) : generateArena(this.scene, 1, th)); if (th === 'exp') this.env.experimental = true; }
     // forest, jungle and desert have sides: you're on the team picked, they're on the other
     this.factions = this.running && !this.env.experimental ? factionsFor(this.env.theme, this.view.team ?? 0) : null;
     this.inventory = [...(this.factions?.player.start.filter(k => WEAPONS[k]) || ARENA_ARSENAL)];
