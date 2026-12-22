@@ -16,6 +16,18 @@ const iconOf = (m) => {
   if (m.col === '#7dcf7a' || m.col === '#ffcf4a') return 'job';
   return 'dot';
 };
+// a vehicle seen from above, nose to -y: a body with rounded ends, the windscreen and rear glass
+// dark across it, and four tyres at the corners (size: half-length)
+function carTop(ctx, h, col, stroke) {
+  const w = h * 0.62, t = h * 0.22;
+  ctx.fillStyle = '#111';
+  for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) ctx.fillRect(a * w - (a > 0 ? t * 0.55 : t * 0.45), b * h * 0.58 - t * 0.6, t, t * 1.2);
+  ctx.beginPath(); ctx.roundRect(-w, -h, w * 2, h * 2, w * 0.55); ctx.fillStyle = col; ctx.fill();
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = Math.max(1, h * 0.14); ctx.stroke(); }
+  ctx.fillStyle = 'rgba(10,14,18,0.85)';
+  ctx.beginPath(); ctx.moveTo(-w * 0.78, -h * 0.28); ctx.lineTo(-w * 0.62, -h * 0.55); ctx.lineTo(w * 0.62, -h * 0.55); ctx.lineTo(w * 0.78, -h * 0.28); ctx.closePath(); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-w * 0.74, h * 0.42); ctx.lineTo(-w * 0.6, h * 0.62); ctx.lineTo(w * 0.6, h * 0.62); ctx.lineTo(w * 0.74, h * 0.42); ctx.closePath(); ctx.fill();
+}
 function markIcon(ctx, x, y, m, rot) {
   const k = iconOf(m);
   ctx.save(); ctx.translate(x, y); ctx.rotate(rot);
@@ -203,7 +215,7 @@ export class PDA {
     for (const m of g.marks || []) { const x = sx(m.x), y = sy(m.z), r = Math.hypot(x, y), lim = W / 2 - 13, q = r > lim ? lim / r : 1; markIcon(ctx, x * q, y * q, m, -yaw); }
     // your registered car, wherever it is on the map: a green car badge, pinned to the edge when it's off it
     for (const v of g.vehicles || []) { if (!(v.reg >= 0) || v.dead || v.rider === g.player) continue; const x = sx(v.pos.x), y = sy(v.pos.z), r = Math.hypot(x, y), lim = W / 2 - 13, q = r > lim ? lim / r : 1; markIcon(ctx, x * q, y * q, { col: '#4ad66a', label: 'DMV' }, -yaw); }
-    for (const v of g.vehicles) { if (v.rider === pl || v.gunner === pl) continue; const x = sx(v.pos.x), y = sy(v.pos.z); ctx.save(); ctx.translate(x, y); ctx.rotate(-v.yaw()); ctx.fillStyle = v.reg >= 0 ? '#4ad66a' : '#2a6a90'; ctx.fillRect(-4, -6, 8, 12); ctx.restore(); }
+    for (const v of g.vehicles) { if (v.rider === pl || v.gunner === pl) continue; const x = sx(v.pos.x), y = sy(v.pos.z); ctx.save(); ctx.translate(x, y); ctx.rotate(-v.yaw()); if (v.kind === 'heli') { ctx.fillStyle = v.reg >= 0 ? '#4ad66a' : '#2a6a90'; ctx.fillRect(-4, -6, 8, 12); } else carTop(ctx, 6.5, v.reg >= 0 ? '#4ad66a' : '#2a6a90', '#000'); ctx.restore(); }
     for (const c of g.characters) if (!c.isPlayer && c.alive && c.civ) { const x = sx(c.root.x), y = sy(c.root.z); ctx.fillStyle = '#d8d0b8'; ctx.fillRect(x - 2, y - 2, 4, 4); }
     ctx.restore();
     // you, and north
@@ -265,7 +277,7 @@ export class PDA {
       ctx.save(); ctx.translate(x, y); ctx.rotate(-v.yaw());
       ctx.fillStyle = v.reg >= 0 ? '#2f9a48' : '#1b4f6e'; ctx.strokeStyle = '#e8e2cc'; ctx.lineWidth = 2;   // (yours, registered: green)
       if (v.kind === 'heli') { ctx.beginPath(); ctx.arc(0, 0, 9, 0, 7); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(-14, 0); ctx.lineTo(14, 0); ctx.moveTo(0, -14); ctx.lineTo(0, 14); ctx.stroke(); }
-      else { ctx.fillRect(-6, -9, 12, 18); ctx.strokeRect(-6, -9, 12, 18); }
+      else carTop(ctx, 10, ctx.fillStyle, '#e8e2cc');
       ctx.restore();
     }
     // what's marked for the job (the same as on the minimap): a ringed diamond and its name; past
