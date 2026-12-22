@@ -2140,7 +2140,7 @@ class Game {
     for (const w of v.wheels) {
       const on = skid > 0.2 && w.contact && !w.gone && w.cp;
       if (!on) { w.skidP = null; continue; }
-      const p = _sx.copy(w.cp).addScaledVector(w.n, 0.075);   // (over the road: it's draped 4.5 cm above the ground the wheels ride on)
+      const p = _sx.copy(w.cp).addScaledVector(w.n, 0.075); p.y += this.env.surfLift?.(p.x, p.z) || 0;   // (over the road: it's draped 4.5 cm above the ground the wheels ride on)
       if (!w.skidP) { w.skidP = p.clone(); continue; }
       const L = p.distanceTo(w.skidP); if (L < 0.25) continue;
       if (L > 3) { w.skidP.copy(p); continue; }

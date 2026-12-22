@@ -138,9 +138,9 @@ function town(C) {
     }
   }
   // ---- sidewalks round every block (a curb's height up off the street); street lamps on the corners
-  const nav = [], lamps = [];
+  const nav = [], lamps = [], walks = [];   // (walks: the sidewalks, drawn 13 cm up off the ground)
   for (const b of blocks) {
-    for (const [a, c, d, e] of [[b.ox0, b.oz0, b.ox1, b.oz0 + SW], [b.ox0, b.oz1 - SW, b.ox1, b.oz1], [b.ox0, b.oz0 + SW, b.ox0 + SW, b.oz1 - SW], [b.ox1 - SW, b.oz0 + SW, b.ox1, b.oz1 - SW]]) { const [wa, wb] = W(a, c), [wc, wd] = W(d, e); drape(B, 'walk', wa, wb, wc, wd, 0.13); }
+    for (const [a, c, d, e] of [[b.ox0, b.oz0, b.ox1, b.oz0 + SW], [b.ox0, b.oz1 - SW, b.ox1, b.oz1], [b.ox0, b.oz0 + SW, b.ox0 + SW, b.oz1 - SW], [b.ox1 - SW, b.oz0 + SW, b.ox1, b.oz1 - SW]]) { const [wa, wb] = W(a, c), [wc, wd] = W(d, e); drape(B, 'walk', wa, wb, wc, wd, 0.13); walks.push([wa, wb, wc, wd]); }
     for (const [cx, cz] of [[b.ox0 + 0.6, b.oz0 + 0.6], [b.ox1 - 0.6, b.oz1 - 0.6]]) {
       // (drawn and knocked down by the game: see lamps.js. Here, just where it stands and what it is)
       const [lx, lz] = W(cx, cz), ly = G(cx, cz) + 0.1;
@@ -407,7 +407,7 @@ function town(C) {
   const streets = segs.map(([a, b]) => [{ x: a.x, z: a.z }, { x: b.x, z: b.z }]);
   streets.push([{ x: east.x, z: east.z }, { x: east.x + exitLen, z: east.z }]);
   for (const l of lanes) streets.push(l.map(q => ({ x: q.x, z: q.z })));
-  return { x: px, z: pz, y, lamps, posts, curb, nodes: [...nodes.values()], exit, lanes, streets, cx: px, cz: pz, half, places, nav, parked, start, blocks: blocks.map(b => ({ x0: px + b.x0, z0: pz + b.z0, x1: px + b.x1, z1: pz + b.z1, type: b.type })) };
+  return { walks, x: px, z: pz, y, lamps, posts, curb, nodes: [...nodes.values()], exit, lanes, streets, cx: px, cz: pz, half, places, nav, parked, start, blocks: blocks.map(b => ({ x0: px + b.x0, z0: pz + b.z0, x1: px + b.x1, z1: pz + b.z1, type: b.type })) };
 }
 
 function airport(C) {

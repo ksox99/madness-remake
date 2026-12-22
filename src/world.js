@@ -1499,6 +1499,10 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   }
   env.softGround = T.soft;   // (sand: it takes footprints and ruts, see deform.js)
   env.town = townInfo; env.airport = airInfo;
+  // (how far a drawn surface sits above the ground here: the sidewalks are 13 cm up, so a mark made
+  // on them, a bullet hole or a skid, goes on top of them and not under)
+  { const W = townInfo?.walks || [];
+    env.surfLift = (x, z) => { for (const r of W) if (x >= Math.min(r[0], r[2]) && x <= Math.max(r[0], r[2]) && z >= Math.min(r[1], r[3]) && z <= Math.max(r[1], r[3])) return 0.13; return 0; }; }
   env.nightLights = B.lights; env.winLitMat = mats.winLit.m;   // (the lit windows up the towers: on at dusk, see main)
   env.streetLamps = [...(townInfo?.lamps || []), ...roadLamps];
   // the surface underfoot outdoors: the ground, or what's laid over it (see LIFT)
