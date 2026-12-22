@@ -267,11 +267,11 @@ class Game {
       const k = e.key.toLowerCase();
       this.keys[k] = false;
       // (R tapped in a car: the radio on/off; held, it's the volume on the wheel; with a gun out the window, a reload)
-      if (k === 'r' && this.player?.seat && this.player.seat.kind !== 'quad' && !this.driveBy) {
+      if (k === 'r' && this.player?.seat && this.player.seat.kind !== 'quad' && this.player.seat.gunner !== this.player && !this.driveBy) {
         const v = this.player.seat;
         if (!this.radioScrolled) {
           if (!this.music.tracks.length) this.msg('CAR RADIO · NO MUSIC · PICK A FOLDER IN OPTIONS > MUSIC', 4);
-          else { v.radio = v.radio === false; this.audio.radioClick?.(v.radio !== false); this.msg(v.radio === false ? 'RADIO OFF' : 'RADIO ON', 1.5); }
+          else { v.radio = !v.radio; this.audio.radioClick?.(v.radio); this.msg(v.radio ? 'RADIO ON' : 'RADIO OFF', 1.5); }
         }
         this.radioScrolled = false;
       }
@@ -3782,13 +3782,13 @@ class Game {
     // the car radio: on in any car (a quad has none); heard muffled outside it, fading off by 18 m
     {
       let lv = 0, mf = 1; const st = pl?.seat;
-      if (st && st.kind !== 'quad' && !st.dead) { this.radioCar = st; if (st.radio !== false) { lv = 1; mf = 0; } }
+      if (st && st.kind !== 'quad' && !st.dead) { this.radioCar = st; if (st.radio) { lv = 1; mf = 0; } }   // (off till you turn it on: R)
       // otherwise the nearest radio that's on: the car you left it playing in, or someone out driving
       // with the station on (about a third of traffic): one station, so they're all on the same song
-      if (pl && !(lv === 1) && !(st && st.radio === false)) {   // (switched off in your own car: silence, not the traffic's)
+      if (pl && !(lv === 1) && !(st && !st.radio && st.kind !== 'quad')) {   // (switched off in your own car: silence, not the traffic's)
         let best = 0;
         const hear = (v, k) => { if (!v || v.dead) return; const d = Math.hypot(v.pos.x - pl.root.x, v.pos.z - pl.root.z); const l = Math.max(0, 1 - d / 18) * k; if (l > best) best = l; };
-        if (this.radioCar && this.radioCar.radio !== false && this.radioCar !== st) hear(this.radioCar, 0.55);
+        if (this.radioCar && this.radioCar.radio && this.radioCar !== st) hear(this.radioCar, 0.55);
         for (const v of this.vehicles) {
           if (v.ai?.mode !== 'traffic' && v.ai?.opts?.mode !== 'traffic') continue;
           if (v.npcRadio === undefined) v.npcRadio = Math.random() < 0.35;
