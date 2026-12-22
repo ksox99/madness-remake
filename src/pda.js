@@ -2,7 +2,7 @@
 // the lie of the land shaded with contour lines, the roads, the buildings, the places by name, any
 // vehicles about, and you (an arrow, the way you're facing). The scroll wheel zooms in and out.
 const $ = (id) => document.getElementById(id);
-const NAMES = { village: 'VILLAGE', compound: 'COMPOUND', oasis: 'OASIS', gas: 'GAS STATION', outpost: 'OUTPOST', crash: 'CRASH SITE', ruins: 'RUINS', camp: 'CAMP', checkpoint: 'CHECKPOINT', town: 'TOWN', airport: 'AIRFIELD', farm: 'FARM', cabins: 'CABINS' };
+const NAMES = { village: 'VILLAGE', compound: 'COMPOUND', oasis: 'OASIS', gas: 'GAS STATION', outpost: 'OUTPOST', crash: 'CRASH SITE', junkyard: 'JUNKYARD', tower: 'RADIO TOWER', bunker: 'BUNKER', graveyard: 'GRAVEYARD', watertower: 'WATER TOWER', motel: 'MOTEL', ruins: 'RUINS', camp: 'CAMP', checkpoint: 'CHECKPOINT', town: 'TOWN', airport: 'AIRFIELD', farm: 'FARM', cabins: 'CABINS' };
 
 // a mark on the minimap as a little coloured badge with a picture of what it is (a pump for gas, a gun
 // for the gun shop, a bag for a store, a house for your warehouse, a car for the DMV, a plane for the

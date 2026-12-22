@@ -391,9 +391,11 @@ export class Vehicle {
     const wat = env.waterAt?.(this.pos.x, this.pos.z);
     if (wat && this.pos.y < wat.y + 0.3) {
       const k = clamp((wat.y + 0.3 - this.pos.y) / 0.8, 0, 1);
-      this.vel.multiplyScalar(1 - Math.min(1, 1.8 * k * h)); this.w.multiplyScalar(1 - Math.min(1, 2 * k * h));
-      this.vel.y += G * 0.55 * k * h;
-      if (k > 0.75 && this.kind !== 'heli') this.drowned = true;
+      // (a pond: you plough through it, slowed, throwing water; a river's too deep and the engine drowns)
+      const dk = wat.pond ? 0.55 : 1.8;
+      this.vel.multiplyScalar(1 - Math.min(1, dk * k * h)); this.w.multiplyScalar(1 - Math.min(1, 2 * k * h));
+      this.vel.y += G * (wat.pond ? 0.25 : 0.55) * k * h;
+      if (k > 0.75 && this.kind !== 'heli' && !wat.pond) this.drowned = true;
     }
     const up = this.axis(1, new THREE.Vector3()), fwd = this.axis(2, new THREE.Vector3()), left = this.axis(0, new THREE.Vector3());
     // ---- wheels

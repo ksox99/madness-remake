@@ -3,7 +3,10 @@
 // body, a shop's shelf), or the ground. Everything drags: between cells, onto a slot, onto USE, out
 // onto the ground. Double click (or right click) uses a thing; shift click moves it across.
 import { itemIcon } from './icons.js';
-import { SLUGGED, ITEMS, Grid, BAG_N, slotOf, SLOT_CAP, ammoClass, ARMOR_MAX, AMMO_ITEM, CARRY_MAX } from './career.js';
+import { SLUGGED, ITEMS, Grid, BAG_N, slotOf, SLOT_CAP, ammoClass, ARMOR_MAX, AMMO_ITEM, CARRY_MAX, itemWeight } from './career.js';
+// a weight to read: kilos, to a sensible number of places (a round of 9mm is 12 g)
+const kgTxt = (x) => x >= 10 ? x.toFixed(0) + ' kg' : x >= 1 ? x.toFixed(1) + ' kg' : x >= 0.1 ? x.toFixed(2) + ' kg' : Math.round(x * 1000) + ' g';
+const wtLine = (id, n = 1) => { const w = itemWeight(id); return `<br><span style="color:#9a958a">WEIGHT ${kgTxt(w)}${n > 1 ? ` EACH · ${kgTxt(w * n)} IN ALL` : ''}</span>`; };
 import { WEAPONS, modOk } from './weapons.js';
 
 const $ = (id) => document.getElementById(id);
@@ -386,7 +389,7 @@ export class InvUI {
         }
         d.addEventListener('dragstart', () => { this.drag = { where: 'slot', key: k }; });
         d.addEventListener('dblclick', () => { const i = g.inventory.indexOf(k); if (i >= 0) g.switchWeapon(i); this.render(); });
-        d.addEventListener('mouseenter', () => this.info(`<b>${w.name}</b><br>${w.melee ? '' : this.gunInfo(k, A?.mag, C.cond[k]) + (A && !w.noReload ? ` · ${A.res} SPARE` : '') + '<br>'}Double click to take it in hand; right click to unload or repair; drag to DROP to leave it.`));
+        d.addEventListener('mouseenter', () => this.info(`<b>${w.name}</b><br>${w.melee ? '' : this.gunInfo(k, A?.mag, C.cond[k]) + (A && !w.noReload ? ` · ${A.res} SPARE` : '') + '<br>'}Double click to take it in hand; right click to unload or repair; drag to DROP to leave it.${wtLine('gun_' + k)}`));
       } else d.innerHTML = `<span class="lab">${lab} ${n + 1}</span><div class="nm" style="color:#4a4c52">EMPTY</div>`;
       // (a slot dropped on another of the same kind: they swap places in the order)
       d.addEventListener('dragover', (e) => { if (k && (this.drag?.where === 'bag' || this.drag?.where === 'box') && ITEMS[this.stackAt(this.drag)?.id]?.kind === 'repair') { e.preventDefault(); d.classList.add('ov'); return; } if (this.drag?.where === 'slot' || ((this.drag?.where === 'box' || this.drag?.where === 'bag') && ITEMS[this.stackAt(this.drag)?.id]?.kind === 'weapon')) { e.preventDefault(); d.classList.add('ov'); } });
@@ -460,7 +463,7 @@ export class InvUI {
           else if (ev.button === 0 && ev.shiftKey) { this.quick({ where, i }); this.render(); }
         });
         const worth = it.kind === 'weapon' ? `<br>${WEAPONS[it.key]?.melee ? '' : this.gunInfo(it.key, c.a, c.c) + '<br>'}Sells for about ${money(Math.round(it.value * (0.4 + 0.6 * (c.c ?? 1))))}.` : '';
-        e.addEventListener('mouseenter', () => this.info(`<b>${it.name}</b>${c.n > 1 ? ` × ${c.n}` : ''}<br>${it.desc || (it.kind === 'ammo' ? 'Spare rounds: every gun that takes them draws from here.' : it.kind === 'valuable' ? `Worth about ${money(it.value)} to a buyer.` : it.kind === 'mission' ? 'For the job.' : '')}${worth}${shop && where === 'box' ? `<br>${money(Math.ceil((it.price ?? Math.ceil((it.value ?? 0) * 2.5)) * (this.box?.markup || 1) * (it.kind === 'ammo' ? c.n : 1)))}` : ''}`));
+        e.addEventListener('mouseenter', () => this.info(`<b>${it.name}</b>${c.n > 1 ? ` × ${c.n}` : ''}<br>${it.desc || (it.kind === 'ammo' ? 'Spare rounds: every gun that takes them draws from here.' : it.kind === 'valuable' ? `Worth about ${money(it.value)} to a buyer.` : it.kind === 'mission' ? 'For the job.' : '')}${worth}${wtLine(c.id, c.n)}${shop && where === 'box' ? `<br>${money(Math.ceil((it.price ?? Math.ceil((it.value ?? 0) * 2.5)) * (this.box?.markup || 1) * (it.kind === 'ammo' ? c.n : 1)))}` : ''}`));
       }
       // (a drop lands the thing's top left corner on the cell it's let go over)
       const at = (e) => { if (!c) return i; const r = d.getBoundingClientRect(); return i + Math.min(w - 1, Math.max(0, Math.floor((e.clientX - r.left) / (r.width / w)))) + Math.min(h - 1, Math.max(0, Math.floor((e.clientY - r.top) / (r.height / h)))) * C; };

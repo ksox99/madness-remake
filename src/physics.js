@@ -242,7 +242,7 @@ export class Env {
     for (const w of W) {
       const dx = x - w.x, dz = z - w.z, dd = dx * dx + dz * dz; if (dd > w.r * w.r || (w.r0 && dd < w.r0 * w.r0)) continue;
       const d = w.y - this.floorAt(x, z);
-      if (d > 0.02) { (this._wat || (this._wat = { y: 0, depth: 0 })).y = w.y; this._wat.depth = d; return this._wat; }
+      if (d > 0.02) { (this._wat || (this._wat = { y: 0, depth: 0 })).y = w.y; this._wat.depth = d; this._wat.pond = !!w.pond; return this._wat; }
     }
     return null;
   }

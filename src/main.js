@@ -1436,7 +1436,7 @@ class Game {
     const d = this.camera.getWorldDirection(_v3c), yaw = (Math.atan2(d.x, -d.z) * 180 / Math.PI + 360) % 360;
     const card = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(yaw / 45) % 8];
     const pl = this.player; if (!pl || !this.env.pois) return card;
-    const NAMES = { village: 'VILLAGE', compound: 'COMPOUND', oasis: 'OASIS', gas: 'GAS STATION', outpost: 'OUTPOST', crash: 'CRASH SITE', ruins: 'RUINS', camp: 'CAMP', checkpoint: 'CHECKPOINT', town: 'TOWN', airport: 'AIRFIELD', farm: 'FARM', cabins: 'CABINS' };
+    const NAMES = { village: 'VILLAGE', compound: 'COMPOUND', oasis: 'OASIS', gas: 'GAS STATION', outpost: 'OUTPOST', crash: 'CRASH SITE', junkyard: 'JUNKYARD', tower: 'RADIO TOWER', bunker: 'BUNKER', graveyard: 'GRAVEYARD', watertower: 'WATER TOWER', motel: 'MOTEL', ruins: 'RUINS', camp: 'CAMP', checkpoint: 'CHECKPOINT', town: 'TOWN', airport: 'AIRFIELD', farm: 'FARM', cabins: 'CABINS' };
     let best = null, bd = Infinity;
     for (const p of this.env.pois) { const dd = Math.hypot(p.x - pl.root.x, p.z - pl.root.z) - p.r; if (dd > 0 && dd < bd) { bd = dd; best = p; } }
     if (!best) return `${card} ${Math.round(yaw)}°`;

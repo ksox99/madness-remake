@@ -499,21 +499,21 @@ const RESIST = { plaster: 75, plasterT: 75, plasterB: 75, adobe: 180, concrete: 
 // the mile-wide maps, one per theme: the lie of the land, what grows on it, what's built on it, the sky
 export const WORLD_THEMES = {
   desert: { townChance: 0.5, name: 'DESERT', relief: 1, dunes: true, mesas: true, rocky: 1, wadi: true, rocks: 1, veg: 'desert', tex: 'sand', soft: 1,
-    kinds: ['village', 'village', 'compound', 'oasis', 'gas', 'outpost', 'crash', 'ruins', 'camp', 'checkpoint'], walls: ['plaster', 'plasterT', 'plasterB', 'adobe'],
+    kinds: ['village', 'village', 'compound', 'oasis', 'gas', 'outpost', 'crash', 'ruins', 'camp', 'checkpoint', 'junkyard', 'bunker', 'tower', 'graveyard', 'motel', 'bunker'], walls: ['plaster', 'plasterT', 'plasterB', 'adobe'],
     sky: ['#e6dac6', '#5a8ec4'], fog: [0xdcd0bb, 90, 680], hemi: [0xe6eef6, 0x9a7a52, 1.45], sun: [0xfff0d0, 3.3], rockCol: [0.7, 0.6, 0.52], roadCol: [0.8, 0.72, 0.64], poiCol: [0.84, 0.78, 0.7] },
   forest: { townChance: 0.5, name: 'FOREST', relief: 1.3, dunes: false, rocky: 1.3, wadi: true, river: true, rocks: 0.6, veg: 'forest', tex: 'grass', soft: 0,
-    kinds: ['farm', 'farm', 'cabins', 'cabins', 'compound', 'outpost', 'camp', 'checkpoint', 'crash', 'oasis'], walls: ['wood', 'sidingW', 'woodR'],
+    kinds: ['farm', 'farm', 'cabins', 'cabins', 'compound', 'outpost', 'camp', 'checkpoint', 'crash', 'oasis', 'tower', 'graveyard', 'watertower', 'junkyard', 'bunker', 'motel'], walls: ['wood', 'sidingW', 'woodR'],
     sky: ['#c2cbc6', '#6f8eaa'], fog: [0xb4beb9, 70, 600], hemi: [0xc4d4e2, 0x3a3a20, 1.35], sun: [0xfff0d8, 2.6], rockCol: [0.62, 0.62, 0.6], roadCol: [0.72, 0.62, 0.5], poiCol: [0.7, 0.62, 0.5] },
   jungle: { townChance: 0.5, name: 'JUNGLE', relief: 1.1, dunes: false, rocky: 0.9, wadi: true, river: true, rocks: 0.4, veg: 'jungle', tex: 'litter', soft: 0,
-    kinds: ['village', 'village', 'camp', 'camp', 'compound', 'ruins', 'outpost', 'crash', 'checkpoint', 'oasis'], walls: ['wood', 'adobe', 'plasterT'],
+    kinds: ['village', 'village', 'camp', 'camp', 'compound', 'ruins', 'outpost', 'crash', 'checkpoint', 'oasis', 'bunker', 'graveyard', 'tower', 'junkyard', 'bunker', 'watertower'], walls: ['wood', 'adobe', 'plasterT'],
     sky: ['#a6b49c', '#86a090'], fog: [0x8c9a80, 40, 420], hemi: [0xbcd6ac, 0x28301a, 1.15], sun: [0xfff2c8, 2.1], rockCol: [0.55, 0.56, 0.5], roadCol: [0.62, 0.5, 0.38], poiCol: [0.6, 0.5, 0.38] },
   smalltown: { name: 'SMALL TOWN', relief: 0.35, dunes: false, rocky: 0, wadi: false, rocks: 0.15, veg: 'farm', tex: 'grass', soft: 0, town: { R: 230 },
-    kinds: ['farm', 'farm', 'farm', 'gas', 'camp', 'checkpoint', 'compound', 'cabins'], walls: ['sidingW', 'sidingY', 'sidingB', 'brick'],
+    kinds: ['farm', 'farm', 'farm', 'gas', 'camp', 'checkpoint', 'compound', 'cabins', 'junkyard', 'graveyard', 'watertower', 'motel', 'tower'], walls: ['sidingW', 'sidingY', 'sidingB', 'brick'],
     sky: ['#d8dcd8', '#6a96c8'], fog: [0xc8d0d0, 100, 700], hemi: [0xdde8f0, 0x4a5030, 1.4], sun: [0xfff0d8, 3.0], rockCol: [0.62, 0.62, 0.6], roadCol: [0.7, 0.62, 0.52], poiCol: [0.72, 0.64, 0.52] },
   // upstate, and the city: towers and brick rows in the middle, the suburbs round them, then farms and
   // woods out to the edge, a river through the country
   newyork: { name: 'THE BIG SHITTY', relief: 0.8, dunes: false, rocky: 0.6, wadi: true, river: true, rocks: 0.3, veg: 'forest', tex: 'grass', soft: 0, town: { R: 380, city: true },
-    kinds: ['farm', 'farm', 'cabins', 'cabins', 'gas', 'compound', 'camp', 'checkpoint', 'outpost', 'crash'], walls: ['sidingW', 'sidingB', 'brick', 'wood'],
+    kinds: ['farm', 'farm', 'cabins', 'cabins', 'gas', 'compound', 'camp', 'checkpoint', 'outpost', 'crash', 'junkyard', 'tower', 'graveyard', 'motel', 'watertower'], walls: ['sidingW', 'sidingB', 'brick', 'wood'],
     sky: ['#c8ccd0', '#6c88a8'], fog: [0xb8c0c6, 80, 640], hemi: [0xd0dae4, 0x40442e, 1.3], sun: [0xfff2e0, 2.7], rockCol: [0.6, 0.6, 0.6], roadCol: [0.66, 0.6, 0.54], poiCol: [0.62, 0.6, 0.56] },
   hub: { name: 'HOME', relief: 1.0, hills: 14, dunes: false, rocky: 0, wadi: false, rocks: 0.1, veg: 'farm', tex: 'grass', soft: 0, town: { R: 300, hub: true },
     kinds: ['farm', 'farm', 'farm', 'gas', 'cabins'], walls: ['sidingW', 'sidingY', 'sidingB', 'brick'],
@@ -635,7 +635,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   }
 
   // ---- places: spread out, clear of the riverbed and the edge
-  const KINDS = S > 1 ? [...T.kinds, ...T.kinds] : T.kinds.slice();   // (twice the land: twice the places)
+  const KINDS = S > 1 ? [...T.kinds, ...T.kinds, ...T.kinds] : [...T.kinds, ...T.kinds.filter(() => rng() < 0.5)];   // (plenty to find: three of every sort on a job's map)
   const pois = [];
   // a town in the middle (the small-town map, and home); home's airfield out past it
   if (town) pois.push({ kind: 'town', x: 0, z: 0, r: town.R, hub: !!town.hub });
@@ -653,7 +653,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     let best = null;
     for (let tries = 0; tries < 400; tries++) {
       const x = R(-0.8, 0.8) * WORLD_HALF, z = R(-0.8, 0.8) * WORLD_HALF;
-      if (pois.some(p => Math.hypot(p.x - x, p.z - z) < Math.max(250, (p.r || 50) + 150)) || nearWadi(x, z, 70) || mesas.some(m => Math.hypot(m.x - x, m.z - z) < m.r + 90)) continue;
+      if (pois.some(p => Math.hypot(p.x - x, p.z - z) < Math.max(170, (p.r || 50) + 110)) || nearWadi(x, z, 70) || mesas.some(m => Math.hypot(m.x - x, m.z - z) < m.r + 90)) continue;
       // the outpost wants a hilltop; the others want flattish ground
       const h = terrain.heightAt(x, z), rough = Math.abs(terrain.heightAt(x + 30, z) - terrain.heightAt(x - 30, z)) + Math.abs(terrain.heightAt(x, z + 30) - terrain.heightAt(x, z - 30));
       const score = kind === 'outpost' ? h - rough * 0.2 : -rough;
@@ -662,7 +662,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     }
     if (best) pois.push({ kind, x: best.x, z: best.z });
   }
-  const PAD = { village: 60, compound: 42, oasis: 40, gas: 28, outpost: 22, crash: 26, ruins: 40, camp: 22, checkpoint: 18, farm: 46, cabins: 36 };
+  const PAD = { junkyard: 36, tower: 20, bunker: 26, graveyard: 30, watertower: 18, motel: 34, village: 60, compound: 42, oasis: 40, gas: 28, outpost: 22, crash: 26, ruins: 40, camp: 22, checkpoint: 18, farm: 46, cabins: 36 };
   for (const p of pois) { p.r = p.r || PAD[p.kind]; p.y = terrain.heightAt(p.x, p.z); }
   if (theme !== 'desert') for (const p of pois) if (p.kind === 'oasis') p.name = 'POND';
   // the places people live (the main locations: villages, farms, hamlets), named for the land; the
@@ -1065,6 +1065,56 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
       for (let i = 0; i < 3; i++) { const [x, z] = B.tx(R(-6, 6), R(-6, 6)); crates(x, z, py); }
       { const [x, z] = B.tx(14, 3); car(x, z, py, rng() < 0.5, false); }
       loot.push({ x: px + 2, y: py, z: pz });
+    } else if (p.kind === 'junkyard') {
+      // a tin fence round a yard of dead cars, stacks of tyres, a shack with the owner's stash
+      for (const [a0, b0, a1, b1] of [[-26, -18, 26, -17.8], [-26, 17.8, 26, 18], [-26, -18, -25.8, 18], [25.8, -18, 26, -4], [25.8, 4, 26, 18]]) B.box(a0, py - 0.3, b0, a1, py + 2.4, b1, rng() < 0.5 ? 'rust' : 'metal', {});
+      for (let i = 0; i < 9; i++) { const [x, z] = B.tx(R(-21, 21), R(-13, 13)); if (clearAt(x - 3, z - 3, x + 3, z + 3)) car(x, z, py, rng() < 0.5, true); }
+      for (let i = 0; i < 5; i++) { const [x, z] = B.tx(R(-22, 22), R(-14, 14)), n = 2 + Math.floor(rng() * 4); for (let k = 0; k < n; k++) B.addGeo(new THREE.TorusGeometry(0.42, 0.17, 6, 12), 'dark', x + R(-0.05, 0.05), py + 0.17 + k * 0.32, z + R(-0.05, 0.05), 0, 1, 1, 1, Math.PI / 2); }
+      const [hx, hz] = B.tx(-19, -11); house(B, hx, hz, rot, 6, 5, py, { wall: 'rust', floorMat: 'concrete' }).posts.forEach(post); B.frame(px, pz, rot);
+      for (let i = 0; i < 3; i++) { const [x, z] = B.tx(R(-18, -10), R(-6, 4)); crates(x, z, py); }
+      loot.push({ ...xyz(B, -19, -11), y: py }); loot.push({ ...xyz(B, 12, 8), y: py });
+    } else if (p.kind === 'tower') {
+      // a lattice radio mast, a red lamp at the top, guy lines, and the hut at its foot
+      const H = R(28, 40);
+      for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const [x, z] = B.tx(a * 1.1, b * 1.1); B.boxW(x - 0.08, py - 0.3, z - 0.08, x + 0.08, py + H, z + 0.08, 'steel', {}, 0); }
+      for (let y = 2; y < H; y += 2.5) { B.vbox(-1.1, py + y, -1.12, 1.1, py + y + 0.06, -1.08, 'steel', 0); B.vbox(-1.1, py + y, 1.08, 1.1, py + y + 0.06, 1.12, 'steel', 0); B.vbox(-1.12, py + y, -1.1, -1.08, py + y + 0.06, 1.1, 'steel', 0); B.vbox(1.08, py + y, -1.1, 1.12, py + y + 0.06, 1.1, 'steel', 0); }
+      { const [x, z] = B.tx(0, 0); B.vboxW(x - 0.2, py + H, z - 0.2, x + 0.2, py + H + 0.4, z + 0.2, 'tlR' in mats ? 'tlR' : 'steel'); B.lights.push({ x, y: py + H + 0.2, z, c: 0xff3020, r: 10 }); B.vboxW(x - 0.6, py + H * 0.7, z - 1.2, x + 0.6, py + H * 0.7 + 1.4, z - 1.15, 'white'); }
+      const [hx, hz] = B.tx(7, 5); house(B, hx, hz, rot, 6, 4.5, py, { wall: 'concrete', floorMat: 'concrete' }).posts.forEach(post); B.frame(px, pz, rot);
+      { const [x0, z0, x1, z1] = B.world(-12, -12, 12, 12); B.ghostW(x0, py, z0, x1, py + 0.01, z1); }
+      for (let i = 0; i < 2; i++) { const [x, z] = B.tx(R(3, 11), R(-2, 2)); crates(x, z, py); }
+      loot.push({ ...xyz(B, 7, 5), y: py });
+    } else if (p.kind === 'bunker') {
+      // a squat concrete bunker dug into the ground, sandbags and hesco round it, a firing slit
+      const [hx, hz] = B.tx(0, 0); house(B, hx, hz, rot, 11, 8, py - 1.2, { wall: 'concrete', floorMat: 'concrete' }).posts.forEach(post); B.frame(px, pz, rot);
+      B.box(-6.2, py - 0.3, -4.8, 6.2, py + 0.6, -4.2, 'concrete', { deck: true }); B.box(-6.2, py + 1.95, -4.6, 6.2, py + 2.5, 4.6, 'concrete', { deck: true });
+      { const [x0, z0, x1, z1] = B.world(-10, 7, 10, 7.4); sandbags(x0, z0, x1, z1, py, 1.1); }
+      for (const [a, b, c, e] of [[-14, -10, -12, 10], [12, -10, 14, 10]]) { const [x0, z0, x1, z1] = B.world(a, b, c, e); B.boxW(x0, py - 0.3, z0, x1, py + 2.2, z1, 'hesco', { deck: true }, 1); }
+      for (let i = 0; i < 3; i++) { const [x, z] = B.tx(R(-4, 4), R(-2, 2)); crates(x, z, py - 1.2); }
+      loot.push({ ...xyz(B, 2, 0), y: py - 1.2 }); loot.push({ ...xyz(B, -3, 1), y: py - 1.2 });
+    } else if (p.kind === 'graveyard') {
+      // rows of headstones inside a low stone wall, a few trees, a little chapel at the end
+      for (const [a0, b0, a1, b1] of [[-22, -16, 22, -15.4], [-22, 15.4, 22, 16], [-22, -16, -21.4, 16], [21.4, -16, 22, -3], [21.4, 3, 22, 16]]) B.box(a0, py - 0.3, b0, a1, py + 0.9, b1, 'stone', { deck: true });
+      for (let a = -17; a <= 8; a += 2.6) for (let b = -12; b <= 12; b += 3) { if (rng() < 0.15) continue; const tall = rng() < 0.2; B.vbox(a - 0.35, py - 0.1, b - 0.08, a + 0.35, py + (tall ? 1.4 : 0.85), b + 0.08, rng() < 0.7 ? 'stone' : 'concrete', 0); if (tall) B.vbox(a - 0.3, py + 0.95, b - 0.09, a + 0.3, py + 1.08, b + 0.09, 'stone', 0); }
+      const [hx, hz] = B.tx(16, 0); house(B, hx, hz, (rot + 1) % 4, 6, 9, py, { wall: theme === 'desert' ? 'plaster' : 'stone', gable: theme !== 'desert', floorMat: 'wood' }).posts.forEach(post); B.frame(px, pz, rot);
+      for (let i = 0; i < 5; i++) { const [x, z] = B.tx(R(-20, 10), rng() < 0.5 ? -14 : 14); palm(x, z, py, R(0.9, 1.3)); }
+      loot.push({ ...xyz(B, 16, 0), y: py });
+    } else if (p.kind === 'watertower') {
+      // a water tank up on four legs, a ladder, the pump house under it
+      const H = R(12, 16);
+      for (const [a, b] of [[-2, -2], [2, -2], [2, 2], [-2, 2]]) { const [x, z] = B.tx(a, b); B.boxW(x - 0.14, py - 0.3, z - 0.14, x + 0.14, py + H, z + 0.14, 'steel', {}, 0); }
+      { const [x, z] = B.tx(0, 0); B.ghostW(x - 3.4, py + H, z - 3.4, x + 3.4, py + H + 5, z + 3.4, { mat: 'metal' }); B.addGeo(new THREE.CylinderGeometry(3.4, 3.4, 5, 20), rng() < 0.5 ? 'rust' : 'white', x, py + H + 2.5, z); B.addGeo(new THREE.ConeGeometry(3.6, 1.6, 20), 'steel', x, py + H + 5.8, z); B.boxW(x - 3.8, py + H - 0.1, z - 3.8, x + 3.8, py + H + 0.05, z + 3.8, 'steel', { deck: true }); }
+      for (let y = 0.4; y < H; y += 0.35) B.vbox(2.15, py + y, -0.25, 2.2, py + y + 0.04, 0.25, 'steel', 0);
+      const [hx, hz] = B.tx(-7, 4); house(B, hx, hz, rot, 5, 4, py, { wall: 'concrete', floorMat: 'concrete' }).posts.forEach(post); B.frame(px, pz, rot);
+      loot.push({ ...xyz(B, -7, 4), y: py });
+    } else if (p.kind === 'motel') {
+      // a roadside motel: a row of rooms under one roof, the office at the end, a sign on a pole, the lot
+      const wall = theme === 'desert' ? 'adobe' : theme === 'jungle' ? 'plasterT' : ['sidingY', 'sidingW', 'brick', 'plasterB'][Math.floor(rng() * 4)];
+      for (let i = 0; i < 5; i++) { const [hx, hz] = B.tx(-14 + i * 6.4, -8); house(B, hx, hz, rot, 6.2, 7, py, { wall, floorMat: 'tile', trim: 'white' }).posts.forEach(post); B.frame(px, pz, rot); }
+      { const [hx, hz] = B.tx(20, -6); house(B, hx, hz, rot, 7, 9, py, { wall, floorMat: 'tile', trim: 'white' }).posts.forEach(post); B.frame(px, pz, rot); }
+      B.box(-17.4, py - 0.3, -4.6, 17.4, py + 0.1, -3.2, 'concrete', { deck: true });   // the walk along the doors
+      { const [x, z] = B.tx(24, 8); B.boxW(x - 0.12, py - 0.3, z - 0.12, x + 0.12, py + 7, z + 0.12, 'steel', {}, 0); B.vboxW(x - 2.2, py + 5.2, z - 0.15, x + 2.2, py + 7.2, z + 0.15, 'sign'); B.lights.push({ x, y: py + 6, z: z + 0.6, c: 0xff6a4a, r: 8 }); }
+      for (let i = 0; i < 3; i++) { const [x, z] = B.tx(R(-12, 12), R(4, 9)); if (clearAt(x - 3, z - 3, x + 3, z + 3)) car(x, z, py, rng() < 0.5, rng() < 0.3); }
+      loot.push({ ...xyz(B, -7.6, -8), y: py }); loot.push({ ...xyz(B, 20, -6), y: py });
     } else if (p.kind === 'checkpoint') {
       // a hesco wall with a gap for the road, a sandbagged post, a pole across, a shack
       for (const [a, b, c, e] of [[-14, -1, -3, 0.4], [3, -1, 14, 0.4]]) { const [x0, z0, x1, z1] = B.world(a, b, c, e); B.boxW(x0, py - 0.3, z0, x1, py + 2.2, z1, 'hesco', { deck: true }, 1); }
@@ -1527,7 +1577,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   env.pois = pois; env.roads = roads; env.loot = loot; env.stores = B.stores || []; env.streets = townInfo?.streets || [];
   env.seed = seed;
   // the oasis pool: wade in the shallows, swim in the middle (see Env.waterAt)
-  env.water = pois.filter(p => p.kind === 'oasis').map(p => ({ x: p.x, z: p.z, y: p.y - 1.2, r: 19 }));
+  env.water = pois.filter(p => p.kind === 'oasis').map(p => ({ x: p.x, z: p.z, y: p.y - 1.2, r: 19, pond: true }));
   if (cityRing) {
     const C = cityRing; env.water.push({ x: C.x, z: C.z, y: C.y, r: C.r2, r0: C.r1 });
     const wm = mats.water.m.clone(); const m = new THREE.Mesh(new THREE.RingGeometry(C.r1, C.r2, 160, 1), wm); m.rotation.x = -Math.PI / 2; m.position.set(C.x, C.y, C.z); m.renderOrder = 2; group.add(m);
