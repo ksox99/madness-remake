@@ -836,6 +836,20 @@ class Game {
     this.msg?.(`${best.name} FUEL ${Math.round(best.fuel * 100)}%`);
     return true;
   }
+  // a prompt's "KEY · WHAT IT DOES · KEY · ..." lines as a list, one control a row, the keys drawn as keycaps
+  keyList(html, inline = false) {
+    const KEY = /^(HOLD |TAP )?(F|V|M|G|T|Y|R|E|Q|C|W|S|LMB|RMB|SPACE|SHIFT|A\/D|[1-9])$/;
+    return html.replace(/<div>([^<]*·[^<]*)<\/div>/g, (_, txt) => {
+      const rows = [];
+      for (const t of txt.split(' · ')) {
+        const k = KEY.exec(t.trim());
+        if (k) rows.push({ k: `${k[1] ? `<span class="kpre">${k[1].trim()}</span>` : ''}${k[2].split('/').map(x => `<kbd>${x}</kbd>`).join('')}`, a: [] });
+        else if (rows.length) rows[rows.length - 1].a.push(t); else rows.push({ k: '', a: [t] });
+      }
+      if (inline) return `<div class="kline">${rows.map(r => `<span class="kitem">${r.k}<span class="ka">${r.a.join(' · ')}</span></span>`).join('')}</div>`;
+      return `<div class="klist">${rows.map(r => `<div class="krow"><span class="kk">${r.k}</span><span class="ka">${r.a.join(' · ')}</span></div>`).join('')}</div>`;
+    });
+  }
   enterVehicle(v, role = this.vehRole(v)) {
     if (v.kind !== 'heli') this.lastVeh = v;
     // (the first time in a car: tell them about its trunk, and how to get into it)
@@ -4662,7 +4676,7 @@ class Game {
       const ul = u && !this.player?.seat ? `F · ${u.label}` : bx ? `F · SEARCH ${this.containerLabel(bx)}` : '';
       if (this._lootCls !== !!bx) { this._lootCls = !!bx; document.body.classList.toggle('loot', !!bx); }
       if ($('objective')._t !== ob) { $('objective')._t = ob; $('objective').textContent = ob; }
-      if ($('usehint')._t !== ul) { $('usehint')._t = ul; $('usehint').textContent = ul; }
+      if ($('usehint')._t !== ul) { $('usehint')._t = ul; $('usehint').innerHTML = ul ? this.keyList(`<div>${ul}</div>`, true) : ''; }
     } else if ($('objective')._t) { $('objective')._t = ''; $('objective').textContent = ''; $('usehint').textContent = ''; $('usehint')._t = ''; }
     $('wave').textContent = this.env.open ? this.compassLine() : this.env.experimental ? 'EXPERIMENTAL' : `WAVE ${this.wave}`;
     $('kills').textContent = `${this.stats.kills} KILLS`;
@@ -4674,7 +4688,7 @@ class Game {
     $('prompt').style.display = np || nv || pl.seat || chuteHint || fc ? 'block' : 'none';
     $('prompt').classList.toggle('seat', !!pl.seat);   // (in a seat: down at the bottom, on a dark backing)
     if (fc) { const el = $('prompt'), h = `<div>T · HAIL · Y · TAUNT${fc.npc ? ` · F · TALK TO ${fc.npc.name}` : ''}</div>`; if (el._h !== h) { el._h = h; el.innerHTML = h; } }
-    if (chuteHint && !pl.seat) { const el = $('prompt'), h = `<div>SPACE · ${pl.chute ? 'CUT AWAY' : 'PARACHUTE'}${pl.chute ? ' · A/D · TURN · W · DIVE · S · FLARE · V · CAMERA' : ''}</div>`; if (el._h !== h) { el._h = h; el.innerHTML = h; } }
+    if (chuteHint && !pl.seat) { const el = $('prompt'), h = `<div>SPACE · ${pl.chute ? 'CUT AWAY' : 'PARACHUTE'}${pl.chute ? ' · A/D · TURN · W · DIVE · S · FLARE · V · CAMERA' : ''}</div>`; if (el._h !== h) { el._h = h; el.innerHTML = this.keyList(h); } }
     else if (pl.seat || nv) {
       const v = pl.seat || nv, el = $('prompt');
       const gun = pl.seat && pl.seat.gunner === pl;
@@ -4683,11 +4697,11 @@ class Game {
         : this.atTrunk(v) ? `<div>${this.trunkHold ? `OPENING ${'▮'.repeat(Math.min(6, Math.ceil(this.trunkHold.t / 0.1)))}${'▯'.repeat(Math.max(0, 6 - Math.ceil(this.trunkHold.t / 0.1)))}` : `HOLD F · ${v.truck && !v.car ? 'TRUCK BED' : 'TRUNK'} · TAP F · DRIVE ${v.name}`}</div>`
         : `<div>F · ${v.upright() < 0.5 ? 'TURN OVER' : v.kind === 'heli' ? 'FLY' : this.vehRole(v) === 'gun' ? 'MAN THE ' + WEAPONS[v.gunKey].name + ' ON THE' : 'DRIVE'} ${v.name}</div>`;
       const h2 = !pl.seat && this.env.open && v.fuel !== undefined ? h + this.fuelGauge(v) : h;
-      if (el._h !== h2) { el._h = h2; el.innerHTML = h2; }
+      if (el._h !== h2) { el._h = h2; el.innerHTML = this.keyList(h2, !!pl.seat); }   // (in a seat: one line along the bottom; on foot: a list)
     } else if (np) {
       const txt = np.weapon.magSize && this.inventory.includes(np.weapon.key) ? `G · TAKE AMMO · ${np.weapon.name}` : `G · PICK UP ${np.weapon.name}`;
       const ic = this.weaponIcon(np.weapon), el = $('prompt'), h = `${ic ? `<img src="${ic}" alt="">` : ''}<div>${txt}</div>`;
-      if (el._h !== h) { el._h = h; el.innerHTML = h; }
+      if (el._h !== h) { el._h = h; el.innerHTML = this.keyList(h, true); }
     }
     // ammo
     {
@@ -4697,7 +4711,7 @@ class Game {
         const A = this.ammoOf(w.key), low = A.mag <= Math.max(1, Math.floor(w.magSize * 0.25));
         const note = (dk ? this.dbReload : pl.reload) ? 'RELOADING' : A.mag === 0 ? (A.res > 0 ? 'R · RELOAD' : 'EMPTY') : low && A.res > 0 ? 'R · RELOAD' : '';
         const html = w.noReload ? `<span style="color:${A.mag === 0 ? '#ff5a4a' : low ? '#ffcf4a' : '#e6e1d5'}">${Math.ceil(A.mag / w.magSize * 100)}%</span><div class="lbl">${A.mag === 0 ? 'EMPTY' : 'FUEL'}</div>`
-          : `<span style="color:${A.mag === 0 ? '#ff5a4a' : low ? '#ffcf4a' : '#e6e1d5'}">${A.mag}</span><small> / ${A.res}</small>${note ? `<div class="lbl">${note}</div>` : ''}`;
+          : `<span style="color:${A.mag === 0 ? '#ff5a4a' : low ? '#ffcf4a' : '#e6e1d5'}">${A.mag}</span><small> / ${A.res}</small>${note ? `<div class="lbl">${note.includes(' · ') ? this.keyList(`<div>${note}</div>`, true) : note}</div>` : ''}`;
         if (el._h !== html) { el._h = html; el.innerHTML = html; }
         el.style.display = 'block';
       } else el.style.display = 'none';
