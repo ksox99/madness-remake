@@ -1156,6 +1156,31 @@ export class Audio {
     this.burst(t, 0.07, soft ? 500 : 900, 1, (soft ? 0.5 : 0.7) * k, 'lowpass', this.master, 180);
     this.crunch(t + 0.004, 0.05, soft ? 1400 : 2600, (soft ? 0.25 : 0.18) * k, soft ? 6 : 4);
   }
+  // drawing on a cigarette: an airy hiss through the filter and the cherry's faint crackle, held while you draw
+  cigDrag(level) {
+    const c = this.ctx; if (!c || !this.noise) return;
+    let D = this._drag;
+    if (!D) {
+      if (level <= 0) return;
+      const sr = c.sampleRate, cb = c.createBuffer(1, sr * 2, sr), d = cb.getChannelData(0);
+      for (let i = 0; i < d.length; i++) if (Math.random() < 0.0016) { const a = 0.3 + Math.random() * 0.7, n = 20 + (Math.random() * 60 | 0); for (let k = 0; k < n && i + k < d.length; k++) d[i + k] += (Math.random() * 2 - 1) * a * Math.exp(-k / (n * 0.3)); }
+      const hs = c.createBufferSource(); hs.buffer = this.noise; hs.loop = true;
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1300; bp.Q.value = 0.8;
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3200;
+      const hg = c.createGain(); hg.gain.value = 0;
+      hs.connect(bp); bp.connect(lp); lp.connect(hg); hg.connect(this.master);
+      const cs = c.createBufferSource(); cs.buffer = cb; cs.loop = true;
+      const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2200;
+      const cg = c.createGain(); cg.gain.value = 0;
+      cs.connect(hp); hp.connect(cg); cg.connect(this.master);
+      hs.start(); cs.start();
+      D = this._drag = { hg, cg, bp };
+    }
+    const t = c.currentTime, g0 = this.mixGain('foley');
+    D.hg.gain.setTargetAtTime(level * 0.09 * g0, t, level > 0 ? 0.12 : 0.08);
+    D.cg.gain.setTargetAtTime(level * 0.16 * g0, t, level > 0 ? 0.2 : 0.06);
+    D.bp.frequency.setTargetAtTime(1100 + level * 500, t, 0.3);   // (the draw tightens as it goes)
+  }
   // the radio's switch: a sharp plastic tick (two clicks, the detent) and a little thunk in the dash
   radioClick(on) {
     const c = this.ctx; if (!c || !this.noise) return; const t = c.currentTime, g0 = 0.5 * this.mixGain('handling');

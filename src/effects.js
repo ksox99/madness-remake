@@ -68,6 +68,8 @@ export class Effects {
     const scene = game.scene, tex = softTex();
     this.fire = new PointPool(scene, 900, true, tex);
     this.smoke = new PointPool(scene, 500, false, tex);
+    // (a cigarette's smoke, drawn in the viewmodel's pass with the cigarette: right at your face)
+    this.cig = new PointPool(scene, 240, false, tex); this.cig.points.layers.set(1);
     this.flames = [];       // damaging flamethrower particles (also drawn through `fire`)
     this.puddles = [];      // burning fuel where the stream landed
     this.projectiles = [];
@@ -88,9 +90,10 @@ export class Effects {
     for (const b of this.beams) this.game.scene.remove(b.mesh);
     for (const t of this.tethers) this.game.scene.remove(t.line);
     this.projectiles = []; this.beams = []; this.tethers = []; this.flames = []; this.puddles = [];
-    this.fire.items = []; this.smoke.items = [];
+    this.fire.items = []; this.smoke.items = []; this.cig.items = [];
   }
-  resize(h) { this.fire.mat.uniforms.scale.value = h * 0.9; this.smoke.mat.uniforms.scale.value = h * 0.9; }
+  resize(h) { this.fire.mat.uniforms.scale.value = h * 0.9; this.smoke.mat.uniforms.scale.value = h * 0.9; this.cig.mat.uniforms.scale.value = h * 0.9; }
+  cigPuff(p, v, life, size, col, alpha) { const c = [(col >> 16 & 255) / 255, (col >> 8 & 255) / 255, (col & 255) / 255]; return this.cig.add({ p: p.clone(), v: v.clone(), t: 0, T: life, s: size, rgb: c, a: alpha }); }
 
   light(pos, I, T, color = 0xffa040) {
     const L = this.lights[this.lightIdx++ % this.lights.length];
@@ -102,9 +105,9 @@ export class Effects {
   smokeAt(p, v, life = 1.6, size = 0.4, dark = 0.18) { return this.smoke.add({ p: p.clone(), v: v.clone(), t: 0, T: life, s: size, c: dark }); }
   // dust off a wall or the ground: tinted, heavier than smoke (it hangs, then settles), thrown hard
   // and stopped quickly by the air
-  dustAt(p, v, life, size, col, alpha = 0.55) {
+  dustAt(p, v, life, size, col, alpha = 0.55, lit = 0.26) {
     // (unlit points: dimmed to the place's light, or they'd glow in a dark room)
-    const env = this.game.env, L = env?.outdoor ? 1 : env?.theme === 'backrooms' ? 0.6 : 0.26;
+    const env = this.game.env, L = env?.outdoor ? 1 : env?.theme === 'backrooms' ? 0.6 : lit;
     const c = typeof col === 'number' ? [(col >> 16 & 255) / 255 * L, (col >> 8 & 255) / 255 * L, (col & 255) / 255 * L] : col.map(v => v * L);
     return this.smoke.add({ p: p.clone(), v: v.clone(), t: 0, T: life, s: size, c: 0.5, rgb: c, dust: true, a: alpha });
   }
@@ -460,6 +463,9 @@ export class Effects {
       }
       const [r, g, b] = flameCol(f); return [r, g, b, (1 - f) * 0.9, it.s * (0.6 + f * 1.8)];
     });
+    for (const it of this.cig.items) { it.t += dt; it.v.multiplyScalar(Math.exp(-dt * 1.2)); it.v.y += 0.05 * dt; it.v.x += (Math.random() - 0.5) * dt * 0.08; it.v.z += (Math.random() - 0.5) * dt * 0.08; it.p.addScaledVector(it.v, dt); }
+    this.cig.items = this.cig.items.filter(it => it.t < it.T);
+    this.cig.upload((it) => { const f = it.t / it.T; return [it.rgb[0], it.rgb[1], it.rgb[2], Math.min(1, f * 8) * (1 - f) * (1 - f) * it.a, it.s * (0.35 + Math.sqrt(f) * 2.4)]; });
     this.smoke.upload((it) => {
       const f = it.t / it.T;
       if (it.rgb) return [it.rgb[0], it.rgb[1], it.rgb[2], Math.min(1, f * 10) * (1 - f) * (1 - f) * it.a, it.s * (0.4 + Math.sqrt(f) * 2.2)];   // (dust: puffs out fast, then thins)
