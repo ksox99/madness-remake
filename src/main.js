@@ -3765,7 +3765,10 @@ class Game {
     // looting on the move: walk off from what you're going through and it's out of reach
     if (this.inv?.open && this.inv.box && !this.inv.box.shop) {
       const B = this.inv.box, bp = B.body?.pelvis || B;
-      if (bp.x != null && Math.hypot(bp.x - pl.root.x, bp.z - pl.root.z) > 3.2) { this.inv.box = null; this.inv.render(); }
+      // (a car's trunk goes where the car goes: measured from the car as it is now, and fine from the seat)
+      const tv = bp.kind === 'trunk' ? this.vehicles.find(v => v.trunk === bp) : null, at = tv ? tv.pos : bp;
+      const far = tv ? pl.seat !== tv && Math.hypot(at.x - pl.root.x, at.z - pl.root.z) > tv.boxH.z + 3.2 : bp.x != null && Math.hypot(bp.x - pl.root.x, bp.z - pl.root.z) > 3.2;
+      if (far) { this.inv.box = null; this.inv.render(); }
     }
     if (pl.seat) this.vehicleInput(dt); else this.playerInputFP(dt);
     for (const b of this.brains) b.update(dt);
