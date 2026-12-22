@@ -726,6 +726,32 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     if (p.kind === 'town') { smoothArea(p.x, p.z, p.r + bl, p.r, 8, 3); continue; }
     stamp([p], p.r + bl, (dd) => 1 - sstep(p.r, p.r + bl, dd), (x, z, q, dd) => p.kind === 'oasis' ? p.y - 3 * (1 - sstep(0, 26, dd)) : p.y);
   }
+  // ---- the wild in between: away from the roads, the places, the towns and the river valleys, the
+  // land climbs into steep ridges and broken hills, so the way across is the roads (and a car off them
+  // soon meets a slope it can't take). Each cell's distance to the nearest kept ground (two chamfer
+  // passes over the grid), and the ridges rise over the first 20-70 m beyond it
+  {
+    const D = new Float32Array(GN * GN).fill(1e9), d1 = CELL, d2 = CELL * Math.SQRT2;
+    for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) { const k = j * GN + i; if (roadM[k] > 0.05 || wadiM[k] > 0.15) D[k] = 0; }
+    for (const p of pois) {
+      const R = p.r + (p.kind === 'town' || p.kind === 'airport' ? 60 : 14);
+      const i0 = Math.max(0, Math.floor((p.x - R + WORLD_HALF) / CELL)), i1 = Math.min(GN - 1, Math.ceil((p.x + R + WORLD_HALF) / CELL));
+      const j0 = Math.max(0, Math.floor((p.z - R + WORLD_HALF) / CELL)), j1 = Math.min(GN - 1, Math.ceil((p.z + R + WORLD_HALF) / CELL));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) if (Math.hypot(i * CELL - WORLD_HALF - p.x, j * CELL - WORLD_HALF - p.z) < R) D[j * GN + i] = 0;
+    }
+    for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) { const k = j * GN + i; let v = D[k];
+      if (i > 0) v = Math.min(v, D[k - 1] + d1); if (j > 0) { v = Math.min(v, D[k - GN] + d1); if (i > 0) v = Math.min(v, D[k - GN - 1] + d2); if (i < GN - 1) v = Math.min(v, D[k - GN + 1] + d2); } D[k] = v; }
+    for (let j = GN - 1; j >= 0; j--) for (let i = GN - 1; i >= 0; i--) { const k = j * GN + i; let v = D[k];
+      if (i < GN - 1) v = Math.min(v, D[k + 1] + d1); if (j < GN - 1) { v = Math.min(v, D[k + GN] + d1); if (i < GN - 1) v = Math.min(v, D[k + GN + 1] + d2); if (i > 0) v = Math.min(v, D[k + GN - 1] + d2); } D[k] = v; }
+    const A = (theme === 'desert' ? 26 : 38) * (T.wildK ?? 1);
+    for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) {
+      const k = j * GN + i, w = sstep(20, 70, D[k]); if (w <= 0) continue;
+      const x = i * CELL - WORLD_HALF, z = j * CELL - WORLD_HALF;
+      const hills = Math.max(0, 0.55 + 0.6 * noise(x / 240 + 31, z / 240 - 7, 3));
+      const ridge = 1 - Math.abs(noise(x / 150 - 13, z / 150 + 41, 3));
+      H[k] += A * w * (0.55 * Math.pow(hills, 1.4) + 0.75 * ridge * ridge * ridge) + w * 3 * noise(x / 18, z / 18, 2);   // (and broken up close: rocks and gullies)
+    }
+  }
   // the start: on a road, a little way out of the place nearest the middle
   const home = pois.slice().sort((a, b) => Math.hypot(a.x, a.z) - Math.hypot(b.x, b.z))[0];
   let start = new THREE.Vector3(home.x, 0, home.z + home.r + 30), face = home;

@@ -4564,6 +4564,7 @@ class Game {
       $('armorrow').style.display = on ? '' : 'none';
       if (on) { const a = C.armor / ARMOR_MAX; $('arbar').style.width = `${(a * 100).toFixed(1)}%`; $('arval').textContent = Math.ceil(C.armor); }
       const wl = on && this.env.open ? `$${Math.round(C.cash).toLocaleString('en-US')}` : ''; if ($('wallet')._t !== wl) { $('wallet')._t = wl; $('wallet').textContent = wl; }
+      { const lv = on && this.env.open ? `LEVEL ${C.level} · ${C.toNext} MISSION${C.toNext === 1 ? '' : 'S'} TO NEXT` : ''; if ($('lvl')._t !== lv) { $('lvl')._t = lv; $('lvl').textContent = lv; } }
       // the minimap: heading up, every frame
       const mm = $('minimap'), show = this.env.open && this.running && !this.over;
       mm.style.display = show ? 'block' : 'none';

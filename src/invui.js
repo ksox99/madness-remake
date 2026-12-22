@@ -389,7 +389,7 @@ export class InvUI {
     const hp = pl ? Math.max(0, pl.hp / pl.hpMax) : 0;
     $('invhp').textContent = `${Math.ceil(hp * 100)}%`; $('invhpb').style.width = `${hp * 100}%`;
     $('invar').textContent = `${Math.ceil(C.armor)}`; $('invarb').style.width = `${C.armor / ARMOR_MAX * 100}%`;
-    $('invcash').textContent = money(C.cash); $('invlvl') && ($('invlvl').textContent = `LEVEL ${C.level} · ${C.toNext} TO NEXT`);
+    $('invcash').textContent = money(C.cash); $('invlvl') && ($('invlvl').textContent = `LEVEL ${C.level} · ${C.toNext} MISSION${C.toNext === 1 ? '' : 'S'} TO NEXT`);
     const kg = g.carryWeight ? (g._wtT = 0, g.carryWeight()) : 0;
     $('invfree').innerHTML = `${C.bag.free()} / ${BAG_N} FREE · <span style="color:${kg > CARRY_MAX ? '#d4503a' : '#9a958a'}">${kg.toFixed(1)} / ${CARRY_MAX} KG</span> <button class="btn" id="invsort" style="margin:0 0 0 8px;padding:2px 8px;font-size:9px">SORT</button>`;
     $('invsort').onclick = () => this.sortGrid(C.bag);
