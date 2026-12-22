@@ -1974,6 +1974,12 @@ class Game {
     return null;
   }
   clearContainers() { for (const c of this.containers || []) { if (c.mesh) this.scene.remove(c.mesh); if (c.mark) this.scene.remove(c.mark); } this.containers = []; }
+  // what you're about to go through: a body by whose it was (a name, a faction, a crew), else the box's name
+  containerLabel(c) {
+    const b = c.body; if (!b) return c.name;
+    const who = b.npc?.name || (b.civ ? 'CIVILIAN' : b.gangName || (b.isPlayer ? 'YOUR GEAR' : this.factions?.enemy?.name || 'HOSTILE'));
+    return `${who}${b.alive && b.state !== 'dead' && !b.dead ? ' · DOWN' : ' · BODY'}`;
+  }
   containerPos(c) { if (c.body) { const p = c.body.pelvis; return _v3c.set(p.x, p.y - 0.3, p.z); } return _v3c.set(c.x, c.y, c.z); }
   nearestContainer() {
     const pl = this.player; if (!pl?.alive || pl.seat || !this.containers?.length) return null;
@@ -4567,7 +4573,9 @@ class Game {
     }
     $('lowhp').textContent = pl.alive && frac < 0.25 ? 'FIND A MEDKIT' : '';
     if (this.env.open) {
-      const ob = this.hub.objectiveLine(), u = this.hub.useTarget(), ul = u && !this.player?.seat ? `F · ${u.label}` : '';
+      const ob = this.hub.objectiveLine(), u = this.hub.useTarget(), bx = !u && !this.inv?.open ? this.nearestContainer() : null;
+      const ul = u && !this.player?.seat ? `F · ${u.label}` : bx ? `F · SEARCH ${this.containerLabel(bx)}` : '';
+      if (this._lootCls !== !!bx) { this._lootCls = !!bx; document.body.classList.toggle('loot', !!bx); }
       if ($('objective')._t !== ob) { $('objective')._t = ob; $('objective').textContent = ob; }
       if ($('usehint')._t !== ul) { $('usehint')._t = ul; $('usehint').textContent = ul; }
     } else if ($('objective')._t) { $('objective')._t = ''; $('objective').textContent = ''; $('usehint').textContent = ''; $('usehint')._t = ''; }

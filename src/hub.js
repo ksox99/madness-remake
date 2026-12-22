@@ -494,7 +494,7 @@ export class Hub {
     const g = this.game, pl = g.player;
     g.spawnArena(kind, gang ? WEAPONS[Math.random() < 0.05 ? pick(['uzi', 'ak47']) : pick(['glock', 'm1911', 'revolver', 'pistol', 'shotgun', 'obrez'])] : null, at);
     const c = g.characters[g.characters.length - 1];
-    if (gang) { /* (the clothes: see civDress) */ }
+    if (gang) c.gangName = typeof gang === 'string' ? gang.toUpperCase() : 'SOUTHSIDE CREW';
     c.heading = c.wantHeading = Math.atan2(pl.root.x - at.x, pl.root.z - at.z);
     return c;
   }
@@ -837,6 +837,40 @@ export class Hub {
     if (o.war === 'take') return `TAKE THE BLOCK · ${o.chars.filter(c => this.inFight(c)).length} LEFT`;
     return o.wave < o.waves ? `HOLD THE BLOCK · CARLOAD ${o.wave + 1} OF ${o.waves}${o.t > 0 ? ` IN ${Math.ceil(o.t)}` : ''}` : `HOLD THE BLOCK · ${o.chars.filter(c => this.inFight(c)).length} LEFT`;
   }
+  // ---- random encounters out on a job: now and then, somewhere off ahead of you (out of sight, not on
+  // top of you), something's going on: a patrol, a wreck with its dead, a car broken down with its
+  // people held up by bandits, a supply drop with a couple of guards, a dead traveller and his things
+  encounters(dt) {
+    const g = this.game, pl = g.player, env = g.env;
+    this.encT = (this.encT ?? rand(50, 100)) - dt;
+    if (this.encT > 0 || !pl.alive) return;
+    this.encT = rand(70, 140);
+    const from = pl.seat ? { x: pl.seat.pos.x + pl.seat.vel.x * 6, z: pl.seat.pos.z + pl.seat.vel.z * 6 } : pl.root;
+    let s = null;
+    for (let i = 0; i < 12 && !s; i++) { const q = env.randomSpot(110, 30, from); if (Math.hypot(q.x - pl.root.x, q.z - pl.root.z) > 90 && !env.waterAt?.(q.x, q.z) && (!env.town || Math.hypot(q.x - env.town.x, q.z - env.town.z) > env.town.R + 40)) s = q; }
+    if (!s) return;
+    const near = (r) => { const q = env.randomSpot(2, 20, s); return Math.hypot(q.x - s.x, q.z - s.z) < r + 4 ? q : { x: s.x, y: s.y, z: s.z }; };
+    const G = { poi: { x: s.x, z: s.z, r: 25, y: s.y }, at: [], made: true, alert: false, leash: true, chars: [] };
+    const guard = (c) => { const b = g.brains[g.brains.length - 1]; if (b) b.guard = G; G.chars.push(c); return c; };
+    const dead = (k) => { const c = this.spawnHostile(k, near(6), false); c.kill('encounter'); return c; };
+    const kind = pick(['patrol', 'patrol', 'wreck', 'stranded', 'drop', 'traveller']);
+    if (kind === 'patrol') { const n = 2 + Math.floor(Math.random() * 3); for (let i = 0; i < n; i++) guard(this.spawnHostile(pick(['drone', 'drone', 'enforcer']), near(8), false)); G.leash = false; }
+    else if (kind === 'wreck') {
+      const v = g.placeVehicle(pick(['truck', 'sedan', 'suv', 'technical']), s, 0); if (v) { v.hp = v.def.hp * 0.12; v.fuel = Math.random() * 0.2; }
+      for (let i = 0, n = 1 + Math.floor(Math.random() * 2); i < n; i++) dead(pick(['drone', 'enforcer']));
+      const q = near(5); g.addContainer(pick(['crate', 'locker']), q.x, q.y, q.z);
+    } else if (kind === 'stranded') {
+      const v = g.placeVehicle(pick(['sedan', 'suv', 'truck']), s, 0); if (v) v.fuel = 0;
+      for (let i = 0; i < 2; i++) { const q = near(4); this.spawnCiv(q); }
+      for (let i = 0, n = 2 + Math.floor(Math.random() * 2); i < n; i++) guard(this.spawnHostile('drone', near(7), true));
+    } else if (kind === 'drop') {
+      for (const k of ['crate', 'crate', 'medbox']) { const q = near(5); g.addContainer(k, q.x, q.y, q.z); }
+      for (let i = 0; i < 2; i++) guard(this.spawnHostile(pick(['drone', 'enforcer']), near(8), false));
+    } else {
+      const c = this.spawnCiv(near(3)); c?.kill?.('encounter');
+      const q = near(3); g.addContainer(Math.random() < 0.25 ? 'guncase' : 'cooler', q.x, q.y, q.z);
+    }
+  }
   // a carload of them, from off down the road
   sendCar(to, gang, guard = null, chase = false) {
     const g = this.game, pl = g.player;
@@ -987,8 +1021,9 @@ export class Hub {
         this.assaultT -= dt;
         // (not while you're working through a place that has to be cleared: everyone there should count)
         const inZone = (job.type === 'raid' || job.type === 'clear') && (o.pois || []).some(p => Math.hypot(p.x - pl.root.x, p.z - pl.root.z) < (p.r || 40) + 300);
-        if (pl.seat && pl.seat.kind !== 'heli' && this.assaultT > 70) this.assaultT = rand(35, 70);   // (out on the roads: they come after you sooner)
-        if (this.assaultT <= 0) { this.assaultT = rand(100, 160); if (!inZone && this.cars.filter(v => v.ai && !v.dead).length < 2) this.sendCar(pl.root, false, null, !!pl.seat); }
+        if (pl.seat && pl.seat.kind !== 'heli' && this.assaultT > 140) this.assaultT = rand(70, 140);   // (out on the roads: they come after you sooner)
+        this.encounters(dt);
+        if (this.assaultT <= 0) { this.assaultT = rand(200, 320); if (!inZone && this.cars.filter(v => v.ai && !v.dead).length < 2) this.sendCar(pl.root, false, null, !!pl.seat); }
       } else {
         const E = o.exit, d = Math.hypot(E.x - pl.root.x, E.z - pl.root.z);
         if (job.travel === 'air') { if (d < 60 && (!this.ride || this.ride.mode === 'leave')) this.pickupRide(); }
