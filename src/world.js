@@ -780,7 +780,9 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     lineY: { m: std({ color: 0xd8b030, roughness: 0.8 }), s: 1, shadow: false }, lineW: { m: std({ color: 0xe8e8e0, roughness: 0.8 }), s: 1, shadow: false },
     lawn: { m: std({ map: grassTex().clone(), color: 0xc8d8b0, roughness: 1 }), s: 3, shadow: false },
     steel: { m: std({ color: 0x8a8d90, roughness: 0.4, metalness: 0.6 }), s: 1 }, white: { m: std({ color: 0xe8e8e8, roughness: 0.5 }), s: 1 },
-    leaf: { m: std({ color: 0x4a6a2a, roughness: 1, flatShading: true }), s: 1 }, sign: { m: std({ color: 0x2a5a8a, roughness: 0.6 }), s: 1 },
+    leaf: { m: std({ color: 0x4a6a2a, roughness: 1, flatShading: true }), s: 1 },
+    // traffic light lamps: the A set faces the east-west streets, the B set the north-south (lit by the game)
+    ...Object.fromEntries(['A', 'B'].flatMap(a => [['R', 0xff2a1a], ['Y', 0xffb020], ['G', 0x30ff70]].map(([c, col]) => ['tl' + c + a, { m: std({ color: 0x1a1a1a, emissive: col, emissiveIntensity: 0.05, roughness: 0.4 }), s: 1, shadow: false }]))), sign: { m: std({ color: 0x2a5a8a, roughness: 0.6 }), s: 1 },
   };
   for (const k of ['sidingW', 'sidingY', 'sidingB', 'sidingG', 'woodR', 'brick', 'brickD', 'shingle', 'shingleR', 'asphalt', 'walk', 'lawn']) if (mats[k].m.map) mats[k].m.map.needsUpdate = true;
   const B = new Builder(boxes, group, mats);
@@ -1543,6 +1545,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   }
   env.softGround = T.soft;   // (sand: it takes footprints and ruts, see deform.js)
   env.town = townInfo; env.airport = airInfo;
+  env.tlMats = Object.fromEntries(['RA', 'YA', 'GA', 'RB', 'YB', 'GB'].map(k => [k, mats['tl' + k].m]));
   // (how far a drawn surface sits above the ground here: the sidewalks are 13 cm up, so a mark made
   // on them, a bullet hole or a skid, goes on top of them and not under)
   { const W = townInfo?.walks || [];

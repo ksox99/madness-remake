@@ -400,6 +400,26 @@ function town(C) {
     const [wx, wz] = W(x, z); curb.push({ x: wx, z: wz, yaw });
   }
   B.frame(0, 0, 0);
+  // traffic lights at the crossings (three streets or more): a pole on the near right-hand corner of
+  // each street coming in, its head facing the traffic on it; the lamps lit by the game, on a cycle
+  // (see Hub: the east-west streets and the north-south ones take turns)
+  const crossings = [];
+  for (const o of nodes.values()) {
+    if (o.adj.length < 3) continue;
+    crossings.push(o);
+    for (const q of o.adj) {
+      const L = Math.hypot(q.x - o.x, q.z - o.z) || 1, ux = (q.x - o.x) / L, uz = (q.z - o.z) / L, rx = -uz, rz = ux;
+      const x = o.x + ux * (AS + 1.1) + rx * (AS + 0.9), z = o.z + uz * (AS + 1.1) + rz * (AS + 0.9), y = terrain.heightAt(x, z) + 0.13;
+      const ax = Math.abs(ux) > Math.abs(uz) ? 'A' : 'B';
+      B.boxW(x - 0.07, y, z - 0.07, x + 0.07, y + 3.4, z + 0.07, 'paint', {});
+      B.vboxW(x - 0.18, y + 3.3, z - 0.18, x + 0.18, y + 4.3, z + 0.18, 'dark');
+      // the three lamps, on the face toward the oncoming cars (red at the top)
+      ['R', 'Y', 'G'].forEach((c, k) => {
+        const cy = y + 4.12 - k * 0.32, fx = x + ux * 0.19, fz = z + uz * 0.19, h = 0.1;
+        B.vboxW(Math.min(fx, fx + ux * 0.04) - (ux ? 0 : h), cy - h, Math.min(fz, fz + uz * 0.04) - (uz ? 0 : h), Math.max(fx, fx + ux * 0.04) + (ux ? 0 : h), cy + h, Math.max(fz, fz + uz * 0.04) + (uz ? 0 : h), 'tl' + c + ax);
+      });
+    }
+  }
   // the start (home): inside the warehouse beside your car
   const start = hub && places.warehouse ? places.warehouse.in : null;
   const half = Math.max(-xs[0], xs[xs.length - 1], -zs[0], zs[zs.length - 1]) + AS;
@@ -407,7 +427,7 @@ function town(C) {
   const streets = segs.map(([a, b]) => [{ x: a.x, z: a.z }, { x: b.x, z: b.z }]);
   streets.push([{ x: east.x, z: east.z }, { x: east.x + exitLen, z: east.z }]);
   for (const l of lanes) streets.push(l.map(q => ({ x: q.x, z: q.z })));
-  return { walks, x: px, z: pz, y, lamps, posts, curb, nodes: [...nodes.values()], exit, lanes, streets, cx: px, cz: pz, half, places, nav, parked, start, blocks: blocks.map(b => ({ x0: px + b.x0, z0: pz + b.z0, x1: px + b.x1, z1: pz + b.z1, type: b.type })) };
+  return { crossings, walks, x: px, z: pz, y, lamps, posts, curb, nodes: [...nodes.values()], exit, lanes, streets, cx: px, cz: pz, half, places, nav, parked, start, blocks: blocks.map(b => ({ x0: px + b.x0, z0: pz + b.z0, x1: px + b.x1, z1: pz + b.z1, type: b.type })) };
 }
 
 function airport(C) {

@@ -155,6 +155,12 @@ export class CivBrain {
 
 // ---- a car with somebody else at the wheel: traffic about the town's streets, or a carload of
 // hostiles coming for you (they pull up close and pile out)
+// ---- the traffic lights: the east-west streets (A) and the north-south ones (B) take turns, 24 s
+// round: green 9 s, yellow 2.5, then red, with a moment of red both ways between
+export function lightOf(axis, t) {
+  const k = ((t + (axis === 'B' ? 12 : 0)) % 24 + 24) % 24;
+  return k < 9 ? 'G' : k < 11.5 ? 'Y' : 'R';
+}
 export class DriverBrain {
   constructor(v, game, o) {
     this.v = v; this.game = game; this.o = o; this.mode = o.mode;   // 'traffic' | 'assault'
@@ -306,8 +312,16 @@ export class DriverBrain {
       if (Math.hypot(this.goal.x - v.pos.x, this.goal.z - v.pos.z) < 6) this.pickNext();
       gx = this.goal.x; gz = this.goal.z;
       const d = Math.hypot(gx - v.pos.x, gz - v.pos.z);
-      want = d < 18 ? 5.5 : 11;
+      const X = this.at;
+      want = d < 18 && !(X?.adj?.length >= 3) ? 5.5 : 11;
       if (this.panicT) want = 16;
+      // a crossing ahead: its light. Stopped at the line on red (and on yellow, unless too close to stop)
+      if (!this.panicT && X?.adj?.length >= 3 && g.env.tlMats) {
+        const st = lightOf(Math.abs(this.dir[0]) > Math.abs(this.dir[1]) ? 'A' : 'B', g.lightT || 0);
+        const dn = Math.hypot(X.x - v.pos.x, X.z - v.pos.z), line = 7, gap = dn - line;
+        if (st !== 'G' && gap > -0.5 && gap < 30 && !(st === 'Y' && gap < sp * sp / 8 + 1)) want = Math.min(want, gap < 1.2 ? 0 : Math.max(2, gap * 0.6));
+        else if (gap < 18) want = Math.min(want, 7);
+      }
       // (somebody in the road ahead: stop for them)
       for (const c of g.characters) {
         if (!c.alive || c.seat) continue;
@@ -317,7 +331,8 @@ export class DriverBrain {
       for (const o of g.vehicles) {
         if (o === v) continue;
         const dx = o.pos.x - v.pos.x, dz = o.pos.z - v.pos.z, ahead = dx * fwd.x + dz * fwd.z, side = Math.abs(dx * fwd.z - dz * fwd.x);
-        if (ahead > 0 && ahead < 10 && side < 2) { want = Math.min(want, 0); break; }
+        // (a car ahead in the lane: keep back from it, as fast as it goes)
+        if (ahead > 0 && ahead < 20 && side < 2) { const os = o.vel.dot(fwd); want = Math.min(want, ahead < 6.5 ? 0 : Math.max(0, os + (ahead - 9) * 0.6)); }
       }
       if (pl.seat && pl.seat !== v) { const o = pl.seat, dx = o.pos.x - v.pos.x, dz = o.pos.z - v.pos.z, ahead = dx * fwd.x + dz * fwd.z, side = Math.abs(dx * fwd.z - dz * fwd.x); if (ahead > 0 && ahead < 12 && side < 2.2) want = 0; }
     }
@@ -554,7 +569,7 @@ export class Hub {
     C.home = 'warehouse';
     this.parkCurb(10);
     // a few cars about the streets
-    for (let i = 0; i < 4; i++) this.addTraffic();
+    for (let i = 0; i < 8; i++) this.addTraffic();
     this.refreshMarks();
     // a job in town: under way the moment you're home
     if (C.job?.type === 'war') C.job = null;   // (gang wars are off for now: an old one taken is dropped)
@@ -765,7 +780,7 @@ export class Hub {
     if (env.town?.nav?.length) {
       const T = env.town, P = T.places || {};
       for (let i = 0; i < 26; i++) { const q = pick(T.nav); this.spawnCiv({ x: q.x + rand(-0.5, 0.5), y: q.y, z: q.z + rand(-0.5, 0.5) }); }
-      this.parkCurb(12); for (let i = 0; i < 5; i++) this.addTraffic();
+      this.parkCurb(12); for (let i = 0; i < 8; i++) this.addTraffic();
       const shopkeep = (pl, shop, name, title, line, dress) => {
         if (!pl?.in) return;
         const at = { x: pl.in.x, y: pl.in.y ?? env.groundAt(pl.in.x, pl.in.z, 1e4), z: pl.in.z }, h = Math.atan2(pl.out.x - pl.x, pl.out.z - pl.z);
@@ -1060,6 +1075,11 @@ export class Hub {
   update(dt) {
     const g = this.game, pl = g.player, env = g.env, C = this.C; if (!pl || g.travelling) return;
     for (const v of g.vehicles) v.ai?.update(dt);
+    // the traffic lights: their clock, and the lamps lit to match
+    if (env.tlMats) {
+      g.lightT = (g.lightT || 0) + dt; const M = env.tlMats;
+      for (const a of ['A', 'B']) { const st = lightOf(a, g.lightT); for (const c of ['R', 'Y', 'G']) M[c + a].emissiveIntensity = st === c ? 3 : 0.04; }
+    }
     // the communities out on the map: their people about the place once you're near (not one that's
     // the job: a settlement to be cleared is held by the ones you're there for)
     if (env.open && !env.town && (this._comT = (this._comT || 0) - dt) <= 0) {
@@ -1087,7 +1107,7 @@ export class Hub {
       else g.audio.engineStop?.('ride');
     }
     // a city on a job's map: its traffic kept up too
-    if (g.mission && env.town?.nodes?.length) { this.tidy(dt); this.trafficT -= dt; if (this.trafficT <= 0) { this.trafficT = 8; if (this.cars.filter(v => v.ai && !v.dead).length < 5) this.addTraffic(); } }
+    if (g.mission && env.town?.nodes?.length) { this.tidy(dt); this.trafficT -= dt; if (this.trafficT <= 0) { this.trafficT = 4; if (this.cars.filter(v => v.ai && !v.dead).length < 9) this.addTraffic(); } }
     // home: the highway out of town takes you to the job
     if (!g.mission && env.town) {
       const job = C.job;
@@ -1095,7 +1115,7 @@ export class Hub {
       // traffic: the odd car more if some have been left stranded
       this.tidy(dt);
       this.trafficT -= dt;
-      if (this.trafficT <= 0) { this.trafficT = 8; if (this.cars.filter(v => v.ai && !v.dead).length < 4) this.addTraffic(); }
+      if (this.trafficT <= 0) { this.trafficT = 8; if (this.cars.filter(v => v.ai && !v.dead).length < 9) this.addTraffic(); }
       // the gang war
       const o = this.obj;
       if (o?.local && !o.done && job?.travel === 'local') {
