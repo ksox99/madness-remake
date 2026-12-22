@@ -142,7 +142,7 @@ class SkyTraffic {
       if (q.p.dot(q.d) > 1100) { this.planes.splice(i, 1); continue; }
       if (q.heli) {
         // (a dark body, the rotor a blur over it; a red beacon by night)
-        const el = q.p.y / q.p.length(), vis = Math.min(1, Math.max(0, (el - 0.03) / 0.06)), side = _b.set(-q.d.z, 0, q.d.x);
+        const el = q.p.y / q.p.length(), vis = Math.min(1, Math.max(0, (el - 0.03) / 0.06)), side = (this._hs || (this._hs = new THREE.Vector3())).set(-q.d.z, 0, q.d.x);   // (its own vector: _b is a line's end below)
         const c0 = [0.12, 0.13, 0.14, 0.9 * day * vis];
         line(_a.copy(q.p).addScaledVector(q.d, 1.1), _b.copy(q.p).addScaledVector(q.d, -1.4), c0, c0);
         const rs = Math.sin(this.t * 40) * 1.6; side.set(-q.d.z, 0, q.d.x);
