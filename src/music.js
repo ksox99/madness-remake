@@ -17,8 +17,8 @@ export class Music {
     this.el = new window.Audio();
     this.el.crossOrigin = 'anonymous';            // lets the files run through Web Audio
     this.el.preservesPitch = false;               // slow motion drags the pitch down too
-    this.el.addEventListener('ended', () => this.next());
-    this.el.addEventListener('error', () => { if (this.tracks.length) { this.bad = (this.bad || 0) + 1; if (this.bad < this.tracks.length) this.next(); } });
+    this.el.addEventListener('ended', () => this.ended());
+    this.el.addEventListener('error', () => { if (this.host) { this.host = false; this.next(); return; } if (this.tracks.length) { this.bad = (this.bad || 0) + 1; if (this.bad < this.tracks.length) this.next(); } });
     this.el.addEventListener('playing', () => { this.bad = 0; });
     this.node = null;
     this.lvl = 0; this.muf = 1;                   // radio: how loud (0 off .. 1 in the car), how muffled
@@ -81,7 +81,7 @@ export class Music {
     if (!this.tracks.length) return;
     this.connect();
     if (p >= this.order.length) { this.shuffle(); p = 0; }
-    this.pos = (p + this.order.length) % this.order.length;
+    this.pos = (p + this.order.length) % this.order.length; this.host = false;
     const t = this.tracks[this.order[this.pos]];
     this.el.src = t.url;
     this.el.play().catch(() => {});
@@ -89,6 +89,17 @@ export class Music {
     this.renderUI();
   }
   next() { this.play(this.pos + 1); }
+  // between songs, the station's host has a word (a folder of one song gets its own line about that)
+  ended() {
+    if (this.host || !this.tracks.length) { this.host = false; this.next(); return; }
+    let clip;
+    if (this.tracks.length === 1) clip = 'onesong';
+    else { let n; do n = 1 + Math.floor(Math.random() * 5); while (n === this.lastHost); this.lastHost = n; clip = 'host' + n; }
+    this.host = true;
+    this.el.src = `assets/radio/${clip}.mp3`;
+    this.el.play().catch(() => {});
+    this.nowPlaying('RADIO HOST');
+  }
   prev() { this.play(this.el.currentTime > 4 ? this.pos : this.pos - 1); }
   toggleMute() { this.muted = !this.muted; this.applyVolume(); this.save(); this.renderUI(); this.nowPlaying(this.muted ? 'MUSIC MUTED' : this.current() || 'MUSIC ON'); }
   current() { return this.pos >= 0 && this.tracks.length ? this.tracks[this.order[this.pos]].name : null; }
@@ -99,8 +110,8 @@ export class Music {
     if (!this.gain) { this.el.volume = Math.min(1, v); return; }
     const t = this.audio.ctx.currentTime, tc = now ? 0.01 : 0.08, m = this.muf;
     this.gain.gain.setTargetAtTime(v, t, tc);
-    // (a cheap door speaker: no deep bass, no air, a honky mid; through the body it's all thump)
-    this.hp.frequency.setTargetAtTime(170 - 60 * m, t, tc);
+    // (a car's door speakers: some bass, no air, a honky mid; through the body it's all thump)
+    this.hp.frequency.setTargetAtTime(70 + 20 * m, t, tc);
     this.lp.frequency.setTargetAtTime(4200 * Math.pow(600 / 4200, m), t, tc);
     this.mid.gain.setTargetAtTime(6 * (1 - m), t, tc);
     this.dry.gain.setTargetAtTime(1, t, tc);

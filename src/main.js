@@ -1706,7 +1706,7 @@ class Game {
     const lay = this._vmOn ? 1 : 0;
     if (C.lay !== lay) { C.lay = lay; C.g.traverse(o => o.layers.set(lay)); }
     cam.updateMatrixWorld();
-    const L = 0.012 + 0.058 * S.life;
+    const L = 0.028 + 0.057 * S.life;   // (a full one 8.5 cm, burnt down to a 2.8 cm stub)
     const mouth = _v.set(-0.014 - outK * 0.045, -0.058 - outK * 0.03, -0.085 - outK * 0.06);
     C.paper.scale.y = L; C.ember.position.y = L + 0.0025; C.ash.position.y = L + 0.0055;
     // the cherry glows brighter the longer you draw on it, and dies back after
@@ -1937,8 +1937,8 @@ class Game {
     }
     if (it.kind === 'smoke') {
       if (this.smoke) { this.msg('ALREADY SMOKING'); return false; }
-      this.smoke = { life: 1, drag: 0, puffT: 0 }; this.audio.play('switch', 0.7); this.audio.play('gear', 0.3);
-      this.msg('LIT ONE UP · HOLD RIGHT CLICK FOR A DRAG');
+      this.smoke = { life: 1, drag: 0, puffT: 0 }; this.audio.play('switch', 0.7); this.audio.play('gear', 0.3); this.msg('(HOLD RMB TO DRAG)', 4);
+      this.msg('LIT ONE UP (M2 TO DRAG)', 4);
       return true;
     }
     if (it.kind === 'food') {
