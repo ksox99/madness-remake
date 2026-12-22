@@ -656,7 +656,7 @@ class Game {
     this.wave = 1; this.spawnQueue = []; this.spawnTimer = 0; this.waveClearT = 0;
     this.stats = { kills: 0, headshots: 0, severed: 0 };
     this.weaponIdx = 0; this.swap = null;
-    this.player = new Character(this, 'player', this.env.start.x, this.env.start.z, Math.PI, WEAPONS[this.inventory[0]]);
+    this.player = new Character(this, 'player', this.env.start.x, this.env.start.z, Math.PI, this.gunDef(this.inventory[0]) || WEAPONS[this.inventory[0]]);   // (as it's fitted: its light and sight on it from the start)
     this.player.speed = 4.2;
     this.player.twoHand = true;   // every gun in both hands by default (middle click lets go)
     this.player.laneZ = this.env.start.z;
