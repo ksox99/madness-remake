@@ -141,6 +141,9 @@ export class PDA {
       }
       const tmp = document.createElement('canvas'); tmp.width = tmp.height = n; tmp.getContext('2d').putImageData(img, 0, 0);
       ctx.imageSmoothingEnabled = true; ctx.drawImage(tmp, 0, 0, N, N);
+      // (the water: rivers, lakes, the city's ring), blue over the land
+      ctx.fillStyle = '#5f8fb4';
+      for (const w of env.water || []) { ctx.beginPath(); ctx.arc(toPx(w.x), toPx(w.z), w.r * s, 0, Math.PI * 2); if (w.r0) ctx.arc(toPx(w.x), toPx(w.z), w.r0 * s, 0, Math.PI * 2, true); ctx.fill('evenodd'); }
     } else { ctx.fillStyle = '#8f8f88'; ctx.fillRect(0, 0, N, N); ctx.fillStyle = '#b8b6aa'; ctx.fillRect(toPx(-env.hx), toPx(-env.hz), env.hx * 2 * s, env.hz * 2 * s); }
     // roads (the dirt roads between the places), then the town's streets, paved
     if (env.streets?.length) {

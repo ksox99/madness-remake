@@ -2768,7 +2768,7 @@ export class Character {
     }
     if (this.visor && !this.alive) this.visor.material.emissiveIntensity = Math.max(0, this.visor.material.emissiveIntensity - 0.02);
     // weapon (put away while riding)
-    if (this.gunMesh) this.gunMesh.visible = !this.seat;
+    if (this.gunMesh) this.gunMesh.visible = !this.seat && !(this.isPlayer && this.swim);   // (swimming in deep water: no gun up, you're stroking)
     if (this.gunMesh && !this.seat) {
       {
         const ha = p[P.RHA], el = p[P.REL], arena = this.game.env.arena;

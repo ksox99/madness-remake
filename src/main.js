@@ -3426,7 +3426,7 @@ class Game {
     // fire
     if (this.mouseDown && pl.hasGun && w.spinup && pl.state === 'active') pl.spinHeld = 0.12;
     if (pl.spin > 0.05 && Math.random() < pl.spin * 0.5) this.audio.play('spin', 0.3 * pl.spin);
-    if (this.mouseDown && (document.pointerLockElement || this.edgeAim) && pl.canFire() && !(this.fp && this.fpWall > 0.55) && !((this.fpLow || 0) > 0.4) && !pl.boltNeeded && !this.fpBash && pl.state === 'active' && !w.melee && (w.auto || !this.firedThisPress)) {
+    if (this.mouseDown && (document.pointerLockElement || this.edgeAim) && pl.canFire() && !pl.swim && !(this.fp && this.fpWall > 0.55) && !((this.fpLow || 0) > 0.4) && !pl.boltNeeded && !this.fpBash && pl.state === 'active' && !w.melee && (w.auto || !this.firedThisPress)) {
       this.fireWeapon(pl);
       this.firedThisPress = true;
     }
