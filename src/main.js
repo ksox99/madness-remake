@@ -271,7 +271,7 @@ class Game {
         const v = this.player.seat;
         if (!this.radioScrolled) {
           if (!this.music.tracks.length) this.msg('CAR RADIO · NO MUSIC · PICK A FOLDER IN OPTIONS > MUSIC', 4);
-          else { v.radio = !v.radio; this.audio.radioClick?.(v.radio); this.msg(v.radio ? 'RADIO ON' : 'RADIO OFF', 1.5); }
+          else { v.radio = !v.radio; this.radioPref = v.radio; this.audio.radioClick?.(v.radio); this.msg(v.radio ? 'RADIO ON' : 'RADIO OFF', 1.5); }
         }
         this.radioScrolled = false;
       }
@@ -936,6 +936,8 @@ class Game {
   }
   enterVehicle(v, role = this.vehRole(v)) {
     if (v.kind !== 'heli') this.lastVeh = v;
+    // (a car whose radio you've not touched: as you had the last one, on or off; never from a gun in the back)
+    if (role === 'drive' && v.radio === undefined && v.kind !== 'quad' && v.kind !== 'heli') v.radio = !!this.radioPref;
     // (the first time in a car: tell them about its trunk, and how to get into it)
     const tips = this.career ? (this.career.tips ||= {}) : {};
     if (this.rules && (v.car || v.truck) && !tips.trunk) {
@@ -3789,10 +3791,10 @@ class Game {
       if (st && st.kind !== 'quad' && !st.dead) { this.radioCar = st; if (st.radio) { lv = 1; mf = 0; } }   // (off till you turn it on: R)
       // otherwise the nearest radio that's on: the car you left it playing in, or someone out driving
       // with the station on (about a third of traffic): one station, so they're all on the same song
-      if (pl && !(lv === 1) && !(st && !st.radio && st.kind !== 'quad')) {   // (switched off in your own car: silence, not the traffic's)
+      if (pl && !(lv === 1)) {   // (switched off where you sit: the others still heard through the glass)
         let best = 0;
         const hear = (v, k) => { if (!v || v.dead) return; const d = Math.hypot(v.pos.x - pl.root.x, v.pos.z - pl.root.z); const l = Math.max(0, 1 - d / 18) * k; if (l > best) best = l; };
-        if (this.radioCar && this.radioCar.radio && this.radioCar !== st) hear(this.radioCar, 0.55);
+        for (const v of this.vehicles) if (v.radio && v !== st && !v.ai) hear(v, st ? 0.3 : 0.55);   // (any car you left playing)
         for (const v of this.vehicles) {
           if (v.ai?.mode !== 'traffic' && v.ai?.opts?.mode !== 'traffic') continue;
           if (v.npcRadio === undefined) v.npcRadio = Math.random() < 0.35;
