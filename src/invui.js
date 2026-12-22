@@ -293,6 +293,20 @@ export class InvUI {
     if (left) g.msg('NO ROOM IN THE BAG'); g.audio.play('magout', 0.5);
   }
   // the right click menu on a carried gun
+  // what the load does, and what it's doing to you now (the same sums as Game: stamina past half the
+  // limit, walking pace past all of it; out on the open maps only)
+  weightInfo(kg) {
+    const r = kg / CARRY_MAX, pc = (x) => `${Math.round(x * 100)}%`;
+    let now;
+    if (!this.game.env?.open) now = r > 1 ? `Over the limit, you walk at ${pc(Math.max(0.5, 1 - (r - 1) * 0.5))} pace.` : 'Here it doesn\'t tire you.';
+    else if (r <= 0.5) now = `<span style="color:#7ec07a">Light: no effect.</span> Under ${(CARRY_MAX / 2).toFixed(0)} KG you run and recover as normal.`;
+    else {
+      const ld = r - 0.5, drain = 1 + ld * 1.6, regen = 1 / (1 + ld * 1.4);
+      now = `<span style="color:${r > 1 ? '#d4503a' : '#d8b048'}">${r > 1 ? 'Overloaded' : 'Heavy'}:</span> sprinting burns stamina ${pc(drain - 1)} faster, and it comes back ${pc(1 - regen)} slower.`;
+      if (r > 1) now += ` Over the limit, you walk at ${pc(Math.max(0.5, 1 - (r - 1) * 0.5))} pace.`;
+    }
+    return `<b>CARRY WEIGHT · ${kg.toFixed(1)} / ${CARRY_MAX} KG</b><br>Everything in your bag and slots, guns and armour included. Past half the limit, sprinting tires you sooner and stamina recovers slower; past the limit, you slow down too (to half pace at double the load).<br><br>${now}`;
+  }
   slotMenu(k, x, y) {
     const g = this.game, w = WEAPONS[k], A = w.magSize ? g.ammoOf(k) : null, opts = [];
     if (w.cat === 'shotguns' && g.career) opts.push([SLUGGED.has(k) ? 'LOAD BUCKSHOT' : 'LOAD SLUGS', () => g.switchShells(k)]);
@@ -392,8 +406,9 @@ export class InvUI {
     $('invar').textContent = `${Math.ceil(C.armor)}`; $('invarb').style.width = `${C.armor / ARMOR_MAX * 100}%`;
     $('invcash').textContent = money(C.cash); $('invlvl') && ($('invlvl').textContent = `LEVEL ${C.level} · ${C.toNext} MISSION${C.toNext === 1 ? '' : 'S'} TO NEXT`);
     const kg = g.carryWeight ? (g._wtT = 0, g.carryWeight()) : 0;
-    $('invfree').innerHTML = `${C.bag.free()} / ${BAG_N} FREE · <span style="color:${kg > CARRY_MAX ? '#d4503a' : '#9a958a'}">${kg.toFixed(1)} / ${CARRY_MAX} KG</span> <button class="btn" id="invsort" style="margin:0 0 0 8px;padding:2px 8px;font-size:9px">SORT</button>`;
+    $('invfree').innerHTML = `${C.bag.free()} / ${BAG_N} FREE · <span id="invkg" style="cursor:help;border-bottom:1px dotted #6a665e;color:${kg > CARRY_MAX ? '#d4503a' : '#9a958a'}">${kg.toFixed(1)} / ${CARRY_MAX} KG</span> <button class="btn" id="invsort" style="margin:0 0 0 8px;padding:2px 8px;font-size:9px">SORT</button>`;
     $('invsort').onclick = () => this.sortGrid(C.bag);
+    $('invkg').onmouseenter = () => this.info(this.weightInfo(kg));
     this.fill($('invbag'), 'bag', C.bag, false);
     const bp = $('invboxp');
     if (this.box) {
