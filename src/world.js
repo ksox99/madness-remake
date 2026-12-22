@@ -258,6 +258,7 @@ function house(B, cx, cz, rot, w, d, y, o = {}) {
   // thick (and only a big round goes through it)
   const t = wall === 'adobe' ? 0.4 : wall.startsWith('plaster') ? (rnd() < 0.5 ? 0.18 : 0.3) : 0.3;
   const x0 = -w / 2, x1 = w / 2, z0 = -d / 2, z1 = d / 2;
+  B.solid?.push(B.world(x0 - 0.6, z0 - 0.6, x1 + 0.6, z1 + 0.6));   // (the house itself: no tree put round it later grows inside its walls)
   const posts = [], rooms = [];
   B.box(x0 - 0.15, y - 1.5, z0 - 0.15, x1 + 0.15, y0, z1 + 0.15, 'concrete', { deck: true });   // the footing (sunk into the ground)
   // stairs: inside up the west wall for a second floor; outside up the south wall to the roof
@@ -792,9 +793,10 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   for (const k of ['sidingW', 'sidingY', 'sidingB', 'sidingG', 'woodR', 'brick', 'brickD', 'shingle', 'shingleR', 'asphalt', 'walk', 'lawn']) if (mats[k].m.map) mats[k].m.map.needsUpdate = true;
   const B = new Builder(boxes, group, mats);
   B.candles = theme === 'desert' || T.veg === 'jungle';   // (no wiring out there: candles indoors)
-  B.nav = []; B.panes = []; B.doors = []; B.clear = []; B.tents = []; B.props = []; B.trees = [];
+  B.nav = []; B.panes = []; B.doors = []; B.clear = []; B.solid = []; B.tents = []; B.props = []; B.trees = [];
   // somewhere outdoor clutter can go: not in front of a door or a window (see house())
   const clearAt = (x0, z0, x1, z1) => !B.clear.some(r => x0 < r[2] && x1 > r[0] && z0 < r[3] && z1 > r[1]);
+  const treeAt = (x0, z0, x1, z1) => clearAt(x0, z0, x1, z1) && !B.solid.some(r => x0 < r[2] && x1 > r[0] && z0 < r[3] && z1 > r[1]);   // (a tree: nor in a house)
   const posts = [];   // {x, y, z, poi}
   const loot = [];
   // a flat surface laid over the ground (a street, a sidewalk, a painted line), lift above it, on
@@ -840,7 +842,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   // a tree by a house: a palm where palms grow, a broadleaf or a pine elsewhere
   const palm = (x, z, y, k = 1) => theme === 'desert' || theme === 'jungle' ? palmTree(x, z, y, k) : leafTree(x, z, y, k);
   const leafTree = (x, z, y, k = 1) => {
-    if (!clearAt(x - 1, z - 1, x + 1, z + 1)) return;
+    if (!treeAt(x - 1, z - 1, x + 1, z + 1)) return;
     const h = R(5, 8) * k;
     B.ghostW(x - 0.22, y, z - 0.22, x + 0.22, y + h * 0.6, z + 0.22, { mat: 'bark' });
     B.addGeo(new THREE.CylinderGeometry(0.14 * k, 0.24 * k, h * 0.65, 7), 'bark', x, y + h * 0.32, z);
@@ -850,7 +852,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   // a palm: trunk leaning a little, a crown of fronds
   const palmTree = (x, z, y, k = 1) => {
     const lean = R(-0.15, 0.15), ry = R(0, 6);
-    if (!clearAt(x - 1, z - 1, x + 1, z + 1)) return;
+    if (!treeAt(x - 1, z - 1, x + 1, z + 1)) return;
     B.ghostW(x - 0.25, y, z - 0.25, x + 0.25, y + 6 * k, z + 0.25);
     B.addGeo(new THREE.CylinderGeometry(0.15 * k, 0.26 * k, 7 * k, 7), 'bark', x, y + 3.5 * k, z, ry, 1, 1, 1, lean);
     const top = new THREE.Vector3(0, 7 * k, 0).applyEuler(new THREE.Euler(lean, ry, 0, 'YXZ'));
@@ -1378,7 +1380,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
       const trees = [];
       for (let i = 0; i < want * 3 && trees.length < want; i++) {
         const x = R(-1, 1) * (WORLD_HALF - 10), z = R(-1, 1) * (WORLD_HALF - 10);
-        if (rng() > dens(x, z) || roadM[at(x, z)] > 0.05 || pois.some(p => Math.hypot(p.x - x, p.z - z) < p.r + 8) || Math.hypot(x - start.x, z - start.z) < 14 || wadiM[at(x, z)] > 0.2 || inRing(x, z)) continue;
+        if (rng() > dens(x, z) || roadM[at(x, z)] > 0.05 || pois.some(p => Math.hypot(p.x - x, p.z - z) < p.r + 8) || Math.hypot(x - start.x, z - start.z) < 14 || wadiM[at(x, z)] > 0.2 || inRing(x, z) || !treeAt(x - 1.2, z - 1.2, x + 1.2, z + 1.2)) continue;
         trees.push([x, terrain.heightAt(x, z), z, T.veg === 'jungle' ? R(0.9, 1.5) : R(0.8, 1.3), T.veg === 'forest' ? rng() < 0.65 : false, T.veg === 'jungle' ? {} : null]);
       }
       // trunks stop you and stop rounds (a box each, filed in the physics grid)
