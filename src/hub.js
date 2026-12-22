@@ -704,9 +704,9 @@ export class Hub {
     this.fade(paid ? `JOB DONE · +${money(job.pay)}` : 'BACK HOME', () => { g.reset(); g.announce(paid ? `PAID ${money(job.pay)}` : 'HOME'); });
   }
   // ---- cars you own: what one is (to be rebuilt the same somewhere else), and building it
-  carData(v) { return { town: !!(v.townCar || (!this.game.mission && !v.fromJob && !(v.reg >= 0))), kind: v.kind, paint: v.paint, fuel: v.fuel ?? 1, trunk: v.trunk ? v.trunk.grid.cells.map(c => c && c.ref == null ? Grid.copy(c) : null) : null, reg: v.reg ?? -1 }; }
+  carData(v) { return { radio: !!v.radio, town: !!(v.townCar || (!this.game.mission && !v.fromJob && !(v.reg >= 0))), kind: v.kind, paint: v.paint, fuel: v.fuel ?? 1, trunk: v.trunk ? v.trunk.grid.cells.map(c => c && c.ref == null ? Grid.copy(c) : null) : null, reg: v.reg ?? -1 }; }
   dressCar(v, d) {
-    v.mine = true; v.reg = d.reg ?? -1; v.townCar = !!d.town; if (d.fuel != null) v.fuel = d.fuel;
+    v.mine = true; v.reg = d.reg ?? -1; v.townCar = !!d.town; if (d.radio != null) v.radio = d.radio; if (d.fuel != null) v.fuel = d.fuel;
     if (d.trunk) v.trunk = { kind: 'trunk', name: v.truck && !v.car ? 'TRUCK BED' : 'TRUNK', grid: Grid.from(BOX_N, d.trunk), cash: 0, x: v.pos.x, y: v.pos.y, z: v.pos.z };
     else if (v.reg >= 0 || d.trunk === null) v.trunk = { kind: 'trunk', name: v.truck && !v.car ? 'TRUCK BED' : 'TRUNK', grid: new Grid(BOX_N), cash: 0, x: v.pos.x, y: v.pos.y, z: v.pos.z };
     return v;
