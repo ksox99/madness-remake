@@ -26,10 +26,10 @@ export function ammoClass(w) {
 // which slot a weapon goes in: long guns two, sidearms two, one blade (fists are always there)
 export function slotOf(w) {
   if (!w || w.invisible || w.wearable) return null;
-  if (w.melee) return 'melee';
+  if (w.melee) return null;   // (blades: out of the game for now: no melee slot, none in shops or loot)
   return w.twoHanded ? 'long' : 'side';
 }
-export const SLOT_CAP = { long: 2, side: 2, melee: 1 };
+export const SLOT_CAP = { long: 2, side: 2, melee: 0 };
 export const SLOT_ORDER = { long: 0, side: 1, melee: 2 };
 
 // everything that goes in a bag. stack: how many to a cell. price: what a shop asks (0: not sold)

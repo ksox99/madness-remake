@@ -352,7 +352,7 @@ export class InvUI {
     const sl = $('invslots'); sl.innerHTML = '';
     const bySlot = { long: [], side: [], melee: [] };
     for (const k of g.inventory) { const s = slotOf(WEAPONS[k]); if (s) bySlot[s].push(k); }
-    for (const [slot, lab] of [['long', 'LONGARM'], ['side', 'SIDEARM'], ['melee', 'BLADE']]) for (let n = 0; n < SLOT_CAP[slot]; n++) {
+    for (const [slot, lab] of [['long', 'LONGARM'], ['side', 'SIDEARM']]) for (let n = 0; n < SLOT_CAP[slot]; n++) {
       const k = bySlot[slot][n], w = k && WEAPONS[k], d = document.createElement('div');
       d.className = 'slot' + (k ? '' : ' empty') + (k && pl?.weapon?.key === k ? ' held' : '');
       if (w) {

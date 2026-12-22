@@ -608,8 +608,8 @@ class Game {
     // fresh kit each time
     if (this.running && this.env.open) {
       if (!this.career || this.career.temp) this.career = Career.load() || new Career();
-      if (!this.career.weapons?.length) { this.career.starter(this.fitSlots(['ar15', 'glock', 'knife'].filter(k => WEAPONS[k]))); this.career.save(); }
-      this.inventory = this.career.weapons.filter(k => WEAPONS[k]);
+      if (!this.career.weapons?.length) { this.career.starter(this.fitSlots(['ar15', 'glock'].filter(k => WEAPONS[k]))); this.career.save(); }
+      this.inventory = this.career.weapons.filter(k => WEAPONS[k] && slotOf(WEAPONS[k]));   // (a blade from an old save: gone)
       for (const k of this.inventory) { const w = WEAPONS[k]; if (w.magSize) this.ammoOf(k).mag = Math.min(w.magSize, this.career.mags[k] ?? w.magSize); }
     } else {
       this.career = new Career({ cash: 0 }); this.career.temp = true;
