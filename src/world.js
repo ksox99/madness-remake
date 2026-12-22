@@ -792,7 +792,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   const clearAt = (x0, z0, x1, z1) => !B.clear.some(r => x0 < r[2] && x1 > r[0] && z0 < r[3] && z1 > r[1]);
   const treeAt = (x0, z0, x1, z1) => clearAt(x0, z0, x1, z1) && !B.solid.some(r => x0 < r[2] && x1 > r[0] && z0 < r[3] && z1 > r[1]);   // (a tree: nor in a house)
   const posts = [];   // {x, y, z, poi}
-  const loot = [];
+  const loot = [], gasPois = [];   // (gasPois: the gas stations among the places, their pumps working)
   // a flat surface laid over the ground (a street, a sidewalk, a painted line), lift above it, on
   // the ground's own grid and triangles so it lies on it exactly
   // a stretch of town road kept clear of the scrub and trees strewn about the country (rect, or points and a reach)
@@ -947,7 +947,9 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
       // a canopy over the pumps, the shop behind, a sign on a pole
       for (const [a, b] of [[-6, -3.5], [6, -3.5], [-6, 3.5], [6, 3.5]]) B.box(a - 0.2, py, b - 0.2, a + 0.2, py + 4.6, b + 0.2, 'concrete');
       B.box(-8, py + 4.6, -5, 8, py + 5.2, 5, 'paint', { deck: true }, 0);
-      for (const a of [-3, 3]) { B.box(a - 1.6, py, -0.5, a + 1.6, py + 0.18, 0.5, 'concrete', { deck: true }); for (const b of [-0.9, 0.9]) B.box(a + b - 0.3, py + 0.18, -0.25, a + b + 0.3, py + 1.5, 0.25, 'paint'); }
+      const pumps = [];   // (they work: see Hub, the pump)
+      for (const a of [-3, 3]) { B.box(a - 1.6, py, -0.5, a + 1.6, py + 0.18, 0.5, 'concrete', { deck: true }); for (const b of [-0.9, 0.9]) { B.box(a + b - 0.3, py + 0.18, -0.25, a + b + 0.3, py + 1.5, 0.25, 'paint'); const [x, z] = B.tx(a + b, 0); pumps.push({ x, z, y: py }); } }
+      gasPois.push({ x: px, z: pz, y: py, pumps, name: 'GAS STATION' });
       const [hx, hz] = B.tx(0, -13); house(B, hx, hz, rot, 11, 7, py, { wall: 'plasterB', floorMat: 'concrete' }).posts.forEach(post); B.frame(px, pz, rot);
       const [sx, sz] = B.tx(10, 6); B.boxW(sx - 0.15, py, sz - 0.15, sx + 0.15, py + 7, sz + 0.15, 'metal'); B.vboxW(sx - 1.4, py + 6, sz - 0.1, sx + 1.4, py + 7.6, sz + 0.1, 'clothR', 0);
       { const [x, z] = B.tx(-11, 4); car(x, z, py, rot % 2 === 0, true); }
@@ -1216,7 +1218,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
 
   // ---- a gas station out along the main road (mission maps; the home town has its own): a levelled
   // forecourt, a canopy over two islands of pumps that work (see Hub.useTarget), the kiosk behind
-  const gasSt = [];
+  const gasSt = gasPois;
   if (!pois.some(p => p.hub) && roads.length) {
     const FW = 11, FD = 9, main = roads.slice().sort((a, b) => b.length - a.length)[0];
     let best = null, bv = Infinity;
