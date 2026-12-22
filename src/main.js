@@ -72,6 +72,9 @@ function gpuName(gl) {
 }
 
 const _hc = new THREE.Vector3();
+// skidmarks: dark rubber streaks laid down behind each sliding tyre, in one instanced mesh (a ring of
+// the last few thousand, the oldest overwritten), fading in with how hard it's sliding
+const SKID_N = 3000, _sq = new THREE.Quaternion(), _sm = new THREE.Matrix4(), _ss = new THREE.Vector3(), _sx = new THREE.Vector3(), _sy = new THREE.Vector3(), _sz = new THREE.Vector3(), _sb = new THREE.Matrix4();
 class Game {
   constructor() {
     const canvas = $('c');
@@ -1153,6 +1156,7 @@ class Game {
     let skid = n && sp > 5 ? clampN((side - 4.5) / 5, 0, 1) * clampN((side / sp - 0.3) / 0.25, 0, 1) : 0;
     if (n && v.input.hand > 0.5 && sp > 9) skid = Math.max(skid, clampN((sp - 9) / 10, 0, 1) * clampN((avg - 1.2) / 3, 0, 1));
     if (n && spin > 1.6 && sp > 5) skid = Math.max(skid, clampN((spin - 1.6) / 1.5, 0, 1) * clampN((side - 2.5) / 4, 0, 1));
+    if (!far) this.skidMarks(v, skid, dt);
     if (far && !(v.tireOn)) return;
     v.tireOn = !far;
     if (far) { A.tiresStop?.(v.id); return; }
@@ -2027,6 +2031,31 @@ class Game {
   }
 
   // ---- ammunition
+  skidMarks(v, skid, dt) {
+    let S = this.skids;
+    if (!S) {
+      const geo = new THREE.PlaneGeometry(1, 1); geo.rotateX(-Math.PI / 2);
+      const mat = new THREE.MeshBasicMaterial({ color: 0x141210, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+      const m = new THREE.InstancedMesh(geo, mat, SKID_N); m.count = 0; m.frustumCulled = false; m.renderOrder = 1;
+      m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.scene.add(m);
+      S = this.skids = { m, i: 0 };
+    }
+    for (const w of v.wheels) {
+      const on = skid > 0.2 && w.contact && !w.gone && w.cp;
+      if (!on) { w.skidP = null; continue; }
+      const p = _sx.copy(w.cp).addScaledVector(w.n, 0.02);
+      if (!w.skidP) { w.skidP = p.clone(); continue; }
+      const L = p.distanceTo(w.skidP); if (L < 0.25) continue;
+      if (L > 3) { w.skidP.copy(p); continue; }
+      // (a strip from the last mark to here, as wide as the tyre, lying on the ground under it)
+      _sz.subVectors(p, w.skidP).normalize(); _sy.copy(w.n); _ss.crossVectors(_sy, _sz).normalize(); _sy.crossVectors(_sz, _ss);
+      _sb.makeBasis(_ss, _sy, _sz); _sq.setFromRotationMatrix(_sb);
+      const mid = _sy.copy(p).add(w.skidP).multiplyScalar(0.5);
+      _sm.compose(mid, _sq, _ss.set((w.w || 0.2) * (0.7 + 0.3 * skid), 1, L + 0.05));
+      S.m.setMatrixAt(S.i, _sm); S.i = (S.i + 1) % SKID_N; S.m.count = Math.max(S.m.count, S.i === 0 ? SKID_N : S.i);
+      S.m.instanceMatrix.needsUpdate = true; w.skidP.copy(p);
+    }
+  }
   ammoOf(key) {
     const w = WEAPONS[key], m = w?.magSize || 0;
     let A = this.ammo[key];

@@ -287,7 +287,13 @@ function town(C) {
         const [qx, qz] = B.tx(lx2, lz2); B.lights.push({ x: qx, y: y + HH - 1.35, z: qz, c: 0xf2f4ff, r: 12, always: true, inside: true });
       }
       // (a ramp of concrete down from the door to the yard, if the yard's fallen away from it)
-      { const [ox, oz] = B.tx(0, z1 + 1.5), drop = y - terrain.heightAt(ox, oz); if (drop > 0.08) B.box(-gate / 2 - 0.5, y - 1.5 - drop, z1 + 0.2, gate / 2 + 0.5, y + 0.06, z1 + 1.2, 'concrete', { deck: true }); }
+      // (graded in shallow 30 cm steps a few centimetres apart, so a car rolls down it, not off a ledge)
+      { const L = 6, st = 0.3;
+        for (let d0 = 0.2; d0 < L; d0 += st) {
+          const [ox, oz] = B.tx(0, z1 + L), g = terrain.heightAt(ox, oz) + 0.02, k = Math.min(1, (d0 + st) / L), top = y + 0.06 + (g - y - 0.06) * k;
+          if (Math.abs(y + 0.06 - g) < 0.04) break;
+          B.box(-gate / 2 - 0.8, Math.min(top, g) - 1.5, z1 + d0, gate / 2 + 0.8, top, z1 + d0 + st + 0.01, 'concrete', { deck: true });
+        } }
       const desk = B.tx(x0 + 2.1, z0 + 3.0), stash = B.tx(x0 + 1.5, z0 + 5.5), carAt = B.tx(4, 2), ins = B.tx(-4, 4), out = B.tx(0, z1 + 4);
       places.warehouse = { x: wx, z: wz, rot, contact: { x: desk[0], z: desk[1], y: y + 0.06 }, stash: { x: stash[0], z: stash[1], y: y + 0.06 }, car: { x: carAt[0], z: carAt[1], y: y + 0.06, yaw: rot * Math.PI / 2 }, bays: [[4, 2], [9.5, 2], [9.5, -5]].map(([a, b]) => { const [bx, bz] = B.tx(a, b); return { x: bx, z: bz, y: y + 0.06, yaw: rot * Math.PI / 2 }; }), in: { x: ins[0], z: ins[1], y: y + 0.06 }, out: { x: out[0], z: out[1], y: terrain.heightAt(out[0], out[1]) }, name: hub ? 'YOUR WAREHOUSE' : 'WAREHOUSE' };
       const sm = signMesh(hub ? 'STORAGE' : 'FEED & SEED', 6, 1.1, '#5a2a1a', '#f0e8d0'); const sp = B.tx(0, z1 + 0.16); sm.position.set(sp[0], y + 5.8, sp[1]); sm.rotation.y = rot * Math.PI / 2; group.add(sm);
