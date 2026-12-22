@@ -974,11 +974,12 @@ class Game {
     const aimW = _v3c.set(0, 0, -1).applyQuaternion(cam.quaternion), far = cam.position.clone().addScaledVector(aimW, 80);
     const from = v.handW && v.leanOut > 0.5 ? v.handW : win, dir = far.sub(from).normalize();
     v.leanAim = (v.leanAim || new THREE.Vector3()).copy(dir).applyQuaternion(_q2c.copy(v.q).invert());
-    if (!this.dbGun) {
-      const G = this.dbGun = new THREE.Group(), m = new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.5, metalness: 0.5 });
-      const sl = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.035, 0.19), m); sl.position.set(0, 0.03, 0.06); G.add(sl);
-      const gr = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.1, 0.045), m); gr.position.set(0, -0.02, -0.01); gr.rotation.x = -0.25; G.add(gr);
-      this.scene.add(G);
+    if (!this.dbGun) { this.dbGun = new THREE.Group(); this.scene.add(this.dbGun); }
+    // (the gun you're actually holding, the same model as on foot: seen out the window in third person)
+    if (this.dbGun.userData.key !== key) {
+      const G = this.dbGun; G.userData.key = key;
+      for (const c of [...G.children]) G.remove(c);
+      const w = this.equipped?.(key) || WEAPONS[key]; G.add(makeWeaponMesh(w));
     }
     const G = this.dbGun; G.visible = !!v.handW && v.leanOut > 0.3;
     if (G.visible) {
@@ -4752,6 +4753,12 @@ class Game {
     const fc = !np && !nv && !pl.seat && !chuteHint && this.env.open && pl.alive && !this.env.experimental ? this.facingCiv() : null;
     $('prompt').style.display = np || nv || pl.seat || chuteHint || fc ? 'block' : 'none';
     $('prompt').classList.toggle('seat', !!pl.seat);   // (in a seat: down at the bottom, on a dark backing)
+    {
+      // (the in-car list: 10 s after you get in it fades away; it's back while you aim out the window)
+      if (pl.seat !== this._seatOf) { this._seatOf = pl.seat; this.seatT = 0; } else this.seatT = (this.seatT || 0) + real;
+      const op = pl.seat && !this.driveBy && this.seatT > 10 ? Math.max(0, 1 - (this.seatT - 10)).toFixed(2) : '';
+      if ($('prompt').style.opacity !== op) $('prompt').style.opacity = op;
+    }
     if (fc) { const el = $('prompt'), h = `<div>T · HAIL · Y · TAUNT${fc.npc ? ` · F · TALK TO ${fc.npc.name}` : ''}</div>`; if (el._h !== h) { el._h = h; el.innerHTML = h; } }
     if (chuteHint && !pl.seat) { const el = $('prompt'), h = `<div>SPACE · ${pl.chute ? 'CUT AWAY' : 'PARACHUTE'}${pl.chute ? ' · A/D · TURN · W · DIVE · S · FLARE · V · CAMERA' : ''}</div>`; if (el._h !== h) { el._h = h; el.innerHTML = this.keyList(h); } }
     else if (pl.seat || nv) {
