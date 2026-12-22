@@ -171,6 +171,17 @@ export class DriverBrain {
     const gun = this.gun = new THREE.Group(); gun.add(new THREE.Mesh(new THREE.BoxGeometry(0.035, 0.04, 0.2), gm)); const gg = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.1, 0.045), gm); gg.position.set(0, -0.06, -0.05); gun.add(gg);
     gun.position.set(0, 0.6, 0.45); gun.visible = false; d.add(gun);
     this.S = S; this.lean = 0;
+    // the rest of the crew, sat where they'd sit (the front passenger, then the back seat, or in a
+    // pickup's bed); each one can be shot where they sit
+    const n = o.mode === 'assault' ? (o.crew || 1) : 1, bed = v.kind === 'truck' || v.kind === 'technical';
+    this.crew = [{ g: d, side: 1, z: S[2], alive: true }];
+    for (let k = 1; k < n; k++) {
+      const side = k % 2 ? -1 : 1, back = k >= 2, g2 = new THREE.Group();
+      g2.add(torso.clone()); g2.add(head.clone());
+      const z = back ? S[2] - (bed ? 1.7 : 0.95) : S[2];
+      g2.position.set(side * Math.abs(S[0]), S[1] + (back && bed ? 0.3 : 0), z); v.mesh.add(g2);
+      this.crew.push({ g: g2, side, z, alive: true, bed: back && bed });
+    }
   }
   // leaning out over the sill to shoot, turned toward you (dropping back in between bursts)
   poseLean(dt) {
@@ -192,25 +203,55 @@ export class DriverBrain {
     const rx = -this.dir[1], rz = this.dir[0];   // (the right-hand side of the street, going that way: (dx, dz) turned a quarter left in x-z, z being south)
     this.goal = { x: next.x - rx * 2.1, z: next.z - rz * 2.1 };
   }
+  // shot where they sit: one of the crew slumps (the driver: the car's let go)
+  crewHit(m, point, dir) {
+    if (!m.alive) return; m.alive = false;
+    const g = this.game;
+    m.g.rotation.set(-0.5 - Math.random() * 0.3, 0, m.side * (0.4 + Math.random() * 0.4)); m.g.position.y -= 0.12;
+    g.blood?.spray?.(point, dir, 10, 2.5, 0.5);
+    for (const ch of m.g.children) if (ch.material?.color) { ch.material = ch.material.clone(); ch.material.color.multiplyScalar(0.7); }
+    if (m === this.crew[0]) { this.gun = null; this.driverDead = true; if (!this.done) this.bail(); }
+  }
+  // out they get: one after another, a door swinging open for each, not all at the one instant
   bail() {
     if (this.done) return; this.done = true;
-    const g = this.game, v = this.v;
-    v.ai = null; v.input.thr = 0; v.input.brake = 1; v.input.steer = 0;
-    v.mesh.remove(this.dummy);
-    const e = v.def.exit || [1.2, 0, 0];
-    const crew = this.o.crew || 1;
-    for (let k = 0; k < crew; k++) {
-      const w = v.toWorld(_v.set(e[0] * (k % 2 ? -1 : 1), 0, e[2] - Math.floor(k / 2) * 1.2), new THREE.Vector3());
+    const v = this.v;
+    v.input.thr = 0; v.input.brake = this.driverDead ? 0.25 : 1; v.input.steer = this.driverDead ? (Math.random() - 0.5) * 0.6 : 0;
+    if (this.gun) this.gun.visible = false;
+    let t = 0.2 + Math.random() * 0.3;
+    this.exits = [];
+    for (const m of this.crew) if (m.alive) { this.exits.push({ m, t }); t += 0.35 + Math.random() * 0.6; }
+    this.bailT = 0;
+  }
+  exitStep(dt) {
+    const g = this.game, v = this.v, e = v.def.exit || [1.2, 0, 0];
+    this.bailT += dt;
+    for (const X of this.exits) {
+      const m = X.m, tt = this.bailT - X.t; if (tt < 0 || X.out) continue;
+      if (!m.alive) { X.out = true; continue; }
+      if (!X.door && !m.bed) {   // (the door: hinged at its front edge, swung out)
+        const D = X.door = new THREE.Group(), pm = new THREE.MeshStandardMaterial({ color: v.paint ?? 0x3a3a3a, roughness: 0.4, metalness: 0.3 });
+        const p = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.75, 0.95), pm); p.position.set(0, 0, -0.47); D.add(p);
+        const gl = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.38, 0.8), new THREE.MeshStandardMaterial({ color: 0x1a1e22, roughness: 0.15, metalness: 0.5 })); gl.position.set(0, 0.55, -0.5); D.add(gl);
+        D.position.set(m.side * 0.84, 0.25, m.z + 0.6); v.mesh.add(D); X.sd = m.side;
+        g.audio?.play?.('gear', 0.5, v.pos.clone());
+      }
+      if (X.door) X.door.rotation.y = X.sd * Math.min(1.1, tt / 0.3 * 1.1);
+      // (they lean toward the door, then they're out and standing)
+      if (tt < 0.45) { m.g.position.x = m.side * (Math.abs(this.S[0]) + tt * 0.6); m.g.rotation.z = -m.side * tt * 0.4; continue; }
+      X.out = true; v.mesh.remove(m.g);
+      const w = v.toWorld(_v.set(e[0] * m.side * (m.bed ? 1.05 : 1), 0, m.z - this.S[2] + e[2]), new THREE.Vector3());
       const y = g.env.groundAt(w.x, w.z, v.pos.y + 1.5);
       if (this.mode === 'assault') {
         const c = g.hub.spawnHostile(pick(['drone', 'drone', 'enforcer']), { x: w.x, y, z: w.z }, this.o.gang);
         if (this.o.guard) { g.brains[g.brains.length - 1].guard = this.o.guard; this.o.guard.chars.push(c); }
-      }
-      else { const c = g.hub.spawnCiv({ x: w.x, y, z: w.z }); g.brains[g.brains.length - 1].scare(g.player.root.x, g.player.root.z, 30); void c; }
+      } else { g.hub.spawnCiv({ x: w.x, y, z: w.z }); g.brains[g.brains.length - 1].scare(g.player.root.x, g.player.root.z, 30); }
     }
+    if (this.exits.every(X => X.out)) v.ai = null;   // (empty now: the dead stay where they slumped)
   }
   update(dt) {
     const v = this.v, g = this.game, pl = g.player, I = v.input;
+    if (this.done) { this.exitStep(dt); return; }
     if (v.dead) { this.bail(); return; }
     if (this.gun) this.poseLean(dt);
     if (v.rider) { this.bail(); return; }

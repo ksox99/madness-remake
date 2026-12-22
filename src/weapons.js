@@ -926,6 +926,15 @@ export class Gunfire {
       let maxT = envHit ? envHit.t : remaining;
       // a vehicle in the way: the round goes into the metal and plastic (sparks, a ping, a dent)
       const vh = game.vehicles?.length ? game.hitVehicle(o, d, maxT, shooter, skipVeh) : null;
+      // (whoever's sat in a car: seen through the glass, or a rifle round on through the door to them)
+      if (game.hitCrew) {
+        const pen = vh && (wpn.dmg || 0) >= 30 ? 1.6 : 0, cr = game.hitCrew(o, d, vh ? vh.t + pen : maxT, shooter?.seat || shooter?.carRef || null);
+        if (cr) {
+          this.addTracer(o, cr.point, shooter.isPlayer); cr.brain.crewHit(cr.m, cr.point, d);
+          if (vh && cr.t > vh.t) { this.spark(vh.point, vh.normal); vh.veh.dent?.(vh.point, d, 0.01, 0.12); }
+          return null;
+        }
+      }
       if (vh) maxT = vh.t;
       const best = this.hitChar(o, d, maxT, ignore);
       if (vh && !best) {

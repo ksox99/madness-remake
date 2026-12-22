@@ -71,6 +71,7 @@ function gpuName(gl) {
   return String(d ? gl.getParameter(d.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)).slice(0, 80);
 }
 
+const _hc = new THREE.Vector3();
 class Game {
   constructor() {
     const canvas = $('c');
@@ -1205,6 +1206,24 @@ class Game {
     v.impulse(_v.copy(dir).multiplyScalar(-w.impulse * 5), pos);
   }
   // the nearest machine along a bullet's ray (not the one the shooter's on)
+  // a round into a car's cab: whoever's sat in it (see DriverBrain.crew)
+  hitCrew(o, d, maxT, skip) {
+    let best = null;
+    for (const v of this.vehicles) {
+      const C = v.ai?.crew; if (!C || v === skip) continue;
+      if (Math.abs((v.pos.x - o.x) * d.z - (v.pos.z - o.z) * d.x) > v.radius + 1) continue;
+      for (const m of C) {
+        if (!m.alive || !m.g.parent) continue;
+        for (const [hy, r] of [[0.38, 0.24], [0.78, 0.14]]) {
+          const c = m.g.localToWorld(_hc.set(0, hy, 0)), wx = c.x - o.x, wy = c.y - o.y, wz = c.z - o.z, t = wx * d.x + wy * d.y + wz * d.z;
+          if (t < 0 || t > maxT || (best && t > best.t)) continue;
+          const px = wx - d.x * t, py = wy - d.y * t, pz = wz - d.z * t;
+          if (px * px + py * py + pz * pz < r * r) best = { t, m, brain: v.ai, point: new THREE.Vector3(o.x + d.x * t, o.y + d.y * t, o.z + d.z * t) };
+        }
+      }
+    }
+    return best;
+  }
   hitVehicle(o, d, maxT, shooter, skip) {
     let best = null;
     for (const v of this.vehicles) {
