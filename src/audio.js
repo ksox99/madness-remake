@@ -213,13 +213,13 @@ export class Audio {
       this.camIn = c.createGain(); this.camIn.gain.value = 0; this.out.connect(this.camIn);
       const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 280; hp.Q.value = 0.9;
       const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3600; lp.Q.value = 1.1;
-      const mid = c.createBiquadFilter(); mid.type = 'peaking'; mid.frequency.value = 1700; mid.gain.value = 6; mid.Q.value = 0.8;
+      const mid = c.createBiquadFilter(); mid.type = 'peaking'; mid.frequency.value = 1700; mid.gain.value = 4; mid.Q.value = 0.8;
       // (gently: a hard clip and a brutal squash dragged every quiet sound up as loud as a gunshot,
       // so nothing faded with distance and footsteps roared; this keeps the tone and the grit, and
       // lets quiet things stay quiet)
       const clip = c.createWaveShaper(); clip.curve = this.satCurve(2.2); clip.oversample = '2x';
       const sq = c.createDynamicsCompressor(); sq.threshold.value = -20; sq.knee.value = 8; sq.ratio.value = 4; sq.attack.value = 0.003; sq.release.value = 0.15;
-      const mk = c.createGain(); mk.gain.value = 1.0;
+      const mk = c.createGain(); mk.gain.value = 0.5;   // (level-matched to the clean mix: the mid boost, the saturation and the squash all add loudness)
       this.camIn.connect(hp); hp.connect(mid); mid.connect(lp); lp.connect(clip); clip.connect(sq); sq.connect(mk); mk.connect(this.final);
       this.camOut = mk;
       // sounds out in the world (see spatial()) come in on their own bus: through the mic they get its

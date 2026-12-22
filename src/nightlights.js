@@ -86,7 +86,7 @@ export class NightLights {
       l.f = (l.f || 0) + ((l.goal || 0) - (l.f || 0)) * k;
       if (l.goal === 0 && l.f < 0.02) { l.lamp = null; l.intensity = 0; continue; }
       const big = (L.r || 10) >= 13 || L.always, R0 = big ? REACH : 160, R1 = big ? FULL : 20, d = Math.hypot(L.x - p.x, L.z - p.z), fd = Math.min(1, Math.max(0, (R0 - d) / (R0 - R1)));
-      l.intensity = (L.always ? 1 : on) * (L.r || 10) * (L.candle ? 5 : L.inside ? 7 : 9) * l.f * fd * fd * (3 - 2 * fd);
+      l.intensity = (L.always ? 1 : on) * (L.k ?? 1) * (L.r || 10) * (L.candle ? 5 : L.inside ? 7 : 9) * l.f * fd * fd * (3 - 2 * fd);
       // (a candle wavers)
       if (L.candle) l.intensity *= 0.82 + 0.1 * Math.sin(this.t * 9 + L.phase) + 0.08 * Math.sin(this.t * 23.7 + L.phase * 3);
     }
