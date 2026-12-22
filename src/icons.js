@@ -113,6 +113,11 @@ const DRAW = {
     c.strokeStyle = 'rgba(0,0,0,0.35)'; c.lineWidth = 3; c.beginPath(); c.moveTo(30, 44); c.lineTo(80, 88); c.moveTo(80, 44); c.lineTo(30, 88); c.stroke();
     c.fillStyle = '#8a1008'; rr(c, 30, 16, 30, 16, 4); c.fill(); c.fillStyle = '#e8c020'; c.fillRect(66, 18, 14, 14);
   },
+  gascanE(c) {   // the same can, empty: grey, dented
+    c.fillStyle = lg(c, 20, 26, 92, 100, [[0, '#a8a8a8'], [1, '#4a4a4a']]); rr(c, 22, 30, 66, 70, 6); c.fill();
+    c.strokeStyle = 'rgba(0,0,0,0.35)'; c.lineWidth = 3; c.beginPath(); c.moveTo(30, 44); c.lineTo(80, 88); c.moveTo(80, 44); c.lineTo(30, 88); c.stroke();
+    c.fillStyle = '#5a5a5a'; rr(c, 30, 16, 30, 16, 4); c.fill(); c.fillStyle = '#8a8a8a'; c.fillRect(66, 18, 14, 14);
+  },
   case(c) {   // a locked aluminium case
     c.fillStyle = lg(c, 0, 30, 0, 96, [[0, '#d8dce0'], [0.5, '#9aa0a8'], [1, '#5a6068']]); rr(c, 14, 34, 84, 60, 6); c.fill();
     c.strokeStyle = '#3a3e44'; c.lineWidth = 3; c.stroke(); c.beginPath(); c.moveTo(14, 60); c.lineTo(98, 60); c.stroke();

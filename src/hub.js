@@ -157,6 +157,8 @@ export class CivBrain {
 // hostiles coming for you (they pull up close and pile out)
 // ---- the traffic lights: the east-west streets (A) and the north-south ones (B) take turns, 24 s
 // round: green 9 s, yellow 2.5, then red, with a moment of red both ways between
+// what a pump charges to fill an empty can: a fifth less than a gas can costs
+const CAN_FILL = Math.round((ITEMS.gascan?.price ?? 60) * 0.8);
 export function lightOf(axis, t) {
   const k = ((t + (axis === 'B' ? 12 : 0)) % 24 + 24) % 24;
   return k < 9 ? 'G' : k < 11.5 ? 'Y' : 'R';
@@ -1045,6 +1047,9 @@ export class Hub {
       if (nv) { const yaw = g.look?.yaw || 0, fx = -Math.sin(yaw), fz = -Math.cos(yaw), dir = (x, z) => { const dx = x - pl.root.x, dz = z - pl.root.z, l = Math.hypot(dx, dz) || 1; return (dx * fx + dz * fz) / l; };
         if (dir(nv.pos.x, nv.pos.z) > dir(q.x, q.z)) continue; }
       let v = null, vd = 7; for (const u of g.vehicles) { if (u.dead || u.kind === 'heli') continue; const d = Math.hypot(u.pos.x - q.x, u.pos.z - q.z); if (d < vd) { vd = d; v = u; } }
+      // (empty cans on you, and no car here wanting gas: fill them)
+      const nE = C.bag?.count?.('gascan_e') || 0;
+      if (nE && (!v || v.fuel >= 0.99)) return { kind: 'cans', n: nE, label: `FILL ${nE > 1 ? nE + ' EMPTY CANS' : 'THE EMPTY CAN'} · $${CAN_FILL * nE}` };
       return v ? { kind: 'pump', v, label: v.fuel >= 0.99 ? `THE ${v.name}'S TANK IS FULL` : `FILL UP THE ${v.name} · $${this.fillCost(v)} (FUEL ${Math.round(v.fuel * 100)}%)` } : { kind: 'pump', v: null, label: 'PUMP · PULL A CAR UP TO IT' };
     }
     if (g.mission && this.obj?.done && this.ride?.mode === 'wait' && Math.hypot(this.ride.m.position.x - pl.root.x, this.ride.m.position.z - pl.root.z) < 6) return { kind: 'home', label: 'BOARD · HEAD HOME' };
@@ -1056,6 +1061,13 @@ export class Hub {
     if (t.kind === 'talk') { this.game.talk.show(t.c.npc); return true; }
     if (t.kind === 'depart') { this.depart(); return true; }
     if (t.kind === 'home') { this.goHome(true); return true; }
+    if (t.kind === 'cans') {
+      const g = this.game, C = this.C, n = Math.min(t.n, Math.floor(C.cash / CAN_FILL));
+      if (n < 1) { g.msg(`FILLING A CAN'S $${CAN_FILL} · NOT ENOUGH CASH`); return true; }
+      C.bag.take('gascan_e', n); const left = n - (C.bag.add('gascan', n) ?? 0);
+      C.cash -= CAN_FILL * n; C.save(g); g.audio.play('splash', 0.6); g.audio.play('magin', 0.4);
+      g.msg(`${n > 1 ? n + ' CANS' : 'CAN'} FILLED · -$${CAN_FILL * n}`); return true;
+    }
     if (t.kind === 'pump') {
       const g = this.game, C = this.C, v = t.v;
       if (!v) { g.msg('PULL A CAR UP TO THE PUMP'); return true; }

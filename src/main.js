@@ -896,6 +896,22 @@ class Game {
     return `<div style="color:${col}">FUEL ${'▮'.repeat(n)}${'▯'.repeat(10 - n)} ${f <= 0 ? 'EMPTY · USE A GAS CAN' : Math.round(f * 100) + '%'}</div>`;
   }
   // a gas can poured into the nearest machine (in it, or within a few metres)
+  // an empty can and a car beside you: a hose down its filler, up to half a tank out of it into the can
+  // (what comes out is the can you get: a full one, a quarter, the dregs)
+  siphon() {
+    const pl = this.player, C = this.career; if (pl.seat) { this.msg('GET OUT OF THE CAR FIRST'); return; }
+    let best = null, bd = 4.5;
+    for (const v of this.vehicles) { if (v.dead || v.kind === 'heli' || (v.ai && !v.ai.done && v.vel.length() > 0.5)) continue; const d = Math.hypot(v.pos.x - pl.root.x, v.pos.z - pl.root.z); if (d < bd) { bd = d; best = v; } }
+    if (!best) { this.msg('NO CAR CLOSE ENOUGH TO SIPHON'); return; }
+    const f = best.fuel ?? 1;
+    if (f < 0.06) { this.msg(`THE ${best.name}'S TANK IS DRY`); return; }
+    const take = Math.min(0.5, f), id = take >= 0.449 ? 'gascan' : take >= 0.195 ? 'gascan_q' : 'gascan_l', got = ITEMS[id].fuel;
+    C.bag.take('gascan_e', 1); C.bag.add(id, 1);
+    best.fuel = Math.max(0, f - got); C.save(this);
+    this.audio.play('splash', 0.45, best.pos.clone());
+    this.msg(`SIPHONED THE ${best.name} · ${ITEMS[id].name} · ITS TANK ${Math.round(best.fuel * 100)}%`);
+    this.inv?.render?.();
+  }
   refuel(it) {
     const pl = this.player;
     let best = pl.seat || null, bd = 4.5;
@@ -2046,6 +2062,7 @@ class Game {
     if (it.kind === 'mod') { const k = pl.weapon?.key; if (!k || !this.inventory.includes(k)) { this.msg('TAKE THE GUN IN HAND TO FIT IT'); return false; } this.fitMod(k, id); return false; }
     if (it.kind === 'gear') { this.nvOn = !this.nvOn; this.audio.play('gear', 0.6); this.msg(this.nvOn ? 'NIGHT VISION ON (N)' : 'NIGHT VISION OFF'); return false; }
     if (it.kind === 'fuel') return this.refuel(it);
+    if (it.kind === 'empty') { this.siphon(); return false; }
     return false;
   }
   // a quick key for a kind of thing (H: an injector, B: a plate): the first one in the bag
