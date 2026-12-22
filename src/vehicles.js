@@ -419,7 +419,7 @@ export class Vehicle {
       const dir = Math.sign(I.thr);
       if (w.drive && I.thr !== 0 && !(I.hand && w.hand)) {
         const P = D.power * Math.abs(I.thr) * (this.hp < D.hp * 0.25 ? 0.55 : 1) * (this.drowned ? 0 : 1) * (this.fuel > 0 ? 1 : 0), f = Math.min(D.maxForce, P / Math.max(2, Math.abs(vL)));
-        const vmax = (dir > 0 ? D.vmax : D.vrev) * (1 - off * OF.top * ok);
+        const vmax = dir > 0 ? D.vmax : D.vrev;   // (no top-speed cap off the road: the ground's grip and drag are enough)
         Fl += dir * f * w.drive * (vL * dir > vmax ? 0 : 1);
       }
       if (I.brake > 0) Fl += -clamp(vL * m * 0.25 / h / this.wheels.length, -1, 1) * D.brakeF * I.brake / this.wheels.length * 4;
