@@ -192,6 +192,9 @@ function town(C) {
     for (let yy = y1 + 0.8; yy < y1 + extra - 1.5; yy += 3.2) {
       B.vbox(-w / 2 + 0.4, yy, d / 2, w / 2 - 0.4, yy + 1.5, d / 2 + 0.06, 'glass', 0); B.vbox(-w / 2 + 0.4, yy, -d / 2 - 0.06, w / 2 - 0.4, yy + 1.5, -d / 2, 'glass', 0);
       B.vbox(w / 2, yy, -d / 2 + 0.4, w / 2 + 0.06, yy + 1.5, d / 2 - 0.4, 'glass', 0); B.vbox(-w / 2 - 0.06, yy, -d / 2 + 0.4, -w / 2, yy + 1.5, d / 2 - 0.4, 'glass', 0);
+      // (some windows lit: somebody's still at work)
+      for (let a = -w / 2 + 0.6; a < w / 2 - 2; a += 2.4) { if (rng() < 0.18) B.vbox(a, yy + 0.1, d / 2 + 0.06, a + 1.9, yy + 1.4, d / 2 + 0.09, 'winLit', 0); if (rng() < 0.18) B.vbox(a, yy + 0.1, -d / 2 - 0.09, a + 1.9, yy + 1.4, -d / 2 - 0.06, 'winLit', 0); }
+      for (let a = -d / 2 + 0.6; a < d / 2 - 2; a += 2.4) { if (rng() < 0.18) B.vbox(w / 2 + 0.06, yy + 0.1, a, w / 2 + 0.09, yy + 1.4, a + 1.9, 'winLit', 0); if (rng() < 0.18) B.vbox(-w / 2 - 0.09, yy + 0.1, a, -w / 2 - 0.06, yy + 1.4, a + 1.9, 'winLit', 0); }
     }
     if (extra > 20) B.vbox(-w / 2 + 1.5, y1 + extra, -d / 2 + 1.5, w / 2 - 1.5, y1 + extra + 1.6, d / 2 - 1.5, 'metal', 0);   // (plant on the roof)
   };

@@ -748,7 +748,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     clothR: { m: std({ color: 0x8a2c24, roughness: 1, side: THREE.DoubleSide }), s: 1 }, clothB: { m: std({ color: 0x2c4a6a, roughness: 1, side: THREE.DoubleSide }), s: 1 },
     clothC: { m: std({ color: 0xcdbf9e, roughness: 1, side: THREE.DoubleSide }), s: 1 }, clothK: { m: std({ color: 0x4a3c30, roughness: 1, side: THREE.DoubleSide }), s: 1 },
     bark: { m: std({ map: barkTex().clone(), roughness: 1 }), s: 1 }, frond: { m: std({ color: 0x4f6c2c, roughness: 1, side: THREE.DoubleSide, flatShading: true }), s: 1 },
-    paint: { m: std({ color: 0x8a8d90, roughness: 0.5, metalness: 0.3 }), s: 1 }, glass: { m: std({ color: 0x16191d, roughness: 0.15, metalness: 0.5 }), s: 1 },
+    paint: { m: std({ color: 0x8a8d90, roughness: 0.5, metalness: 0.3 }), s: 1 }, glass: { m: std({ color: 0x16191d, roughness: 0.15, metalness: 0.5 }), s: 1 }, winLit: { m: std({ color: 0x1c1d1e, roughness: 0.3, emissive: 0xffd48a, emissiveIntensity: 0 }), s: 1, shadow: false },
     dark: { m: std({ color: 0x151412, roughness: 0.9 }), s: 1 }, char: { m: std({ color: 0x1c1a18, roughness: 1 }), s: 1 },
     water: { m: new THREE.MeshStandardMaterial({ color: 0x3a6670, roughness: 0.08, metalness: 0.2, transparent: true, opacity: 0.88 }), s: 1, shadow: false },
     reed: { m: std({ color: 0x6a7a3a, roughness: 1 }), s: 1, shadow: false },
@@ -1143,15 +1143,32 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     // (nothing built in it: anything standing keeps its ground)
     const keep = new Uint8Array(GN * GN);
     for (const b of B.boxes) { const i0 = Math.max(0, Math.floor((b.min.x - 8 + WORLD_HALF) / CELL)), i1 = Math.min(GN - 1, Math.ceil((b.max.x + 8 + WORLD_HALF) / CELL)), j0 = Math.max(0, Math.floor((b.min.z - 8 + WORLD_HALF) / CELL)), j1 = Math.min(GN - 1, Math.ceil((b.max.z + 8 + WORLD_HALF) / CELL)); if (i1 - i0 > 60 || j1 - j0 > 60) continue; for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) keep[j * GN + i] = 1; }
+    // (every road across it keeps an embankment under it, full width, sloping off into the water)
+    const paths = [...roads, ...(townInfo.lanes || []), (() => { const e = townInfo.exit, P = []; for (let t = 0; t <= 175; t += 4) P.push({ x: e.x - 161 + t, z: e.z - 2.1 }); return P; })()];
+    // (the dirt roads stop at the town's edge, short of its streets: each joined on to the nearest
+    // corner of them by a paved stretch, so every road over the water leads into the city)
+    for (const pts of roads) for (const end of [pts[0], pts[pts.length - 1]]) {
+      if (Math.hypot(end.x - tp.x, end.z - tp.z) > tp.r + 12) continue;
+      let nb = null, bd = Infinity; for (const o of townInfo.nodes || []) { const dd = Math.hypot(o.x - end.x, o.z - end.z); if (dd < bd) { bd = dd; nb = o; } }
+      if (!nb || bd < 8) continue;
+      const C = [], n = Math.ceil(bd / 3); for (let t = 0; t <= n; t++) C.push({ x: nb.x + (end.x - nb.x) * t / n, z: nb.z + (end.z - nb.z) * t / n });
+      paths.push(C); ribbon(B, 'asphalt', C, 3.2, 0.05); for (const q of C) markRoad(q.x - 5, q.z - 5, q.x + 5, q.z + 5);
+    }
+    const prot = new Float32Array(GN * GN);
+    for (const pts of paths) for (const q of pts) {
+      const dq = Math.hypot(q.x - tp.x, q.z - tp.z); if (dq < R1 - 40 || dq > R2 + 40) continue;
+      const i0 = Math.max(0, Math.floor((q.x - 16 + WORLD_HALF) / CELL)), i1 = Math.min(GN - 1, Math.ceil((q.x + 16 + WORLD_HALF) / CELL));
+      const j0 = Math.max(0, Math.floor((q.z - 16 + WORLD_HALF) / CELL)), j1 = Math.min(GN - 1, Math.ceil((q.z + 16 + WORLD_HALF) / CELL));
+      for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const dd = Math.hypot(i * CELL - WORLD_HALF - q.x, j * CELL - WORLD_HALF - q.z), w = 1 - sstep(6, 15, dd), k = j * GN + i; if (w > prot[k]) prot[k] = w; }
+    }
     for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) {
       const x = i * CELL - WORLD_HALF, z = j * CELL - WORLD_HALF, d = Math.hypot(x - tp.x, z - tp.z), k = j * GN + i;
       if (d < R1 - 20 || d > R2 + 20 || keep[k]) continue;
-      const w = sstep(R1 - 20, R1 + 6, d) * (1 - sstep(R2 - 6, R2 + 20, d)) * (1 - Math.min(1, roadM[k] * 1.6));
+      const w = sstep(R1 - 20, R1 + 6, d) * (1 - sstep(R2 - 6, R2 + 20, d)) * (1 - prot[k]);
       if (w > 0) H[k] += (Math.min(H[k], wy - 4) - H[k]) * w;
     }
     cityRing = { x: tp.x, z: tp.z, r1: R1 - 8, r2: R2 + 8, y: wy };
     // the bridges: railings and girders along every road where it's over the water
-    const paths = [...roads, ...(townInfo.lanes || []), (() => { const e = townInfo.exit, P = []; for (let t = 0; t <= 175; t += 4) P.push({ x: e.x - 161 + t, z: e.z - 2.1 }); return P; })()];
     for (const pts of paths) for (let i = 1; i < pts.length - 1; i++) {
       const q = pts[i], d = Math.hypot(q.x - tp.x, q.z - tp.z); if (d < R1 - 4 || d > R2 + 4) continue;
       if (i % 2) continue;
@@ -1159,9 +1176,11 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
       for (const sd of [-1, 1]) {
         const x = q.x + nx * 4.4 * sd, z = q.z + nz * 4.4 * sd, y = terrain.heightAt(q.x, q.z);
         B.boxW(x - 0.12, y, z - 0.12, x + 0.12, y + 1.1, z + 0.12, 'steel', {}, 1);
-        const x2 = x + (b.x - a.x) / 2, z2 = z + (b.z - a.z) / 2;
-        B.vboxW(Math.min(x, x2) - 0.06, y + 0.95, Math.min(z, z2) - 0.06, Math.max(x, x2) + 0.06, y + 1.12, Math.max(z, z2) + 0.06, 'steel', 0);
-        if (i % 8 === 0) B.vboxW(x - 0.18, y + 1.1, z - 0.18, x + 0.18, y + 6, z + 0.18, 'rust', 0);   // (the truss's uprights)
+        // (the rail along to the next post, turned to follow the road; and the truss's uprights and top chord)
+        const ry = Math.atan2(b.x - a.x, b.z - a.z), seg = Math.hypot(b.x - a.x, b.z - a.z) / 2 * 2 + 0.1;
+        B.addGeo(new THREE.BoxGeometry(0.1, 0.14, seg), 'steel', x + (b.x - a.x) / 2, y + 1.05, z + (b.z - a.z) / 2, ry);
+        if (i % 8 === 0) B.vboxW(x - 0.18, y + 1.1, z - 0.18, x + 0.18, y + 6, z + 0.18, 'rust', 0);
+        B.addGeo(new THREE.BoxGeometry(0.3, 0.3, seg), 'rust', x + (b.x - a.x) / 2, y + 6, z + (b.z - a.z) / 2, ry);
       }
     }
   }
@@ -1422,6 +1441,10 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   env.panes = B.panes; env.doors = B.doors; env.props = B.props; env.trees = B.trees; env.barkMat = B.barkMat; env.stoneMat = mats.stone.m; env.doorMat = mats.darkwood.m;
   env.spawns = []; env.lamps = []; env.spots = []; env.nav = B.nav.map(n => new THREE.Vector3(n.x, n.y, n.z)); env.features = []; env.stepFeatures = () => {};
   env.layout = 'open'; env.group = group; env.viewFar = 720;
+  if (cityRing && inRing(start.x, start.z)) {   // (the start's not to be in the city's water: out along its road to dry ground)
+    for (const pts of roads) { const q = pts.find(q => !inRing(q.x, q.z) && Math.hypot(q.x - cityRing.x, q.z - cityRing.z) > cityRing.r2); if (q) { start.set(q.x, 0, q.z); break; } }
+  }
+  start.y = terrain.heightAt(start.x, start.z);
   env.start = start; env.startFace = face;
   env.pois = pois; env.roads = roads; env.loot = loot; env.streets = townInfo?.streets || [];
   env.seed = seed;
@@ -1449,7 +1472,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   }
   env.softGround = T.soft;   // (sand: it takes footprints and ruts, see deform.js)
   env.town = townInfo; env.airport = airInfo;
-  env.nightLights = B.lights;
+  env.nightLights = B.lights; env.winLitMat = mats.winLit.m;   // (the lit windows up the towers: on at dusk, see main)
   env.streetLamps = [...(townInfo?.lamps || []), ...roadLamps];
   // the surface underfoot outdoors: the ground, or what's laid over it (see LIFT)
   // how far off the road a spot is, for a wheel: 0 on a road or in a settlement, 1 out in the

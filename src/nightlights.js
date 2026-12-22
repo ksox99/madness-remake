@@ -22,10 +22,11 @@ export class NightLights {
     g.setAttribute('position', new THREE.BufferAttribute(P, 3));
     g.setAttribute('color', new THREE.BufferAttribute(C, 3));
     g.setAttribute('size', new THREE.BufferAttribute(S, 1));
+    g.setAttribute('inside', new THREE.BufferAttribute(new Float32Array(this.list.map(L => L.inside || L.candle ? 1 : 0)), 1));
     this.mat = new THREE.ShaderMaterial({
       uniforms: { uOn: { value: 0 }, uScale: { value: 500 } },
       vertexShader: /* glsl */`
-        attribute float size; attribute vec3 color; varying vec3 vC; varying float vA; uniform float uScale; uniform float uOn;
+        attribute float size; attribute float inside; attribute vec3 color; varying vec3 vC; varying float vA; uniform float uScale; uniform float uOn;
         void main() {
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           float d = -mv.z;
@@ -33,7 +34,7 @@ export class NightLights {
           gl_Position = projectionMatrix * mv;
           float px = size * 1.5 * uScale / max(d, 0.1);
           gl_PointSize = size > 0.0 ? clamp(px, 4.0, 120.0) : 0.0;
-          vA = uOn * clamp(px / 4.0, 0.5, 1.0) * clamp(2.2 - d / 650.0, 0.0, 1.0);   // (far ones fade toward the haze)
+          vA = uOn * clamp(px / 4.0, 0.5, 1.0) * clamp(2.2 - d / 650.0, 0.0, 1.0) * (1.0 - inside * smoothstep(50.0, 90.0, d));   // (a bulb indoors only from near: far off the depth buffer's too coarse to keep it behind its wall)   // (far ones fade toward the haze)
           vC = color;
         }`,
       fragmentShader: /* glsl */`
