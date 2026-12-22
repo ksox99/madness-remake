@@ -1156,6 +1156,20 @@ export class Audio {
     this.burst(t, 0.07, soft ? 500 : 900, 1, (soft ? 0.5 : 0.7) * k, 'lowpass', this.master, 180);
     this.crunch(t + 0.004, 0.05, soft ? 1400 : 2600, (soft ? 0.25 : 0.18) * k, soft ? 6 : 4);
   }
+  // the radio's switch: a sharp plastic tick (two clicks, the detent) and a little thunk in the dash
+  radioClick(on) {
+    const c = this.ctx; if (!c || !this.noise) return; const t = c.currentTime, g0 = 0.5 * this.mixGain('handling');
+    const tick = (at, f, v) => {
+      const s = c.createBufferSource(); s.buffer = this.noise; s.playbackRate.value = 1;
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = 2.5;
+      const g = c.createGain(); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(v * g0, at + 0.0015); g.gain.exponentialRampToValueAtTime(0.0001, at + 0.03);
+      s.connect(bp); bp.connect(g); g.connect(this.master); s.start(at, Math.random() * 0.5, 0.05);
+    };
+    tick(t, on ? 3600 : 3000, 1); tick(t + 0.018, on ? 2400 : 1900, 0.55);
+    const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(on ? 190 : 150, t); o.frequency.exponentialRampToValueAtTime(70, t + 0.05);
+    const og = c.createGain(); og.gain.setValueAtTime(0.35 * g0, t); og.gain.exponentialRampToValueAtTime(0.0001, t + 0.07);
+    o.connect(og); og.connect(this.master); o.start(t); o.stop(t + 0.08);
+  }
   play(name, v = 1, pos, extra) {
     if (!this.ctx) return;
     // a voice (the groans): whatever it starts is marked, so hushVoices can stop just those

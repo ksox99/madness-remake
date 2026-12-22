@@ -271,7 +271,7 @@ class Game {
         const v = this.player.seat;
         if (!this.radioScrolled) {
           if (!this.music.tracks.length) this.msg('CAR RADIO · NO MUSIC · PICK A FOLDER IN OPTIONS > MUSIC', 4);
-          else { v.radio = v.radio === false; this.msg(v.radio === false ? 'RADIO OFF' : 'RADIO ON', 1.5); }
+          else { v.radio = v.radio === false; this.audio.radioClick?.(v.radio !== false); this.msg(v.radio === false ? 'RADIO OFF' : 'RADIO ON', 1.5); }
         }
         this.radioScrolled = false;
       }
