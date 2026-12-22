@@ -65,7 +65,7 @@ export function disposeLevel(scene, env) {
 // enemies come through), dressed as one of these. The look changes everything you see: floor,
 // walls, sky or ceiling, light, the cover and the props. Collision is always plain boxes.
 export const THEMES = ['facility', 'forest', 'jungle', 'desert', 'street', 'backrooms'];
-export const THEME_NAMES = { facility: 'FACILITY', forest: 'FOREST', jungle: 'JUNGLE', desert: 'DESERT', street: 'NEW YORK', backrooms: 'BACKROOMS' };
+export const THEME_NAMES = { facility: 'FACILITY', forest: 'FOREST', jungle: 'JUNGLE', desert: 'DESERT', street: 'THE BIG SHITTY', backrooms: 'BACKROOMS' };
 const OUTDOOR = new Set(['forest', 'jungle', 'desert', 'street']);
 
 const rnd = Math.random;

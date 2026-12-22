@@ -520,7 +520,7 @@ export const WORLD_THEMES = {
     sky: ['#d8dcd8', '#6a96c8'], fog: [0xc8d0d0, 100, 700], hemi: [0xdde8f0, 0x4a5030, 1.4], sun: [0xfff0d8, 3.0], rockCol: [0.62, 0.62, 0.6], roadCol: [0.7, 0.62, 0.52], poiCol: [0.72, 0.64, 0.52] },
   // upstate, and the city: towers and brick rows in the middle, the suburbs round them, then farms and
   // woods out to the edge, a river through the country
-  newyork: { name: 'NEW YORK', relief: 0.8, dunes: false, rocky: 0.6, wadi: true, river: true, rocks: 0.3, veg: 'forest', tex: 'grass', soft: 0, town: { R: 380, city: true },
+  newyork: { name: 'THE BIG SHITTY', relief: 0.8, dunes: false, rocky: 0.6, wadi: true, river: true, rocks: 0.3, veg: 'forest', tex: 'grass', soft: 0, town: { R: 380, city: true },
     kinds: ['farm', 'farm', 'cabins', 'cabins', 'gas', 'compound', 'camp', 'checkpoint', 'outpost', 'crash'], walls: ['sidingW', 'sidingB', 'brick', 'wood'],
     sky: ['#c8ccd0', '#6c88a8'], fog: [0xb8c0c6, 80, 640], hemi: [0xd0dae4, 0x40442e, 1.3], sun: [0xfff2e0, 2.7], rockCol: [0.6, 0.6, 0.6], roadCol: [0.66, 0.6, 0.54], poiCol: [0.62, 0.6, 0.56] },
   hub: { name: 'HOME', relief: 1.0, hills: 14, dunes: false, rocky: 0, wadi: false, rocks: 0.1, veg: 'farm', tex: 'grass', soft: 0, town: { R: 300, hub: true },
@@ -1192,7 +1192,11 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     }
     for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) {
       const x = i * CELL - WORLD_HALF, z = j * CELL - WORLD_HALF, d = Math.hypot(x - tp.x, z - tp.z), k = j * GN + i;
-      if (d < R1 - 20 || d > R2 + 20 || keep[k]) continue;
+      if (d < R1 - 20 || d > R2 + 20) continue;
+      // (the road over it built up on its embankment, a metre and a half clear of the water, where the
+      // land it crosses lies low: it ran under the surface, and nobody got into the city)
+      if (prot[k] > 0) H[k] += (Math.max(H[k], wy + 1.5) - H[k]) * prot[k];
+      if (keep[k]) continue;
       const w = sstep(R1 - 20, R1 + 6, d) * (1 - sstep(R2 - 6, R2 + 20, d)) * (1 - prot[k]);
       if (w > 0) H[k] += (Math.min(H[k], wy - 4) - H[k]) * w;
     }

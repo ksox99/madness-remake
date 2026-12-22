@@ -2964,7 +2964,7 @@ class Game {
     $('modenote').style.display = this.view.mode === 'arena' ? 'none' : '';
     $('saves').style.display = this.view.mode === 'open' ? 'flex' : 'none'; if (this.view.mode === 'open') this.renderSaves?.();
     $('modenote').innerHTML = this.view.mode === 'exp' ? '<b>X</b> weapon wheel · <b>T</b> an enemy where you look · <b>SHIFT+T</b> a dummy that stands still · <b>Z</b> clear the bodies'
-      : 'your career: a home town with shops, a DMV and your warehouse; take jobs from the people there, travel out to forest, jungle, desert or New York to do them, and come home with the pay';
+      : 'your career: a home town with shops, a DMV and your warehouse; take jobs from the people there, travel out to forest, jungle, desert or the Big Shitty to do them, and come home with the pay';
     $('fovcamval').textContent = `${this.view.fov}°`; $('fovvmval').textContent = `${this.view.vmfov}°`;
     $('rscaleval').textContent = `${Math.round((this.view.quality ?? 1) * 100)}%`;
     const d = $('dot'); d.style.width = d.style.height = `${this.view.dot}px`;
