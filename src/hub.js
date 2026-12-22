@@ -641,6 +641,7 @@ export class Hub {
     }
     if (g.mission) for (const m of this.objMarks()) M.push(m);
     if (g.mission && this.trader?.alive) M.push({ x: this.trader.root.x, z: this.trader.root.z, col: '#4ad6c8', label: 'TRADER' });
+    if (g.mission) for (const S of this.cityShops || []) if (S.c.alive) M.push({ x: S.c.root.x, z: S.c.root.z, col: '#4ad6c8', label: S.label });
     if (g.mission) for (const s of env.gas || []) M.push({ x: s.x, z: s.z, col: '#4ad6c8', label: 'GAS STATION' });
     g.marks = M;
   }
@@ -757,6 +758,22 @@ export class Hub {
       const list = pois.filter(p => ['outpost', 'camp', 'checkpoint', 'compound', 'crash'].includes(p.kind)).sort(() => Math.random() - 0.5);
       while (list.length < 3 && pois.length) { const q = pick(pois); if (!list.includes(q)) list.push(q); }
       this.obj.pois = list.slice(0, job.n || 3); this.obj.Gs = this.obj.pois.map(p => guard(p, 5));
+    }
+    // a city on the job's map (the Big Shitty): people on its sidewalks, cars at its curbs and on its
+    // streets, and its shops open (the general store's clerk and the gun shop's man trade with you)
+    this.cityShops = [];
+    if (env.town?.nav?.length) {
+      const T = env.town, P = T.places || {};
+      for (let i = 0; i < 26; i++) { const q = pick(T.nav); this.spawnCiv({ x: q.x + rand(-0.5, 0.5), y: q.y, z: q.z + rand(-0.5, 0.5) }); }
+      this.parkCurb(12); for (let i = 0; i < 5; i++) this.addTraffic();
+      const shopkeep = (pl, shop, name, title, line, dress) => {
+        if (!pl?.in) return;
+        const at = { x: pl.in.x, y: pl.in.y ?? env.groundAt(pl.in.x, pl.in.z, 1e4), z: pl.in.z }, h = Math.atan2(pl.out.x - pl.x, pl.out.z - pl.z);
+        const c = this.spawnCiv(at, { mode: 'stand', h, home: { x: at.x, z: at.z, h }, dress, npc: { role: 'trader', name, title, line, shop } });
+        c.npc.fearless = true; this.npcs.push(c); this.cityShops.push({ c, label: shop === 'guns' ? 'GUNS & AMMO' : 'STORE' });
+      };
+      shopkeep(P.store, 'trader', pick(['RITA', 'SAL', 'VINNIE', 'DEB']), 'General Store', pick(['What, you gonna buy something or what?', 'We got everything. Mostly.', 'Cash. No checks.']), { shirt: 0x8a1e1e, pants: 0x2b2f38 });
+      shopkeep(P.gunshop, 'guns', pick(['TONY', 'MARCO', 'BIG LOU']), 'Guns & Ammo', pick(['No questions. No refunds.', 'You want it, I got it.', 'Don\'t touch nothing you ain\'t buying.']), { shirt: 0x2a2a2a, pants: 0x34445e, cap: 0x1a1a1a });
     }
     // now and then a trader's set up out here, somewhere nobody's holding: ammo, plates, food, a
     // repair kit or two, at out-here prices (and he'll buy what you've picked up)
@@ -1069,6 +1086,8 @@ export class Hub {
       if (this.ride === R) g.audio.engine?.('ride', { kind: 'heli', on: true, rpm: 0.55 + hard * 0.45, load: hard, rotor: 1, pos: m.position, inside: false, ref: 45 });
       else g.audio.engineStop?.('ride');
     }
+    // a city on a job's map: its traffic kept up too
+    if (g.mission && env.town?.nodes?.length) { this.tidy(dt); this.trafficT -= dt; if (this.trafficT <= 0) { this.trafficT = 8; if (this.cars.filter(v => v.ai && !v.dead).length < 5) this.addTraffic(); } }
     // home: the highway out of town takes you to the job
     if (!g.mission && env.town) {
       const job = C.job;
