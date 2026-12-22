@@ -4333,9 +4333,9 @@ class Game {
             col = linearToOutputTexel(vec4(col, 1.0)).rgb;
             // grade: drained, lifted blacks, a little green, a little contrast
             float gl = luma(col);
-            col = mix(vec3(gl), col, 0.7 + 0.45 * h1) * vec3(0.95, 1.03, 0.93);
-            col = (col - 0.5) * 1.1 + 0.5;
-            col = col * 0.95 + 0.06;
+            col = mix(vec3(gl), col, 0.92 + 0.35 * h1) * vec3(0.97, 1.02, 0.95);
+            col = (col - 0.5) * 1.12 + 0.5;
+            col = col * 0.97 + 0.035;
             // scanlines and grain
             col *= 0.93 + 0.07 * sin(gl_FragCoord.y * 1.5708);
             col += (hash(gl_FragCoord.xy + fract(time * 7.13) * 91.7) - 0.5) * 0.085;
