@@ -571,7 +571,7 @@ export class Hub {
     C.home = 'warehouse';
     this.parkCurb(10);
     // a few cars about the streets
-    for (let i = 0; i < 8; i++) this.addTraffic();
+    for (let i = 0; i < 16; i++) this.addTraffic();
     this.refreshMarks();
     // a job in town: under way the moment you're home
     if (C.job?.type === 'war') C.job = null;   // (gang wars are off for now: an old one taken is dropped)
@@ -782,7 +782,7 @@ export class Hub {
     if (env.town?.nav?.length) {
       const T = env.town, P = T.places || {};
       for (let i = 0; i < 26; i++) { const q = pick(T.nav); this.spawnCiv({ x: q.x + rand(-0.5, 0.5), y: q.y, z: q.z + rand(-0.5, 0.5) }); }
-      this.parkCurb(12); for (let i = 0; i < 8; i++) this.addTraffic();
+      this.parkCurb(12); for (let i = 0; i < 16; i++) this.addTraffic();
       const shopkeep = (pl, shop, name, title, line, dress) => {
         if (!pl?.in) return;
         const at = { x: pl.in.x, y: pl.in.y ?? env.groundAt(pl.in.x, pl.in.z, 1e4), z: pl.in.z }, h = Math.atan2(pl.out.x - pl.x, pl.out.z - pl.z);
@@ -1119,7 +1119,7 @@ export class Hub {
       else g.audio.engineStop?.('ride');
     }
     // a city on a job's map: its traffic kept up too
-    if (g.mission && env.town?.nodes?.length) { this.tidy(dt); this.trafficT -= dt; if (this.trafficT <= 0) { this.trafficT = 4; if (this.cars.filter(v => v.ai && !v.dead).length < 9) this.addTraffic(); } }
+    if (g.mission && env.town?.nodes?.length) { this.tidy(dt); this.trafficT -= dt; if (this.trafficT <= 0) { this.trafficT = 4; if (this.cars.filter(v => v.ai && !v.dead).length < 18) this.addTraffic(); } }
     // home: the highway out of town takes you to the job
     if (!g.mission && env.town) {
       const job = C.job;
@@ -1127,7 +1127,7 @@ export class Hub {
       // traffic: the odd car more if some have been left stranded
       this.tidy(dt);
       this.trafficT -= dt;
-      if (this.trafficT <= 0) { this.trafficT = 8; if (this.cars.filter(v => v.ai && !v.dead).length < 9) this.addTraffic(); }
+      if (this.trafficT <= 0) { this.trafficT = 4; if (this.cars.filter(v => v.ai && !v.dead).length < 18) this.addTraffic(); }
       // the gang war
       const o = this.obj;
       if (o?.local && !o.done && job?.travel === 'local') {
