@@ -260,6 +260,8 @@ export class PDA {
     for (const v of g.vehicles) {
       if (v.rider === pl || v.gunner === pl) continue;
       const x = sx(v.pos.x), y = sy(v.pos.z);
+      // (yours, registered: the same green car badge as on the minimap)
+      if (v.reg >= 0 && !v.dead) { markIcon(ctx, x, y, { col: '#4ad66a', label: 'DMV' }, 0); continue; }
       ctx.save(); ctx.translate(x, y); ctx.rotate(-v.yaw());
       ctx.fillStyle = v.reg >= 0 ? '#2f9a48' : '#1b4f6e'; ctx.strokeStyle = '#e8e2cc'; ctx.lineWidth = 2;   // (yours, registered: green)
       if (v.kind === 'heli') { ctx.beginPath(); ctx.arc(0, 0, 9, 0, 7); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(-14, 0); ctx.lineTo(14, 0); ctx.moveTo(0, -14); ctx.lineTo(0, 14); ctx.stroke(); }
