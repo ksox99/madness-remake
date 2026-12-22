@@ -4694,10 +4694,15 @@ class Game {
       const gun = pl.seat && pl.seat.gunner === pl;
       const h = gun ? `<div>LMB · FIRE ${WEAPONS[v.gunKey].name} · ${v.rounds ?? 400} / 400 · F · GET OFF · G · DRIVE · M · MAP${v.heat > 0.05 ? ` · HEAT ${Math.round(v.heat * 100)}%${v.overheat ? ' · TOO HOT' : ''}` : ''}</div>`
         : pl.seat ? `<div>F · GET OFF · V · CAMERA · M · MAP${pl.seat.kind === 'heli' ? ' · RMB · LOOK' : ''}${pl.seat.gunKey ? ' · G · GUN' : ''}${pl.seat.kind !== 'heli' && pl.seat.rider === pl && this.driveByGun() ? (this.driveBy ? ` · LMB · FIRE ${WEAPONS[this.driveBy].name} ${this.ammoOf(this.driveBy).mag}/${this.ammoOf(this.driveBy).res}${this.dbReload ? ' · RELOADING' : ''}` : ' · RMB · AIM OUT THE WINDOW') : ''}</div>${this.fuelGauge(v)}`
-        : this.atTrunk(v) ? `<div>${this.trunkHold ? `OPENING ${'▮'.repeat(Math.min(6, Math.ceil(this.trunkHold.t / 0.1)))}${'▯'.repeat(Math.max(0, 6 - Math.ceil(this.trunkHold.t / 0.1)))}` : `HOLD F · ${v.truck && !v.car ? 'TRUCK BED' : 'TRUNK'} · TAP F · DRIVE ${v.name}`}</div>`
+        : this.atTrunk(v) ? `<div>HOLD F · ${v.truck && !v.car ? 'TRUCK BED' : 'TRUNK'} · TAP F · DRIVE ${v.name}</div>${this.trunkHold ? `<!--fill ${Math.round(Math.min(1, this.trunkHold.t / 0.6) * 100)}-->` : ''}`
         : `<div>F · ${v.upright() < 0.5 ? 'TURN OVER' : v.kind === 'heli' ? 'FLY' : this.vehRole(v) === 'gun' ? 'MAN THE ' + WEAPONS[v.gunKey].name + ' ON THE' : 'DRIVE'} ${v.name}</div>`;
       const h2 = !pl.seat && this.env.open && v.fuel !== undefined ? h + this.fuelGauge(v) : h;
-      if (el._h !== h2) { el._h = h2; el.innerHTML = this.keyList(h2, !!pl.seat); }   // (in a seat: one line along the bottom; on foot: a list)
+      if (el._h !== h2) {
+        el._h = h2; let out = this.keyList(h2, !!pl.seat);
+        // (holding a key: its cap fills up as it's held)
+        const fm = /<!--fill (\d+)-->/.exec(h2); if (fm) out = out.replace('<kbd>', `<kbd class="kfill" style="--p:${fm[1]}%">`);
+        el.innerHTML = out;
+      }   // (in a seat: one line along the bottom; on foot: a list)
     } else if (np) {
       const txt = np.weapon.magSize && this.inventory.includes(np.weapon.key) ? `G · TAKE AMMO · ${np.weapon.name}` : `G · PICK UP ${np.weapon.name}`;
       const ic = this.weaponIcon(np.weapon), el = $('prompt'), h = `${ic ? `<img src="${ic}" alt="">` : ''}<div>${txt}</div>`;
