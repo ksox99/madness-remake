@@ -10,7 +10,7 @@ import { WEAPONS } from './weapons.js';
 import { ITEMS, Grid, BOX_N, registerItem, ammoClass, AMMO_ITEM, slotOf, gunItem } from './career.js';
 import { makeTransportHeli } from './town.js';
 import { CAR_PAINT } from './vehicles.js';
-const GARAGE_MAX = 3, REG_FEE = 250;
+const GARAGE_MAX = 3, REG_FEE = 2000;
 
 const $ = (id) => document.getElementById(id);
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -391,7 +391,7 @@ export class Talk {
       }
     }
     if (n.dmv) {
-      const cand = [g.player?.seat, g.lastVeh, H.myCar].find(v => v && !v.dead && v.kind !== 'heli' && !(v.reg >= 0) && (v.fromJob || v.mine) && g.player && Math.hypot(v.pos.x - g.player.root.x, v.pos.z - g.player.root.z) < 80);
+      const cand = [g.player?.seat, g.lastVeh, H.myCar].find(v => v && !v.dead && v.kind !== 'heli' && !(v.reg >= 0) && v.fromJob && g.player && Math.hypot(v.pos.x - g.player.root.x, v.pos.z - g.player.root.z) < 80);
       const G = C.garage || [];
       p.insertAdjacentHTML('beforeend', `<h4>REGISTERED · ${G.length} / ${GARAGE_MAX} · KEPT AT YOUR WAREHOUSE, AS YOU LEFT THEM</h4>`);
       G.forEach((d, i) => {
