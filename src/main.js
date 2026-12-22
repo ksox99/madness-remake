@@ -654,9 +654,11 @@ class Game {
         this.garrisons.push({ poi: p, at, made: false, alert: false, chars: [] });
       }
       // a quad or two parked about the places, a minicopter at the outposts and compounds
-      if ((p.kind === 'gas' || p.kind === 'village' || p.kind === 'camp' || p.kind === 'checkpoint') && Math.random() < 0.6) this.placeVehicle('quad', p, p.r * 0.7);
+      const K = p.kind, lived = K === 'gas' || K === 'village' || K === 'farm' || K === 'cabins' || K === 'ranch' || K === 'hamlet';
+      if ((lived || K === 'camp' || K === 'checkpoint' || K === 'outpost') && Math.random() < 0.75) this.placeVehicle('quad', p, p.r * 0.7);
+      if (lived && Math.random() < 0.55) this.placeVehicle(Math.random() < 0.55 ? 'suv' : 'sedan', p, p.r * 0.7);   // (the family car out front)
       // pickups: plain ones about the villages and fuel stops, technicals at the armed places
-      if ((p.kind === 'gas' || p.kind === 'village' || p.kind === 'compound') && Math.random() < 0.55) this.placeVehicle('truck', p, p.r * 0.7);
+      if ((lived || K === 'compound') && Math.random() < 0.5) this.placeVehicle('truck', p, p.r * 0.7);
       if ((p.kind === 'checkpoint' || p.kind === 'camp' || p.kind === 'outpost' || p.kind === 'compound') && Math.random() < 0.2) this.placeVehicle('technical', p, p.r * 0.7);
       if (copter) this.placeVehicle('heli', p, p.r * 0.5);
       // a gun case: raaare, but worth the trip when there is one (anything from a decent rifle to a belt-fed)
