@@ -6,6 +6,8 @@
 const EXT = /\.(mp3|wav|ogg|flac|m4a|aac|opus)$/i;
 const $ = (id) => document.getElementById(id);
 
+// the host's clips (assets/radio/host<n>.mp3)
+const HOST_CLIPS = [1, 2, 3, 4, 5, ...Array.from({ length: 33 }, (_, i) => 10 + i)];
 export class Music {
   constructor(audio) {
     this.audio = audio;
@@ -95,9 +97,14 @@ export class Music {
   // between songs, the station's host has a word (a folder of one song gets its own line about that)
   ended() {
     if (this.host || !this.tracks.length) { this.host = false; this.next(); return; }
+    // (the host has a word every one to three songs, not after every one)
+    if (this.tracks.length > 1) { this.songsLeft = (this.songsLeft ?? Math.floor(Math.random() * 3)) - 1; if (this.songsLeft >= 0) { this.next(); return; } this.songsLeft = Math.floor(Math.random() * 3); }
     let clip;
     if (this.tracks.length === 1) clip = 'onesong';
-    else { let n; do n = 1 + Math.floor(Math.random() * 5); while (n === this.lastHost); this.lastHost = n; clip = 'host' + n; }
+    else {   // (through all of them in a shuffled order before any comes round again)
+      if (!this.hostBag?.length) { this.hostBag = HOST_CLIPS.slice().sort(() => Math.random() - 0.5); if (this.hostBag[0] === this.lastHost) this.hostBag.push(this.hostBag.shift()); }
+      this.lastHost = this.hostBag.shift(); clip = 'host' + this.lastHost;
+    }
     this.host = true;
     // (fetched into a blob: the desktop app's own scheme won't hand a cross-origin media element its files)
     const C = this.hostUrls || (this.hostUrls = {});
