@@ -3,7 +3,7 @@
 // body, a shop's shelf), or the ground. Everything drags: between cells, onto a slot, onto USE, out
 // onto the ground. Double click (or right click) uses a thing; shift click moves it across.
 import { itemIcon } from './icons.js';
-import { ITEMS, Grid, BAG_N, slotOf, SLOT_CAP, ammoClass, ARMOR_MAX, AMMO_ITEM, CARRY_MAX } from './career.js';
+import { SLUGGED, ITEMS, Grid, BAG_N, slotOf, SLOT_CAP, ammoClass, ARMOR_MAX, AMMO_ITEM, CARRY_MAX } from './career.js';
 import { WEAPONS, modOk } from './weapons.js';
 
 const $ = (id) => document.getElementById(id);
@@ -295,6 +295,7 @@ export class InvUI {
   // the right click menu on a carried gun
   slotMenu(k, x, y) {
     const g = this.game, w = WEAPONS[k], A = w.magSize ? g.ammoOf(k) : null, opts = [];
+    if (w.cat === 'shotguns' && g.career) opts.push([SLUGGED.has(k) ? 'LOAD BUCKSHOT' : 'LOAD SLUGS', () => g.switchShells(k)]);
     if (A && A.mag > 0 && !w.noReload && ammoClass(w)) opts.push([`UNLOAD · ${A.mag} × ${ITEMS[AMMO_ITEM[ammoClass(w)]]?.name || 'ROUNDS'}`, () => g.unloadSlot(k)]);
     if (!w.melee && (g.career.cond[k] ?? 1) < 0.98 && g.career.bag.count('repkit') > 0) opts.push(['REPAIR', () => { if (g.repairGun(k)) g.career.bag.take('repkit', 1); }]);
     opts.push(['DROP', () => g.dropSlotWeapon(k)]);

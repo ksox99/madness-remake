@@ -19,7 +19,7 @@ import { ArenaBrain } from './ai.js';
 import { Vehicle, VehicleCam, collideVehicles } from './vehicles.js';
 import { Deform } from './deform.js';
 import { PDA } from './pda.js';
-import { gunItem } from './career.js';
+import { gunItem, SLUGGED } from './career.js';
 import { GPS } from './gps.js';
 import { SmokeRibbons } from './smokeribbons.js';
 import { StreetLamps } from './lamps.js';
@@ -1767,7 +1767,26 @@ class Game {
     if (ov) { ov.style.display = nv ? 'block' : 'none'; if (nv) ov.style.backgroundPosition = `0 0, ${Math.floor(Math.random() * 192)}px ${Math.floor(Math.random() * 192)}px`; }
   }
   // ---- attachments: the gun as carried (with what's fitted to it), fitting and taking off
-  gunDef(key) { const m = this.env?.open && this.career?.mods?.[key]; return m && (m.optic || m.light) ? moddedWeapon(WEAPONS[key], m, ITEMS) : WEAPONS[key]; }
+  gunDef(key) { return this.slugDef(this.gunDef0(key)); }
+  // a shotgun loaded with slugs: one heavy ball, tight and far-reaching (it'll snipe, near enough)
+  slugDef(w) {
+    if (!w || w.cat !== 'shotguns' || !SLUGGED.has(w.key) || !this.env?.open) return w;
+    const C = this._slugC || (this._slugC = new Map()); if (C.has(w)) return C.get(w);
+    const s = Object.create(w); s.pellets = 1; s.dmg = Math.round(w.dmg * (w.pellets || 8) * 0.62); s.spread = 0.005; s.range = 140; s.pen = 1; s.impulse = w.impulse * 1.6; s.slug = true;
+    C.set(w, s); return s;
+  }
+  // buckshot or slugs: what's in it goes back in the bag, the other kind goes in (a reload)
+  switchShells(key) {
+    const w = WEAPONS[key], C = this.career; if (!w || w.cat !== 'shotguns' || !C) return;
+    const A = this.ammoOf(key), to = SLUGGED.has(key) ? 'shell' : 'slug';
+    if (!C.pool(to)) { this.msg(to === 'slug' ? 'NO SLUGS IN THE BAG' : 'NO BUCKSHOT IN THE BAG'); return; }
+    if (A.mag > 0) C.bag.add(AMMO_ITEM[ammoClass(w)], A.mag); A.mag = 0;
+    if (to === 'slug') SLUGGED.add(key); else SLUGGED.delete(key);
+    const pl = this.player; pl.reload = null; if (this.rlMem) delete this.rlMem[key];
+    if (pl.weapon?.key === key) { pl.setWeapon(this.gunDef(key)); this.startReload(pl); }
+    this.msg(to === 'slug' ? `${w.name} · LOADING SLUGS` : `${w.name} · LOADING BUCKSHOT`); C.save(this);
+  }
+  gunDef0(key) { const m = this.env?.open && this.career?.mods?.[key]; return m && (m.optic || m.light) ? moddedWeapon(WEAPONS[key], m, ITEMS) : WEAPONS[key]; }
   refitHeld(key) { const pl = this.player; if (pl?.alive && pl.weapon?.key === key) pl.setWeapon(this.gunDef(key)); }
   fitMod(key, id) {
     const C = this.career, it = ITEMS[id], w = WEAPONS[key]; if (!C || !it || it.kind !== 'mod') return false;
@@ -2015,7 +2034,7 @@ class Game {
       // (under the career's rules the spares are the rounds of its kind in your bag, shared by every
       // gun that takes them)
       const cls = this.rules && this.career ? ammoClass(w) : null;
-      if (cls) { const C = this.career; A = this.ammo[key] = { mag: m }; Object.defineProperty(A, 'res', { get: () => C.pool(cls), set: (v) => C.setPool(cls, v), enumerable: true }); }
+      if (cls) { const C = this.career; A = this.ammo[key] = { mag: m }; Object.defineProperty(A, 'res', { get: () => C.pool(ammoClass(w) || cls), set: (v) => C.setPool(ammoClass(w) || cls, v), enumerable: true }); }
       else A = this.ammo[key] = { mag: m, res: w?.noReload ? 0 : m * 3 };
     }
     // (a tank, not magazines: anything found goes straight in, up to what it holds)
@@ -2887,9 +2906,15 @@ class Game {
     const me = g.matrixWorld.elements, S = this.scopeView || (this.scopeView = { rt: new THREE.Vector3(), up: new THREE.Vector3(), ax: new THREE.Vector3() });
     S.rt.set(me[0], me[1], me[2]).normalize(); S.up.set(me[4], me[5], me[6]).normalize(); S.ax.set(me[8], me[9], me[10]).normalize();
     S.tanRho = tanRho; S.live = lens.material.uniforms.live.value; S.frame = this.frameNo || 0;
+    // (the scope's eye sits inside its own tube: the gun, your own body and the rain streaks right about
+    // your head aren't in its picture, and nothing nearer than its objective lens is)
+    sc.near = 0.35; sc.updateProjectionMatrix();
+    const hide = [g, ...pl.meshes.map(e => e.m), this.weather?.lines].filter(o => o && o.visible);
+    for (const o of hide) o.visible = false;
     const au = r.shadowMap.autoUpdate; r.shadowMap.autoUpdate = false;
     r.setRenderTarget(rt); r.render(this.scene, sc); r.setRenderTarget(null);
     r.shadowMap.autoUpdate = au;
+    for (const o of hide) o.visible = true;
   }
   // a weapon's picture for the HUD: its model drawn side-on as a flat silhouette (made once per weapon)
   weaponIcon(w) {
@@ -3107,7 +3132,7 @@ class Game {
     // with open sights only tucks it in a little tighter; a gun with an optic comes right up to the
     // eye, the glass on the line of sight (a scope close, a reflex sight out at arm's length)
     let hd = twoH ? 0.38 : 0.44, hr = twoH ? 0.06 : 0.075, hu = twoH ? -0.2 : -0.215;
-    if (opt) { const relief = opt.type === 'scope' ? 0.18 : 0.17; hd = THREE.MathUtils.lerp(hd, relief - opt.z, ads); hr = THREE.MathUtils.lerp(hr, 0, ads); hu = THREE.MathUtils.lerp(hu, -opt.y, ads); }
+    if (opt) { const relief = opt.type === 'scope' ? 0.2 - Math.max(0, (opt.mag || 4) - 2) * 0.012 : 0.17;   /* (the stronger the glass, the closer to the eye: 2x 20 cm, 4x 17.6, 8x 12.8) */ hd = THREE.MathUtils.lerp(hd, relief - opt.z, ads); hr = THREE.MathUtils.lerp(hr, 0, ads); hu = THREE.MathUtils.lerp(hu, -opt.y, ads); }
     // open sights: the gun comes up the middle, straight along the aim, at the height that puts its
     // sights on the middle of the view (the bore's 5 cm over the grip, the sights a few above that)
     // (a long gun comes right up to the cheek, the rear sight a hand's width from the eye, both sights
@@ -3626,7 +3651,7 @@ class Game {
     this.updateLoose(dt); this.updateCasings(dt); this.updateBloodSounds(dt);
     this.updateMedkits(dt);
     for (const pr of this.props) pr.update(dt);
-    this.updatePickups(dt);
+    if (!this.rules) this.updatePickups(dt);   // (out in the world they can't be picked up off the ground: no glow, no ammo boxes)
 
     // waves (the open map has none: just who's posted about the places, see updateOpen)
     if (this.env.open) { this.dayNight?.update(dt, this.camera); this.wx = this.weather?.update(dt, this.camera, this) || null; if (this.career && this.dayNight) this.career.time = this.dayNight.t; if (this.dayNight && this.env.winLitMat) this.env.winLitMat.emissiveIntensity = 0.15 + this.dayNight.night * 1.6; if (this.dayNight) this.nightLights?.update(dt, this.dayNight.night, this.camera, this.renderer, this.lightMovers());

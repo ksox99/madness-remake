@@ -194,7 +194,9 @@ export class PDA {
     if (g.ping) this.pin(ctx, sx(g.ping.x), sy(g.ping.z), 0.8, -yaw);
     for (const p of env.pois || []) { const x = sx(p.x), y = sy(p.z); if (Math.hypot(x, y) > W) continue; ctx.strokeStyle = 'rgba(160,30,14,.8)'; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.beginPath(); ctx.arc(x, y, Math.max(5, p.r * k), 0, 7); ctx.stroke(); ctx.setLineDash([]); }
     for (const m of g.marks || []) { const x = sx(m.x), y = sy(m.z), r = Math.hypot(x, y), lim = W / 2 - 13, q = r > lim ? lim / r : 1; markIcon(ctx, x * q, y * q, m, -yaw); }
-    for (const v of g.vehicles) { if (v.rider === pl || v.gunner === pl) continue; const x = sx(v.pos.x), y = sy(v.pos.z); ctx.save(); ctx.translate(x, y); ctx.rotate(-v.yaw()); ctx.fillStyle = '#2a6a90'; ctx.fillRect(-4, -6, 8, 12); ctx.restore(); }
+    // your registered car, wherever it is on the map: a green car badge, pinned to the edge when it's off it
+    for (const v of g.vehicles || []) { if (!(v.reg >= 0) || v.dead || v.rider === g.player) continue; const x = sx(v.pos.x), y = sy(v.pos.z), r = Math.hypot(x, y), lim = W / 2 - 13, q = r > lim ? lim / r : 1; markIcon(ctx, x * q, y * q, { col: '#4ad66a', label: 'DMV' }, -yaw); }
+    for (const v of g.vehicles) { if (v.rider === pl || v.gunner === pl) continue; const x = sx(v.pos.x), y = sy(v.pos.z); ctx.save(); ctx.translate(x, y); ctx.rotate(-v.yaw()); ctx.fillStyle = v.reg >= 0 ? '#4ad66a' : '#2a6a90'; ctx.fillRect(-4, -6, 8, 12); ctx.restore(); }
     for (const c of g.characters) if (!c.isPlayer && c.alive && c.civ) { const x = sx(c.root.x), y = sy(c.root.z); ctx.fillStyle = '#d8d0b8'; ctx.fillRect(x - 2, y - 2, 4, 4); }
     ctx.restore();
     // you, and north
@@ -252,7 +254,7 @@ export class PDA {
       if (v.rider === pl || v.gunner === pl) continue;
       const x = sx(v.pos.x), y = sy(v.pos.z);
       ctx.save(); ctx.translate(x, y); ctx.rotate(-v.yaw());
-      ctx.fillStyle = '#1b4f6e'; ctx.strokeStyle = '#e8e2cc'; ctx.lineWidth = 2;
+      ctx.fillStyle = v.reg >= 0 ? '#2f9a48' : '#1b4f6e'; ctx.strokeStyle = '#e8e2cc'; ctx.lineWidth = 2;   // (yours, registered: green)
       if (v.kind === 'heli') { ctx.beginPath(); ctx.arc(0, 0, 9, 0, 7); ctx.fill(); ctx.stroke(); ctx.beginPath(); ctx.moveTo(-14, 0); ctx.lineTo(14, 0); ctx.moveTo(0, -14); ctx.lineTo(0, 14); ctx.stroke(); }
       else { ctx.fillRect(-6, -9, 12, 18); ctx.strokeRect(-6, -9, 12, 18); }
       ctx.restore();

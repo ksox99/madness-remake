@@ -9,8 +9,11 @@ export const BOX_N = 18;        // a container's cells
 export const ARMOR_MAX = 100;
 
 // what a gun eats: the rounds in your bag are pooled by kind, not by gun
+// shotguns loaded with slugs (by gun): their rounds are slugs, not buckshot
+export const SLUGGED = new Set();
 export function ammoClass(w) {
   if (!w || !w.magSize) return null;
+  if (w.cat === 'shotguns' && SLUGGED.has(w.key)) return 'slug';
   if (w.kind === 'flame') return 'fuel';
   if (w.kind === 'beam') return 'cell';
   if (w.cat === 'explosives') return 'grenade';
@@ -42,6 +45,7 @@ export const ITEMS = {
   ammo_pistol: { name: '9MM ROUNDS', tag: '9MM', kind: 'ammo', cls: 'pistol', stack: 150, price: 0.6, box: 50, col: '#a8883a' },
   ammo_magnum: { name: 'MAGNUM ROUNDS', tag: '.357', kind: 'ammo', cls: 'magnum', stack: 60, price: 1.4, box: 24, col: '#b8783a' },
   ammo_rifle: { name: 'RIFLE ROUNDS', tag: '5.56', kind: 'ammo', cls: 'rifle', stack: 180, price: 0.9, box: 60, col: '#9a8a4a' },
+  ammo_slug: { name: '12 GAUGE SLUGS', tag: 'SLG', kind: 'ammo', cls: 'slug', stack: 32, price: 2.5, box: 10, col: '#c8a23a', desc: 'One heavy lead slug a shell: a shotgun that reaches out a hundred metres.' },
   ammo_shell: { name: '12 GAUGE SHELLS', tag: '12G', kind: 'ammo', cls: 'shell', stack: 48, price: 1.2, box: 16, col: '#a83a2a' },
   ammo_belt: { name: 'BELTED ROUNDS', tag: 'BELT', kind: 'ammo', cls: 'belt', stack: 300, price: 0.8, box: 100, col: '#7a7a4a' },
   ammo_grenade: { name: 'ROCKETS & GRENADES', tag: 'HE', kind: 'ammo', cls: 'grenade', stack: 8, price: 90, box: 2, col: '#4a5a3a' },
@@ -54,7 +58,9 @@ export const ITEMS = {
   cigs: { name: 'CIGARETTES', tag: 'CIG', kind: 'smoke', value: 8, stack: 10, col: '#d8d0c0', desc: 'Light one up: it sits in your mouth. hold right click to take a drag with your off hand (you can fire from the hip while you do; no aiming down the sights while you smoke). Put it out here, or let it burn down: two minutes.' },
   // gun attachments (fitted at a loadout slot in the inventory), gear, fuel for the car
   opt_dot: { name: 'RED DOT SIGHT', tag: 'DOT', kind: 'mod', slot: 'optic', icon: 'optic', optic: { type: 'dot', w: 0.022, h: 0.02 }, stack: 1, price: 350, col: '#3a3c42', desc: 'A reflex sight. Fits most guns: drag it onto a gun\'s OPTIC socket.' },
+  opt_scope2: { name: '2X SCOPE', tag: '2X', kind: 'mod', slot: 'optic', icon: 'optic', scope: true, optic: { type: 'scope', mag: 2, r: 0.0215, reticle: 2 }, long: true, stack: 1, price: 450, col: '#3a3c42', desc: 'A two-power scope: a little closer, still quick to look through.' },
   opt_scope: { name: '4X SCOPE', tag: '4X', kind: 'mod', slot: 'optic', icon: 'optic', scope: true, optic: { type: 'scope', mag: 4, r: 0.0215, reticle: 2 }, long: true, stack: 1, price: 700, col: '#3a3c42', desc: 'A four-power scope for a long gun.' },
+  opt_scope8: { name: '8X SCOPE', tag: '8X', kind: 'mod', slot: 'optic', icon: 'optic', scope: true, optic: { type: 'scope', mag: 8, r: 0.0215, reticle: 2 }, long: true, stack: 1, price: 1100, col: '#3a3c42', desc: 'An eight-power scope: right up to the eye, for the far ones.' },
   opt_nvscope: { name: 'NIGHT SCOPE', tag: 'NV4X', kind: 'mod', slot: 'optic', icon: 'optic', scope: true, nv: true, optic: { type: 'scope', mag: 4, r: 0.0215, reticle: 2, nv: true }, long: true, stack: 1, price: 1800, col: '#2a4a32', desc: 'A four-power night vision scope: sees in the dark. Long guns only.' },
   opt_nvdot: { name: 'NIGHT SIGHT', tag: 'NV1X', kind: 'mod', slot: 'optic', icon: 'optic', scope: true, nv: true, optic: { type: 'scope', mag: 1.25, r: 0.0215, reticle: 2, nv: true }, long: true, stack: 1, price: 1200, col: '#2a4a32', desc: 'A low-power night vision sight for close work in the dark. Long guns only.' },
   fl_light: { name: 'WEAPON LIGHT', tag: 'LGT', kind: 'mod', slot: 'light', icon: 'flashlight', stack: 1, price: 150, col: '#3a3c42', desc: 'A light under the barrel. Drag it onto a gun\'s LIGHT socket; L switches it on and off.' },
@@ -210,7 +216,7 @@ export class Grid {
 
 // what's in a container, by its kind
 export const BOX_KINDS = {
-  crate: { name: 'SUPPLY CRATE', loot: () => [[pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell', 'ammo_belt', 'ammo_magnum']), 1], [pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell']), 0.6], ['plate', 0.25], ['injector', 0.2], ['mre', 0.4], ['ammo_grenade', 0.12], ['cash', 0.3], ['gascan', 0.15], ['repkit', 0.06], [junk('work'), 0.6], [junk('work'), 0.3]] },
+  crate: { name: 'SUPPLY CRATE', loot: () => [[pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell', 'ammo_belt', 'ammo_magnum']), 1], [pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell', 'ammo_slug']), 0.6], ['plate', 0.25], ['injector', 0.2], ['mre', 0.4], ['ammo_grenade', 0.12], ['cash', 0.3], ['gascan', 0.15], ['repkit', 0.06], [junk('work'), 0.6], [junk('work'), 0.3]] },
   locker: { name: 'FOOTLOCKER', loot: () => [['cash', 0.8], [pick(['ammo_rifle', 'ammo_pistol', 'ammo_magnum']), 0.8], ['plate', 0.3], ['watch', 0.15], ['chain', 0.2], ['cigs', 0.5], ['lighter', 0.25], ['jerky', 0.4], [junk('home'), 0.7], [junk('body'), 0.4]] },
   medbox: { name: 'MEDICAL CABINET', loot: () => [['injector', 0.9], ['injector', 0.35], ['water', 0.6], ['bar', 0.5]] },
   cooler: { name: 'COOLER', loot: () => [['water', 0.9], ['cola', 0.7], ['beans', 0.6], ['jerky', 0.5], ['mre', 0.3], ['bar', 0.5], ['whiskey', 0.2]] },
@@ -220,7 +226,7 @@ export const BOX_KINDS = {
   // a car's trunk: a gas can (anywhere from fumes to full) now and then (about a third of them), and whatever the owner
   // left rattling round in there
   trunk: { name: 'TRUNK', loot: () => [[pick(['gascan_l', 'gascan_q', 'gascan_q', 'gascan', 'gascan', 'gascan_f']), 0.3], [pick(['gascan_l', 'gascan_q', 'gascan']), 0.07], ['tools', 0.25], ['repkit', 0.04], [junk('work'), 0.5], [junk('home'), 0.3], ['water', 0.25], ['cigs', 0.15], [pick(['ammo_pistol', 'ammo_shell', 'ammo_rifle']), 0.25], ['plate', 0.04], ['injector', 0.08]] },
-  guncase: { name: 'GUN CASE', loot: () => [[pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell']), 1], [pick(['ammo_rifle', 'ammo_pistol', 'ammo_magnum']), 0.5], ['plate', 0.5], [pick(['opt_dot', 'fl_light', 'opt_scope', 'opt_scope', 'opt_nvdot', 'opt_nvscope', 'nvg']), 0.55], [pick(['opt_dot', 'fl_light', 'opt_scope']), 0.2], ['repkit', 0.15]] },
+  guncase: { name: 'GUN CASE', loot: () => [[pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell']), 1], [pick(['ammo_rifle', 'ammo_pistol', 'ammo_magnum']), 0.5], ['plate', 0.5], [pick(['opt_dot', 'opt_scope2', 'opt_scope8', 'fl_light', 'opt_scope', 'opt_scope', 'opt_nvdot', 'opt_nvscope', 'nvg']), 0.55], [pick(['opt_dot', 'fl_light', 'opt_scope']), 0.2], ['repkit', 0.15]] },
 };
 // fill a grid from a kind's table (cash goes in as money: returned separately)
 export function rollLoot(kind, extra = []) {
@@ -256,7 +262,7 @@ export class Career {
     this.home = d.home || 'warehouse';
     this.time = d.time ?? 0.08;           // the time of day (see daynight.js)
     this.cond = d.cond || {};             // how worn each gun carried is (0 to 1; 1 is like new)
-    this.mods = d.mods || {};             // attachments on each gun carried: { key: { optic, light } }    // where you turn up in town next
+    this.mods = d.mods || {}; SLUGGED.clear(); for (const k of d.slugs || []) SLUGGED.add(k);             // attachments on each gun carried: { key: { optic, light } }    // where you turn up in town next
     this.garage = d.garage ?? null;        // registered cars, kept at the warehouse (null: not set up yet)
     this.ride = d.ride || null;            // the car you drove off to a job in (and back in)
     this.snap = d.snap || null;            // what you set out on the job with (put back if it's quit)
@@ -277,7 +283,7 @@ export class Career {
       this.mags = {}; for (const k of game.inventory) { const A = game.ammo[k]; if (A) this.mags[k] = A.mag; }
     }
     if (this.temp) return;   // (an arena's kit: not a career)
-    try { localStorage.setItem(this.key || slotKey(Career.slot), JSON.stringify({ seed: this.seed, cash: this.cash, bag: this.bag.cells, armor: this.armor, weapons: this.weapons, mags: this.mags, day: this.day, done: this.done, rep: this.rep, job: this.job, offers: this.offers, home: this.home, time: this.time, mods: this.mods, snap: this.snap, cond: this.cond, garage: this.garage, ride: this.ride })); } catch {}
+    try { localStorage.setItem(this.key || slotKey(Career.slot), JSON.stringify({ slugs: [...SLUGGED], seed: this.seed, cash: this.cash, bag: this.bag.cells, armor: this.armor, weapons: this.weapons, mags: this.mags, day: this.day, done: this.done, rep: this.rep, job: this.job, offers: this.offers, home: this.home, time: this.time, mods: this.mods, snap: this.snap, cond: this.cond, garage: this.garage, ride: this.ride })); } catch {}
   }
   // a fresh start: a pistol, a carbine, a few rounds, a couple of injectors and a plate
   starter(keys) {

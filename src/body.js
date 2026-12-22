@@ -883,7 +883,7 @@ export class Character {
     if (!this.isPlayer && !this.groaned && cause !== 'decapitated' && !this.severed.has('head') && !this.severed.has('neck') && Math.random() < DEATH_GROAN_CHANCE) {
       this.groaned = true; this.game.audio.play('groan', 1, this.pelvis);
     }
-    this.dropWeapon();
+    if (this.isPlayer || !this.game.rules) this.dropWeapon();   // (out in the world the dead keep hold of their guns)
     this.game.onDeath?.(this, cause);
   }
 
