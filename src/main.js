@@ -920,7 +920,9 @@ class Game {
     if (best.fuel >= 0.99) { this.msg?.('THE TANK IS FULL'); return false; }
     best.fuel = Math.min(1, best.fuel + (it.fuel || 0.5));
     this.audio.play('splash', 0.5, best.pos.clone());
-    this.msg?.(`${best.name} FUEL ${Math.round(best.fuel * 100)}%`);
+    this.msg?.(`${best.name} FUEL ${Math.round(best.fuel * 100)}% · THE EMPTY CAN'S IN YOUR BAG`);
+    // (the can, emptied, back in the bag once the full one's gone from it: fill it at a pump, or siphon with it)
+    setTimeout(() => { const left = this.career?.bag.add('gascan_e', 1); if (left) this.msg?.('NO ROOM FOR THE EMPTY CAN'); this.inv?.render?.(); }, 0);
     return true;
   }
   // a prompt's "KEY · WHAT IT DOES · KEY · ..." lines as a list, one control a row, the keys drawn as keycaps
