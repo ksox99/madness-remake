@@ -266,6 +266,15 @@ class Game {
     window.addEventListener('keyup', (e) => {
       const k = e.key.toLowerCase();
       this.keys[k] = false;
+      // (R tapped in a car: the radio on/off; held, it's the volume on the wheel; with a gun out the window, a reload)
+      if (k === 'r' && this.player?.seat && this.player.seat.kind !== 'quad' && !this.driveBy) {
+        const v = this.player.seat;
+        if (!this.radioScrolled) {
+          if (!this.music.tracks.length) this.msg('CAR RADIO · NO MUSIC · PICK A FOLDER IN OPTIONS > MUSIC', 4);
+          else { v.radio = v.radio === false; this.msg(v.radio === false ? 'RADIO OFF' : 'RADIO ON · ' + (this.music.current() || ''), 2); }
+        }
+        this.radioScrolled = false;
+      }
       if (k === 'f' && this.trunkHold) { const T = this.trunkHold; this.trunkHold = null; if (T.t < 0.45 && !this.inv.open && !this.player?.seat) { if (T.v.upright() < 0.5) this.flipVehicle(T.v); else this.enterVehicle(T.v); } }
     });
     window.addEventListener('blur', () => { this.keys = {}; this.mouseDown = false; this.focusHeld = false; });
@@ -336,6 +345,11 @@ class Game {
     window.addEventListener('wheel', (e) => {
       if (!this.running) return;
       if (this.pda.open) { this.pda.zoom(e.deltaY); return; }
+      // (R held in a car: the wheel is the radio's volume)
+      if (this.player?.seat && this.keys.r && this.player.seat.kind !== 'quad') {
+        const M = this.music; M.volume = Math.max(0, Math.min(1, M.volume + (e.deltaY > 0 ? -0.05 : 0.05))); M.applyVolume(); M.save();
+        this.radioScrolled = true; this.msg(`RADIO VOLUME ${Math.round(M.volume * 100)}%`, 1.2); return;
+      }
       if (this.player?.seat) {
         // (driving: the wheel swaps pistols for the window)
         const ps = this.inventory.filter(k => WEAPONS[k]?.cat === 'pistols' && WEAPONS[k].magSize);
@@ -836,7 +850,7 @@ class Game {
   }
   // a prompt's "KEY · WHAT IT DOES · KEY · ..." lines as a list, one control a row, the keys drawn as keycaps
   keyList(html, inline = false) {
-    const KEY = /^(HOLD |TAP )?(F|V|M|G|T|Y|R|E|Q|C|N|W|S|LMB|RMB|SPACE|SHIFT|A\/D|[1-9])$/;
+    const KEY = /^(HOLD |TAP )?(HOLD R|F|V|M|G|T|Y|R|E|Q|C|N|W|S|LMB|RMB|SPACE|SHIFT|A\/D|[1-9])$/;
     return html.replace(/<div>([^<]*·[^<]*)<\/div>/g, (_, txt) => {
       const rows = [];
       for (const t of txt.split(' · ')) {
@@ -2083,7 +2097,7 @@ class Game {
     for (const w of v.wheels) {
       const on = skid > 0.2 && w.contact && !w.gone && w.cp;
       if (!on) { w.skidP = null; continue; }
-      const p = _sx.copy(w.cp).addScaledVector(w.n, 0.02);
+      const p = _sx.copy(w.cp).addScaledVector(w.n, 0.075);   // (over the road: it's draped 4.5 cm above the ground the wheels ride on)
       if (!w.skidP) { w.skidP = p.clone(); continue; }
       const L = p.distanceTo(w.skidP); if (L < 0.25) continue;
       if (L > 3) { w.skidP.copy(p); continue; }
@@ -4707,7 +4721,7 @@ class Game {
       const v = pl.seat || nv, el = $('prompt');
       const gun = pl.seat && pl.seat.gunner === pl;
       const h = gun ? `<div>LMB · FIRE ${WEAPONS[v.gunKey].name} · ${v.rounds ?? 400} / 400 · F · GET OFF · G · DRIVE · M · MAP${v.heat > 0.05 ? ` · HEAT ${Math.round(v.heat * 100)}%${v.overheat ? ' · TOO HOT' : ''}` : ''}</div>`
-        : pl.seat ? `<div>F · GET OFF · V · CAMERA · M · MAP${pl.seat.kind !== 'quad' && this.music.tracks.length ? ' · N · NEXT SONG' : ''}${pl.seat.kind === 'heli' ? ' · RMB · LOOK' : ''}${pl.seat.gunKey ? ' · G · GUN' : ''}${pl.seat.kind !== 'heli' && pl.seat.rider === pl && this.driveByGun() ? (this.driveBy ? ` · LMB · FIRE ${WEAPONS[this.driveBy].name} ${this.ammoOf(this.driveBy).mag}/${this.ammoOf(this.driveBy).res}${this.dbReload ? ' · RELOADING' : ''}` : ' · RMB · AIM OUT THE WINDOW') : ''}</div>${this.fuelGauge(v)}`
+        : pl.seat ? `<div>F · GET OFF · V · CAMERA · M · MAP${pl.seat.kind !== 'quad' ? ` · R · RADIO${this.music.tracks.length ? ' · HOLD R · SCROLL VOLUME · N · NEXT SONG' : ''}` : ''}${pl.seat.kind === 'heli' ? ' · RMB · LOOK' : ''}${pl.seat.gunKey ? ' · G · GUN' : ''}${pl.seat.kind !== 'heli' && pl.seat.rider === pl && this.driveByGun() ? (this.driveBy ? ` · LMB · FIRE ${WEAPONS[this.driveBy].name} ${this.ammoOf(this.driveBy).mag}/${this.ammoOf(this.driveBy).res}${this.dbReload ? ' · RELOADING' : ''}` : ' · RMB · AIM OUT THE WINDOW') : ''}</div>${this.fuelGauge(v)}`
         : this.atTrunk(v) ? `<div>HOLD F · ${v.truck && !v.car ? 'TRUCK BED' : 'TRUNK'} · TAP F · DRIVE ${v.name}</div>${this.trunkHold ? `<!--fill ${Math.round(Math.min(1, this.trunkHold.t / 0.6) * 100)}-->` : ''}`
         : `<div>F · ${v.upright() < 0.5 ? 'TURN OVER' : v.kind === 'heli' ? 'FLY' : this.vehRole(v) === 'gun' ? 'MAN THE ' + WEAPONS[v.gunKey].name + ' ON THE' : 'DRIVE'} ${v.name}</div>`;
       const h2 = !pl.seat && this.env.open && v.fuel !== undefined ? h + this.fuelGauge(v) : h;

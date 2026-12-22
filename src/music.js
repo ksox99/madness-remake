@@ -51,7 +51,7 @@ export class Music {
     this.tracks = r.tracks || [];
     this.shuffle();
     this.renderUI();
-    if (autoplay && this.tracks.length) this.play(0);
+    if (autoplay && this.tracks.length && this.lvl > 0.01) this.play(0);   // (only if you're in a car: it's the radio)
   }
   shuffle() {
     this.order = this.tracks.map((_, i) => i);
