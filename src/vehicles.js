@@ -141,8 +141,9 @@ function wheelMesh(r, w, M, knobs = true) {
   return g;
 }
 
-function buildQuad() {
-  const M = { ...mats(), red: mats().red.clone() }, K = new Kit(M), root = new THREE.Group();
+function buildQuad(color = 0x8c2a1e) {
+  const c2 = new THREE.Color(color).multiplyScalar(0.62);
+  const M = { ...mats(), red: mats().red.clone(), plastic: std(color, { roughness: 0.55 }), plasticD: std(c2.getHex(), { roughness: 0.6 }) }, K = new Kit(M), root = new THREE.Group();
   // frame rails and the cradle
   for (const s of [-1, 1]) {
     K.path([[s * 0.2, -0.22, -0.72], [s * 0.22, -0.24, 0.55], [s * 0.18, -0.02, 0.78], [s * 0.18, 0.18, 0.55]], 0.025, 'frame');
@@ -260,11 +261,13 @@ function reach(a, c, l1, l2, pole, out) {
 // lamp, and you couldn't see out of it), a touch of the sky in it, and see-through
 const carGlass = () => new THREE.MeshBasicMaterial({ color: 0x2a3640, transparent: true, opacity: 0.2, side: THREE.DoubleSide, depthWrite: false, fog: true });
 const _bc = { c: new THREE.Vector3(), r: new THREE.Vector3(), u: new THREE.Vector3(), f: new THREE.Vector3(), n: new THREE.Vector3(), p: new THREE.Vector3() };
+const _bal = [0, 0, 0, 0, 0, 0].map(() => new THREE.Vector3());
 export class Vehicle {
   constructor(game, kind, x, y, z, yaw) {
     this.game = game; this.kind = kind; this.id = `veh${Vehicle.n = (Vehicle.n || 0) + 1}`;
     const car = !!CAR_DEFS[kind], truck = kind === 'truck' || kind === 'technical' || car;
-    const D = this.def = kind === 'heli' ? HELI : car ? CAR_DEFS[kind] : truck ? TRUCK : QUAD;
+    const D = this.def = kind === 'heli' ? HELI : car ? CAR_DEFS[kind] : truck ? TRUCK : kind === 'tuktuk' ? TUK : kind === 'scooter' ? SCOOT : QUAD;
+    this.bike = kind === 'quad' || kind === 'tuktuk' || kind === 'scooter';
     this.car = car;
     this.truck = truck;
     // (a technical: which gun's on the post, where it's pointing (in the truck's frame), how hot it's run)
@@ -287,8 +290,8 @@ export class Vehicle {
     this.colPts = this.hull.slice();
     for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) this.colPts.push(new THREE.Vector3(sx * this.boxH.x, sy * this.boxH.y, sz * this.boxH.z).add(this.boxC));
     this.radius = this.boxH.length() + this.boxC.length();
-    this.paint = this.paint ?? game.nextPaint ?? (car ? CAR_PAINT[Math.floor(Math.random() * CAR_PAINT.length)] : truck ? TRUCK_PAINT[Math.floor(Math.random() * TRUCK_PAINT.length)] : null);
-    const built = kind === 'heli' ? buildCopter() : car ? buildCar(this.paint, kind) : truck ? buildTruck(this.paint, this.gunKey, k => makeWeaponMesh(WEAPONS[k])) : buildQuad();
+    this.paint = this.paint ?? game.nextPaint ?? (this.bike ? BIKE_PAINT[Math.floor(Math.random() * BIKE_PAINT.length)] : car ? CAR_PAINT[Math.floor(Math.random() * CAR_PAINT.length)] : truck ? TRUCK_PAINT[Math.floor(Math.random() * TRUCK_PAINT.length)] : null);
+    const built = kind === 'heli' ? buildCopter() : car ? buildCar(this.paint, kind) : truck ? buildTruck(this.paint, this.gunKey, k => makeWeaponMesh(WEAPONS[k])) : kind === 'tuktuk' ? buildTuk(this.paint) : kind === 'scooter' ? buildScooter(this.paint) : buildQuad(this.paint);
     this.mesh = built.root; this.parts = built; this.lightBar = built.bar || null;
     // headlamps of its own (lit with the headlights on), and where the beams start: the front of the
     // body, low; the back for the glow of the tail lamps
@@ -296,7 +299,7 @@ export class Vehicle {
       const base = mats().lamp, own = base.clone(); this.headMat = own;
       this.mesh.traverse(o => { if (!o.isMesh) return; if (o.material === base) o.material = own; else if (Array.isArray(o.material)) o.material = o.material.map(m => m === base ? own : m); });
       const bb = new THREE.Box3().setFromObject(this.mesh), h = bb.max.y - bb.min.y;
-      this.lampF = new THREE.Vector3(0, bb.min.y + h * (kind === 'quad' ? 0.45 : 0.36), bb.max.z + 0.05); this.lampW = Math.min(0.75, (bb.max.x - bb.min.x) * 0.32);
+      this.lampF = new THREE.Vector3(0, bb.min.y + h * (this.bike ? 0.45 : 0.36), bb.max.z + 0.05); this.lampW = Math.min(0.75, (bb.max.x - bb.min.x) * 0.32);
       this.lampR = new THREE.Vector3(0, bb.min.y + h * 0.4, bb.min.z - 0.1);
       this.lightsSet = null;   // (null: on by themselves after dark; true / false: switched with H)
     }
@@ -353,6 +356,16 @@ export class Vehicle {
     this.pp.copy(this.pos); this.pq.copy(this.q);
     // (traffic far from you isn't simulated: it slides along its lane on rails, see DriverBrain.glideStep)
     if (this.glide) { this.glide(H); return; }
+    // (a scooter keeps itself up: a hand on the bars, leaning into the turn, till it's down for good)
+    if (this.def.balance && !this.dead) {
+      const up = this.axis(1, _bal[0]), f = this.axis(2, _bal[1]), rt = this.axis(0, _bal[2]);
+      if (up.y > 0.3) {
+        const sp = this.vel.dot(f), lean = clamp((this.input.steer || 0) * Math.min(1, Math.abs(sp) / 9) * 0.42, -0.42, 0.42);
+        const rh = _bal[3].set(rt.x, 0, rt.z).normalize(), tgt = _bal[4].set(0, Math.cos(lean), 0).addScaledVector(rh, Math.sin(lean));
+        const k = _bal[5].crossVectors(up, tgt).dot(f), wf = this.w.dot(f);
+        this.w.addScaledVector(f, (k * 45 - wf * 8) * H);
+      }
+    }
     // parked and settled: nobody in it, nothing moving it, a second and more without stirring, so it
     // sleeps (the town's parked cars cost nothing). A knock (another car, a shot, a blast) changes its
     // speed, which wakes it
@@ -414,7 +427,7 @@ export class Vehicle {
       // off the road the going's hard: sand that bogs you down, a swamp that sucks at the wheels,
       // forest floor all roots and ruts. A quad copes better than a car, a car better than a truck
       const off = env.offroad ? (w._offT = (w._offT || 0) - 1) <= 0 ? (w._offT = 6, w._off = env.offroad(cp.x, cp.z)) : w._off : 0;
-      const OF = OFFROAD[env.themeT?.veg] || OFFROAD.def, ok = this.kind === 'quad' ? 0.35 : this.truck && !this.car ? 1.15 : 1;
+      const OF = OFFROAD[env.themeT?.veg] || OFFROAD.def, ok = this.bike ? 0.35 : this.truck && !this.car ? 1.15 : 1;
       const mu = w.grip * (env.terrain ? 0.95 : 1.05) * (1 - off * OF.grip * ok);
       // drive and brakes along the tyre
       let Fl = 0;
@@ -978,6 +991,70 @@ const QUAD = {
   eye: [0, 1.13, 0.06], exit: [1.25, 0, -0.1], pivot: 0.9,
   box: { c: [0, -0.12, 0], h: [0.6, 0.45, 1.0] }, hp: 150, engine: [0, 0.1, 0.05], dentMax: 0.2,
 };
+// ---- the little ones: a tuk-tuk (one wheel up front, two behind, a canvas roof over a bench) and a
+// step-through scooter. Ridden like the quad: astride, hands on the bars
+const TUK = {
+  ...QUAD, name: 'TUK-TUK', mass: 420, inertia: [210, 250, 120], power: 15000, maxForce: 2600, vmax: 19, steer: 0.68, arb: 12000,
+  wheels: [
+    { at: [0.07, -0.1, 0.92], r: 0.22, w: 0.11, rest: 0.3, travel: 0.2, k: 7000, c: 300, grip: 1.0, steer: true, drive: 0, hand: false },
+    { at: [-0.07, -0.1, 0.92], r: 0.22, w: 0.11, rest: 0.3, travel: 0.2, k: 7000, c: 300, grip: 1.0, steer: true, drive: 0, hand: false },
+    { at: [0.62, -0.1, -0.6], r: 0.24, w: 0.16, rest: 0.3, travel: 0.2, k: 8000, c: 320, grip: 1.05, steer: false, drive: 0.5, hand: true },
+    { at: [-0.62, -0.1, -0.6], r: 0.24, w: 0.16, rest: 0.3, travel: 0.2, k: 8000, c: 320, grip: 1.05, steer: false, drive: 0.5, hand: true },
+  ],
+  hull: [[0.25, -0.2, 1.2], [-0.25, -0.2, 1.2], [0.7, -0.2, -1.0], [-0.7, -0.2, -1.0], [0.7, 1.5, -1.0], [-0.7, 1.5, -1.0], [0.5, 1.5, 0.75], [-0.5, 1.5, 0.75], [0, 0.6, 1.15]],
+  seat: { pelvis: [0, 0.42, 0.28], lean: 0.08, hands: [[0.3, 0.74, 0.78], [-0.3, 0.74, 0.78]], feet: [[0.16, -0.08, 0.62], [-0.16, -0.08, 0.62]], bar: [0, 0.62, 0.74] },
+  eye: [0, 1.12, 0.36], exit: [1.15, 0, 0.1], box: { c: [0, 0.45, -0.05], h: [0.72, 0.75, 1.2] }, hp: 220, engine: [0, 0.05, -0.65],
+};
+const SCOOT = {
+  ...QUAD, name: 'SCOOTER', mass: 130, inertia: [42, 52, 18], power: 6500, maxForce: 1400, vmax: 22, steer: 0.55, arb: 0, balance: true,
+  wheels: [
+    { at: [0.045, -0.1, 0.62], r: 0.22, w: 0.08, rest: 0.28, travel: 0.15, k: 2600, c: 120, grip: 1.0, steer: true, drive: 0, hand: false },
+    { at: [-0.045, -0.1, 0.62], r: 0.22, w: 0.08, rest: 0.28, travel: 0.15, k: 2600, c: 120, grip: 1.0, steer: true, drive: 0, hand: false },
+    { at: [0.05, -0.1, -0.55], r: 0.22, w: 0.09, rest: 0.28, travel: 0.15, k: 2800, c: 130, grip: 1.05, steer: false, drive: 0.5, hand: true },
+    { at: [-0.05, -0.1, -0.55], r: 0.22, w: 0.09, rest: 0.28, travel: 0.15, k: 2800, c: 130, grip: 1.05, steer: false, drive: 0.5, hand: true },
+  ],
+  hull: [[0.2, -0.2, 0.85], [-0.2, -0.2, 0.85], [0.2, -0.2, -0.85], [-0.2, -0.2, -0.85], [0.2, 0.5, -0.6], [-0.2, 0.5, -0.6], [0.3, 0.75, 0.45], [-0.3, 0.75, 0.45]],
+  seat: { pelvis: [0, 0.4, -0.22], lean: 0.04, hands: [[0.3, 0.74, 0.42], [-0.3, 0.74, 0.42]], feet: [[0.12, -0.06, 0.16], [-0.12, -0.06, 0.16]], bar: [0, 0.62, 0.44] },
+  eye: [0, 1.1, -0.08], exit: [0.9, 0, 0], box: { c: [0, 0.15, 0], h: [0.3, 0.4, 0.85] }, hp: 100, engine: [0, 0.05, -0.4],
+};
+const BIKE_PAINT = [0x8c2a1e, 0x8c2a1e, 0x2a4a2a, 0x1e3a6a, 0xd8a018, 0x3a3c40, 0x2e8a5a, 0xd8b018, 0x2a6aa8, 0xb83a2a, 0xe8e2d0, 0x8ab8c8, 0xd87a9a, 0x3a3c40];
+function buildTuk(color) {
+  const M = { ...mats(), paint: std(color, { roughness: 0.4, metalness: 0.3 }), canvas: std(0x1a1c1e, { roughness: 0.95 }) }, K = new Kit(M), root = new THREE.Group();
+  K.box(1.2, 0.06, 1.7, 'frame', 0, -0.05, -0.15);                                   // the floor pan
+  K.add(slab([[1.15, -0.05], [1.12, 0.55], [0.95, 0.7], [0.75, 0.7], [0.75, -0.05]], 0.7, 0.03), 'paint');   // the nose cowl
+  K.box(0.7, 0.55, 0.04, 'paint', 0, 0.25, 0.75);                                   // the dash wall
+  K.add(new THREE.CylinderGeometry(0.1, 0.1, 0.06, 14), 'lamp', _v.set(0, 0.62, 1.16), [Math.PI / 2, 0, 0]);
+  for (const s2 of [-1, 1]) {
+    K.box(0.04, 0.55, 1.3, 'paint', s2 * 0.66, 0.25, -0.4);                          // the low sides round the back
+    K.tube([s2 * 0.4, 0.7, 0.85], [s2 * 0.55, 1.5, 0.7], 0.025, 'frame');            // the posts up to the roof
+    K.tube([s2 * 0.66, 0.5, -1.0], [s2 * 0.66, 1.5, -1.0], 0.025, 'frame');
+    K.box(0.12, 0.08, 0.05, 'red', s2 * 0.5, 0.35, -1.06);
+  }
+  K.box(1.4, 0.06, 1.9, 'canvas', 0, 1.53, -0.15).box(1.3, 0.25, 0.03, 'canvas', 0, 1.38, -1.08);   // the canvas roof and its back flap
+  K.add(new THREE.PlaneGeometry(1.0, 0.65).rotateX(-0.2).translate(0, 1.15, 0.8), 'glass');          // the windscreen
+  K.box(1.15, 0.12, 0.45, 'seat', 0, 0.28, -0.55).box(1.15, 0.5, 0.08, 'seat', 0, 0.55, -0.82);     // the bench
+  K.box(0.36, 0.1, 0.38, 'seat', 0, 0.35, 0.28);                                     // the driver's saddle
+  K.box(0.5, 0.3, 0.4, 'engine', 0, 0.05, -0.65);
+  K.build(root);
+  const bars = new THREE.Group(); bars.position.set(...TUK.seat.bar);
+  new Kit(M).tube([-0.3, 0.12, 0.04], [0.3, 0.12, 0.04], 0.018, 'frame').tube([0, -0.25, 0], [0, 0.12, 0.04], 0.025, 'frame').build(bars); root.add(bars);
+  return { root, bars, tailLamp: M.red };
+}
+function buildScooter(color) {
+  const M = { ...mats(), paint: std(color, { roughness: 0.35, metalness: 0.3 }) }, K = new Kit(M), root = new THREE.Group();
+  K.box(0.28, 0.05, 0.6, 'frame', 0, -0.02, 0.05);                                   // the floorboard
+  K.add(slab([[0.55, -0.02], [0.62, 0.55], [0.48, 0.62], [0.38, 0.05], [0.3, -0.02]], 0.34, 0.03), 'paint');   // the leg shield
+  K.add(slab([[-0.2, -0.02], [-0.2, 0.3], [-0.35, 0.4], [-0.8, 0.38], [-0.85, 0.15], [-0.7, -0.02]], 0.36, 0.05), 'paint');   // the body over the engine
+  K.box(0.3, 0.1, 0.55, 'seat', 0, 0.45, -0.42);
+  K.add(new THREE.CylinderGeometry(0.075, 0.075, 0.05, 14), 'lamp', _v.set(0, 0.66, 0.6), [Math.PI / 2 - 0.2, 0, 0]);
+  K.box(0.1, 0.06, 0.04, 'red', 0, 0.36, -0.86);
+  for (const s2 of [-1, 1]) K.box(0.14, 0.28, 0.42, 'seat', s2 * 0.26, 0.2, -0.6).box(0.15, 0.06, 0.43, 'frame', s2 * 0.26, 0.33, -0.6);   // the saddlebags
+  K.add(slab([[0.62, 0.15], [0.7, 0.05], [0.55, -0.05]], 0.12, 0.02), 'paint');     // the front mudguard
+  K.build(root);
+  const bars = new THREE.Group(); bars.position.set(...SCOOT.seat.bar);
+  new Kit(M).tube([-0.3, 0.12, 0], [0.3, 0.12, 0], 0.016, 'frame').tube([0, -0.55, 0.14], [0, 0.12, 0], 0.025, 'frame').box(0.22, 0.1, 0.1, 'paint', 0, 0.1, 0.02).build(bars); root.add(bars);
+  return { root, bars, tailLamp: M.red };
+}
 const HELI = {
   name: 'MINICOPTER', mass: 280, inertia: [160, 150, 110], spawnH: 0.72, drag: 0.9, angDamp: 1.6, bounce: 0.12, scrape: 0.6,
   power: 0, maxForce: 0, vmax: 0, vrev: 0, brakeF: 600, roll: 0.05, steer: 0, leverK: 0.3, leverL: 0.5, arb: 0, axles: [],
@@ -1140,13 +1217,19 @@ export const CAR_STYLES = {
   jeep: { zF: 1.95, zR: -1.85, belt: 0.5, roofY: 1.3, r0: 0.78, r1: -1.6, back: 'spare', open: true, rollbar: true, ws: 0.82, nose: 'tall', clad: true, ZF: 1.25, ZR: -1.2, wr: 0.4 },
   box: { zF: 2.2, zR: -3.4, belt: 0.55, roofY: 1.4, r0: 1.0, r1: -0.55, back: 'box', ws: 1.55, nose: 'tall', cargo: 2.3, ZR: -2.4, w: 1.1, wr: 0.38, paint2: 0xe6e3dc },
   micro: { zF: 1.5, zR: -1.4, belt: 0.48, roofY: 1.18, r0: 0.55, r1: -1.28, back: 'hatch', ws: 1.05, nose: 'round', ZF: 0.95, ZR: -0.95, w: 0.86, wr: 0.27, small: true, tone: 0xe8e6e0 },
+  cruiser: { zF: 2.2, zR: -2.3, belt: 0.52, roofY: 1.32, r0: 0.55, r1: -2.2, back: 'spare', clad: true, rack: 'cans', nose: 'tall', ws: 0.95, w: 1.06, wr: 0.38, paint: 0xcab48a, tone: 0xe6e3dc },
+  oldsedan: { zF: 2.35, zR: -2.35, belt: 0.44, roofY: 1.1, r0: 0.25, r1: -1.0, back: 'boot', chromeB: true, rust: true, nose: 'tall' },
+  minibus: { zF: 2.0, zR: -3.2, belt: 0.6, roofY: 1.6, r0: 1.4, r1: -3.1, back: 'hatch', ws: 1.75, nose: 'tall', ZF: 1.15, ZR: -2.25, w: 1.08, wr: 0.36, rack: 'bags', long: true, tone: 0xe8e6e0, rust: true },
+  ranger: { zF: 2.15, zR: -2.2, belt: 0.5, roofY: 1.28, r0: 0.5, r1: -2.1, back: 'spare', clad: true, rails: true, nose: 'tall', w: 1.05, wr: 0.37, paint: 0x2e4a2a, doors: 0xd8d4c4, bar: 'amber' },
+  hauler: { zF: 2.3, zR: -4.2, belt: 0.6, roofY: 1.5, r0: 1.1, r1: -0.5, back: 'logs', ws: 1.6, nose: 'tall', ZR: -3.0, w: 1.12, wr: 0.42, cargo: 1.25, chromeB: true },
   limo: { zF: 2.35, zR: -3.7, belt: 0.42, roofY: 1.08, r0: 0.3, r1: -2.3, back: 'boot', ZR: -2.65, paint: 0x0c0d0f, chromeB: true, long: true, w: 1.02 },
 };
 function buildCar(color, style) {
-  const S = CAR_STYLES[style] || CAR_STYLES.sedan, suv = S.back === 'spare', boot = S.back === 'boot', boxy = S.back === 'box', hatchy = !boot && !boxy;
+  const S = CAR_STYLES[style] || CAR_STYLES.sedan, suv = S.back === 'spare', boot = S.back === 'boot', boxy = S.back === 'box' || S.back === 'logs', hatchy = !boot && !boxy;
   if (S.paint) color = S.paint;
-  const base = mats(), paint = std(color, { roughness: 0.38, metalness: 0.3 });
-  const M = { ...base, paint, roof: S.tone != null ? std(S.tone, { roughness: 0.45, metalness: 0.2 }) : paint, doorP: std(S.doors ?? color, { roughness: 0.38, metalness: 0.3 }),
+  if (S.rust) color = [0x8a4a2a, 0x6a5a3a, 0x4a5a5a, 0x9a8a6a, 0x5a3a2a, 0x7a2a1a][Math.floor(Math.random() * 6)];
+  const base = mats(), paint = std(color, S.rust ? { roughness: 0.85, metalness: 0.1 } : { roughness: 0.38, metalness: 0.3 });
+  const M = { ...base, paint, bark: std(0x5a3f28, { roughness: 0.95 }), logEnd: std(0xc8a070, { roughness: 0.9 }), can: std(0x3a5a2a, { roughness: 0.6 }), bag: std(0x6a4a8a, { roughness: 0.9 }), bag2: std(0x2a6a7a, { roughness: 0.9 }), roof: S.tone != null ? std(S.tone, { roughness: 0.45, metalness: 0.2 }) : paint, doorP: std(S.doors ?? color, { roughness: 0.38, metalness: 0.3 }),
     wood: std(0x6a4426, { roughness: 0.7 }), cargo: std(S.paint2 ?? 0xe6e3dc, { roughness: 0.6 }), red: std(0xd01818, { emissive: 0x600000 }), blue: std(0x1840e0, { emissive: 0x000a60 }),
     tail: std(0x9a1010, { emissive: 0x300000 }), rev: std(0xdcdcdc, { emissive: 0x101010, roughness: 0.2 }), chrome: std(0xc8ccd0, { roughness: 0.22, metalness: 0.9 }), trim: std(0x1b1c1e, { roughness: 0.6, metalness: 0.1 }), clad: std(S.clad ? 0x55585c : 0x1b1c1e, { roughness: 0.8 }), amber: std(0xd88a20, { emissive: 0x301800 }) };
   const K = new Kit(M), root = new THREE.Group();
@@ -1210,11 +1293,33 @@ function buildCar(color, style) {
     K.add(slab([[bz, belt], [bz - 0.15, belt + 0.06], [zR + 0.05, belt + 0.06], [zR, belt - 0.05], [zR, YB], [bz, YB]], 1.48, 0.03), 'paint');   // the boot
     if (S.open) K.add(slab([[roofZ1 + 0.1, belt + 0.02], [roofZ1 - 0.1, belt + 0.16], [bz + 0.05, belt + 0.12], [bz, belt + 0.02]], 1.3, 0.02), 'trim');   // (the top, folded)
   } else {
+    if (S.back === 'logs') {
+      // a flatbed with stakes up the sides, logs chained down on it
+      const z0 = roofZ1 - 0.15, dy = 0.42;
+      K.box(2.0, 0.12, z0 - zR, 'frame', 0, dy, (z0 + zR) / 2).box(1.9, 0.9, 0.08, 'frame', 0, dy + 0.5, z0 - 0.04);
+      for (const s2 of [-1, 1]) for (let z = z0 - 0.4; z > zR + 0.1; z -= 1.1) K.box(0.08, 1.0, 0.08, 'steel', s2 * 0.95, dy + 0.55, z);
+      const lz = (z0 + zR) / 2, ll = z0 - zR + 0.6;
+      [[-0.55, 0.28], [0, 0.3], [0.55, 0.27], [-0.28, 0.75], [0.28, 0.76], [0, 1.18]].forEach(([x, y]) => {
+        const rr = 0.26 + Math.random() * 0.05;
+        K.add(new THREE.CylinderGeometry(rr, rr, ll, 9), 'bark', _v.set(x, dy + y, lz - 0.3), [Math.PI / 2, 0, 0]);
+        K.add(new THREE.CylinderGeometry(rr - 0.03, rr - 0.03, ll + 0.02, 9), 'logEnd', _v.set(x, dy + y, lz - 0.3), [Math.PI / 2, 0, 0]);
+      });
+      for (const z of [lz + 1, lz - 1.4]) K.box(1.96, 0.03, 0.04, 'steel', 0, dy + 1.45, z);
+    } else {
     // the box on the back: tall, pale, roller door at the end
     const z0 = roofZ1 + 0.05, h = S.cargo;
     K.box(1.95, h - YB, z0 - zR, 'cargo', 0, (h + YB) / 2, (z0 + zR) / 2);
     K.box(1.7, h - YB - 0.3, 0.02, 'steel', 0, (h + YB) / 2 - 0.05, zR - 0.01);
     for (let y = YB + 0.25; y < h - 0.2; y += 0.2) K.box(1.7, 0.012, 0.025, 'frame', 0, y, zR - 0.02);
+    }
+  }
+  // a roof rack: jerry cans strapped on, or a pile of bags and bundles under a rope
+  if (S.rack) {
+    const cz = (roofZ0 + roofZ1) / 2, L = roofZ0 - roofZ1 - 0.3;
+    for (const x of [-0.6, 0.6]) K.box(0.04, 0.05, L, 'steel', x, roofY + 0.1, cz);
+    for (let z = roofZ1 + 0.3; z < roofZ0 - 0.1; z += 0.5) K.box(1.24, 0.04, 0.04, 'steel', 0, roofY + 0.1, z);
+    if (S.rack === 'cans') for (let i = 0; i < 4; i++) K.box(0.18, 0.4, 0.3, 'can', -0.36 + i * 0.24, roofY + 0.32, roofZ1 + 0.45);
+    else for (let i = 0; i < 9; i++) { const w2 = 0.3 + Math.random() * 0.3; K.box(w2, 0.2 + Math.random() * 0.25, 0.3 + Math.random() * 0.4, i % 3 ? 'bag' : 'bag2', -0.4 + (i % 3) * 0.4, roofY + 0.25 + Math.floor(i / 6) * 0.2, cz - L / 2 + 0.4 + (i % 6) * (L - 0.8) / 6); }
   }
   // inside: two front seats, the back bench(es), the dash
   for (const s of [-1, 1]) {
@@ -1228,7 +1333,8 @@ function buildCar(color, style) {
   if (S.scoop) { K.box(0.5, 0.08, 0.6, 'paint', 0, belt + 0.03, ws + 0.6).box(0.4, 0.05, 0.02, 'trim', 0, belt + 0.05, ws + 0.91); for (const x of [-0.18, 0.18]) { K.box(0.16, 0.006, zF - ws, 'chrome', x, belt + 0.012, (zF + ws) / 2); K.box(0.16, 0.006, roofZ0 - roofZ1, 'chrome', x, roofY + 0.012, (roofZ0 + roofZ1) / 2); } }
   if (S.sign) { K.box(0.62, 0.2, 0.26, 'amber', 0, roofY + 0.12, (roofZ0 + roofZ1) / 2).box(0.66, 0.03, 0.3, 'trim', 0, roofY + 0.015, (roofZ0 + roofZ1) / 2);
     for (const sd of [-1, 1]) K.box(0.012, 0.08, zF - zR - 0.6, 'trim', sd * 0.876, 0.26, 0); }
-  if (S.bar) { const cz = (roofZ0 + roofZ1) / 2 + 0.15; K.box(1.2, 0.05, 0.26, 'trim', 0, roofY + 0.04, cz).box(0.52, 0.12, 0.22, 'red', -0.3, roofY + 0.12, cz).box(0.52, 0.12, 0.22, 'blue', 0.3, roofY + 0.12, cz);
+  if (S.bar === 'amber') { const cz = roofZ0 - 0.3; K.box(1.2, 0.05, 0.26, 'trim', 0, roofY + 0.04, cz).box(1.1, 0.12, 0.22, 'amber', 0, roofY + 0.12, cz); }
+  else if (S.bar) { const cz = (roofZ0 + roofZ1) / 2 + 0.15; K.box(1.2, 0.05, 0.26, 'trim', 0, roofY + 0.04, cz).box(0.52, 0.12, 0.22, 'red', -0.3, roofY + 0.12, cz).box(0.52, 0.12, 0.22, 'blue', 0.3, roofY + 0.12, cz);
     K.tube([-0.5, 0.05, zF + 0.25], [0.5, 0.05, zF + 0.25], 0.04, 'trim').tube([-0.5, -0.12, zF + 0.25], [-0.5, 0.35, zF + 0.25], 0.04, 'trim').tube([0.5, -0.12, zF + 0.25], [0.5, 0.35, zF + 0.25], 0.04, 'trim').tube([-0.5, 0.35, zF + 0.25], [0.5, 0.35, zF + 0.25], 0.04, 'trim'); }
   // underneath
   for (const z of [ZF, ZR]) K.tube([-0.6, WY, z], [0.6, WY, z], 0.04, 'frame');
@@ -1259,7 +1365,7 @@ function buildCar(color, style) {
   SK.build(wheel); root.add(wheel);
   // (wider or narrower than the rest: the whole body, the seats and wheel kept where the crew sit)
   if (S.w && S.w !== 1) for (const c of root.children) if (c !== wheel) c.scale.x = S.w;
-  return { root, wheel, panes, bumpers: [bumpF, bumpR], tailLamp: M.tail, rev: M.rev, bar: S.bar ? [M.red, M.blue] : null };
+  return { root, wheel, panes, bumpers: [bumpF, bumpR], tailLamp: M.tail, rev: M.rev, bar: S.bar && S.bar !== 'amber' ? [M.red, M.blue] : null };
 }
 
 const CAR = {
@@ -1310,11 +1416,21 @@ const CAR_DEFS = {
   jeep: carDef(CAR, CAR_STYLES.jeep, { name: 'JEEP', mass: 1350, inertia: [2000, 2300, 650], power: 72000, maxForce: 10500, vmax: 34, steer: 0.62, hp: 360 }),
   box: carDef(CAR, CAR_STYLES.box, { name: 'BOX TRUCK', mass: 3600, inertia: [7000, 8000, 2600], power: 120000, maxForce: 16000, vmax: 28, steer: 0.5, hp: 700 }),
   micro: carDef(SEDAN, CAR_STYLES.micro, { name: 'MICROCAR', mass: 750, inertia: [1000, 1100, 360], power: 36000, maxForce: 6000, vmax: 30, steer: 0.66, hp: 220 }),
+  cruiser: carDef(CAR, CAR_STYLES.cruiser, { name: 'LAND CRUISER', mass: 1900, inertia: [3000, 3400, 950], power: 90000, maxForce: 12000, vmax: 36, hp: 520 }),
+  oldsedan: carDef(SEDAN, CAR_STYLES.oldsedan, { name: 'OLD SEDAN', mass: 1350, power: 52000, vmax: 33, hp: 300 }),
+  minibus: carDef(CAR, CAR_STYLES.minibus, { name: 'MINIBUS', mass: 2400, inertia: [4400, 5200, 1500], power: 82000, maxForce: 11000, vmax: 30, steer: 0.5, hp: 520 }),
+  ranger: carDef(CAR, CAR_STYLES.ranger, { name: 'RANGER 4X4', mass: 1800, inertia: [2900, 3300, 950], power: 92000, maxForce: 12000, vmax: 38, hp: 500 }),
+  hauler: carDef(CAR, CAR_STYLES.hauler, { name: 'LOG TRUCK', mass: 5200, inertia: [11000, 13000, 3800], power: 160000, maxForce: 22000, vmax: 26, steer: 0.46, hp: 900 }),
   limo: carDef(SEDAN, CAR_STYLES.limo, { name: 'LIMOUSINE', mass: 2300, inertia: [4600, 5200, 1100], power: 110000, maxForce: 12000, vmax: 40, steer: 0.48, hp: 480 }),
 };
 // what's on the road: the town's mix (the city's has its cabs)
+// what a vehicle's storage is called: a car's trunk, a pickup's bed, the quad's rack, the scooter's saddlebags
+export const trunkName = (v) => v.kind === 'quad' ? 'RACK' : v.kind === 'scooter' ? 'SADDLEBAGS' : v.kind === 'tuktuk' ? 'LUGGAGE' : v.truck && !v.car ? 'TRUCK BED' : 'TRUNK';
 export const TOWN_CARS = ['sedan', 'sedan', 'sedan', 'suv', 'suv', 'hatch', 'hatch', 'wagon', 'wagon', 'coupe', 'muscle', 'van', 'van', 'convert', 'jeep', 'jeep', 'box', 'micro', 'police'];
-export const randomCar = (city) => city && Math.random() < 0.25 ? (Math.random() < 0.85 ? 'taxi' : 'limo') : TOWN_CARS[Math.floor(Math.random() * TOWN_CARS.length)];
+// and what each part of the world drives besides (the city's cabs, the desert's off-roaders, the jungle's
+// minibuses, the woods' rangers and log trucks)
+export const THEME_CARS = { newyork: ['taxi', 'taxi', 'taxi', 'taxi', 'limo'], desert: ['cruiser', 'cruiser', 'oldsedan', 'oldsedan', 'jeep'], jungle: ['minibus', 'minibus', 'oldsedan', 'jeep', 'jeep'], forest: ['ranger', 'ranger', 'hauler', 'hauler', 'wagon', 'jeep'] };
+export const randomCar = (theme) => { const L = THEME_CARS[theme === true ? 'newyork' : theme]; return L && Math.random() < 0.35 ? L[Math.floor(Math.random() * L.length)] : TOWN_CARS[Math.floor(Math.random() * TOWN_CARS.length)]; };
 // the road cars (pickup, SUV, sedan) tuned the GTA IV way: soft, barely damped springs with a long
 // stroke (ridden a bit higher, so the sag on them doesn't sit them on the bump stops), a weak anti-roll
 // bar and more of the weight thrown up toward the body, so they wallow, lean hard into a bend, dive
