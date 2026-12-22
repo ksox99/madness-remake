@@ -1764,8 +1764,8 @@ class Game {
         S.tipAcc -= every;
         const p = _v.set(0, C.paper.scale.y + 0.007, 0).applyQuaternion(C.g.quaternion).add(C.g.position);
         const vel = _v2.set((Math.random() - 0.5) * 0.03, 0.09 + Math.random() * 0.06 + (S.glow || 0) * 0.08, (Math.random() - 0.5) * 0.03);
-        const col = this.dayNight?.night > 0.5 ? 0x7a8290 : 0xa4adbb;   // (a blue-grey haze: shows against bright walls and dark ones)
-        this.fx.cigPuff(p, vel, 2.2 + Math.random(), 0.16 + Math.random() * 0.08 + (S.glow || 0) * 0.1, col, 1);   // (sized for the screen: points this close are drawn as if a metre off)
+        const col = this.dayNight?.night > 0.5 ? 0x8a929e : 0xc4ccd6;   // (a blue-grey haze: shows against bright walls and dark ones)
+        this.fx.cigPuff(p, vel, 2.2 + Math.random(), 0.012 + Math.random() * 0.006 + (S.glow || 0) * 0.008, col, 0.45);
       }
     }
     // the breath: soft puffs blown out in front of your face, rolling forward and spreading

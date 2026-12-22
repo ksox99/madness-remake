@@ -27,9 +27,9 @@ class PointPool {
     g.setAttribute('rgba', new THREE.BufferAttribute(this.col, 4).setUsage(THREE.DynamicDrawUsage));
     g.setAttribute('psize', new THREE.BufferAttribute(this.size, 1).setUsage(THREE.DynamicDrawUsage));
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { map: { value: tex }, scale: { value: 800 } },
-      vertexShader: `attribute vec4 rgba; attribute float psize; uniform float scale; varying vec4 vC;
-        void main(){ vec4 mv = modelViewMatrix*vec4(position,1.0); vC = rgba; gl_PointSize = clamp(psize*scale*projectionMatrix[1][1]*0.384/ max(-mv.z, 1.0), 0.0, 160.0); gl_Position = projectionMatrix*mv; if (mv.z > -1.0) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
+      uniforms: { map: { value: tex }, scale: { value: 800 }, nearCut: { value: 1 } },
+      vertexShader: `attribute vec4 rgba; attribute float psize; uniform float scale; uniform float nearCut; varying vec4 vC;
+        void main(){ vec4 mv = modelViewMatrix*vec4(position,1.0); vC = rgba; gl_PointSize = clamp(psize*scale*projectionMatrix[1][1]*0.384/ max(-mv.z, nearCut), 0.0, 160.0); gl_Position = projectionMatrix*mv; if (mv.z > -nearCut) gl_Position = vec4(2.0, 2.0, 2.0, 1.0); }`,
       fragmentShader: `uniform sampler2D map; varying vec4 vC;
         void main(){ vec4 t = texture2D(map, gl_PointCoord); gl_FragColor = vec4(vC.rgb, vC.a*t.a); }`,
       transparent: true, depthWrite: false, blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
@@ -69,7 +69,7 @@ export class Effects {
     this.fire = new PointPool(scene, 900, true, tex);
     this.smoke = new PointPool(scene, 500, false, tex);
     // (a cigarette's smoke, drawn in the viewmodel's pass with the cigarette: right at your face)
-    this.cig = new PointPool(scene, 240, false, tex); this.cig.points.layers.set(1);
+    this.cig = new PointPool(scene, 240, false, tex); this.cig.points.layers.set(1); this.cig.mat.uniforms.nearCut.value = 0.03;
     this.flames = [];       // damaging flamethrower particles (also drawn through `fire`)
     this.puddles = [];      // burning fuel where the stream landed
     this.projectiles = [];
