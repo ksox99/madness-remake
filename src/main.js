@@ -3737,11 +3737,20 @@ class Game {
     {
       let lv = 0, mf = 1; const st = pl?.seat;
       if (st && st.kind !== 'quad' && !st.dead) { lv = 1; mf = 0; this.radioCar = st; }
-      else if (this.radioCar && !this.radioCar.dead && this.radioCar.radio !== false && pl) {
-        const d = Math.hypot(this.radioCar.pos.x - pl.root.x, this.radioCar.pos.z - pl.root.z);
-        lv = Math.max(0, 1 - d / 18) * 0.55; mf = 1;
+      else if (st && st.radio === false) lv = 0;
+      // otherwise the nearest radio that's on: the car you left it playing in, or someone out driving
+      // with the station on (about a third of traffic): one station, so they're all on the same song
+      if (pl && !(lv === 1)) {
+        let best = 0;
+        const hear = (v, k) => { if (!v || v.dead) return; const d = Math.hypot(v.pos.x - pl.root.x, v.pos.z - pl.root.z); const l = Math.max(0, 1 - d / 18) * k; if (l > best) best = l; };
+        if (this.radioCar && this.radioCar.radio !== false && this.radioCar !== st) hear(this.radioCar, 0.55);
+        for (const v of this.vehicles) {
+          if (v.ai?.mode !== 'traffic' && v.ai?.opts?.mode !== 'traffic') continue;
+          if (v.npcRadio === undefined) v.npcRadio = Math.random() < 0.35;
+          if (v.npcRadio && v.kind !== 'quad') hear(v, 0.45);
+        }
+        if (best > lv) { lv = best; mf = 1; }
       }
-      if (st && st.radio === false) lv = 0;
       this.music.setRadio(this.running && !this.paused ? lv : 0, mf, real);
     }
     // reverb follows the space around you: low headroom (under a catwalk) is drier and darker
