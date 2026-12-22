@@ -835,7 +835,7 @@ class Game {
   enterVehicle(v, role = this.vehRole(v)) {
     if (v.kind !== 'heli') this.lastVeh = v;
     const pl = this.player;
-    if (pl.reload) pl.reload = null;
+    if (pl.reload) { (this.rlMem || (this.rlMem = {}))[pl.reload.key] = pl.reload; pl.reload = null; }   // (remembered for later)
     pl.stumble = null; pl.mantle = null; pl.dropRope?.(); pl.setJetOn?.(false);
     pl.seat = v; pl.state = 'ride'; pl.stateTime = 0;
     if (role === 'gun') { v.gunner = pl; v.tYaw = 0; v.tPitch = 0; } else v.rider = pl;
@@ -935,7 +935,7 @@ class Game {
       else { this.audio.play('dry', 1); this.firedThisPress = true; }
       return;
     }
-    A.mag--; this.firedThisPress = true; this.dbCd = w.cd || 0.15;
+    A.mag--; if (A.mag <= 0) this.firedEmpty = w.key; this.firedThisPress = true; this.dbCd = w.cd || 0.15;
     if (this.career?.cond && this.rules) this.career.cond[key] = Math.max(0, (this.career.cond[key] ?? 1) - 0.0005);
     this.onCombat(); this.shotAt = { x: pl.root.x, z: pl.root.z, t: performance.now() };
     const sv = pl.focus; pl.focus = 0.3; this.gunfire.fire(pl, muz, dir, { ...w, spread: (w.spread || 0.02) * 1.6 + (1 - (this.career?.cond?.[key] ?? 1)) * 0.03 }); pl.focus = sv;
@@ -1832,6 +1832,7 @@ class Game {
   tagGun(G, key) { const c = [...G.cells].reverse().find(c => c?.id === gunItem(key) && c.c == null); if (c) c.c = this.career?.cond?.[key] ?? 1; }
   // the rounds out of a carried gun, into the bag
   unloadSlot(key) {
+    if (this.rlMem) delete this.rlMem[key]; if (this.firedEmpty === key) this.firedEmpty = null;
     const w = WEAPONS[key], A = this.ammo[key], cls = ammoClass(w); if (!A || !cls || w.noReload || A.mag <= 0) return;
     if (this.career.bag.add(AMMO_ITEM[cls], A.mag)) { this.msg('NO ROOM IN THE BAG'); return; }
     A.mag = 0; this.audio.play('magout', 0.5); this.updateWeaponHud();
@@ -2024,6 +2025,9 @@ class Game {
   startReload(c) {
     const w = c.weapon;
     if (!c.alive || !c.hasGun || !w?.magSize || w.noReload || c.reload) return false;
+    // (switched away part way through: it picks up where it left off)
+    const M = c.isPlayer && this.rlMem?.[w.key]; if (M) { delete this.rlMem[w.key]; c.reload = M; this.firedEmpty = null; return true; }
+    if (c.isPlayer) this.firedEmpty = null;
     const A = this.ammoFor(c);
     if (A.mag >= w.magSize || A.res <= 0) return false;
     const empty = A.mag <= 0 || !!c.boltNeeded;   // (a spent case to clear: the action's worked at the end)
@@ -2034,7 +2038,7 @@ class Game {
   }
   updateReload(c, dt) {
     const R = c.reload, w = c.weapon;
-    if (!c.alive || !c.hasGun || !w || w.key !== R.key) { c.reload = null; return; }
+    if (!c.alive || !c.hasGun || !w || w.key !== R.key) { if (c.isPlayer && c.alive && R.t > 0) (this.rlMem || (this.rlMem = {}))[R.key] = R; c.reload = null; return; }   // (put away mid-reload: remembered, not finished)
     const A = this.ammoFor(c), at = c.root, k = c.isPlayer ? 1 : 0.6;
     R.t += dt;
     if (R.kind === 'mag') {
@@ -2404,7 +2408,7 @@ class Game {
         this.startReload(c);
         return;
       }
-      A.mag--;
+      A.mag--; if (c.isPlayer && A.mag <= 0) this.firedEmpty = w.key;   // (shot dry: that, and only that, reloads it by itself)
       if (c.isPlayer && this.career?.cond && !w.melee) this.career.cond[w.key] = Math.max(0, (this.career.cond[w.key] ?? 1) - (w.cat === 'heavy' ? 0.00025 : 0.0005));
       // the Garand's last round throws the empty clip out: that ping
       if (w.key === 'garand' && A.mag === 0) this.audio.play('ping', c.isPlayer ? 1 : 0.7, c.root);
@@ -3447,7 +3451,7 @@ class Game {
       }
     }
     // run dry and it reloads by itself once you let go of the trigger (and the action's ready)
-    if (w.magSize && !pl.reload && !this.mouseDown && pl.cooldown <= 0 && !(pl.boltT > 0) && pl.state === 'active') { const A = this.ammoOf(w.key); if (A.mag <= 0 && A.res > 0) this.startReload(pl); }
+    if (w.magSize && !pl.reload && !this.mouseDown && pl.cooldown <= 0 && !(pl.boltT > 0) && pl.state === 'active') { const A = this.ammoOf(w.key); if ((A.mag <= 0 && A.res > 0 && this.firedEmpty === w.key) || this.rlMem?.[w.key]) this.startReload(pl); }
     // manual bolt: with a spent case in the chamber, a click works the bolt instead of firing
     if (w.bolt && pl.boltNeeded && this.mouseDown && !this.firedThisPress && !pl.reload && pl.cooldown <= 0 && pl.state === 'active') {
       pl.boltNeeded = false; this.firedThisPress = true; pl.cooldown = 0.45; pl.boltA = 0;

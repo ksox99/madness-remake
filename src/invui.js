@@ -287,6 +287,7 @@ export class InvUI {
   }
   unloadCell(src) {
     const g = this.game, s = this.stackAt(src); if (!s?.a) return;
+    { const k = ITEMS[s.id]?.key; if (g.rlMem && k) delete g.rlMem[k]; }
     const cls = ammoClass(WEAPONS[ITEMS[s.id].key]); if (!cls) return;
     const left = g.career.bag.add(AMMO_ITEM[cls], s.a); s.a = left;
     if (left) g.msg('NO ROOM IN THE BAG'); g.audio.play('magout', 0.5);
