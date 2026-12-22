@@ -101,6 +101,8 @@ export class SmokeRibbons {
         v++;
       }
       for (let j = 0; j < len - 1; j++) {
+        // (no strip across a gap: a jump in the source, a turn of the head, never a streak across the world)
+        if (N[j].p.distanceToSquared(N[j + 1].p) > 0.04) continue;
         const a = (v0 + j) * 2, b = a + 2;
         I[ix++] = a; I[ix++] = a + 1; I[ix++] = b; I[ix++] = a + 1; I[ix++] = b + 1; I[ix++] = b;
       }

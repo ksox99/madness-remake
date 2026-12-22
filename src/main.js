@@ -106,7 +106,7 @@ class Game {
     // the open map used to be one of the maps; it's its own mode now
     if (this.view.map === 'open') { this.view.mode = 'open'; this.view.map = 'random'; }
     if (!['arena', 'open', 'exp'].includes(this.view.mode)) this.view.mode = 'arena';
-    for (const key of ['reticle', 'shake', 'shadows', 'mblur']) $('view' + key).addEventListener('click', () => this.toggleView(key));
+    for (const key of ['reticle', 'shake', 'shadows', 'mblur', 'carcam']) $('view' + key).addEventListener('click', () => this.toggleView(key));
     // resolution (what's rendered, scaled to fill the window), frame limiter, vsync, fps counter
     {
       const opt = (sel, list) => { sel.innerHTML = ''; for (const [v, t] of list) { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); } };
@@ -922,7 +922,11 @@ class Game {
       this.scene.add(G);
     }
     const G = this.dbGun; G.visible = !!v.handW && v.leanOut > 0.3;
-    if (G.visible) { G.position.copy(v.handW); G.lookAt(_v.copy(v.handW).add(dir)); }
+    if (G.visible) {
+      G.position.copy(v.handW); G.lookAt(_v.copy(v.handW).add(dir));
+      // (which hand it's in, and the aim: the drawing puts it in the hand as the hand's drawn, see below)
+      const ps = this.player.particles; this.dbHand = ps[P.RHA].p.distanceToSquared(v.handW) < ps[P.LHA].p.distanceToSquared(v.handW) ? P.RHA : P.LHA; (this.dbDir || (this.dbDir = new THREE.Vector3())).copy(dir);
+    }
     const muz = G.visible ? _v2.copy(v.handW).addScaledVector(dir, 0.18).clone() : win;
     // (empty and there's more: straight into a reload, on its own)
     if (!this.dbReload && A.mag <= 0 && A.res > 0) { this.dbReload = { t: (w.reload || 1.6) * 1.2 }; this.audio.play('magout', 0.7); this.msg('RELOADING'); }
@@ -1619,6 +1623,7 @@ class Game {
   putOutSmoke(msg = 'PUT IT OUT') { if (!this.smoke) return; if (this.smoke.tip) this.smoke.tip.on = false; this.smoke = null; if (this.cig) this.cig.g.visible = false; this.msg(msg); this.audio.play('gear', 0.3); }
   smokeTick() {
     const S = this.smoke, pl = this.player, cam = this.camera;
+    cam.updateMatrixWorld();   // (this frame's camera, not last frame's: the cigarette and its smoke stay put in your mouth, no jitter)
     const dt = Math.min(0.1, (performance.now() - (this._smokeLast || performance.now())) / 1000); this._smokeLast = performance.now();
     if (!this.smokeRib) this.smokeRib = new SmokeRibbons(this.scene);
     this.smokeRib.mat.uniforms.tint.value.setScalar(0.85 - 0.6 * (this.dayNight?.night ?? 0));
@@ -1682,7 +1687,7 @@ class Game {
     {
       // (under it, near the filter: the tip, the cherry and the smoke off it stay in sight)
       const grip = _v.set(0, 0.022, 0).applyQuaternion(C.g.quaternion).add(C.g.position);
-      grip.add(_v2.set(-0.012, -0.058, -0.03).applyQuaternion(cam.quaternion));
+      grip.add(_v2.set(-0.012, -0.085, -0.03).applyQuaternion(cam.quaternion));
       this.cigGrip = (this.cigGrip || new THREE.Vector3()).copy(grip).applyMatrix4(_m4c.copy(cam.matrixWorld).invert());
       this.cigLift = show ? lift : 0;
     }
@@ -1698,9 +1703,21 @@ class Game {
       });
     }
     if (S.tip) S.tip.on = show && live;
+    // the breath: soft puffs blown out in front of your face, rolling forward and spreading
+    if (S.puff > 0) {
+      S.puff -= dt; S.puffAcc = (S.puffAcc || 0) + dt;
+      while (S.puffAcc > 0.035) {
+        S.puffAcc -= 0.035;
+        const k = S.puffK, p = _v.set((Math.random() - 0.5) * 0.03, -0.06, -0.14).applyMatrix4(cam.matrixWorld);
+        const vel = _v2.set((Math.random() - 0.5) * 0.25, -0.1 + Math.random() * 0.15, -(0.8 + k * 1.2)).applyQuaternion(cam.quaternion);
+        const tone = Math.round(0xd8 * (1 - 0.55 * (this.dayNight?.night ?? 0))), col = (tone << 16) | (tone << 8) | (tone + 4 > 255 ? 255 : tone + 4);
+        this.fx.dustAt(p.clone(), vel.clone(), 1.6 + k * 1.4, 0.12 + k * 0.1 + Math.random() * 0.05, col, 0.16 + k * 0.12);
+      }
+    }
     if (S.ph === 'out' && !S.blown) {
       S.blown = true;
       const k = Math.min(1, 0.25 + S.held / 3), dur = 0.5 + k * 1.6;
+      S.puff = dur; S.puffK = k;
       for (let n = 0; n < 5; n++) {
         const sx = (Math.random() - 0.5) * 0.02, ang = (n - 2) * 0.08 + (Math.random() - 0.5) * 0.08, dn = (Math.random() - 0.5) * 0.15;
         this.smokeRib.stream({
@@ -2795,13 +2812,14 @@ class Game {
     this.view[key] = !this.view[key];
     localStorage.setItem('bleedout.view', JSON.stringify(this.view));
     this.renderView();
-    if (this.running) this.msg(`${{ reticle: 'CROSSHAIR', shake: 'SCREEN SHAKE', mblur: 'MOTION BLUR' }[key]} ${this.view[key] ? 'ON' : 'OFF'}`);
+    if (this.running) this.msg(`${{ reticle: 'CROSSHAIR', shake: 'SCREEN SHAKE', mblur: 'MOTION BLUR', carcam: 'BODYCAM IN 3RD-PERSON DRIVING' }[key]} ${this.view[key] ? 'ON' : 'OFF'}`);
   }
   renderView() {
     $('viewreticle').textContent = `CURSOR DOT: ${this.view.reticle ? 'ON' : 'OFF'}`;
     $('viewshake').textContent = `SHAKE: ${this.view.shake ? 'ON' : 'OFF'}`;
     $('viewshadows').textContent = `SHADOWS: ${this.view.shadows ? 'ON' : 'OFF'}`;
     $('viewmblur').textContent = `MOTION BLUR: ${this.view.mblur ? 'ON' : 'OFF'}`;
+    $('viewcarcam').textContent = `CAR CAM FILTER: ${this.view.carcam ? 'ON' : 'OFF'}`;
     // shadows off: no shadow map pass at all (the biggest single cost after the lights)
     if (this.renderer.shadowMap.enabled !== !!this.view.shadows) {
       this.renderer.shadowMap.enabled = !!this.view.shadows;
@@ -3883,6 +3901,8 @@ class Game {
     }
     this._realDt = real;
     { const a = Math.min(1, Math.max(0, this.acc / H)); for (const v of this.vehicles) v.sync(a); }
+    // (the drive-by gun held in the hand where the hand's drawn, between physics steps, not where it was last step: no jitter)
+    if (this.dbGun?.visible && pl.seat && this.dbHand != null) { const h = pl.particles[this.dbHand].p; this.dbGun.position.copy(h); this.dbGun.lookAt(_v.copy(h).add(this.dbDir)); }
     this.placeLamps();
     if (this.running && pl.seat) { this.renderVehicle(real); return; }
     if (this.running) { this.renderFP(real); return; }
@@ -4205,7 +4225,8 @@ class Game {
       if (loop) { clearInterval(loop); loop = 0; $('sfxloop').textContent = 'REPEAT: OFF'; }
     });
   }
-  bodycamOn() { return true; }   // (it's the only way the game is seen now)
+  // (the way the game is seen, except driving in third person, where it's off unless you turn it on)
+  bodycamOn() { const v = this.player?.seat; return !(v && this.vcam && this.vcam.fp < 0.5 && !this.view.carcam); }
   bodycamPass(bw, bh) {
     let P = this.postFx;
     if (!P) {
