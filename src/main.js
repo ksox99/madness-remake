@@ -3826,7 +3826,10 @@ class Game {
       if (d > max) { S.addScaledVector(_fd, (d - max) / d); _fd.subVectors(Hh, S); d = max; }
       d = Math.max(d, Math.abs(l1 - l2) + 1e-3, 1e-3);
       _fd.multiplyScalar(1 / d);
-      const x = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - x * x));
+      // (near full stretch the bend is twitchy: a hair's move of the hand swings the elbow about; the
+      // last stretch is eased so the elbow always keeps a little give)
+      const dk = d > max * 0.86 ? max * (0.86 + 0.1 * (1 - Math.exp(-(d / max - 0.86) / 0.1))) : d;
+      const x = (l1 * l1 - l2 * l2 + dk * dk) / (2 * dk) * (d / dk), h = Math.sqrt(Math.max(0, l1 * l1 - ((l1 * l1 - l2 * l2 + dk * dk) / (2 * dk)) ** 2));
       // elbows hang down and a little out
       _fp.set(0, -1, 0).addScaledVector(right, 0.55 * side).addScaledVector(fwd, -0.2);
       if (rollK) _fp.applyAxisAngle(a, rollK * 0.9);

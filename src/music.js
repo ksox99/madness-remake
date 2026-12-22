@@ -99,9 +99,10 @@ export class Music {
     if (!this.gain) { this.el.volume = Math.min(1, v); return; }
     const t = this.audio.ctx.currentTime, tc = now ? 0.01 : 0.08, m = this.muf;
     this.gain.gain.setTargetAtTime(v, t, tc);
-    this.hp.frequency.setTargetAtTime(95 + 60 * m, t, tc);
-    this.lp.frequency.setTargetAtTime(7500 * Math.pow(650 / 7500, m), t, tc);
-    this.mid.gain.setTargetAtTime(3, t, tc);
+    // (a cheap door speaker: no deep bass, no air, a honky mid; through the body it's all thump)
+    this.hp.frequency.setTargetAtTime(170 - 60 * m, t, tc);
+    this.lp.frequency.setTargetAtTime(4200 * Math.pow(600 / 4200, m), t, tc);
+    this.mid.gain.setTargetAtTime(6 * (1 - m), t, tc);
     this.dry.gain.setTargetAtTime(1, t, tc);
     this.audio.musicSend.gain.setTargetAtTime(0.08 + 0.25 * m, t, tc);
   }
