@@ -80,6 +80,9 @@ function town(C) {
   // (the city: the middle all towers, brick rows round it, the suburbs further out)
   if (city) for (const b of blocks) { if (b.type === 'houses' && b.ring === 1) b.type = 'downtown'; else if (b.type === 'houses' && b.ring === 2 && rng() < 0.8) b.type = 'rows'; }
   for (const b of blocks) if (b.type === 'houses' && b.ring <= 2 && rng() < 0.22) b.type = rng() < 0.5 ? 'park' : 'church';
+  // parking lots (a Midwest town parks off the street): a block or two by downtown given over to one
+  { const cand = blocks.filter(b => ['houses', 'rows', 'park'].includes(b.type) && b.ring <= 2).sort((a, b) => a.ring - b.ring || rng() - 0.5);
+    for (const b of cand.slice(0, city ? 3 : 2)) b.type = 'lot'; }
   // the warehouse's yard levelled before anything's laid over the ground
   let whSide = null;
   if (ind) {
@@ -241,6 +244,21 @@ function town(C) {
           a += w;
         }
       }
+    } else if (b.type === 'lot') {
+      // asphalt laid over the block (draped on the hill), rows of stalls either side of the aisles,
+      // painted lines, a light pole or two; the stalls are where the parked cars go (see Hub.parkCurb)
+      const lx0 = b.x0 - 1, lx1 = b.x1 + 1, lz0 = b.z0 - 1, lz1 = b.z1 + 1;
+      for (let z = lz0 + 1.6; z < lz1; z += 3.2) { const pts = []; for (let x = lx0; x <= lx1 + 0.01; x += 4) { const [wx, wz] = W(Math.min(x, lx1), Math.min(z, lz1 - 1.6)); pts.push({ x: wx, z: wz }); } ribbon(B, 'asphalt', pts, 1.7, 0.08); }
+      const line = (ax, az, bx, bz) => { const [x0, z0] = W(ax, az), [x1, z1] = W(bx, bz); ribbon(B, 'lineW', [{ x: x0, z: z0 }, { x: x1, z: z1 }], 0.06, 0.1); };
+      for (let z = lz0 + 1.5; z + 18 <= lz1 - 1; z += 18) {
+        for (const [r0, yaw] of [[z, 0], [z + 12.5, Math.PI]]) {   // (a row nosing into the aisle, and the row across it)
+          for (let x = lx0 + 2; x + 2.8 <= lx1 - 2; x += 2.8) {
+            line(x, r0, x, r0 + 5.5);
+            const [wx, wz] = W(x + 1.4, r0 + 2.75); curb.push({ x: wx, z: wz, yaw });
+          }
+        }
+      }
+      for (let k = 0; k < 2; k++) { const [lx, lz] = W(b.cx + (k ? 14 : -14), b.cz), ly = terrain.heightAt(lx, lz); B.boxW(lx - 0.1, ly, lz - 0.1, lx + 0.1, ly + 7, lz + 0.1, 'steel', {}); B.vboxW(lx - 0.6, ly + 6.9, lz - 0.25, lx + 0.6, ly + 7.1, lz + 0.25, 'dark'); }
     } else if (b.type === 'park') {
       // a park: trees about a lawn, benches, a little bandstand
       for (let k = 0; k < 14; k++) tree(R(b.x0 + 3, b.x1 - 3), R(b.z0 + 3, b.z1 - 3), R(0.9, 1.3));
@@ -393,12 +411,6 @@ function town(C) {
   take('bar', 'TAVERN', '#3a1a10', '#e8c080', 'clothK');
   for (const s of free) { if (rng() < 0.5) awning(s, pick(['clothR', 'clothB', 'clothC'])); if (rng() < 0.6) sign(s, pick(['DINER', 'BARBER', 'HARDWARE', 'PHARMACY', 'BOOKS', 'ANTIQUES', 'INSURANCE', 'PAWN', 'BAKERY', 'LAUNDRY']), pick(['#3a2a1a', '#1a2a3a', '#2a3a1a', '#3a1a1a']), '#f0e8d0'); }
   if (places.gangHouses?.length) { const h = pick(places.gangHouses); places.dealer = { x: h.x, z: h.z, out: h.out, in: h.in, name: 'TRAP HOUSE' }; delete places.gangHouses; }
-  // cars parked along the downtown curbs
-  for (const b of blocks.filter(q => q.type === 'downtown')) for (let k = 0; k < 3; k++) {
-    const side = pick(['s', 'n', 'e', 'w']), a = R(-18, 18);
-    const [x, z, yaw] = side === 's' ? [b.cx + a, b.oz1 + 1.4, Math.PI / 2] : side === 'n' ? [b.cx + a, b.oz0 - 1.4, -Math.PI / 2] : side === 'e' ? [b.ox1 + 1.4, b.cz + a, Math.PI] : [b.ox0 - 1.4, b.cz + a, 0];
-    const [wx, wz] = W(x, z); curb.push({ x: wx, z: wz, yaw });
-  }
   B.frame(0, 0, 0);
   // traffic lights at the crossings (three streets or more): a pole on the near right-hand corner of
   // each street coming in, its head facing the traffic on it; the lamps lit by the game, on a cycle
