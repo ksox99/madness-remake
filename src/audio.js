@@ -133,6 +133,13 @@ export const SOUND_LIST = {
   'WORLD': ['footrun', 'jet', 'slam', 'crash', 'explode', 'shatter', 'glassbits', 'glassstep', 'beep', 'heart'],
   'VEHICLES & ROUNDS GOING PAST': ['vhit', 'crash:l', 'crash:m', 'crash:h', 'flyby:crack', 'flyby:whiz', 'casing:car'],
 };
+// a running sound per car (its tyres, engine, scrape, horn): each one stamped whenever it's looked up,
+// so one nothing's kept up (a car gone some way that didn't stop its sounds) can be found and hushed
+class LiveMap extends Map {
+  constructor(a) { super(); this.a = a; }
+  get(k) { const e = super.get(k); if (e) e._t = this.a.ctx?.currentTime ?? 0; return e; }
+  set(k, e) { if (e) e._t = this.a.ctx?.currentTime ?? 0; return super.set(k, e); }
+}
 export class Audio {
   constructor() {
     this.ctx = null; this.listener = null;
@@ -812,7 +819,7 @@ export class Audio {
   // or on tarmac, as hard as it's sliding
   tires(id, s) {
     if (!this.ctx || !this.noise || !this.world) return;
-    const c = this.ctx, t = c.currentTime, M = this.tyres || (this.tyres = new Map());
+    const c = this.ctx, t = c.currentTime, M = this.tyres || (this.tyres = new LiveMap(this));
     let e = M.get(id);
     if (!e) {
       if (s.speed < 0.5 && !(s.skid > 0)) return;
@@ -894,7 +901,7 @@ export class Audio {
       const old = this.engines?.get(id); if (old) { old.out.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05); this.engines.delete(id); }
       return this.atvEngine(id, s, s.kind === 'truck' ? TRUCK_SND : CAR_SND);
     }
-    const c = this.ctx, t = c.currentTime, E = this.engines || (this.engines = new Map());
+    const c = this.ctx, t = c.currentTime, E = this.engines || (this.engines = new LiveMap(this));
     let e = E.get(id);
     if (!e) {
       if (!s.on && !(s.rotor > 0.01)) return;
@@ -968,7 +975,7 @@ export class Audio {
   // and brightened the faster it slides), held while it lasts. amt: how fast it's sliding (m/s), 0 to stop
   scrape(id, amt, pos) {
     if (!this.ctx || !this.noise || !this.world) return;
-    const c = this.ctx, t = c.currentTime, M = this.scrapes || (this.scrapes = new Map());
+    const c = this.ctx, t = c.currentTime, M = this.scrapes || (this.scrapes = new LiveMap(this));
     let e = M.get(id);
     if (!e) {
       if (amt < 1.5) return;
@@ -1002,7 +1009,7 @@ export class Audio {
   // bleat on the quad. on = held this frame; it's kept running and faded in and out
   horn(id, on, pos, kind) {
     if (!this.ctx || !this.world) return;
-    const c = this.ctx, t = c.currentTime, M = this.horns || (this.horns = new Map());
+    const c = this.ctx, t = c.currentTime, M = this.horns || (this.horns = new LiveMap(this));
     let e = M.get(id);
     if (!e) {
       if (!on) return;
@@ -1021,6 +1028,13 @@ export class Audio {
     e.out.gain.setTargetAtTime(on ? 0.55 * k * this.mixGain('world') : 0, t, on ? 0.012 : 0.04);
     if (e.pn) e.pn.pan.setTargetAtTime(Math.max(-1, Math.min(1, side * 0.6)), t, 0.05);
   }
+  // once a frame: any car's loop not kept up for half a second fades out (stuck white noise otherwise)
+  reap() {
+    const c = this.ctx; if (!c) return; const t = c.currentTime;
+    for (const M of [this.tyres, this.engines, this.scrapes, this.horns, this.atvs]) if (M) for (const e of Map.prototype.values.call(M))
+      if (e._t != null && t - e._t > 0.5 && !e._hushed) { e._hushed = true; e.out?.gain.setTargetAtTime(0, t, 0.08); }
+      else if (e._t != null && t - e._t <= 0.5) e._hushed = false;
+  }
   engineStop(id) {
     const e = this.engines?.get(id); if (e) e.out.gain.setTargetAtTime(0, this.ctx.currentTime, 0.1);
     const a = this.atvs?.get(id);
@@ -1032,7 +1046,7 @@ export class Audio {
   // it the way the real thing climbs, and easing off slides back down. Crossfaded from the idle as soon as
   // it's worked; brighter with the throttle open. Getting on it starts it, getting off cuts it
   atvEngine(id, s, P = ATV_SND) {
-    const c = this.ctx, t = c.currentTime, S = this.samples, A = this.atvs || (this.atvs = new Map());
+    const c = this.ctx, t = c.currentTime, S = this.samples, A = this.atvs || (this.atvs = new LiveMap(this));
     let e = A.get(id);
     if (!e) {
       if (!s.on) return;

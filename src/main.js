@@ -3864,6 +3864,7 @@ class Game {
       if (beat !== this.lastBeat) { this.lastBeat = beat; const loss = 1 - pl.blood / pl.bloodMax; if (loss > 0.2) this.audio.play('heart', Math.min(1, (loss - 0.2) * 3)); }
     }
     this.audio.listener = pl.root;
+    this.audio.reap?.();
     { const cp = this.camera.position, E = this.audio.ear || (this.audio.ear = {}); E.x = cp.x; E.y = cp.y; E.z = cp.z; E.yaw = this.look.yaw; }
     this.render(real);
     this.perfAcc.frame += performance.now() - tF; this.perfAcc.n++; this.perfTick(performance.now());
