@@ -271,7 +271,7 @@ class Game {
         const v = this.player.seat;
         if (!this.radioScrolled) {
           if (!this.music.tracks.length) this.msg('CAR RADIO · NO MUSIC · PICK A FOLDER IN OPTIONS > MUSIC', 4);
-          else { v.radio = v.radio === false; this.msg(v.radio === false ? 'RADIO OFF' : 'RADIO ON · ' + (this.music.current() || ''), 2); }
+          else { v.radio = v.radio === false; this.msg(v.radio === false ? 'RADIO OFF' : 'RADIO ON', 1.5); }
         }
         this.radioScrolled = false;
       }
@@ -348,7 +348,7 @@ class Game {
       // (R held in a car: the wheel is the radio's volume)
       if (this.player?.seat && this.keys.r && this.player.seat.kind !== 'quad') {
         const M = this.music; M.volume = Math.max(0, Math.min(1, M.volume + (e.deltaY > 0 ? -0.05 : 0.05))); M.applyVolume(); M.save();
-        this.radioScrolled = true; this.msg(`RADIO VOLUME ${Math.round(M.volume * 100)}%`, 1.2); return;
+        this.radioScrolled = true; this.radioKnob(M.volume); return;
       }
       if (this.player?.seat) {
         // (driving: the wheel swaps pistols for the window)
@@ -507,6 +507,12 @@ class Game {
     if (this.talk.open) { if (k === 'escape' || k === 'f') this.talk.close(); return; }
     if (this.inv.open) { if (k === 'escape' || k === 'i' || k === 'tab' || k === 'f') this.inv.close(); return; }   // (the inventory has the mouse)
     if (k === 'm') { this.pda.toggle(); this.focusHeld = false; this.mouseDown = false; return; }   // (no aiming down the sights with the map up)
+    // (in a car: the backpack with the car's trunk beside it, empty or not)
+    if ((k === 'i' || k === 'tab') && pl?.alive && !this.over && pl.seat && this.rules && (pl.seat.car || pl.seat.truck)) {
+      const v = pl.seat;
+      if (!v.trunk) { const L = v.reg >= 0 ? { grid: new Grid(BOX_N), cash: 0 } : rollLoot('trunk'); v.trunk = { kind: 'trunk', name: v.truck && !v.car ? 'TRUCK BED' : 'TRUNK', grid: L.grid, cash: L.cash, x: v.pos.x, y: v.pos.y, z: v.pos.z }; }
+      this.pda.close(); this.radial?.show(false); this.search(v.trunk); return;
+    }
     if ((k === 'i' || k === 'tab') && pl?.alive && !this.over && !pl.seat && this.rules) { this.pda.close(); this.radial?.show(false); this.inv.show(this.nearestContainer()); return; }
     if (k === 'escape' || k === 'p') {
       if (k === 'escape' && performance.now() - (this.lockLostAt || 0) < 400) return;
@@ -849,6 +855,19 @@ class Game {
     return true;
   }
   // a prompt's "KEY · WHAT IT DOES · KEY · ..." lines as a list, one control a row, the keys drawn as keycaps
+  // the radio's volume: a knob turning and a bar filling, bottom middle; gone a moment after you stop
+  radioKnob(v) {
+    let el = $('radiovol');
+    if (!el) {
+      el = document.createElement('div'); el.id = 'radiovol';
+      el.innerHTML = '<div class="rk"><i></i></div><div class="rb"><b></b></div><span></span>';
+      ($('prompt')?.parentElement || document.body).appendChild(el);   // (in the HUD's layer: over the game's canvas)
+    }
+    el.querySelector('.rk').style.transform = `rotate(${-135 + 270 * v}deg)`;
+    el.querySelector('.rb b').style.height = `${Math.round(v * 100)}%`;
+    el.querySelector('span').textContent = Math.round(v * 100);
+    el.classList.add('on'); clearTimeout(this._rkT); this._rkT = setTimeout(() => el.classList.remove('on'), 1400);
+  }
   keyList(html, inline = false) {
     const KEY = /^(HOLD |TAP )?(HOLD R|F|V|M|G|T|Y|R|E|Q|C|N|W|S|LMB|RMB|SPACE|SHIFT|A\/D|[1-9])$/;
     return html.replace(/<div>([^<]*·[^<]*)<\/div>/g, (_, txt) => {
@@ -865,16 +884,17 @@ class Game {
   enterVehicle(v, role = this.vehRole(v)) {
     if (v.kind !== 'heli') this.lastVeh = v;
     // (the first time in a car: tell them about its trunk, and how to get into it)
-    if (this.rules && (v.car || v.truck) && !localStorage.getItem('bleedout.tip.trunk')) {
-      localStorage.setItem('bleedout.tip.trunk', '1');
+    const tips = this.career ? (this.career.tips ||= {}) : {};
+    if (this.rules && (v.car || v.truck) && !tips.trunk) {
+      tips.trunk = 1; this.career?.save();
       const bed = v.truck && !v.car ? 'TRUCK BED' : 'TRUNK';
-      setTimeout(() => { this.msg(`TIP · THIS ${v.name || 'CAR'} HAS A ${bed} TO STORE LOOT IN`, 7); this.msg(`GET OUT, STAND AT THE BACK AND HOLD F TO OPEN IT`, 7); }, 1200);
+      setTimeout(() => { this.msg(`TIP · THIS ${v.name || 'CAR'} HAS A ${bed} TO STORE LOOT IN`, 7); this.msg(`GET OUT, STAND AT THE BACK AND HOLD F TO OPEN IT`, 7); this.msg(`R · RADIO ON/OFF · HOLD R + SCROLL · VOLUME · N · NEXT SONG`, 7); }, 1200);
     }
     const pl = this.player;
     if (pl.reload) { (this.rlMem || (this.rlMem = {}))[pl.reload.key] = pl.reload; pl.reload = null; }   // (remembered for later)
     pl.stumble = null; pl.mantle = null; pl.dropRope?.(); pl.setJetOn?.(false);
     pl.seat = v; pl.state = 'ride'; pl.stateTime = 0;
-    if (v.kind !== 'quad' && !this.music.tracks.length && !this._radioTip) { this._radioTip = true; setTimeout(() => this.msg('CAR RADIO · PICK A MUSIC FOLDER IN OPTIONS > MUSIC, IT PLAYS ON SHUFFLE', 6), 900); }
+    if (v.kind !== 'quad' && !this.music.tracks.length && !tips.radio) { tips.radio = 1; this.career?.save(); setTimeout(() => this.msg('CAR RADIO · PICK A MUSIC FOLDER IN OPTIONS > MUSIC, IT PLAYS ON SHUFFLE', 6), 900); }
     if (role === 'gun') { v.gunner = pl; v.tYaw = 0; v.tPitch = 0; } else v.rider = pl;
     this.ads = 0; this.adsP = 0; this.sprinting = false; this.sprintAmt = 0; this.fpSwing = null; this.fpBash = null; this.smoke = null;
     this.vcam.start(v, this.look.yaw); v.cmd = { p: 0, r: 0, idle: 9, lock: false };
@@ -890,7 +910,7 @@ class Game {
     if (gunner) v.gunner = null;
     else { v.rider = null; v.input = { thr: 0, brake: 1, steer: 0, hand: 0, pitch: 0, roll: 0, yaw: 0, lift: 0 }; }
     // (you get out and leave it running: ticking over, lamps on)
-    if (c.isPlayer && !gunner && !dead && v.kind !== 'heli' && !v.dead) { v.idle = true; this.idleCar = v; }
+    if (c.isPlayer && !gunner && !dead && v.kind !== 'heli' && !v.dead && (v.fuel ?? 1) > 0) { v.idle = true; this.idleCar = v; }
     if (dead) return;
     const env = this.env;
     let spot = null;
@@ -1143,6 +1163,7 @@ class Game {
         const vf = Math.abs(v.vel.dot(v.axis(2, _v)));
         const want = v.kind !== 'heli' ? (v.truck ? (v.onGround ? clampN(vf / 44, 0, 1) * 0.85 + Math.abs(v.input.thr) * 0.15 : Math.abs(v.input.thr) * 0.5) : v.onGround ? clampN(vf / 24, 0, 1) * 0.75 + Math.abs(v.input.thr) * 0.25 : Math.abs(v.input.thr)) : clampN(v.col / 1.4, 0, 1);   // (a car: the revs go with the road speed, flat out only past its top speed, rolling downhill)
         v.rpm += (want - v.rpm) * Math.min(1, dt * (want > v.rpm ? 4 : 2));
+        if (v.idle && !(v.fuel > 0)) v.idle = false;   // (out of gas: it stalls)
         this.audio.engine?.(v.id, { kind: v.car ? v.kind : v.truck ? 'truck' : v.kind, on: (!!v.rider || (v.idle && !v.drowned)) && v.fuel > 0, rpm: v.rpm, load: v.kind !== 'heli' ? Math.abs(v.input.thr) : v.load || 0, rotor: v.rotor, pos: v.pos, inside: (v.rider === pl && (this.vcam.fp > 0.5 || v.truck)) });
       }
       // the tyres: rolling and sliding (heard), and the dust they throw up off loose ground

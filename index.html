@@ -118,6 +118,13 @@
   #prompt .kk{display:inline-flex;align-items:center;gap:4px;min-width:64px;justify-content:flex-end}
   kbd.kfill{background:linear-gradient(to top,#d4a017 var(--p),#3c3b35 var(--p));color:#111;border-color:#d4a017}
   .kpre{font-size:9px;letter-spacing:2px;color:#a89a78}
+  #radiovol{position:fixed;left:50%;top:62%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:10px 14px;background:rgba(8,9,10,.62);border:1px solid #3a3528;opacity:0;transition:opacity .35s;pointer-events:none;z-index:900}
+  #radiovol.on{opacity:1;transition:opacity .08s}
+  #radiovol .rk{width:38px;height:38px;border-radius:50%;background:radial-gradient(circle at 40% 35%,#4a4740,#1c1b18 70%);border:2px solid #6e6650;box-shadow:0 2px 0 #000;position:relative;transition:transform .08s}
+  #radiovol .rk i{position:absolute;left:50%;top:3px;width:3px;height:12px;margin-left:-1.5px;background:#f0c040;border-radius:2px}
+  #radiovol .rb{width:8px;height:44px;background:#1c1b18;border:1px solid #6e6650;position:relative}
+  #radiovol .rb b{position:absolute;left:0;right:0;bottom:0;background:#d4a017;transition:height .08s}
+  #radiovol span{font:bold 12px monospace;color:#f0c040;min-width:24px}
   kbd{display:inline-block;min-width:14px;padding:2px 6px 1px;border:1px solid #6e6650;border-bottom-width:3px;border-radius:4px;background:linear-gradient(#3c3b35,#22221e);color:#f2ead2;font:bold 11px monospace;letter-spacing:0;text-align:center;box-shadow:0 1px 2px rgba(0,0,0,.6)}
   #prompt .ka{color:#f0c040}
   .kline{display:flex;flex-wrap:nowrap;white-space:nowrap;justify-content:center;gap:4px 16px} .kitem{display:inline-flex;align-items:center;gap:6px}

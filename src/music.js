@@ -96,8 +96,12 @@ export class Music {
     if (this.tracks.length === 1) clip = 'onesong';
     else { let n; do n = 1 + Math.floor(Math.random() * 5); while (n === this.lastHost); this.lastHost = n; clip = 'host' + n; }
     this.host = true;
-    this.el.src = `assets/radio/${clip}.mp3`;
-    this.el.play().catch(() => {});
+    // (fetched into a blob: the desktop app's own scheme won't hand a cross-origin media element its files)
+    const C = this.hostUrls || (this.hostUrls = {});
+    const go = (u) => { if (!this.host) return; this.el.src = u; this.el.play().catch(() => {}); };
+    if (C[clip]) go(C[clip]);
+    else fetch(`assets/radio/${clip}.mp3`).then(r => { if (!r.ok) throw 0; return r.blob(); })
+      .then(b => go(C[clip] = URL.createObjectURL(b))).catch(() => { this.host = false; this.next(); });
     this.nowPlaying('RADIO HOST');
   }
   prev() { this.play(this.el.currentTime > 4 ? this.pos : this.pos - 1); }
@@ -132,6 +136,7 @@ export class Music {
   setRate(r) { const v = Math.max(0.5, Math.min(1, r)); if (Math.abs(this.el.playbackRate - v) > 0.01) this.el.playbackRate = v; }
 
   nowPlaying(name) {
+    return;   // (no song names on screen: it's a car radio)
     const el = $('nowplaying'); if (!el) return;
     el.textContent = '♪ ' + name;
     el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
