@@ -408,7 +408,7 @@ function town(C) {
     if (o.adj.length < 3) continue;
     crossings.push(o);
     for (const q of o.adj) {
-      const L = Math.hypot(q.x - o.x, q.z - o.z) || 1, ux = (q.x - o.x) / L, uz = (q.z - o.z) / L, rx = -uz, rz = ux;
+      const L = Math.hypot(q.x - o.x, q.z - o.z) || 1, ux = (q.x - o.x) / L, uz = (q.z - o.z) / L, rx = uz, rz = -ux;   // (the right-hand side for the cars coming in, toward -u)
       const x = o.x + ux * (AS + 1.1) + rx * (AS + 0.9), z = o.z + uz * (AS + 1.1) + rz * (AS + 0.9), y = terrain.heightAt(x, z) + 0.13;
       const ax = Math.abs(ux) > Math.abs(uz) ? 'A' : 'B';
       B.boxW(x - 0.07, y, z - 0.07, x + 0.07, y + 3.4, z + 0.07, 'paint', {});

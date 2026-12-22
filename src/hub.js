@@ -165,7 +165,7 @@ export class DriverBrain {
   constructor(v, game, o) {
     this.v = v; this.game = game; this.o = o; this.mode = o.mode;   // 'traffic' | 'assault'
     this.stuckT = 0; this.hp0 = v.hp; this.done = false;
-    if (o.mode === 'traffic') { this.dir = o.dir; this.at = o.at; if (o.to) { this.from = o.at; this.at = o.to; const L = Math.hypot(o.to.x - o.at.x, o.to.z - o.at.z) || 1, rx = -(o.to.z - o.at.z) / L, rz = (o.to.x - o.at.x) / L; this.goal = { x: o.to.x - rx * 2.1, z: o.to.z - rz * 2.1 }; } else this.pickNext(); }
+    if (o.mode === 'traffic') { this.dir = o.dir; this.at = o.at; if (o.to) { this.from = o.at; this.at = o.to; const L = Math.hypot(o.to.x - o.at.x, o.to.z - o.at.z) || 1, rx = -(o.to.z - o.at.z) / L, rz = (o.to.x - o.at.x) / L; this.goal = { x: o.to.x + rx * 2.1, z: o.to.z + rz * 2.1 }; } else this.pickNext(); }
     // somebody in the driver's seat
     const S = v.def.seat?.pelvis || [0.36, 0.2, -0.28], col = o.mode === 'assault' ? 0x3a3a30 : pick([0x2a2c30, 0x5a5e62, 0x6a1e1e, 0x3a4a2a, 0xa8732a, 0x34445e]);
     const d = this.dummy = new THREE.Group();
@@ -222,8 +222,8 @@ export class DriverBrain {
     if (!opts.length) opts = here.adj;
     const next = pick(opts); this.from = here; this.at = next;
     const L = Math.hypot(next.x - here.x, next.z - here.z) || 1; this.dir = [(next.x - here.x) / L, (next.z - here.z) / L];
-    const rx = -this.dir[1], rz = this.dir[0];   // (the right-hand side of the street, going that way: (dx, dz) turned a quarter left in x-z, z being south)
-    this.goal = { x: next.x - rx * 2.1, z: next.z - rz * 2.1 };
+    const rx = -this.dir[1], rz = this.dir[0];   // (the right-hand side of the street, going that way (an American town): east-bound, that's the south side, +z)
+    this.goal = { x: next.x + rx * 2.1, z: next.z + rz * 2.1 };
   }
   // shot where they sit: one of the crew slumps (the driver: the car's let go)
   crewHit(m, point, dir) {
