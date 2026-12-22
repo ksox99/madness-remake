@@ -163,8 +163,8 @@ export class DriverBrain {
     // somebody in the driver's seat
     const S = v.def.seat?.pelvis || [0.36, 0.2, -0.28], col = o.mode === 'assault' ? 0x3a3a30 : pick([0x2a2c30, 0x5a5e62, 0x6a1e1e, 0x3a4a2a, 0xa8732a, 0x34445e]);
     const d = this.dummy = new THREE.Group();
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.36, 4, 8), new THREE.MeshStandardMaterial({ color: col, roughness: 0.9 })); torso.position.set(0, 0.38, 0); d.add(torso);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), new THREE.MeshStandardMaterial({ color: 0xe0d8c8, roughness: 0.7 })); head.position.set(0, 0.78, 0.02); d.add(head);
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.17, 0.36, 4, 8), new THREE.MeshStandardMaterial({ color: col, roughness: 0.9 })); torso.position.set(0, 0.38, 0); d.add(torso); torso.visible = false;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), new THREE.MeshStandardMaterial({ color: 0xe0d8c8, roughness: 0.7 })); head.position.set(0, 0.78, 0.02); d.add(head); head.visible = false;   // (only where a shot finds them: who you see is a real person, sat in the seat; see seatCrew)
     d.position.set(S[0], S[1], S[2]); v.mesh.add(d);
     // (a pistol in hand, out of sight till they lean out with it)
     const gm = new THREE.MeshStandardMaterial({ color: 0x1c1c1e, roughness: 0.5, metalness: 0.5 });
@@ -182,6 +182,22 @@ export class DriverBrain {
       g2.position.set(side * Math.abs(S[0]), S[1] + (back && bed ? 0.3 : 0), z); v.mesh.add(g2);
       this.crew.push({ g: g2, side, z, alive: true, bed: back && bed });
     }
+    this.seatCrew();
+  }
+  // the people in it: real ones, dressed like anyone in town, sat in their seats the way you sit at
+  // the wheel (the car poses them: Vehicle.riderPose)
+  seatCrew() {
+    const g = this.game, v = this.v;
+    for (const m of this.crew) {
+      m.dress = this.mode === 'assault' ? null : civDress();
+      const c = m.c = g.hub.spawnPerson('drone', { x: v.pos.x, y: v.pos.y, z: v.pos.z }, 0, null, m.dress);
+      c.seat = v; c.state = 'ride'; c.crewOf = this; c.seatSlot = { side: m.side, z: m.z, bed: !!m.bed, driver: m === this.crew[0] };
+      if (c.gunMesh) c.gunMesh.visible = false;
+    }
+  }
+  dropCrew(m) {
+    const g = this.game, list = m ? [m] : this.crew;
+    for (const x of list) { const c = x.c; if (!c) continue; x.c = null; c.seat = null; c.dispose?.(); const i = g.characters.indexOf(c); if (i >= 0) g.characters.splice(i, 1); }
   }
   // leaning out over the sill to shoot, turned toward you (dropping back in between bursts)
   poseLean(dt) {
@@ -205,7 +221,7 @@ export class DriverBrain {
   }
   // shot where they sit: one of the crew slumps (the driver: the car's let go)
   crewHit(m, point, dir) {
-    if (!m.alive) return; m.alive = false;
+    if (!m.alive) return; m.alive = false; if (m.c) m.c.slump = true;
     const g = this.game;
     m.g.rotation.set(-0.5 - Math.random() * 0.3, 0, m.side * (0.4 + Math.random() * 0.4)); m.g.position.y -= 0.12;
     g.blood?.spray?.(point, dir, 10, 2.5, 0.5);
@@ -239,13 +255,13 @@ export class DriverBrain {
       if (X.door) X.door.rotation.y = -X.sd * Math.min(1.1, tt / 0.3 * 1.1);   // (swung outward, about its front edge)
       // (they lean toward the door, then they're out and standing)
       if (tt < 0.45) { m.g.position.x = m.side * (Math.abs(this.S[0]) + tt * 0.6); m.g.rotation.z = -m.side * tt * 0.4; continue; }
-      X.out = true; v.mesh.remove(m.g);
+      X.out = true; v.mesh.remove(m.g); this.dropCrew(m);
       const w = v.toWorld(_v.set(e[0] * m.side * (m.bed ? 1.05 : 1), 0, m.z - this.S[2] + e[2]), new THREE.Vector3());
       const y = g.env.groundAt(w.x, w.z, v.pos.y + 1.5);
       if (this.mode === 'assault') {
         const c = g.hub.spawnHostile(pick(['drone', 'drone', 'enforcer']), { x: w.x, y, z: w.z }, this.o.gang);
         if (this.o.guard) { g.brains[g.brains.length - 1].guard = this.o.guard; this.o.guard.chars.push(c); }
-      } else { g.hub.spawnCiv({ x: w.x, y, z: w.z }); g.brains[g.brains.length - 1].scare(g.player.root.x, g.player.root.z, 30); }
+      } else { g.hub.spawnCiv({ x: w.x, y, z: w.z }, { dress: m.dress }); g.brains[g.brains.length - 1].scare(g.player.root.x, g.player.root.z, 30); }
     }
     if (this.exits.every(X => X.out)) v.ai = null;   // (empty now: the dead stay where they slumped)
   }
@@ -544,8 +560,9 @@ export class Hub {
     if (C.job?.travel === 'local') this.startLocal();
   }
   exitSpot(off = 0) {
-    const e = this.game.env.town.exit;
-    return { x: e.x + off, z: e.z, yaw: Math.PI / 2 };
+    const T = this.game.env.town, e = T.exit;
+    // (facing into town, the way you'd be driving in off the highway: a car's nose is its +z)
+    return { x: e.x + off, z: e.z, yaw: Math.atan2((T.cx ?? T.x) - e.x, (T.cz ?? T.z) - e.z) };
   }
   // cars parked at the curbs downtown: real ones, keys in (it's that kind of town)
   parkCurb(n) {
@@ -566,7 +583,7 @@ export class Hub {
     for (const v of this.cars.slice()) {
       if (v === mine || v.rider || v.gunner || (v.ai && !v.ai.done && !v.dead)) continue;
       if (!far(v.pos, 110)) continue;
-      v.dispose(); g.vehicles.splice(g.vehicles.indexOf(v), 1); this.cars.splice(this.cars.indexOf(v), 1);
+      v.ai?.dropCrew?.(); v._crewGone?.(); v.dispose(); g.vehicles.splice(g.vehicles.indexOf(v), 1); this.cars.splice(this.cars.indexOf(v), 1);
     }
     const civs = g.characters.filter(c => c.civ && !c.npc && c.alive);
     for (const c of civs) {

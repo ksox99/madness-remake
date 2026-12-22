@@ -837,17 +837,19 @@ export class Vehicle {
   // ---- the rider: where each part of the body goes, sitting on it (world, from this transform)
   riderPose(c, out) {
     if (c === this.gunner) return this.gunnerPose(c, out);
-    const S = this.def.seat, sc = c.sc;
+    const S = this.def.seat, sc = c.sc, Q = c.seatSlot, pass = Q && !Q.driver;   // (Q: somebody else's crew, where they sit)
     const loc = (a, o) => o.set(a[0], a[1], a[2]);
-    const lean = S.lean, cl = Math.cos(lean), sl = Math.sin(lean);
+    const lean = S.lean + (c.slump ? 0.55 : 0), cl = Math.cos(lean), sl = Math.sin(lean);
     const pel = loc(S.pelvis, new THREE.Vector3());
+    const dx = pass ? Q.side * Math.abs(S.pelvis[0]) - S.pelvis[0] : 0, dz = pass ? Q.z - S.pelvis[2] : 0, dy = pass && Q.bed ? 0.3 : 0;
+    pel.x += dx; pel.y += dy; pel.z += dz;
     // (the torso: the rest pose's, tipped forward by lean)
     for (const [k, a] of Object.entries(TORSO)) {
       const y = a[1] * sc, z = a[2] * sc;
       out[k].set(pel.x + a[0] * sc, pel.y + y * cl - z * sl, pel.z + y * sl + z * cl);
     }
     // leaning out of the window to shoot: the body tipped out over the sill, the gun arm out along the aim
-    const lo = c.isPlayer ? this.leanOut || 0 : 0, wside = Math.sign(S.pelvis[0]) || 1, gh = wside > 0 ? 0 : 1;
+    const lo = c.isPlayer ? this.leanOut || 0 : Q?.driver && !c.slump ? (c.crewOf?.lean || 0) * 0.8 : 0, wside = Math.sign(S.pelvis[0]) || 1, gh = wside > 0 ? 0 : 1;
     if (lo > 0.01) for (const k of Object.keys(TORSO)) { const o = out[k], h = Math.max(0, o.y - pel.y); o.x += wside * lo * 0.36 * h; o.y += lo * 0.04 * h; }
     // hands on the grips (the handlebar turns with the steering), feet on the pegs
     const st = this.kind === 'heli' ? 0 : this.steer;
@@ -860,10 +862,11 @@ export class Vehicle {
       if (this.kind === 'heli' && s === 1) { hp.z += this.input.pitch * 0.05; hp.x -= this.input.roll * 0.05; }
       const sh = out[s ? P.RSH : P.LSH], el = out[s ? P.REL : P.LEL], ha = out[s ? P.RHA : P.LHA];
       ha.copy(hp);
+      if (pass || c.slump) ha.set(pel.x + (s ? -0.14 : 0.14) * sc + (c.slump ? (s ? -0.1 : 0.1) : 0), pel.y + 0.05, pel.z + 0.34 * sc);   // (a passenger, or slumped dead: hands down in the lap)
       if (lo > 0.01 && s === gh && this.leanAim) { const t = _v.copy(sh).addScaledVector(this.leanAim, (LIM.ua + LIM.fa) * sc * 0.92); ha.lerp(t, lo); }
       reach(sh, ha, LIM.ua * sc, LIM.fa * sc, _v3.set(s ? -0.7 : 0.7, -0.6, -0.2), el);
       const hip = out[s ? P.RHIP : P.LHIP], kn = out[s ? P.RKN : P.LKN], ft = out[s ? P.RFT : P.LFT];
-      ft.set(f[0], f[1], f[2]);
+      ft.set(f[0] + dx, f[1] + dy, f[2] + dz);
       reach(hip, ft, LIM.th * sc, LIM.sh * sc, _v3.set(s ? -0.35 : 0.35, 0.5, 1), kn);
     }
     for (const o of out) this.toWorld(o, o);

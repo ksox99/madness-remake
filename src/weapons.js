@@ -904,7 +904,7 @@ export class Gunfire {
     let best = null;
     const arena = this.game.env.arena;
     for (const c of this.game.characters) {
-      if (ignore.has(c) || c.removed) continue;
+      if (ignore.has(c) || c.removed || c.crewOf) continue;   // (sat in a car: found by the car's own crew test, hitCrew)
       const along = (c.pelvis.x - o.x) * d.x + (c.pelvis.y - o.y) * d.y + (arena ? (c.pelvis.z - o.z) * d.z : 0);
       if ((along < -1.5 || along > maxT + 1.5) && !c.severed.size) continue;
       const h = c.raycast(o, d, maxT, !arena);
