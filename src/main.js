@@ -62,7 +62,7 @@ const _v3c = new THREE.Vector3(), _v4c = new THREE.Vector3(); const _q2c = new T
 const _m4c = new THREE.Matrix4();
 const _fw = new THREE.Vector3(), _fe = new THREE.Vector3();
 // first-person crosshair colours (the pause menu cycles through them)
-const XHAIR_COLORS = [['BLACK', '#000000'], ['WHITE', '#ffffff'], ['RED', '#ff2d2d'], ['GREEN', '#3cff3c'], ['CYAN', '#2ee8ff'], ['YELLOW', '#ffe23a'], ['MAGENTA', '#ff3cf0'], ['ORANGE', '#ff8a1e']];
+const XHAIR_COLORS = [['BLACK', '#000000'], ['WHITE', '#ffffff'], ['RED', '#ff2d2d'], ['GREEN', '#3cff3c'], ['CYAN', '#2ee8ff'], ['YELLOW', '#ffe23a'], ['MAGENTA', '#ff3cf0'], ['ORANGE', '#ff8a1e'], ['GOLD', '#d4a017']];
 
 function countLights(scene) { let n = 0; scene.traverse(o => { if (o.isPointLight) n++; }); return n; }
 
@@ -100,7 +100,8 @@ class Game {
     // defaults (until changed in the menu): a white hollow crosshair at half size, an 8 px dot, and a
     // field of view to suit the screen: 65° on an ultrawide, 80° on anything narrower (16:9 and so on)
     const ultra = (screen.width || innerWidth) / (screen.height || innerHeight) > 2.1;
-    this.view = Object.assign({ laser: true, reticle: true, shake: true, shadows: true, quality: 1, dot: 8, xcolor: 1, xsize: 0.5, xdyn: true, xhollow: true, censor: true, res: 1080, manualBolt: false, mblur: true, fov: ultra ? 65 : 80, vmfov: 75 }, JSON.parse(localStorage.getItem('bleedout.view') || '{}'));
+    this.view = Object.assign({ laser: true, reticle: true, shake: true, shadows: true, quality: 1, dot: 8, xcolor: 8, xsize: 0.5, xdyn: true, xhollow: true, censor: true, res: 1080, manualBolt: false, mblur: true, fov: ultra ? 65 : 80, vmfov: 75 }, JSON.parse(localStorage.getItem('bleedout.view') || '{}'));
+    if (this.view.xcolV !== 2) { this.view.xcolor = 8; this.view.xcolV = 2; }   // (gold, the HUD's own colour, now the default: once over an old setting)
     // (the censor is on out of the box: settings saved before that changed get it switched on once)
     if (!this.view.censorV2) { this.view.censor = true; this.view.censorV2 = true; }
     // the open map used to be one of the maps; it's its own mode now
