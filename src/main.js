@@ -838,6 +838,12 @@ class Game {
   }
   enterVehicle(v, role = this.vehRole(v)) {
     if (v.kind !== 'heli') this.lastVeh = v;
+    // (the first time in a car: tell them about its trunk, and how to get into it)
+    if (this.rules && (v.car || v.truck) && !localStorage.getItem('bleedout.tip.trunk')) {
+      localStorage.setItem('bleedout.tip.trunk', '1');
+      const bed = v.truck && !v.car ? 'TRUCK BED' : 'TRUNK';
+      setTimeout(() => { this.msg(`TIP · THIS ${v.name || 'CAR'} HAS A ${bed} TO STORE LOOT IN`, 7); this.msg(`GET OUT, STAND AT THE BACK AND HOLD F TO OPEN IT`, 7); }, 1200);
+    }
     const pl = this.player;
     if (pl.reload) { (this.rlMem || (this.rlMem = {}))[pl.reload.key] = pl.reload; pl.reload = null; }   // (remembered for later)
     pl.stumble = null; pl.mantle = null; pl.dropRope?.(); pl.setJetOn?.(false);
@@ -2999,8 +3005,8 @@ class Game {
     return C[key];
   }
   onCombat() { this.lastCombat = performance.now() / 1000; }
-  msg(text) {
-    this.messages.push({ text, t: 2.2 });
+  msg(text, t = 2.2) {
+    this.messages.push({ text, t });
     if (this.messages.length > 5) this.messages.shift();
   }
   announce(text) { const el = $('announce'); el.textContent = text; el.classList.remove('show'); void el.offsetWidth; el.classList.add('show'); }
