@@ -30,7 +30,17 @@ function signMesh(text, w, h, bg = '#1c2a3a', fg = '#f0e8d0') {
 export function buildTown(kind, C) { return kind === 'airport' ? airport(C) : town(C); }
 
 function town(C) {
-  const { city, B, house, palm, crates, p, rng, R, hub, group, terrain, pad, drape, ribbon, noise, pois, markRoad } = C;
+  const { city, B, house, palm, crates, p, rng, R, hub, group, terrain, pad, drape, ribbon, noise, pois, markRoad, theme } = C;
+  // the look of the place by where it is: the Midwest (home, the small towns), a desert town of mud
+  // brick and flat roofs, a jungle town of plaster and rusty tin, a logging town of timber in the woods
+  const STY = {
+    desert: { shop: ['adobe', 'plaster', 'plasterT', 'concrete'], house: ['adobe', 'adobe', 'plaster', 'plasterT', 'concrete'], gable: false, roof: ['plaster'], church: 'plaster',
+      signs: ['CAFE', 'MARKET', 'TEA HOUSE', 'GARAGE', 'BAKERY', 'TAILOR', 'SPICES', 'PHONES', 'BARBER', 'PHARMACY', 'CARPETS', 'BUTCHER'] },
+    jungle: { shop: ['plasterT', 'plasterB', 'plaster', 'wood'], house: ['wood', 'woodR', 'plasterT', 'plasterB', 'plaster'], gable: true, roof: ['metal', 'rust', 'rust'], church: 'plaster',
+      signs: ['CANTINA', 'MERCADO', 'FERRETERIA', 'FARMACIA', 'PANADERIA', 'TIENDA', 'HOTEL', 'BARBERIA', 'TALLER', 'CARNICERIA'] },
+    forest: { shop: ['woodR', 'sidingG', 'wood', 'brick'], house: ['woodR', 'wood', 'sidingG', 'sidingW', 'woodR'], gable: true, roof: ['shingle', 'metal', 'rust', 'shingle'], church: 'sidingW',
+      signs: ['LUMBER', 'TACKLE & BAIT', 'DINER', 'TAVERN', 'HARDWARE', 'GENERAL STORE', 'TRADING POST', 'MOTEL', 'FEED & SEED', 'TAXIDERMY'] },
+  }[theme] || null;
   const px = p.x, pz = p.z, n = Math.max(1, Math.min(hub || city ? 3 : 2, Math.floor(p.r / BLK - 0.5)));
   const pick = (a) => a[Math.floor(rng() * a.length)];
   const W = (lx, lz) => [px + lx, pz + lz];
@@ -227,7 +237,7 @@ function town(C) {
         let a = a0;
         while (a < a1 - 7) {
           const w = Math.min(a1 - a, R(9, 14)); if (w < 7) break;
-          const s2 = onSide(b, side, a + w / 2, w - 0.2, 13, 0.4, { floors: city || rng() < 0.6 ? 2 : 1, wall: city ? pick(['brick', 'brickD', 'concrete', 'plasterB']) : pick(['brick', 'brick', 'brickD', 'sidingY']), floorMat: 'concrete', trim: 'darkwood' });
+          const s2 = onSide(b, side, a + w / 2, w - 0.2, 13, 0.4, { floors: city || rng() < 0.6 ? 2 : 1, wall: city ? pick(['brick', 'brickD', 'concrete', 'plasterB']) : (STY ? pick(STY.shop) : pick(['brick', 'brick', 'brickD', 'sidingY'])), floorMat: 'concrete', trim: 'darkwood' });
           shops.push(s2); if (city && rng() < 0.85) tower(s2, 2, (b.ring === 0 ? R(30, 70) : R(10, 40)) * (rng() < 0.15 ? 1.8 : 1));
           a += w;
         }
@@ -269,7 +279,7 @@ function town(C) {
     } else if (b.type === 'church') {
       // a white clapboard church, its steeple over the street, and the churchyard's trees
       const side = pick(sides), long = side === 's' || side === 'n';
-      const ch = onSide(b, side, long ? b.cx : b.cz, 11, 20, 6, { wall: 'sidingW', gable: true, roofKey: 'shingle', floorMat: 'wood' });
+      const ch = onSide(b, side, long ? b.cx : b.cz, 11, 20, 6, { wall: STY?.church || 'sidingW', gable: STY ? STY.gable : true, roofKey: STY ? STY.roof[0] : 'shingle', floorMat: 'wood' });
       B.frame(ch.x, ch.z, ch.rot); B.box(-1.8, ch.y + 0.2, 6, 1.8, ch.y + 12, 9.6, 'sidingW', {}); B.box(-2, ch.y + 12, 5.8, 2, ch.y + 12.3, 9.8, 'white', {});
       B.addGeo(new THREE.ConeGeometry(2.2, 6, 4), 'shingle', ...(() => { const [sx, sz] = B.tx(0, 7.8); return [sx, ch.y + 15.3, sz]; })(), Math.PI / 4);
       for (let k = 0; k < 8; k++) tree(R(b.x0 + 3, b.x1 - 3), R(b.z0 + 3, b.z1 - 3), R(0.9, 1.25));
@@ -330,7 +340,7 @@ function town(C) {
         for (let a = a0; a + lot <= a1 + 0.1; a += lot) {
           if (rng() < (rough ? 0.12 : outer ? 0.35 : 0.08)) { if (rng() < 0.6) { const [lx, lz] = side === 's' ? [a + lot / 2, b.z1 - 8] : side === 'n' ? [a + lot / 2, b.z0 + 8] : side === 'e' ? [b.x1 - 8, a + lot / 2] : [b.x0 + 8, a + lot / 2]; tree(lx + R(-3, 3), lz + R(-3, 3), R(0.9, 1.3)); } continue; }   // an empty lot
           const w = R(8, Math.min(11, lot - 4)), d = R(7, 9);
-          const bld = onSide(b, side, a + lot / 2, w, d, R(5, 7), { floors: rng() < 0.3 ? 2 : 1, wall: rough ? pick(['sidingG', 'brickD', 'wood']) : pick(['sidingW', 'sidingW', 'sidingY', 'sidingB', 'sidingG', 'brick']), gable: true, roofKey: rough ? 'shingle' : pick(['shingle', 'shingle', 'shingleR']) });
+          const bld = onSide(b, side, a + lot / 2, w, d, R(5, 7), { floors: rng() < 0.3 ? 2 : 1, wall: rough ? pick(['sidingG', 'brickD', 'wood']) : (STY ? pick(STY.house) : pick(['sidingW', 'sidingW', 'sidingY', 'sidingB', 'sidingG', 'brick'])), gable: STY ? STY.gable : true, roofKey: STY ? pick(STY.roof) : rough ? 'shingle' : pick(['shingle', 'shingle', 'shingleR']) });
           if (rough) { (places.gangHouses || (places.gangHouses = [])).push(bld); }
           // the drive and a car on it now and then; a tree in the yard
           B.frame(bld.x, bld.z, bld.rot);
@@ -358,7 +368,7 @@ function town(C) {
       if (inBlock(hx - px, hz - pz, 8) || spots.some(q => Math.hypot(q.x - hx, q.z - hz) < 18) || lanes.some(l => l.some(q => Math.hypot(q.x - hx, q.z - hz) < 10))) continue;
       const fx = -nx * sd, fz = -nz * sd, rot = Math.abs(fx) > Math.abs(fz) ? (fx > 0 ? 1 : 3) : (fz > 0 ? 0 : 2);
       const w = R(8, 11), d = R(7, 9);
-      const bld = build(hx, hz, rot, w, d, { floors: rng() < 0.25 ? 2 : 1, wall: pick(['sidingW', 'sidingY', 'sidingB', 'sidingG', 'wood', 'brick']), gable: true, roofKey: pick(['shingle', 'shingleR']) });
+      const bld = build(hx, hz, rot, w, d, { floors: rng() < 0.25 ? 2 : 1, wall: STY ? pick(STY.house) : pick(['sidingW', 'sidingY', 'sidingB', 'sidingG', 'wood', 'brick']), gable: STY ? STY.gable : true, roofKey: STY ? pick(STY.roof) : pick(['shingle', 'shingleR']) });
       spots.push({ x: hx, z: hz });
       ribbon(B, 'walk', [{ x: bld.out.x, z: bld.out.z }, { x: pts[k].x + nx * sd * 3, z: pts[k].z + nz * sd * 3 }], 1.4, 0.06);
       if (rng() < 0.3) { B.frame(bld.x, bld.z, bld.rot); const cpos = B.tx(w / 2 + 2.5, d / 2 + 2); parkCar(cpos[0], cpos[1], bld.rot * Math.PI / 2); }
@@ -409,7 +419,7 @@ function town(C) {
   take('store', 'GENERAL STORE', '#1e3a2a', '#f0e8d0', 'clothB');
   take('police', 'POLICE', '#14243a', '#e8e8f0');
   take('bar', 'TAVERN', '#3a1a10', '#e8c080', 'clothK');
-  for (const s of free) { if (rng() < 0.5) awning(s, pick(['clothR', 'clothB', 'clothC'])); if (rng() < 0.6) sign(s, pick(['DINER', 'BARBER', 'HARDWARE', 'PHARMACY', 'BOOKS', 'ANTIQUES', 'INSURANCE', 'PAWN', 'BAKERY', 'LAUNDRY']), pick(['#3a2a1a', '#1a2a3a', '#2a3a1a', '#3a1a1a']), '#f0e8d0'); }
+  for (const s of free) { if (rng() < 0.5) awning(s, pick(['clothR', 'clothB', 'clothC'])); if (rng() < 0.6) sign(s, pick(STY ? STY.signs : ['DINER', 'BARBER', 'HARDWARE', 'PHARMACY', 'BOOKS', 'ANTIQUES', 'INSURANCE', 'PAWN', 'BAKERY', 'LAUNDRY']), pick(['#3a2a1a', '#1a2a3a', '#2a3a1a', '#3a1a1a']), '#f0e8d0'); }
   if (places.gangHouses?.length) { const h = pick(places.gangHouses); places.dealer = { x: h.x, z: h.z, out: h.out, in: h.in, name: 'TRAP HOUSE' }; delete places.gangHouses; }
   B.frame(0, 0, 0);
   // traffic lights at the crossings (three streets or more): a pole on the near right-hand corner of

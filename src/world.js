@@ -498,13 +498,13 @@ const RESIST = { plaster: 75, plasterT: 75, plasterB: 75, adobe: 180, concrete: 
   sidingW: 70, sidingY: 70, sidingB: 70, sidingG: 70, woodR: 60, brick: 700, brickD: 700, shingle: 60, shingleR: 60, asphalt: 2000, walk: 1500, lineY: 2000, lineW: 2000, lawn: 1500, steel: 400, white: 150, leaf: 3, sign: 100 };
 // the mile-wide maps, one per theme: the lie of the land, what grows on it, what's built on it, the sky
 export const WORLD_THEMES = {
-  desert: { name: 'DESERT', relief: 1, dunes: true, mesas: true, rocky: 1, wadi: true, rocks: 1, veg: 'desert', tex: 'sand', soft: 1,
+  desert: { townChance: 0.5, name: 'DESERT', relief: 1, dunes: true, mesas: true, rocky: 1, wadi: true, rocks: 1, veg: 'desert', tex: 'sand', soft: 1,
     kinds: ['village', 'village', 'compound', 'oasis', 'gas', 'outpost', 'crash', 'ruins', 'camp', 'checkpoint'], walls: ['plaster', 'plasterT', 'plasterB', 'adobe'],
     sky: ['#e6dac6', '#5a8ec4'], fog: [0xdcd0bb, 90, 680], hemi: [0xe6eef6, 0x9a7a52, 1.45], sun: [0xfff0d0, 3.3], rockCol: [0.7, 0.6, 0.52], roadCol: [0.8, 0.72, 0.64], poiCol: [0.84, 0.78, 0.7] },
-  forest: { name: 'FOREST', relief: 1.3, dunes: false, rocky: 1.3, wadi: true, river: true, rocks: 0.6, veg: 'forest', tex: 'grass', soft: 0,
+  forest: { townChance: 0.5, name: 'FOREST', relief: 1.3, dunes: false, rocky: 1.3, wadi: true, river: true, rocks: 0.6, veg: 'forest', tex: 'grass', soft: 0,
     kinds: ['farm', 'farm', 'cabins', 'cabins', 'compound', 'outpost', 'camp', 'checkpoint', 'crash', 'oasis'], walls: ['wood', 'sidingW', 'woodR'],
     sky: ['#c2cbc6', '#6f8eaa'], fog: [0xb4beb9, 70, 600], hemi: [0xc4d4e2, 0x3a3a20, 1.35], sun: [0xfff0d8, 2.6], rockCol: [0.62, 0.62, 0.6], roadCol: [0.72, 0.62, 0.5], poiCol: [0.7, 0.62, 0.5] },
-  jungle: { name: 'JUNGLE', relief: 1.1, dunes: false, rocky: 0.9, wadi: true, river: true, rocks: 0.4, veg: 'jungle', tex: 'litter', soft: 0,
+  jungle: { townChance: 0.5, name: 'JUNGLE', relief: 1.1, dunes: false, rocky: 0.9, wadi: true, river: true, rocks: 0.4, veg: 'jungle', tex: 'litter', soft: 0,
     kinds: ['village', 'village', 'camp', 'camp', 'compound', 'ruins', 'outpost', 'crash', 'checkpoint', 'oasis'], walls: ['wood', 'adobe', 'plasterT'],
     sky: ['#a6b49c', '#86a090'], fog: [0x8c9a80, 40, 420], hemi: [0xbcd6ac, 0x28301a, 1.15], sun: [0xfff2c8, 2.1], rockCol: [0.55, 0.56, 0.5], roadCol: [0.62, 0.5, 0.38], poiCol: [0.6, 0.5, 0.38] },
   smalltown: { name: 'SMALL TOWN', relief: 0.35, dunes: false, rocky: 0, wadi: false, rocks: 0.15, veg: 'farm', tex: 'grass', soft: 0, town: { R: 230 },
@@ -532,6 +532,9 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   const S = T.town?.hub ? 1 : 2;
   WORLD_HALF = 805 * S; CELL = 2 * S;
   const rng = mulberry(seed);
+  // (the desert, the jungle and the woods: a town in the middle of the map on some jobs, not on others;
+  // the roll from the seed, so a job's map is the same each time)
+  const town = T.town || (T.townChance && mulberry(seed ^ 0x7a3b)() < T.townChance ? { R: 250 } : null);
   const noise = makeNoise(rng);
   const R = (a, b) => a + rng() * (b - a);
   const group = new THREE.Group(); scene.add(group);
@@ -635,8 +638,8 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   const KINDS = S > 1 ? [...T.kinds, ...T.kinds] : T.kinds.slice();   // (twice the land: twice the places)
   const pois = [];
   // a town in the middle (the small-town map, and home); home's airfield out past it
-  if (T.town) pois.push({ kind: 'town', x: 0, z: 0, r: T.town.R, hub: !!T.town.hub });
-  if (T.town?.hub) {
+  if (town) pois.push({ kind: 'town', x: 0, z: 0, r: town.R, hub: !!town.hub });
+  if (town?.hub) {
     let best = null;
     for (let tries = 0; tries < 300; tries++) {
       const a = R(0, Math.PI * 2), d = R(470, 600), x = Math.cos(a) * d, z = Math.sin(a) * d;
@@ -1114,7 +1117,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     }
     if (p.kind === 'town' || p.kind === 'airport') {
       B.inHub = !!p.hub;
-      const info = buildTown(p.kind, { city: !!T.town?.city, B, house, palm, car, crates, clearAt, terrain, p, rng, R, theme, hub: !!p.hub, group, boxes, mats, loot, pad, drape, ribbon, noise, pois, markRoad, half: WORLD_HALF });
+      const info = buildTown(p.kind, { city: !!town?.city, B, house, palm, car, crates, clearAt, terrain, p, rng, R, theme, hub: !!p.hub, group, boxes, mats, loot, pad, drape, ribbon, noise, pois, markRoad, half: WORLD_HALF });
       if (p.kind === 'town') townInfo = info; else airInfo = info;
       B.frame(0, 0, 0);
     }
@@ -1164,7 +1167,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   // ---- the city's water (New York): a wide channel all round the middle, the roads crossing it on
   // embankments with bridge railings and girders; past it, the outskirts
   let cityRing = null;
-  if (T.town?.city && townInfo) {
+  if (town?.city && townInfo) {
     const tp = pois[0], R1 = tp.r - 30, R2 = tp.r + 70, wy = tp.y - 3;
     // (nothing built in it: anything standing keeps its ground)
     const keep = new Uint8Array(GN * GN);
@@ -1536,7 +1539,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     const fordAt = (p) => { for (let d = -14; d <= 14; d += 7) for (let e = -14; e <= 14; e += 7) if (roadM[at(p.x + d, p.z + e)] > 0.15) return true; return false; };
     for (let i = 0; i < wadi.length; i++) {
       const p = wadi[i], wy = p.y + 2.8;
-      if (Math.abs(p.x) > WORLD_HALF - 20 || Math.abs(p.z) > WORLD_HALF - 20 || fordAt(p) || (T.town && Math.hypot(p.x, p.z) < T.town.R + (T.town.city ? 150 : 60))) { run = -1; continue; }
+      if (Math.abs(p.x) > WORLD_HALF - 20 || Math.abs(p.z) > WORLD_HALF - 20 || fordAt(p) || (town && Math.hypot(p.x, p.z) < town.R + (town.city ? 150 : 60))) { run = -1; continue; }
       if (i % 3 === 0) env.water.push({ x: p.x, z: p.z, y: wy, r: 15 });
       const q = wadi[Math.min(wadi.length - 1, i + 1)], o = wadi[Math.max(0, i - 1)], tx = q.x - o.x, tz = q.z - o.z, tl = Math.hypot(tx, tz) || 1, nx = -tz / tl, nz = tx / tl;
       const v = P.length / 3; P.push(p.x + nx * half, wy, p.z + nz * half, p.x - nx * half, wy, p.z - nz * half);
