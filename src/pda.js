@@ -28,7 +28,14 @@ function markIcon(ctx, x, y, m, rot) {
     else if (k === 'gun') { R(-6, -4, 11, 3.5); R(-6, -4, 3.5, 9); R(0, -1, 2, 2); }
     else if (k === 'shop') { R(-5, -2, 10, 8); ctx.beginPath(); ctx.arc(0, -2, 3, Math.PI, 0); ctx.stroke(); }
     else if (k === 'home') { ctx.beginPath(); ctx.moveTo(-6, -0.5); ctx.lineTo(0, -6); ctx.lineTo(6, -0.5); ctx.closePath(); ctx.fill(); R(-4.5, -1, 9, 7); ctx.fillStyle = m.col; R(-1.2, 2, 2.4, 4); }
-    else if (k === 'car') { R(-7, -1, 14, 4.5); R(-4, -4.5, 8, 4); ctx.beginPath(); ctx.arc(-4, 4, 2, 0, 7); ctx.arc(4, 4, 2, 0, 7); ctx.fill(); }
+    else if (k === 'car') {
+      // a car side-on: long low body with a bonnet and boot, a sloped cabin with two windows, two wheels
+      ctx.beginPath(); ctx.moveTo(-7.5, 3); ctx.lineTo(-7.5, 0); ctx.lineTo(-4.5, -0.5); ctx.lineTo(-2.5, -4.2); ctx.lineTo(2.8, -4.2); ctx.lineTo(4.8, -0.5); ctx.lineTo(7.5, 0.2); ctx.lineTo(7.5, 3); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = m.col || '#ffcf4a';
+      ctx.beginPath(); ctx.moveTo(-3.4, -0.9); ctx.lineTo(-2, -3.3); ctx.lineTo(-0.2, -3.3); ctx.lineTo(-0.2, -0.9); ctx.closePath(); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(0.6, -0.9); ctx.lineTo(0.6, -3.3); ctx.lineTo(2.3, -3.3); ctx.lineTo(3.8, -0.9); ctx.closePath(); ctx.fill();
+      for (const wx of [-4.2, 4.2]) { ctx.beginPath(); ctx.arc(wx, 3.2, 2.6, 0, 7); ctx.fill(); ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(wx, 3.2, 1.9, 0, 7); ctx.fill(); ctx.fillStyle = m.col || '#ffcf4a'; ctx.beginPath(); ctx.arc(wx, 3.2, 0.7, 0, 7); ctx.fill(); }
+    }
     else if (k === 'plane') { L([0, -7, 0, 7]); L([-7, 0, 7, 0]); L([-3, 6, 3, 6]); }
     else if (k === 'road') { L([0, 6, 0, -5]); L([-4, -1, 0, -6, 4, -1]); }
     else if (k === 'target') { ctx.beginPath(); ctx.arc(0, 0, 5, 0, 7); ctx.stroke(); L([0, -8, 0, -2]); L([0, 2, 0, 8]); L([-8, 0, -2, 0]); L([2, 0, 8, 0]); }
