@@ -3711,7 +3711,7 @@ class Game {
       for (const c of chars) for (const pt of c.particles) (pt.ip || (pt.ip = new THREE.Vector3())).copy(pt.p);
       for (const pr of this.props) for (const pt of pr.parts || []) (pt.ip || (pt.ip = new THREE.Vector3())).copy(pt.p);
       for (const v of this.vehicles) v.step();
-      for (let i = 0; i < this.vehicles.length; i++) for (let j = i + 1; j < this.vehicles.length; j++) collideVehicles(this.vehicles[i], this.vehicles[j]);
+      for (let i = 0; i < this.vehicles.length; i++) { const A = this.vehicles[i]; if (A.glide) continue; for (let j = i + 1; j < this.vehicles.length; j++) if (!this.vehicles[j].glide) collideVehicles(A, this.vehicles[j]); }
       for (const c of chars) c.substep(this.env);
       for (const pr of this.props) pr.substep(this.env);
       // body vs body
@@ -4802,6 +4802,14 @@ class Game {
     const frac = pl.alive ? Math.max(0, pl.hp / pl.hpMax) : 0;
     $('hpbar').style.width = `${(frac * 100).toFixed(1)}%`;
     { const Cn = this.career, ne = $('needs'); if (ne) { ne.style.display = Cn && this.env.open ? '' : 'none'; if (Cn) { const f = Cn.food ?? 1, d = Cn.drink ?? 1, fb = $('fdbar'), db = $('dkbar'); fb.style.width = `${(f * 100).toFixed(1)}%`; db.style.width = `${(d * 100).toFixed(1)}%`; fb.style.background = f < 0.2 ? '#c84a2a' : '#b89a4a'; db.style.background = d < 0.2 ? '#c84a2a' : '#5a9ac8'; } } }
+    // the tank in the vitals, ten lit cells, only while you're at the wheel of something that burns gas
+    { const v = pl?.seat, on = !!(v && v.gunner !== pl && this.env.open && v.fuel !== undefined), row = $('fuelrow');
+      if (row.style.display !== (on ? '' : 'none')) row.style.display = on ? '' : 'none';
+      if (on) {
+        const f = Math.max(0, v.fuel), n = Math.ceil(f * 10), col = f <= 0 ? '#ff4a3a' : f < 0.2 ? '#ffae3a' : '#bff0a8', key = n + col;
+        const seg = $('fuseg'); if (seg._k !== key) { seg._k = key; seg.innerHTML = Array.from({ length: 10 }, (_, i) => i < n ? `<div style="flex:1;background:${col};box-shadow:0 0 5px ${col}aa,0 0 1px ${col}"></div>` : `<div style="flex:1;background:#ffffff14;border:1px solid #ffffff1a"></div>`).join(''); }
+        const t = f <= 0 ? 'EMPTY' : Math.round(f * 100) + '%', fv = $('fuval'); if (fv.textContent !== t) { fv.textContent = t; fv.style.color = col; fv.style.textShadow = `0 0 6px ${col}88`; }
+      } }
     { const sb = $('stbar'), st = this.stamina ?? 1; sb.style.width = `${(st * 100).toFixed(1)}%`; sb.style.background = this.blown ? '#7a4a2a' : '#c9c3b2'; }
     $('hpbar').style.background = frac > 0.5 ? '#b3121e' : frac > 0.25 ? '#d8571a' : '#f0d020';
     $('hpval').textContent = `${Math.max(0, Math.ceil(frac * 100))}%`;

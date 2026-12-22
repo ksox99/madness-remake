@@ -163,6 +163,7 @@ export function lightOf(axis, t) {
   const k = ((t + (axis === 'B' ? 12 : 0)) % 24 + 24) % 24;
   return k < 9 ? 'G' : k < 11.5 ? 'Y' : 'R';
 }
+const _up = new THREE.Vector3(0, 1, 0);
 export class DriverBrain {
   constructor(v, game, o) {
     this.v = v; this.game = game; this.o = o; this.mode = o.mode;   // 'traffic' | 'assault'
@@ -218,6 +219,25 @@ export class DriverBrain {
     this.gun.visible = l > 0.3;
   }
   // traffic: on to the next corner, keeping to the right; at each, left, right or on (rarely back)
+  startGlide() {
+    const v = this.v, env = this.game.env;
+    this.gY = v.pos.y - env.groundAt(v.pos.x, v.pos.z, v.pos.y + 3); this.gYaw = Math.atan2(v.axis(2, _v).x, _v.z); this.gSp = 11;
+    v.vel.set(0, 0, 0); v.w.set(0, 0, 0); v.input.thr = 0; v.input.brake = 0;
+    v.glide = (h) => {
+      if (Math.hypot(this.goal.x - v.pos.x, this.goal.z - v.pos.z) < 3) this.pickNext();
+      const want = Math.atan2(this.goal.x - v.pos.x, this.goal.z - v.pos.z);
+      let dy = want - this.gYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+      this.gYaw += Math.max(-1.6 * h, Math.min(1.6 * h, dy));
+      const sp = this.gSp * (Math.abs(dy) > 0.6 ? 0.5 : 1);
+      v.pos.x += Math.sin(this.gYaw) * sp * h; v.pos.z += Math.cos(this.gYaw) * sp * h;
+      v.pos.y = env.groundAt(v.pos.x, v.pos.z, v.pos.y + 3) + this.gY;
+      v.q.setFromAxisAngle(_up, this.gYaw);
+    };
+  }
+  endGlide() {
+    const v = this.v; v.glide = null;
+    v.vel.set(Math.sin(this.gYaw) * this.gSp * 0.8, 0, Math.cos(this.gYaw) * this.gSp * 0.8);   // (rolling on as it was)
+  }
   pickNext() {
     // (the streets are a graph of corners: on to one joined to this, not back the way it came unless it's a dead end)
     const here = this.at; let opts = here.adj.filter(o => o !== this.from);
@@ -285,6 +305,14 @@ export class DriverBrain {
       this.hp0 = v.hp;
       // (a car chasing yours keeps coming till it's well shot up)
       if ((this.mode === 'assault' && !(this.chasing && v.hp > v.def.hp * 0.4)) || v.hp < v.def.hp * 0.4) { this.bail(); return; }
+    }
+    // traffic out of your sight-lines (80 m off; back on at 65): no physics, no wheels, just carried along
+    // its lane at a steady pace, corner to corner, till you come near
+    if (this.mode === 'traffic' && !this.panicT) {
+      const P = pl.seat ? pl.seat.pos : pl.root, d = Math.hypot(P.x - v.pos.x, P.z - v.pos.z);
+      if (!v.glide && d > 80 && v.hp >= v.def.hp * 0.9) this.startGlide();
+      else if (v.glide && d < 65) this.endGlide();
+      if (v.glide) return;
     }
     const fwd = v.axis(2, _v), sp = v.vel.dot(fwd);
     let gx, gz, want;

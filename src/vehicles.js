@@ -351,6 +351,8 @@ export class Vehicle {
   // ---- one physics step (H), in SUB smaller ones
   step() {
     this.pp.copy(this.pos); this.pq.copy(this.q);
+    // (traffic far from you isn't simulated: it slides along its lane on rails, see DriverBrain.glideStep)
+    if (this.glide) { this.glide(H); return; }
     // parked and settled: nobody in it, nothing moving it, a second and more without stirring, so it
     // sleeps (the town's parked cars cost nothing). A knock (another car, a shot, a blast) changes its
     // speed, which wakes it
