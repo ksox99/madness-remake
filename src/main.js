@@ -392,7 +392,7 @@ class Game {
     if (on) this.audio.setWind?.(0);
     $('paused').style.display = on ? 'flex' : 'none';
     $('pquit').style.display = on && this.hub?.canQuit() ? 'block' : 'none';
-    if (on) document.exitPointerLock?.(); else if (this.running) this.lockMouse();
+    if (on) document.exitPointerLock?.(); else if (this.running) this.regainMouse();
     if (on) { // display numbers, to diagnose sizing trouble on odd monitors
       const gl = this.renderer.getContext(), cv = this.renderer.domElement;
       $('diag').textContent = `build ${BUILD} · window ${innerWidth}×${innerHeight} @${devicePixelRatio} · canvas ${cv.clientWidth}×${cv.clientHeight} · render ${cv.width}×${cv.height} (×${(this.renderPR || 0).toFixed(2)}, quality ${Math.round((this.view?.quality ?? 1) * 100)}%) · buffer ${gl.drawingBufferWidth}×${gl.drawingBufferHeight} · max ${gl.getParameter(gl.MAX_RENDERBUFFER_SIZE)} · ${gpuName(gl)}`;
@@ -473,10 +473,18 @@ class Game {
     if (this.edgeAim || !this.running || this.paused) return;
     this.lockMouse();
     const c = $('c');
-    for (const t of [120, 450, 1000]) setTimeout(() => {
+    for (const t of [120, 450, 1000, 1700, 2600]) setTimeout(() => {
       if (document.pointerLockElement === c || !this.running || this.paused || this.inv?.open || this.talk?.open) return;
       if (window.bleedoutWindow?.relock) window.bleedoutWindow.relock(); else this.lockMouse();
     }, t);
+  }
+  // (a safety net: playing, nothing open, yet the mouse isn't held: take it back, every 1.5 s at most)
+  keepMouse() {
+    const c = $('c');
+    if (document.pointerLockElement === c || this.edgeAim || !this.running || this.paused || this.over || this.picking) return;
+    if (this.inv?.open || this.talk?.open || this.pda?.open || this.optOpen || this.relocking) return;
+    const now = performance.now(); if (now - (this._keepT || 0) < 1500) return; this._keepT = now;
+    window.bleedoutWindow?.relock?.();   // (the desktop app only: it can ask as if clicked; a browser needs a real click)
   }
   lockMouse() {
     if (this.edgeAim) return;
@@ -4544,7 +4552,7 @@ class Game {
     this.env.follow?.(this.camera.position);   // (the open map's sun: its shadows come with you)
     if (this.dayNight) this.dayNight.dome.position.copy(this.camera.position);
     this.nightGear();
-    this.trunkTick();
+    this.trunkTick(); this.keepMouse();
     this.gpsTick();
     this.smokeTick();
     if (this.deform.on && this.player) this.deform.follow(this.player.root.x, this.player.root.z, performance.now());
