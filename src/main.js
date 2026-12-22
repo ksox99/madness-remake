@@ -1762,7 +1762,7 @@ class Game {
         // (backing away it trails off a little in front of you; forward and sideways it keeps up)
         const fw = _v4c.set(0, 0, -1).applyQuaternion(cam.quaternion).setY(0).normalize(), along = dl.dot(fw);
         if (along < 0) dl.addScaledVector(fw, -along * 0.45);
-        for (const it of this.fx.cig.items) it.p.add(dl);
+        for (const it of this.fx.cig.items) if (it.carry) it.p.add(dl);   // (the breath only: the plume off the tip drifts free)
       }
       pv.copy(cam.position);
     }
@@ -1785,9 +1785,9 @@ class Game {
       while (S.puffAcc > 0.035) {
         S.puffAcc -= 0.035;
         const k = S.puffK, p = _v.set((Math.random() - 0.5) * 0.03, -0.06, -0.14).applyMatrix4(cam.matrixWorld);
-        const vel = _v2.set((Math.random() - 0.5) * 0.25, -0.1 + Math.random() * 0.15, -(0.8 + k * 1.2)).applyQuaternion(cam.quaternion);
+        const vel = _v2.set((Math.random() - 0.5) * 0.12, -0.02 + Math.random() * 0.06, -(0.25 + k * 0.3)).applyQuaternion(cam.quaternion); vel.y += 0.12 + Math.random() * 0.06;   // (out of the mouth, slowly, and drifting up)
         const tone = Math.round(0xd8 * (1 - 0.55 * (this.dayNight?.night ?? 0))), col = (tone << 16) | (tone << 8) | (tone + 4 > 255 ? 255 : tone + 4);
-        this.fx.cigPuff(p, vel, 1.6 + k * 1.4, 0.03 + k * 0.02 + Math.random() * 0.012, col, 0.3 + k * 0.15);
+        this.fx.cigPuff(p, vel, 2.2 + k * 1.6, 0.025 + k * 0.015 + Math.random() * 0.01, col, 0.35 + k * 0.2).carry = true;
       }
     }
     if (S.ph === 'out' && !S.blown) {

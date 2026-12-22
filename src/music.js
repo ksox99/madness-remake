@@ -77,8 +77,10 @@ export class Music {
     this.load({ folder, tracks: list.map((f, i) => ({ name: f.name.replace(EXT, ''), url: this.urls[i] })) });
   }
 
-  play(p) {
+  play(p, at = 0) {
     if (!this.tracks.length) return;
+    // (joining partway in: the station's been on the air all along)
+    if (at > 0) this.el.addEventListener('loadedmetadata', () => { if (this.el.duration > 0) this.el.currentTime = this.el.duration * at; }, { once: true });
     this.connect();
     if (p >= this.order.length) { this.shuffle(); p = 0; }
     this.pos = (p + this.order.length) % this.order.length; this.host = false;
@@ -128,8 +130,18 @@ export class Music {
     const l = this.lvl + (level - this.lvl) * k, f = this.muf + (muffle - this.muf) * k;
     if (Math.abs(l - this.lvl) > 0.002 || Math.abs(f - this.muf) > 0.002) { this.lvl = l; this.muf = f; this.applyVolume(); }
     if (!this.tracks.length || this.muted) return;
-    if (level > 0.01) { this.offT = 0; if (this.pos < 0) { this.connect(); this.play(0); } else if (this.el.paused) this.el.play().catch(() => {}); }
-    else if (!this.el.paused && (this.offT = (this.offT || 0) + dt) > 1) this.el.pause();
+    if (level > 0.01) {
+      this.offT = 0;
+      if (this.pos < 0) { this.connect(); this.play(0, 0.1 + Math.random() * 0.7); }   // (tune in mid-song)
+      else if (this.el.paused) {
+        // the station kept playing while you weren't listening: pick up where it would be now
+        const gone = this.offAt ? (performance.now() - this.offAt) / 1000 : 0; this.offAt = 0;
+        const d = this.el.duration, t = this.el.currentTime + gone;
+        if (this.host || !(d > 0) || t > d - 1) { if (gone > 2) this.next(); else this.el.play().catch(() => {}); }
+        else { if (gone > 0.5) this.el.currentTime = t; this.el.play().catch(() => {}); }
+      }
+    }
+    else if (!this.el.paused && (this.offT = (this.offT || 0) + dt) > 1) { this.el.pause(); this.offAt = performance.now() - 1000; }
   }
   save() { localStorage.setItem('bleedout.music', JSON.stringify({ volume: this.volume, muted: this.muted })); }
 
