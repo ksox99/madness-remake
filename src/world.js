@@ -1218,6 +1218,50 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     }
   }
   const inRing = (x, z) => { if (!cityRing) return false; const d = Math.hypot(x - cityRing.x, z - cityRing.z); return d > cityRing.r1 - 4 && d < cityRing.r2 + 4 && terrain.heightAt(x, z) < cityRing.y + 0.3; };
+
+  // ---- a gas station out along the main road (mission maps; the home town has its own): a levelled
+  // forecourt, a canopy over two islands of pumps that work (see Hub.useTarget), the kiosk behind
+  const gasSt = [];
+  if (!pois.some(p => p.hub) && roads.length) {
+    const FW = 11, FD = 9, main = roads.slice().sort((a, b) => b.length - a.length)[0];
+    let best = null, bv = Infinity;
+    for (let i = 8; i < main.length - 8; i += 3) {
+      const q = main[i], q2 = main[i + 2], L = Math.hypot(q2.x - q.x, q2.z - q.z) || 1, nx = -(q2.z - q.z) / L, nz = (q2.x - q.x) / L;
+      for (const sd of [-1, 1]) {
+        const cx = q.x + nx * sd * (FD + 9), cz = q.z + nz * sd * (FD + 9);
+        if (pois.some(o => Math.hypot(o.x - cx, o.z - cz) < o.r + 25) || inRing(cx, cz) || Math.hypot(cx - start.x, cz - start.z) < 30) continue;
+        if (!clearAt(cx - FW - 2, cz - FW - 2, cx + FW + 2, cz + FW + 2) || wadiM[at(cx, cz)] > 0.1) continue;
+        const hs = []; for (let a = -1; a <= 1; a += 0.5) for (let c = -1; c <= 1; c += 0.5) hs.push(terrain.heightAt(cx + a * FW, cz + c * FW));
+        const v = Math.max(...hs) - Math.min(...hs) + Math.abs(i / main.length - 0.4) * 6;   // (flat ground, toward the middle of the road)
+        if (v < bv) { bv = v; best = { cx, cz, rx: q.x, rz: q.z }; }
+      }
+    }
+    if (best) {
+      const { cx: gx, cz: gz } = best;
+      // (turned to face the road: its front, local +z, toward it)
+      let rot = 0, bd = -Infinity; for (let r = 0; r < 4; r++) { B.frame(gx, gz, r); const [fx, fz] = B.tx(0, 10); const d = (fx - gx) * (best.rx - gx) + (fz - gz) * (best.rz - gz); if (d > bd) { bd = d; rot = r; } }
+      B.frame(gx, gz, rot);
+      const hs = []; for (let a = -1; a <= 1; a += 0.5) for (let c = -1; c <= 1; c += 0.5) { const [x, z] = B.tx(a * FW, c * FD); hs.push(terrain.heightAt(x, z)); }
+      const gy = hs.reduce((u, w) => u + w, 0) / hs.length + 0.06, lo = Math.min(...hs);
+      B.box(-FW, lo - 1.5, -FD, FW, gy, FD + 3, 'concrete', { deck: true });
+      { const [ax, az] = B.tx(0, FD + 3), ry = terrain.heightAt(ax, az), dy = gy - ry, n = Math.min(14, Math.ceil(Math.abs(dy) / 0.07));
+        if (dy > 0.08) for (let k = 0; k < n; k++) B.box(-7, ry - 1.5, FD + 3 + k * 0.55, 7, gy - (k + 1) * dy / (n + 1), FD + 3 + (k + 1) * 0.55, 'concrete', { deck: true }); }
+      for (const [a, b] of [[-7, -1.5], [7, -1.5], [-7, 5.5], [7, 5.5]]) B.box(a - 0.2, gy, b - 0.2, a + 0.2, gy + 4.6, b + 0.2, 'concrete');
+      B.box(-9, gy + 4.6, -3, 9, gy + 5.2, 8, 'paint', { deck: true }, 0);
+      const pumps = [];
+      for (const a of [-3.5, 3.5]) {
+        B.box(a - 1.7, gy, 1.5, a + 1.7, gy + 0.18, 2.5, 'concrete', { deck: true });
+        for (const b of [-1, 1]) { B.box(a + b - 0.3, gy + 0.18, 1.75, a + b + 0.3, gy + 1.55, 2.25, 'paint'); const [x, z] = B.tx(a + b, 2); pumps.push({ x, z, y: gy }); }
+      }
+      const [kx, kz] = B.tx(0, -6); house(B, kx, kz, rot, 10, 5, gy, { wall: theme === 'desert' ? 'adobe' : 'brick', floorMat: 'concrete', trim: 'white' });
+      B.frame(gx, gz, rot);
+      for (const [a, b] of [[-9, -2], [9, -2], [-9, 7.5], [9, 7.5]]) { const [x, z] = B.tx(a, b); B.lights?.push({ x, y: gy + 4.5, z, c: 0xfff0d8, r: 14 }); }
+      B.frame(0, 0, 0);
+      markRoad(gx - FW - 4, gz - FW - 4, gx + FW + 4, gz + FW + 4);
+      B.clear.push([gx - FW - 2, gz - FW - 2, gx + FW + 2, gz + FW + 2]);
+      gasSt.push({ x: gx, z: gz, y: gy, pumps, name: 'GAS STATION' });
+    }
+  }
   {   // telegraph poles down the longest road, and a burnt-out wreck or two along the roads
     const longest = roads.slice().sort((a, b) => b.length - a.length)[0] || [];
     for (let i = 10; i < longest.length - 10; i += 22) {
@@ -1467,6 +1511,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   const sunDir = new THREE.Vector3(-14, 30, 16).normalize();
 
   const env = new Env(WORLD_HALF, WORLD_HALF, 300, boxes);
+  env.gas = gasSt;
   env.terrain = terrain;
   env.buildGrid(8);
   env.arena = true; env.open = true;
