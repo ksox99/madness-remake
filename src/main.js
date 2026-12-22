@@ -3744,11 +3744,10 @@ class Game {
     // the car radio: on in any car (a quad has none); heard muffled outside it, fading off by 18 m
     {
       let lv = 0, mf = 1; const st = pl?.seat;
-      if (st && st.kind !== 'quad' && !st.dead) { lv = 1; mf = 0; this.radioCar = st; }
-      else if (st && st.radio === false) lv = 0;
+      if (st && st.kind !== 'quad' && !st.dead) { this.radioCar = st; if (st.radio !== false) { lv = 1; mf = 0; } }
       // otherwise the nearest radio that's on: the car you left it playing in, or someone out driving
       // with the station on (about a third of traffic): one station, so they're all on the same song
-      if (pl && !(lv === 1)) {
+      if (pl && !(lv === 1) && !(st && st.radio === false)) {   // (switched off in your own car: silence, not the traffic's)
         let best = 0;
         const hear = (v, k) => { if (!v || v.dead) return; const d = Math.hypot(v.pos.x - pl.root.x, v.pos.z - pl.root.z); const l = Math.max(0, 1 - d / 18) * k; if (l > best) best = l; };
         if (this.radioCar && this.radioCar.radio !== false && this.radioCar !== st) hear(this.radioCar, 0.55);
