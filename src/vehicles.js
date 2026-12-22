@@ -289,7 +289,7 @@ export class Vehicle {
     this.radius = this.boxH.length() + this.boxC.length();
     this.paint = this.paint ?? game.nextPaint ?? (car ? CAR_PAINT[Math.floor(Math.random() * CAR_PAINT.length)] : truck ? TRUCK_PAINT[Math.floor(Math.random() * TRUCK_PAINT.length)] : null);
     const built = kind === 'heli' ? buildCopter() : car ? buildCar(this.paint, kind) : truck ? buildTruck(this.paint, this.gunKey, k => makeWeaponMesh(WEAPONS[k])) : buildQuad();
-    this.mesh = built.root; this.parts = built;
+    this.mesh = built.root; this.parts = built; this.lightBar = built.bar || null;
     // headlamps of its own (lit with the headlights on), and where the beams start: the front of the
     // body, low; the back for the glow of the tail lamps
     {
@@ -931,6 +931,8 @@ export class Vehicle {
   // ---- drawing: blended between the last two physics steps (a: how far into the next one)
   sync(a) {
     const M = this.mesh;
+    // (a cruiser's bar: red and blue taking turns)
+    if (this.lightBar) { const ph = Math.floor(performance.now() / 260) % 2; this.lightBar[0].emissiveIntensity = ph ? 4 : 0.4; this.lightBar[1].emissiveIntensity = ph ? 0.4 : 4; }
     M.position.lerpVectors(this.pp, this.pos, a); M.quaternion.slerpQuaternions(this.pq, this.q, a);
     this.wheels.forEach((w, i) => {
       const wm = this.wheelMeshes[i];
@@ -1125,77 +1127,111 @@ const CAR_PAINT = [0x6a1a1e, 0x1e3a5a, 0x2e4a32, 0xb8b8b0, 0x3a3c40, 0xd8d4c8, 0
 // the body styles: overall length (bumper to bumper, zF..zR), the beltline, the roof's height and where it
 // runs from and to, the axles, and what the back end is (a boot, a hatch or tailgate, the SUV's spare)
 export const CAR_STYLES = {
-  sedan: { zF: 2.3, zR: -2.3, belt: 0.42, roofY: 1.08, r0: 0.3, r1: -0.95, back: 'boot' },
-  suv: { zF: 2.12, zR: -2.12, belt: 0.47, roofY: 1.14, r0: 0.42, r1: -2.04, back: 'spare', clad: true, rails: true },
-  hatch: { zF: 1.95, zR: -1.8, belt: 0.44, roofY: 1.1, r0: 0.3, r1: -1.66, back: 'hatch', ZF: 1.2, ZR: -1.15 },
-  wagon: { zF: 2.3, zR: -2.4, belt: 0.42, roofY: 1.1, r0: 0.3, r1: -2.3, back: 'hatch', rails: true },
-  coupe: { zF: 2.3, zR: -2.2, belt: 0.4, roofY: 0.98, r0: 0.12, r1: -0.85, back: 'boot' },
-  muscle: { zF: 2.5, zR: -2.3, belt: 0.44, roofY: 0.98, r0: 0.0, r1: -0.9, back: 'boot', scoop: true },
-  van: { zF: 2.2, zR: -2.45, belt: 0.52, roofY: 1.38, r0: 0.72, r1: -2.36, back: 'hatch' },
-  taxi: { zF: 2.3, zR: -2.3, belt: 0.42, roofY: 1.08, r0: 0.3, r1: -0.95, back: 'boot', sign: true },
+  sedan: { zF: 2.3, zR: -2.3, belt: 0.42, roofY: 1.08, r0: 0.3, r1: -0.95, back: 'boot', chromeB: true },
+  suv: { zF: 2.12, zR: -2.12, belt: 0.47, roofY: 1.14, r0: 0.42, r1: -2.04, back: 'spare', clad: true, rails: true, nose: 'tall', w: 1.03 },
+  hatch: { zF: 1.95, zR: -1.8, belt: 0.44, roofY: 1.12, r0: 0.45, r1: -1.66, back: 'hatch', ZF: 1.2, ZR: -1.15, ws: 1.15, nose: 'round', w: 0.94, wr: 0.3 },
+  wagon: { zF: 2.3, zR: -2.45, belt: 0.42, roofY: 1.1, r0: 0.3, r1: -2.35, back: 'hatch', rails: true, wood: true, chromeB: true, w: 1.02 },
+  coupe: { zF: 2.3, zR: -2.2, belt: 0.4, roofY: 0.96, r0: 0.0, r1: -0.85, back: 'boot', nose: 'wedge', ws: 0.85, tone: 0x1b1c1e },
+  muscle: { zF: 2.55, zR: -2.3, belt: 0.44, roofY: 0.96, r0: -0.1, r1: -0.95, back: 'boot', scoop: true, chromeB: true, ws: 0.7, nose: 'tall', w: 1.08, wr: 0.35, tone: 0x14161a },
+  van: { zF: 2.2, zR: -2.5, belt: 0.55, roofY: 1.42, r0: 1.1, r1: -2.42, back: 'hatch', ws: 1.65, nose: 'round', w: 1.05, tone: 0xd8d4c8 },
+  taxi: { zF: 2.3, zR: -2.3, belt: 0.42, roofY: 1.08, r0: 0.3, r1: -0.95, back: 'boot', sign: true, paint: 0xe8b41a, chromeB: true },
+  police: { zF: 2.35, zR: -2.35, belt: 0.42, roofY: 1.08, r0: 0.3, r1: -0.95, back: 'boot', bar: true, paint: 0x101214, doors: 0xe8e8e4, w: 1.03, wr: 0.34 },
+  convert: { zF: 2.3, zR: -2.2, belt: 0.42, roofY: 0.98, r0: 0.25, r1: -0.85, back: 'boot', open: true, nose: 'wedge', chromeB: true },
+  jeep: { zF: 1.95, zR: -1.85, belt: 0.5, roofY: 1.3, r0: 0.78, r1: -1.6, back: 'spare', open: true, rollbar: true, ws: 0.82, nose: 'tall', clad: true, ZF: 1.25, ZR: -1.2, wr: 0.4 },
+  box: { zF: 2.2, zR: -3.4, belt: 0.55, roofY: 1.4, r0: 1.0, r1: -0.55, back: 'box', ws: 1.55, nose: 'tall', cargo: 2.3, ZR: -2.4, w: 1.1, wr: 0.38, paint2: 0xe6e3dc },
+  micro: { zF: 1.5, zR: -1.4, belt: 0.48, roofY: 1.18, r0: 0.55, r1: -1.28, back: 'hatch', ws: 1.05, nose: 'round', ZF: 0.95, ZR: -0.95, w: 0.86, wr: 0.27, small: true, tone: 0xe8e6e0 },
+  limo: { zF: 2.35, zR: -3.7, belt: 0.42, roofY: 1.08, r0: 0.3, r1: -2.3, back: 'boot', ZR: -2.65, paint: 0x0c0d0f, chromeB: true, long: true, w: 1.02 },
 };
 function buildCar(color, style) {
-  const S = CAR_STYLES[style] || CAR_STYLES.sedan, suv = S.back === 'spare', hatchy = S.back !== 'boot';
-  if (S.sign) color = 0xe8b41a;
+  const S = CAR_STYLES[style] || CAR_STYLES.sedan, suv = S.back === 'spare', boot = S.back === 'boot', boxy = S.back === 'box', hatchy = !boot && !boxy;
+  if (S.paint) color = S.paint;
   const base = mats(), paint = std(color, { roughness: 0.38, metalness: 0.3 });
-  const M = { ...base, paint, tail: std(0x9a1010, { emissive: 0x300000 }), rev: std(0xdcdcdc, { emissive: 0x101010, roughness: 0.2 }), chrome: std(0xc8ccd0, { roughness: 0.22, metalness: 0.9 }), trim: std(0x1b1c1e, { roughness: 0.6, metalness: 0.1 }), clad: std(suv ? 0x55585c : 0x1b1c1e, { roughness: 0.8 }), amber: std(0xd88a20, { emissive: 0x301800 }) };
+  const M = { ...base, paint, roof: S.tone != null ? std(S.tone, { roughness: 0.45, metalness: 0.2 }) : paint, doorP: std(S.doors ?? color, { roughness: 0.38, metalness: 0.3 }),
+    wood: std(0x6a4426, { roughness: 0.7 }), cargo: std(S.paint2 ?? 0xe6e3dc, { roughness: 0.6 }), red: std(0xd01818, { emissive: 0x600000 }), blue: std(0x1840e0, { emissive: 0x000a60 }),
+    tail: std(0x9a1010, { emissive: 0x300000 }), rev: std(0xdcdcdc, { emissive: 0x101010, roughness: 0.2 }), chrome: std(0xc8ccd0, { roughness: 0.22, metalness: 0.9 }), trim: std(0x1b1c1e, { roughness: 0.6, metalness: 0.1 }), clad: std(S.clad ? 0x55585c : 0x1b1c1e, { roughness: 0.8 }), amber: std(0xd88a20, { emissive: 0x301800 }) };
   const K = new Kit(M), root = new THREE.Group();
-  const WY = -0.28, WR = 0.43, ZF = S.ZF ?? 1.32, ZR = S.ZR ?? -1.3, YB = -0.18;
-  const zF = S.zF, zR = S.zR, belt = S.belt, roofY = S.roofY;   // (room for a head under the sedan's roof)
-  // sides: one panel each, front to back, with the arches cut in; the grey cladding along the bottom (SUV)
-  const side = [[zF - 0.04, YB], [zF, 0.2], [zF - 0.1, 0.36], [1.2, belt - 0.02], [zR + 0.12, belt], [zR + 0.02, belt - 0.1], [zR, YB + 0.05], [zR + 0.04, YB], ...arch(ZR, WY, WR, YB), [-0.85, YB], ...arch(ZF, WY, WR, YB)];
+  const WR = (S.wr ?? 0.32) + 0.11, WY = -0.28, ZF = S.ZF ?? 1.32, ZR = S.ZR ?? -1.3, YB = -0.18;
+  const zF = S.zF, zR = S.zR, belt = S.belt, roofY = S.roofY, ws = S.ws ?? 0.95, roofZ0 = S.r0, roofZ1 = S.r1;
+  const bz = roofZ1 - 0.5;   // (where a boot's lid starts, behind the back window)
+  // the nose: how the front comes up from the bumper to the bonnet (a tall flat grille, a low wedge, a round one)
+  const nose = S.nose === 'tall' ? [[zF, belt - 0.06], [zF - 0.06, belt - 0.02]] : S.nose === 'wedge' ? [[zF, 0.12], [zF - 0.25, 0.3]] : S.nose === 'round' ? [[zF, 0.18], [zF - 0.08, 0.32], [zF - 0.25, belt - 0.06]] : [[zF, 0.2], [zF - 0.1, 0.36]];
+  // sides: one panel each, front to back, with the arches cut in; cladding along the bottom
+  const backTop = boxy ? belt : belt;
+  const side = [[zF - 0.04, YB], ...nose, [Math.min(zF - 0.3, ws + 0.25), belt - 0.02], [zR + 0.12, backTop], [zR + 0.02, backTop - 0.1], [zR, YB + 0.05], [zR + 0.04, YB], ...arch(ZR, WY, WR, YB), [(ZF + ZR) / 2, YB], ...arch(ZF, WY, WR, YB)];
   for (const s of [-1, 1]) {
     K.add(slab(side, 0.2, 0.03), 'paint', _v.set(s * 0.77, 0, 0));
     K.path(arch(ZF, WY, WR + 0.03, YB).map(([z, y]) => [s * 0.875, y, z]), 0.03, 'clad');
     K.path(arch(ZR, WY, WR + 0.03, YB).map(([z, y]) => [s * 0.875, y, z]), 0.03, 'clad');
     if (S.clad) K.box(0.03, 0.12, ZF - ZR - 2 * WR - 0.1, 'clad', s * 0.875, -0.1, (ZF + ZR) / 2);
-    K.box(0.01, 0.55, 0.012, 'trim', s * 0.872, 0.15, 0.82).box(0.01, 0.55, 0.012, 'trim', s * 0.872, 0.15, -0.3).box(0.01, 0.5, 0.012, 'trim', s * 0.872, 0.17, -1.2);
-    K.box(0.02, 0.03, 0.12, 'chrome', s * 0.878, 0.33, 0.55).box(0.02, 0.03, 0.12, 'chrome', s * 0.878, 0.33, -0.55);
-    K.box(0.05, 0.11, 0.16, 'trim', s * 0.93, 0.6, 0.85);
-    // lamps: tall tail lamps up the back corners (SUV), low ones on the sedan's boot
-    if (hatchy) K.box(0.1, 0.42, 0.05, 'tail', s * 0.72, 0.62, zR - 0.03).box(0.1, 0.08, 0.051, 'rev', s * 0.72, 0.36, zR - 0.03);
+    if (S.wood) K.box(0.012, belt - 0.05, ZF - ZR - 2 * WR - 0.1, 'wood', s * 0.878, belt / 2 - 0.03, (ZF + ZR) / 2).box(0.016, 0.03, zF - zR - 0.7, 'chrome', s * 0.879, belt - 0.05, (zF + zR) / 2 - 0.1);
+    if (S.doors) K.box(0.012, belt + 0.12, 1.75, 'doorP', s * 0.878, (belt + YB) / 2 + 0.02, 0.05);
+    if (!S.small) K.box(0.01, 0.55, 0.012, 'trim', s * 0.872, 0.15, ws - 0.13).box(0.01, 0.55, 0.012, 'trim', s * 0.872, 0.15, -0.3);
+    if (!boxy && !S.small) K.box(0.01, 0.5, 0.012, 'trim', s * 0.872, 0.17, -1.2);
+    K.box(0.02, 0.03, 0.12, 'chrome', s * 0.878, 0.33, ws - 0.4);
+    K.box(0.05, 0.11, 0.16, 'trim', s * 0.93, belt + 0.18, ws - 0.1);   // mirror
+    // lamps: tall ones up the back corners (a hatch or tailgate), low ones on a boot
+    if (hatchy) K.box(0.1, 0.42, 0.05, 'tail', s * 0.72, belt + 0.2, zR - 0.03).box(0.1, 0.08, 0.051, 'rev', s * 0.72, belt - 0.06, zR - 0.03);
+    else if (boxy) K.box(0.14, 0.3, 0.05, 'tail', s * 0.85, 0.35, zR - 0.03).box(0.1, 0.08, 0.051, 'rev', s * 0.85, 0.12, zR - 0.03);
     else K.box(0.3, 0.12, 0.05, 'tail', s * 0.6, 0.34, zR - 0.03).box(0.12, 0.06, 0.051, 'rev', s * 0.33, 0.34, zR - 0.03);
-    K.box(0.32, 0.13, 0.05, 'lamp', s * 0.56, 0.26, zF + 0.012).box(0.1, 0.1, 0.05, 'amber', s * 0.78, 0.25, zF - 0.04);   // (proud of the panels, not sunk in them)
+    const ly = S.nose === 'tall' ? belt - 0.2 : S.nose === 'wedge' ? 0.12 : 0.26;
+    if (S.nose === 'round' || S.small) K.add(new THREE.CylinderGeometry(0.11, 0.11, 0.05, 14), 'lamp', _v.set(s * 0.55, ly, zF + 0.012), [Math.PI / 2, 0, 0]);
+    else K.box(S.long || S.bar ? 0.38 : 0.32, S.nose === 'wedge' ? 0.08 : 0.13, 0.05, 'lamp', s * 0.56, ly, zF + 0.012);
+    K.box(0.1, 0.08, 0.05, 'amber', s * 0.78, ly - 0.02, zF - 0.04);
   }
-  // the bonnet, the front and back ends, the bumpers (their own pieces)
-  K.add(slab([[zF + 0.02, YB], [zF + 0.04, 0.22], [zF - 0.06, 0.38], [1.5, belt - 0.01], [0.95, belt + 0.01], [0.95, YB]], 1.28, 0.03), 'paint');
-  K.box(0.7, 0.14, 0.04, 'trim', 0, 0.22, zF + 0.03).box(0.1, 0.06, 0.02, 'chrome', 0, 0.23, zF + 0.055);
-  const bumpF = new THREE.Group(), bumpR = new THREE.Group();
-  new Kit(M).box(1.66, 0.2, 0.14, 'clad', 0, -0.07, zF + 0.06).build(bumpF);
-  new Kit(M).box(1.66, 0.2, 0.14, 'clad', 0, -0.07, zR - 0.06).box(0.32, 0.15, 0.012, 'gauge', 0, hatchy ? 0.12 : -0.05, zR - 0.135).build(bumpR);
+  // the bonnet, the front end, the bumpers (their own pieces)
+  const noseTop = nose[nose.length - 1];
+  K.add(slab([[zF + 0.02, YB], ...nose.map(([z, y]) => [z + 0.02, y]), [Math.min(noseTop[0] - 0.1, ws + 0.4), belt - 0.01], [ws, belt + 0.01], [ws, YB]], 1.28, 0.03), 'paint');
+  const gy = S.nose === 'tall' ? (belt + 0.1) / 2 : S.nose === 'wedge' ? 0.02 : 0.2;
+  K.box(S.nose === 'tall' ? 1.0 : 0.7, S.nose === 'tall' ? belt - 0.1 : 0.12, 0.04, S.chromeB ? 'chrome' : 'trim', 0, gy, zF + 0.03);
+  const bumpF = new THREE.Group(), bumpR = new THREE.Group(), bm = S.chromeB ? 'chrome' : 'clad';
+  new Kit(M).box(1.66, S.chromeB ? 0.12 : 0.2, 0.14, bm, 0, -0.07, zF + 0.06).build(bumpF);
+  new Kit(M).box(1.66, S.chromeB ? 0.12 : 0.2, 0.14, bm, 0, -0.07, zR - 0.06).box(0.32, 0.15, 0.012, 'gauge', 0, hatchy ? 0.12 : -0.05, zR - 0.135).build(bumpR);
   bumpF.userData.end = 1; bumpR.userData.end = -1;
-  // the cabin: floor, roof, pillars; the back (a tailgate with the spare on it, or a boot)
-  K.box(1.4, 0.05, 2.6, 'trim', 0, -0.16, -0.3);
-  const roofZ0 = S.r0, roofZ1 = S.r1;
-  K.add(slab([[roofZ0 + 0.06, roofY - 0.06], [roofZ0, roofY], [roofZ1 + 0.05, roofY + 0.01], [roofZ1, roofY - 0.06]], 1.48, 0.03), 'paint');
-  if (S.rails) for (const x of [-0.45, 0.45]) K.box(0.04, 0.04, roofZ0 - roofZ1 - 0.3, 'trim', x, roofY + 0.04, (roofZ0 + roofZ1) / 2);   // roof rails
+  // the cabin: floor, roof, pillars; the back (a tailgate, a boot, a box)
+  K.box(1.4, 0.05, Math.max(1, zF - zR - 1.4), 'trim', 0, -0.16, (zF + zR) / 2 - 0.2);
+  if (!S.open) K.add(slab([[roofZ0 + 0.06, roofY - 0.06], [roofZ0, roofY], [roofZ1 + 0.05, roofY + 0.01], [roofZ1, roofY - 0.06]], 1.48, 0.03), 'roof');
+  if (S.rails) for (const x of [-0.45, 0.45]) K.box(0.04, 0.04, roofZ0 - roofZ1 - 0.3, 'trim', x, roofY + 0.04, (roofZ0 + roofZ1) / 2);
   for (const s of [-1, 1]) {
-    K.tube([s * 0.8, belt, 0.95], [s * 0.74, roofY - 0.02, roofZ0], 0.035, 'paint');   // A
+    K.tube([s * 0.8, belt, ws], [s * 0.74, roofY - 0.02, roofZ0], 0.035, S.open ? 'chrome' : 'paint');   // A
+    if (S.open) continue;
     K.tube([s * 0.79, belt, -0.33], [s * 0.75, roofY - 0.02, -0.33], 0.045, 'trim');   // B
-    if (hatchy) { K.tube([s * 0.79, belt, Math.max(zR + 0.5, -1.25)], [s * 0.75, roofY - 0.02, Math.max(zR + 0.5, -1.25)], 0.05, 'paint'); K.box(0.08, roofY - belt, 0.14, 'paint', s * 0.76, (belt + roofY) / 2, zR + 0.1); }   // C, D
-    else K.tube([s * 0.79, belt, -1.45], [s * 0.74, roofY - 0.02, roofZ1], 0.06, 'paint');   // C, sloping to the boot
+    if (S.long) K.tube([s * 0.79, belt, -1.5], [s * 0.75, roofY - 0.02, -1.5], 0.05, 'paint');
+    if (hatchy) { const cz = Math.max(zR + 0.5, -1.25); if (!S.small) K.tube([s * 0.79, belt, cz], [s * 0.75, roofY - 0.02, cz], 0.05, 'paint'); K.box(0.08, roofY - belt, 0.14, 'paint', s * 0.76, (belt + roofY) / 2, zR + 0.1); }   // C, D
+    else if (boot) K.tube([s * 0.79, belt, bz], [s * 0.74, roofY - 0.02, roofZ1], 0.06, 'paint');   // C, sloping to the boot
+    else K.box(0.08, roofY - belt, 0.14, 'paint', s * 0.76, (belt + roofY) / 2, roofZ1 + 0.07);
   }
+  if (S.open) K.box(1.5, 0.04, 0.05, 'chrome', 0, roofY - 0.02, roofZ0);   // (the windscreen's frame along the top)
+  if (S.rollbar) for (const z of [-0.6]) { for (const s of [-1, 1]) K.tube([s * 0.72, belt, z], [s * 0.66, roofY - 0.05, z], 0.045, 'trim'); K.tube([-0.66, roofY - 0.05, z], [0.66, roofY - 0.05, z], 0.045, 'trim'); }
   if (hatchy) {
     K.box(1.4, belt + 0.12, 0.05, 'paint', 0, (belt + YB) / 2 + 0.05, zR + 0.03);   // the tailgate's lower half
     if (suv) K.add(new THREE.CylinderGeometry(0.33, 0.33, 0.22, 16), 'rubber', _v.set(0, 0.42, zR - 0.15), [Math.PI / 2, 0, 0]);   // the spare, on the back door
     if (suv) K.add(new THREE.CylinderGeometry(0.34, 0.34, 0.06, 16), 'clad', _v.set(0, 0.42, zR - 0.27), [Math.PI / 2, 0, 0]);
+  } else if (boot) {
+    K.add(slab([[bz, belt], [bz - 0.15, belt + 0.06], [zR + 0.05, belt + 0.06], [zR, belt - 0.05], [zR, YB], [bz, YB]], 1.48, 0.03), 'paint');   // the boot
+    if (S.open) K.add(slab([[roofZ1 + 0.1, belt + 0.02], [roofZ1 - 0.1, belt + 0.16], [bz + 0.05, belt + 0.12], [bz, belt + 0.02]], 1.3, 0.02), 'trim');   // (the top, folded)
   } else {
-    K.add(slab([[-1.45, belt], [-1.6, belt + 0.06], [zR + 0.05, belt + 0.06], [zR, belt - 0.05], [zR, YB], [-1.45, YB]], 1.48, 0.03), 'paint');   // the boot
+    // the box on the back: tall, pale, roller door at the end
+    const z0 = roofZ1 + 0.05, h = S.cargo;
+    K.box(1.95, h - YB, z0 - zR, 'cargo', 0, (h + YB) / 2, (z0 + zR) / 2);
+    K.box(1.7, h - YB - 0.3, 0.02, 'steel', 0, (h + YB) / 2 - 0.05, zR - 0.01);
+    for (let y = YB + 0.25; y < h - 0.2; y += 0.2) K.box(1.7, 0.012, 0.025, 'frame', 0, y, zR - 0.02);
   }
-  // inside: two front seats, the back bench, the dash
+  // inside: two front seats, the back bench(es), the dash
   for (const s of [-1, 1]) {
     K.add(slab([[0.12, -0.14], [0.16, 0.08], [0.1, 0.13], [-0.36, 0.12], [-0.42, -0.14]], 0.5, 0.04), 'seat', _v.set(s * 0.38, 0, 0));
     K.add(slab([[-0.32, 0.08], [-0.47, 0.72], [-0.39, 0.76], [-0.22, 0.1]], 0.48, 0.04), 'seat', _v.set(s * 0.38, 0, 0));
   }
-  K.add(slab([[-0.75, -0.14], [-0.75, 0.12], [-1.2, 0.12], [-1.25, -0.14]], 1.3, 0.04), 'seat').add(slab([[-1.15, 0.08], [-1.3, 0.7], [-1.22, 0.74], [-1.05, 0.1]], 1.3, 0.04), 'seat');
+  if (!S.small && !boxy) for (const dz of S.long ? [0, -1.1] : [0]) K.add(slab([[-0.75 + dz, -0.14], [-0.75 + dz, 0.12], [-1.2 + dz, 0.12], [-1.25 + dz, -0.14]], 1.3, 0.04), 'seat').add(slab([[-1.15 + dz, 0.08], [-1.3 + dz, 0.7], [-1.22 + dz, 0.74], [-1.05 + dz, 0.1]], 1.3, 0.04), 'seat');
   K.add(slab([[0.9, 0.42], [0.86, 0.53], [0.6, 0.56], [0.48, 0.5], [0.5, 0.22], [0.78, 0.08]], 1.5, 0.02), 'trim');
   for (const x of [0.31, 0.45]) K.add(new THREE.CylinderGeometry(0.045, 0.045, 0.01, 12), 'gauge', _v.set(x, 0.52, 0.53), [Math.PI / 2 - 0.5, 0, 0]);
-  // (the muscle car's scoop on the bonnet and its stripes; the cab's light on the roof)
-  if (S.scoop) { K.box(0.5, 0.08, 0.6, 'paint', 0, belt + 0.03, 1.45).box(0.4, 0.05, 0.02, 'trim', 0, belt + 0.05, 1.76); for (const x of [-0.18, 0.18]) K.box(0.16, 0.006, zF - roofZ0, 'chrome', x, belt + 0.012, (zF + roofZ0) / 2); }
+  // (the muscle car's scoop and stripes; the cab's roof light; the cruiser's light bar and push bar)
+  if (S.scoop) { K.box(0.5, 0.08, 0.6, 'paint', 0, belt + 0.03, ws + 0.6).box(0.4, 0.05, 0.02, 'trim', 0, belt + 0.05, ws + 0.91); for (const x of [-0.18, 0.18]) { K.box(0.16, 0.006, zF - ws, 'chrome', x, belt + 0.012, (zF + ws) / 2); K.box(0.16, 0.006, roofZ0 - roofZ1, 'chrome', x, roofY + 0.012, (roofZ0 + roofZ1) / 2); } }
   if (S.sign) { K.box(0.62, 0.2, 0.26, 'amber', 0, roofY + 0.12, (roofZ0 + roofZ1) / 2).box(0.66, 0.03, 0.3, 'trim', 0, roofY + 0.015, (roofZ0 + roofZ1) / 2);
     for (const sd of [-1, 1]) K.box(0.012, 0.08, zF - zR - 0.6, 'trim', sd * 0.876, 0.26, 0); }
+  if (S.bar) { const cz = (roofZ0 + roofZ1) / 2 + 0.15; K.box(1.2, 0.05, 0.26, 'trim', 0, roofY + 0.04, cz).box(0.52, 0.12, 0.22, 'red', -0.3, roofY + 0.12, cz).box(0.52, 0.12, 0.22, 'blue', 0.3, roofY + 0.12, cz);
+    K.tube([-0.5, 0.05, zF + 0.25], [0.5, 0.05, zF + 0.25], 0.04, 'trim').tube([-0.5, -0.12, zF + 0.25], [-0.5, 0.35, zF + 0.25], 0.04, 'trim').tube([0.5, -0.12, zF + 0.25], [0.5, 0.35, zF + 0.25], 0.04, 'trim').tube([-0.5, 0.35, zF + 0.25], [0.5, 0.35, zF + 0.25], 0.04, 'trim'); }
   // underneath
-  for (const z of [1.6, -1.6]) K.tube([-0.6, WY, z * 0.82], [0.6, WY, z * 0.82], 0.04, 'frame');
+  for (const z of [ZF, ZR]) K.tube([-0.6, WY, z], [0.6, WY, z], 0.04, 'frame');
   K.path([[-0.3, -0.3, 1.2], [-0.35, -0.33, -1.0], [-0.55, -0.31, zR + 0.05]], 0.028, 'steel');
   K.build(root);
   root.add(bumpF, bumpR);
@@ -1203,23 +1239,29 @@ function buildCar(color, style) {
   const GM = carGlass();
   const panes = [];
   const pane = (g, name) => { const m = new THREE.Mesh(g, GM); m.name = name; m.renderOrder = 3; g.computeBoundingBox(); m.userData.box = g.boundingBox.clone().expandByScalar(0.08); root.add(m); panes.push(m); };
-  const wsH = Math.hypot(0.95 - roofZ0, roofY - belt);
-  pane(new THREE.PlaneGeometry(1.46, wsH).rotateX(-Math.atan2(0.95 - roofZ0, roofY - belt)).translate(0, (belt + roofY) / 2, (0.95 + roofZ0) / 2), 'windscreen');
-  if (hatchy) pane(new THREE.PlaneGeometry(1.3, roofY - belt - 0.12).translate(0, (belt + roofY) / 2 + 0.02, zR + 0.04), 'backlight');
-  else { const h2 = Math.hypot(roofZ1 + 1.6, roofY - belt - 0.06); pane(new THREE.PlaneGeometry(1.3, h2).rotateX(Math.atan2(roofZ1 + 1.6, roofY - belt - 0.06)).translate(0, (belt + 0.06 + roofY) / 2, (roofZ1 - 1.6) / 2), 'backlight'); }
-  for (const sx of [-1, 1]) {
-    const sh = new THREE.Shape(); [[0.93, belt + 0.01], [roofZ0 + 0.03, roofY - 0.04], [-0.33, roofY - 0.04], [-0.33, belt + 0.01]].forEach(([z, y], i) => i ? sh.lineTo(z, y) : sh.moveTo(z, y));
-    pane(new THREE.ShapeGeometry(sh).rotateY(-Math.PI / 2).translate(sx * 0.79, 0, 0), sx > 0 ? 'door L' : 'door R');
-    const sh2 = new THREE.Shape(); (hatchy ? [[-0.36, belt + 0.01], [-0.36, roofY - 0.04], [zR + 0.18, roofY - 0.04], [zR + 0.18, belt + 0.01]] : [[-0.36, belt + 0.01], [-0.36, roofY - 0.04], [roofZ1 + 0.05, roofY - 0.05], [-1.42, belt + 0.03]]).forEach(([z, y], i) => i ? sh2.lineTo(z, y) : sh2.moveTo(z, y));
-    pane(new THREE.ShapeGeometry(sh2).rotateY(-Math.PI / 2).translate(sx * 0.785, 0, 0), sx > 0 ? 'rear L' : 'rear R');
+  const wsH = Math.hypot(ws - roofZ0, roofY - belt);
+  pane(new THREE.PlaneGeometry(1.46, wsH).rotateX(-Math.atan2(ws - roofZ0, roofY - belt)).translate(0, (belt + roofY) / 2, (ws + roofZ0) / 2), 'windscreen');
+  if (!S.open) {
+    if (hatchy) pane(new THREE.PlaneGeometry(1.3, roofY - belt - 0.12).translate(0, (belt + roofY) / 2 + 0.02, zR + 0.04), 'backlight');
+    else if (boot) { const bk = bz - 0.15, h2 = Math.hypot(roofZ1 - bk, roofY - belt - 0.06); pane(new THREE.PlaneGeometry(1.3, h2).rotateX(Math.atan2(roofZ1 - bk, roofY - belt - 0.06)).translate(0, (belt + 0.06 + roofY) / 2, (roofZ1 + bk) / 2), 'backlight'); }
+    for (const sx of [-1, 1]) {
+      const sh = new THREE.Shape(); [[ws - 0.02, belt + 0.01], [roofZ0 + 0.03, roofY - 0.04], [-0.33, roofY - 0.04], [-0.33, belt + 0.01]].forEach(([z, y], i) => i ? sh.lineTo(z, y) : sh.moveTo(z, y));
+      pane(new THREE.ShapeGeometry(sh).rotateY(-Math.PI / 2).translate(sx * 0.79, 0, 0), sx > 0 ? 'door L' : 'door R');
+      if (boxy) continue;
+      const sh2 = new THREE.Shape(); (hatchy ? [[-0.36, belt + 0.01], [-0.36, roofY - 0.04], [zR + 0.18, roofY - 0.04], [zR + 0.18, belt + 0.01]] : [[-0.36, belt + 0.01], [-0.36, roofY - 0.04], [roofZ1 + 0.05, roofY - 0.05], [bz + 0.03, belt + 0.03]]).forEach(([z, y], i) => i ? sh2.lineTo(z, y) : sh2.moveTo(z, y));
+      pane(new THREE.ShapeGeometry(sh2).rotateY(-Math.PI / 2).translate(sx * 0.785, 0, 0), sx > 0 ? 'rear L' : 'rear R');
+    }
   }
   const wheel = new THREE.Group(); wheel.position.set(...CAR.seat.wheel.c); wheel.rotation.x = CAR.seat.wheel.tilt;
   const SK = new Kit(M);
   SK.add(new THREE.TorusGeometry(0.17, 0.016, 6, 22), 'trim').box(0.32, 0.025, 0.02, 'trim', 0, 0, 0).box(0.025, 0.16, 0.02, 'trim', 0, -0.08, 0);
   SK.add(new THREE.CylinderGeometry(0.05, 0.05, 0.05, 10), 'trim', _v.set(0, 0, 0.02), [Math.PI / 2, 0, 0]);
   SK.build(wheel); root.add(wheel);
-  return { root, wheel, panes, bumpers: [bumpF, bumpR], tailLamp: M.tail, rev: M.rev };
+  // (wider or narrower than the rest: the whole body, the seats and wheel kept where the crew sit)
+  if (S.w && S.w !== 1) for (const c of root.children) if (c !== wheel) c.scale.x = S.w;
+  return { root, wheel, panes, bumpers: [bumpF, bumpR], tailLamp: M.tail, rev: M.rev, bar: S.bar ? [M.red, M.blue] : null };
 }
+
 const CAR = {
   ...TRUCK, name: 'SUV', mass: 1400, inertia: [2200, 2500, 700], power: 70000, maxForce: 9000, vmax: 38, steer: 0.58,
   wheels: TRUCK.wheels.map((w, i) => ({ ...w, at: [w.at[0] > 0 ? 0.74 : -0.74, -0.06, i < 2 ? 1.32 : -1.3], r: 0.34, drive: i < 2 ? 0.3 : 0.2, k: 27200, c: 1300 })),
@@ -1232,17 +1274,20 @@ const CAR = {
 };
 // a body style's physics: axles, hull points, solids, boxes and the seat all from its measurements
 function carDef(base, S, o) {
-  const ZF = S.ZF ?? 1.32, ZR = S.ZR ?? -1.3, cz = (S.r0 + S.r1) / 2, hz = (S.r0 - S.r1) / 2, dy = S.roofY - 1.08;
+  const ZF = S.ZF ?? 1.32, ZR = S.ZR ?? -1.3, W = S.w ?? 1, ws = S.ws ?? 0.95, top = S.cargo ?? S.roofY;
+  const cz = S.cargo ? (S.r0 + S.zR) / 2 : (S.r0 + S.r1) / 2, hz = S.cargo ? (S.r0 - S.zR) / 2 : (S.r0 - S.r1) / 2, dy = Math.min(0.3, S.roofY - 1.08);
   const hull = [];
-  for (const x of [0.85, -0.85]) hull.push([x, -0.22, S.zF - 0.1], [x, -0.22, S.zR + 0.1], [x, 0.42, S.zF - 0.2], [x, 0.45, S.zR + 0.05], [x * 0.9, S.roofY, S.r0 + 0.1], [x * 0.9, S.roofY, S.r1]);
+  if (S.cargo) for (const x of [0.95 * W, -0.95 * W]) hull.push([x, S.cargo, S.r1], [x, S.cargo, S.zR + 0.05]);
+  for (const x of [0.85 * W, -0.85 * W]) hull.push([x, -0.22, S.zF - 0.1], [x, -0.22, S.zR + 0.1], [x, 0.42, S.zF - 0.2], [x, 0.45, S.zR + 0.05], [x * 0.9, S.roofY, S.r0 + 0.1], [x * 0.9, S.roofY, S.r1]);
   hull.push([0, S.roofY + 0.02, cz], [0, -0.3, 0], [0, -0.3, ZF], [0, -0.3, ZR]);
-  const solids = [[0, 0.12, (S.zF + 0.95) / 2, 0.87, 0.34, (S.zF - 0.95) / 2], [0, (S.belt + S.roofY) / 2, cz, 0.85, (S.roofY - S.belt) / 2 + 0.12, hz]];
+  const solids = [[0, 0.12, (S.zF + ws) / 2, 0.87 * W, 0.34, (S.zF - ws) / 2], [0, (S.belt + S.roofY) / 2, (S.r0 + S.r1) / 2, 0.85 * W, (S.roofY - S.belt) / 2 + 0.12, (S.r0 - S.r1) / 2]];
+  if (S.cargo) solids.push([0, (S.cargo - 0.18) / 2, (S.r1 + S.zR) / 2, 0.97 * W, (S.cargo + 0.18) / 2, (S.r1 - S.zR) / 2]);
   if (S.back === 'boot') solids.push([0, 0.12, (S.r1 - 0.5 + S.zR) / 2, 0.87, 0.34, (S.r1 - 0.5 - S.zR) / 2]);
   return { ...base, ...o, boot: S.back === 'boot',
-    wheels: base.wheels.map((w, i) => ({ ...w, at: [w.at[0], w.at[1], i < 2 ? ZF + 0.04 : ZR - 0.04] })),
-    hull, solids, box: { c: [0, 0.1, (S.zF + S.zR) / 2], h: [0.87, 0.34, (S.zF - S.zR) / 2] },
-    box2: { c: [0, (S.belt + S.roofY) / 2 + 0.02, cz], h: [0.8, (S.roofY - S.belt) / 2, hz] },
-    pbox: [0.9, 1.2 + dy, (S.zF - S.zR) / 2],
+    wheels: base.wheels.map((w, i) => ({ ...w, at: [w.at[0] * W, w.at[1], i < 2 ? ZF + 0.04 : ZR - 0.04], r: S.wr ?? w.r, k: w.k * (o.mass ?? base.mass) / base.mass, c: w.c * Math.sqrt((o.mass ?? base.mass) / base.mass) })),
+    hull, solids, box: { c: [0, 0.1, (S.zF + S.zR) / 2], h: [0.87 * W, 0.34, (S.zF - S.zR) / 2] },
+    box2: { c: [0, (S.belt + top) / 2 + 0.02, cz], h: [0.8 * W, (top - S.belt) / 2, hz] },
+    pbox: [0.9 * W, 1.2 + dy, (S.zF - S.zR) / 2],
     seat: { ...base.seat, pelvis: [0.38, 0.17 + dy * 0.6, -0.08] }, eye: [0.38, 0.82 + dy * 0.8, -0.02] };
 }
 const SEDAN = {
@@ -1260,10 +1305,16 @@ const CAR_DEFS = {
   muscle: carDef(SEDAN, CAR_STYLES.muscle, { name: 'MUSCLE CAR', mass: 1550, power: 118000, maxForce: 11000, vmax: 50, hp: 380 }),
   van: carDef(CAR, CAR_STYLES.van, { name: 'MINIVAN', mass: 1800, inertia: [2900, 3300, 950], power: 72000, maxForce: 9600, vmax: 34, steer: 0.54, hp: 420 }),
   taxi: carDef(SEDAN, CAR_STYLES.taxi, { name: 'TAXI', hp: 340 }),
+  police: carDef(SEDAN, CAR_STYLES.police, { name: 'POLICE CRUISER', mass: 1500, power: 100000, maxForce: 10500, vmax: 46, hp: 460 }),
+  convert: carDef(SEDAN, CAR_STYLES.convert, { name: 'CONVERTIBLE', mass: 1300, power: 84000, vmax: 44, hp: 280 }),
+  jeep: carDef(CAR, CAR_STYLES.jeep, { name: 'JEEP', mass: 1350, inertia: [2000, 2300, 650], power: 72000, maxForce: 10500, vmax: 34, steer: 0.62, hp: 360 }),
+  box: carDef(CAR, CAR_STYLES.box, { name: 'BOX TRUCK', mass: 3600, inertia: [7000, 8000, 2600], power: 120000, maxForce: 16000, vmax: 28, steer: 0.5, hp: 700 }),
+  micro: carDef(SEDAN, CAR_STYLES.micro, { name: 'MICROCAR', mass: 750, inertia: [1000, 1100, 360], power: 36000, maxForce: 6000, vmax: 30, steer: 0.66, hp: 220 }),
+  limo: carDef(SEDAN, CAR_STYLES.limo, { name: 'LIMOUSINE', mass: 2300, inertia: [4600, 5200, 1100], power: 110000, maxForce: 12000, vmax: 40, steer: 0.48, hp: 480 }),
 };
 // what's on the road: the town's mix (the city's has its cabs)
-export const TOWN_CARS = ['sedan', 'sedan', 'sedan', 'suv', 'suv', 'hatch', 'hatch', 'wagon', 'coupe', 'muscle', 'van', 'van'];
-export const randomCar = (city) => city && Math.random() < 0.2 ? 'taxi' : TOWN_CARS[Math.floor(Math.random() * TOWN_CARS.length)];
+export const TOWN_CARS = ['sedan', 'sedan', 'sedan', 'suv', 'suv', 'hatch', 'hatch', 'wagon', 'wagon', 'coupe', 'muscle', 'van', 'van', 'convert', 'jeep', 'jeep', 'box', 'micro', 'police'];
+export const randomCar = (city) => city && Math.random() < 0.25 ? (Math.random() < 0.85 ? 'taxi' : 'limo') : TOWN_CARS[Math.floor(Math.random() * TOWN_CARS.length)];
 // the road cars (pickup, SUV, sedan) tuned the GTA IV way: soft, barely damped springs with a long
 // stroke (ridden a bit higher, so the sag on them doesn't sit them on the bump stops), a weak anti-roll
 // bar and more of the weight thrown up toward the body, so they wallow, lean hard into a bend, dive
