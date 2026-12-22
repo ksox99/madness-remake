@@ -756,6 +756,11 @@ export class Hub {
       if (lz) { const a = Math.random() * 6.28; x = lz.x + Math.cos(a) * (lz.r + 40); z = lz.z + Math.sin(a) * (lz.r + 40); } else { x = -st.x * 0.8; z = -st.z * 0.8; }
       this.obj.exit = { x, z, y: env.groundAt(x, z, 1e4), label: 'LZ' };
       this.insertRide(st);
+      // (now and then something to drive left near where you're set down: a long walk otherwise)
+      if (Math.random() < 0.55) {
+        const a2 = Math.random() * 6.28, d2 = rand(25, 60), kind = pick(['quad', 'quad', 'suv', 'sedan', 'truck']);
+        g.placeVehicle(kind, { x: st.x + Math.cos(a2) * d2, z: st.z + Math.sin(a2) * d2 }, 0, Math.random() * 6.28);
+      }
     } else {
       this.obj.exit = { x: st.x, z: st.z, y: pl.rootY, label: 'ROAD HOME' };
       // you drove here: you turn up at the wheel, pointed at the nearest of the places (with what was
