@@ -4466,9 +4466,12 @@ class Game {
   logNote(text) { const el = $('lognote'); if (el) el.textContent = `log saved to ${text}`; }
 
   // ------------------------------------------------------------ HUD
+  seatGunKey() { const pl = this.player, v = pl?.seat; return v && v.rider === pl && v.kind !== 'heli' ? this.driveByGun() : null; }
   updateWeaponHud() {
-    const rows = this.inventory.map((k, i) => `<div class="${i === this.weaponIdx ? 'sel' : ''}"><b>${i + 1}</b> ${WEAPONS[k].name}</div>`);
-    if (this.weaponIdx < 0) rows.push('<div class="sel"><b>·</b> FISTS</div>');
+    // (at the wheel, the pistol for the window is what's shown as in hand)
+    const dk = this.seatGunKey(), sel = dk ? this.inventory.indexOf(dk) : this.weaponIdx; this._hudSel = sel;
+    const rows = this.inventory.map((k, i) => `<div class="${i === sel ? 'sel' : ''}"><b>${i + 1}</b> ${WEAPONS[k].name}</div>`);
+    if (sel < 0) rows.push('<div class="sel"><b>·</b> FISTS</div>');
     $('weapons').innerHTML = rows.join('');
   }
 
@@ -4525,10 +4528,11 @@ class Game {
     }
     // ammo
     {
-      const w = pl.weapon, el = $('ammo');
-      if (pl.alive && pl.hasGun && w?.magSize) {
+      const dk = this.seatGunKey(), w = dk ? this.gunDef(dk) : pl.weapon, el = $('ammo');
+      { const sel = dk ? this.inventory.indexOf(dk) : this.weaponIdx; if (sel !== this._hudSel) this.updateWeaponHud(); }
+      if (pl.alive && (pl.hasGun || dk) && w?.magSize) {
         const A = this.ammoOf(w.key), low = A.mag <= Math.max(1, Math.floor(w.magSize * 0.25));
-        const note = pl.reload ? 'RELOADING' : A.mag === 0 ? (A.res > 0 ? 'R · RELOAD' : 'EMPTY') : low && A.res > 0 ? 'R · RELOAD' : '';
+        const note = (dk ? this.dbReload : pl.reload) ? 'RELOADING' : A.mag === 0 ? (A.res > 0 ? 'R · RELOAD' : 'EMPTY') : low && A.res > 0 ? 'R · RELOAD' : '';
         const html = w.noReload ? `<span style="color:${A.mag === 0 ? '#ff5a4a' : low ? '#ffcf4a' : '#e6e1d5'}">${Math.ceil(A.mag / w.magSize * 100)}%</span><div class="lbl">${A.mag === 0 ? 'EMPTY' : 'FUEL'}</div>`
           : `<span style="color:${A.mag === 0 ? '#ff5a4a' : low ? '#ffcf4a' : '#e6e1d5'}">${A.mag}</span><small> / ${A.res}</small>${note ? `<div class="lbl">${note}</div>` : ''}`;
         if (el._h !== html) { el._h = html; el.innerHTML = html; }
