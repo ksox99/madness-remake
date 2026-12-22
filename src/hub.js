@@ -253,8 +253,25 @@ export class DriverBrain {
     const g = this.game;
     m.g.rotation.set(-0.5 - Math.random() * 0.3, 0, m.side * (0.4 + Math.random() * 0.4)); m.g.position.y -= 0.12;
     g.blood?.spray?.(point, dir, 10, 2.5, 0.5);
+    // (and then it runs: out under their door and down the sill, a good while)
+    (this.v.bleeds ||= []).push({ side: m.side, z: m.z, t: 30, acc: 0 });
     for (const ch of m.g.children) if (ch.material?.color) { ch.material = ch.material.clone(); ch.material.color.multiplyScalar(0.7); }
     if (m === this.crew[0]) { this.gun = null; this.driverDead = true; if (!this.done) this.bail(); }
+  }
+  // someone getting in (you, hijacking): everyone still in it out, now. The living out of their own
+  // door and off (or at you); the dead dragged out and dropped there
+  evict(m) {
+    const g = this.game, v = this.v, e = v.def.exit || [1.2, 0, 0];
+    if (m.g?.parent) m.g.parent.remove(m.g);
+    const w = v.toWorld(_v.set(e[0] * m.side * (m.bed ? 1.05 : 1), 0, m.z - (this.S?.[2] ?? 0) + e[2]), new THREE.Vector3());
+    const y = g.env.groundAt(w.x, w.z, v.pos.y + 1.5);
+    if (m.alive && m.c?.alive) {
+      m.alive = false; this.dropCrew(m);
+      if (this.mode === 'assault') g.hub.spawnHostile(pick(['drone', 'drone', 'enforcer']), { x: w.x, y, z: w.z }, this.o.gang);
+      else { g.hub.spawnCiv({ x: w.x, y, z: w.z }, { dress: m.dress }); g.brains[g.brains.length - 1].scare(g.player.root.x, g.player.root.z, 40); }
+      return;
+    }
+    if (m.c) g.dropBody(m.c, v, w, y); m.c = null;
   }
   // out they get: one after another, a door swinging open for each, not all at the one instant
   bail() {

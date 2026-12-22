@@ -953,6 +953,15 @@ class Game {
     });
   }
   enterVehicle(v, role = this.vehRole(v)) {
+    // (anybody else in your seat's row or the back: hauled out first, the dead and the living)
+    if (role === 'drive') {
+      const B = v.ai; if (B?.crew) { for (const m of B.crew) if (m.c || m.alive) B.evict(m); B.done = true; B.exits = []; v.ai = null; }
+      for (const c of [...this.characters]) if (c !== this.player && c.seat === v && v.gunner !== c) {
+        const side = c.seatSlot?.side ?? 1, e = v.def.exit || [1.2, 0, 0], w = v.toWorld(_v.set(e[0] * side, 0, (c.seatSlot?.z ?? 0) + e[2]), new THREE.Vector3());
+        this.dropBody(c, v, w, this.env.groundAt(w.x, w.z, v.pos.y + 1.5));
+      }
+      v.input = { thr: 0, brake: 0, steer: 0, hand: 0, pitch: 0, roll: 0, yaw: 0, lift: 0 };
+    }
     if (v.kind !== 'heli') this.lastVeh = v;
     // (a car whose radio you've not touched: as you had the last one, on or off; never from a gun in the back)
     if (role === 'drive' && v.radio === undefined && v.kind !== 'quad' && v.kind !== 'heli') v.radio = !!this.radioPref;
@@ -973,6 +982,16 @@ class Game {
     this.vcam.start(v, this.look.yaw); v.cmd = { p: 0, r: 0, idle: 9, lock: false };
     this.lookDX = this.lookDY = this.freeDX = this.freeDY = 0;
     this.audio.play('gear', 0.9);
+  }
+  // a body out of a car door: limp, tipped out sideways onto the road, and dead if it wasn't quite
+  dropBody(c, v, w, y) {
+    c.seat = null; c.slump = false; c.crewOf = null; c.seatSlot = null; c.state = 'active';
+    if (v.rider === c) v.rider = null;
+    c.teleport(w.x, y + 0.25, w.z);
+    const ox = w.x - v.pos.x, oz = w.z - v.pos.z, L = Math.hypot(ox, oz) || 1;
+    for (const pt of c.particles) pt.o.set(pt.p.x - ox / L * 0.035, pt.p.y + 0.01, pt.p.z - oz / L * 0.035);
+    if (c.alive) c.kill('vehicle'); else { c.state = 'dead'; c.stateTime = 0; }
+    this.audio.play('bodyfall', 0.7, new THREE.Vector3(w.x, y, w.z));
   }
   // off it: beside it on the left (or the right, or on top, whichever's clear); dead, just let go
   leaveVehicle(c, dead = false) {
@@ -3811,15 +3830,16 @@ class Game {
       // otherwise the nearest radio that's on: the car you left it playing in, or someone out driving
       // with the station on (about a third of traffic): one station, so they're all on the same song
       if (pl && !(lv === 1)) {   // (switched off where you sit: the others still heard through the glass)
-        let best = 0;
-        const hear = (v, k) => { if (!v || v.dead) return; const d = Math.hypot(v.pos.x - pl.root.x, v.pos.z - pl.root.z); const l = Math.max(0, 1 - d / 18) * k; if (l > best) best = l; };
+        let best = 0, bestMf = 1;
+        // (an open top, a jeep or a convertible: nothing between you and the speakers, so clearer, louder, further)
+        const hear = (v, k) => { if (!v || v.dead) return; const open = !!CAR_STYLES[v.kind]?.open, d = Math.hypot(v.pos.x - pl.root.x, v.pos.z - pl.root.z); const l = Math.max(0, 1 - d / (open ? 30 : 18)) * k * (open ? 1.4 : 1); if (l > best) { best = l; bestMf = open ? 0.2 + 0.4 * Math.min(1, d / 30) : 1; } };
         for (const v of this.vehicles) if (v.radio && v !== st && !v.ai) hear(v, st ? 0.3 : 0.55);   // (any car you left playing)
         for (const v of this.vehicles) {
           if (v.ai?.mode !== 'traffic' && v.ai?.opts?.mode !== 'traffic') continue;
           if (v.npcRadio === undefined) v.npcRadio = Math.random() < 0.35;
           if (v.npcRadio && v.kind !== 'quad') hear(v, 0.45);
         }
-        if (best > lv) { lv = best; mf = 1; }
+        if (best > lv) { lv = best; mf = bestMf; }
       }
       this.music.setRadio(this.running && !this.paused ? lv : 0, mf, real);
     }
@@ -4069,6 +4089,20 @@ class Game {
     }
     this._realDt = real;
     { const a = Math.min(1, Math.max(0, this.acc / H)); for (const v of this.vehicles) v.sync(a); }
+    // a door someone died behind: blood seeping out along the bottom of it and dripping off the sill,
+    // heavy at first, tailing off over half a minute
+    for (const v of this.vehicles) if (v.bleeds?.length) {
+      for (const b of v.bleeds) {
+        const bd = real * this.timeScale; b.t -= bd; const k = Math.max(0, b.t / 30); b.acc += bd * (4 + 30 * k * k);
+        while (b.acc > 1) {
+          b.acc -= 1;
+          const w = v.toWorld(_v.set(b.side * ((v.def.pbox?.[0] ?? 0.86) + 0.03), -0.12, b.z + (Math.random() - 0.3) * 0.7), new THREE.Vector3());
+          const ox = w.x - v.pos.x, oz = w.z - v.pos.z, L = Math.hypot(ox, oz) || 1;
+          this.blood.emit(w.x, w.y, w.z, ox / L * 0.25 + (Math.random() - 0.5) * 0.1, -0.2, oz / L * 0.25 + (Math.random() - 0.5) * 0.1, 0.02 + 0.025 * k * Math.random());
+        }
+      }
+      v.bleeds = v.bleeds.filter(b => b.t > 0);
+    }
     // (the drive-by gun held in the hand where the hand's drawn, between physics steps, not where it was last step: no jitter)
     if (this.dbGun?.visible && pl.seat && this.dbHand != null) { const h = pl.particles[this.dbHand].p; this.dbGun.position.copy(h); this.dbGun.lookAt(_v.copy(h).add(this.dbDir)); }
     this.placeLamps();
