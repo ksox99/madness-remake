@@ -648,7 +648,7 @@ export class Audio {
     A.airLp.frequency.setTargetAtTime(L.indoor ? 260 : 700, t, 0.5);
     A.hum.gain.setTargetAtTime((L.hum || 0) * 0.06 * mg, t, 1.2);
     // rain: a hiss of it all round (on the roof, indoors), and the wind getting up with the weather
-    A.rain.gain.setTargetAtTime((L.rain || 0) * 0.06 * this.mixGain('amb') * (L.indoor ? 0.6 : 1), t, 1.5);
+    A.rain.gain.setTargetAtTime(((L.rain || 0) > 0.01 ? 0.25 + 0.75 * Math.sqrt(L.rain) : 0) * 0.06 * this.mixGain('amb') * (L.indoor ? 0.6 : 1), t, 1.5);
     A.rainF.frequency.setTargetAtTime(L.indoor ? 1400 : 3200, t, 0.5);
     if (L.gale) A.air.gain.setTargetAtTime(((L.air || 0) * 0.05 + L.gale * 0.07) * mg, t, 1.2);
     A.ins.gain.setTargetAtTime((L.insects || 0) * 0.018 * mg, t, 1.5);
