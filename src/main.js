@@ -3358,6 +3358,33 @@ class Game {
         pl.fpRoll = (pl.fpRoll || 0) - 0.25 * e;
       }
     } else this.fpWall = 0;
+    // around people who mean no harm: the gun's held low (low ready), so as not to point it at them;
+    // up on the sights (or firing) it comes up, and then it's pointed, and they know it
+    {
+      this._civT = (this._civT || 0) - dt;
+      if (this._civT <= 0) {
+        this._civT = 0.15;
+        const yaw = this.look?.yaw || 0, pit = this.look?.pitch || 0, fx = -Math.sin(yaw) * Math.cos(pit), fz = -Math.cos(yaw) * Math.cos(pit);
+        let near = false, aimed = null, best = 0.985;
+        if (this.env.open && w && !w.melee && pl.alive) for (const c of this.characters) {
+          if (!c.civ || !c.alive || !c.conscious) continue;
+          const dx = c.root.x - pl.root.x, dz = c.root.z - pl.root.z, d = Math.hypot(dx, dz); if (d > 45 || d < 0.3) continue;
+          const cs = (dx * fx + dz * fz) / d;
+          if (d < 14 && cs > 0.6) near = true;
+          if (cs > best) { best = cs; aimed = c; }
+        }
+        this._civNear = near; this.aimingAt = (this.ads || 0) > 0.4 || this.mouseDown ? aimed : null;
+      }
+      const want = this._civNear && !((this.ads || 0) > 0.2) && !this.mouseDown ? 1 : 0;
+      this.fpLow = (this.fpLow || 0) + (want - (this.fpLow || 0)) * Math.min(1, dt * (want ? 5 : 10));
+      const e = this.fpLow * this.fpLow * (3 - 2 * this.fpLow);
+      if (w && !w.melee && e > 0.001) {
+        const ang = 0.75 * e, c0 = Math.cos(ang), s0 = Math.sin(ang);
+        const up = _v.copy(u).addScaledVector(va, -u.dot(va)).normalize();
+        va.multiplyScalar(c0).addScaledVector(up, -s0).addScaledVector(r, -0.15 * e).normalize();
+        hand.addScaledVector(u, -0.07 * e).addScaledVector(d, -0.04 * e);
+      }
+    }
     (pl.fpAim || (pl.fpAim = new THREE.Vector3())).copy(va);
     // the line of sight: the barrel's tipped nose-up (see above) to show the front sight over the
     // rear, so the round goes along the sights, not the barrel (or it lands high, more so further off)

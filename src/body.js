@@ -1699,6 +1699,16 @@ export class Character {
         }
       }
     }
+    // hands up (a gun pointed at them): both up beside the head, palms out
+    if (this.handsUp > 0 && !this.hasGun) {
+      this.handsUp -= dt;
+      for (const side of [0, 1]) {
+        const sg = side === 0 ? 1 : -1, sh = p[side === 0 ? P.LSH : P.RSH].t;
+        p[side === 0 ? P.LHA : P.RHA].t.copy(sh).addScaledVector(UP, 0.42 * sc).addScaledVector(left, 0.16 * sg * sc).addScaledVector(fwd, 0.06 * sc);
+        p[side === 0 ? P.LEL : P.REL].t.copy(sh).addScaledVector(UP, 0.1 * sc).addScaledVector(left, 0.3 * sg * sc).addScaledVector(fwd, 0.04 * sc);
+        ks.push([side === 0 ? P.LHA : P.RHA, 0.5], [side === 0 ? P.LEL : P.REL, 0.3]);
+      }
+    }
     if (lost > 0) for (const k of ks) k[1] *= 1 - 0.6 * lost;   // (and loosely: they flop and swing)
     this.armTargetsK = ks;
     // which hands are pulled straight to a world target this frame (see substep)

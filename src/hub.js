@@ -82,6 +82,24 @@ export class CivBrain {
     const S = g.shotAt;
     if (S && performance.now() - S.t < 600 && Math.hypot(S.x - c.root.x, S.z - c.root.z) < 55) this.scare(S.x, S.z);
     if (c.hp < this.hp0 - 0.5) { this.hp0 = c.hp; if (pl) this.scare(pl.root.x, pl.root.z, 25); }
+    // a gun pointed at them (sights up, on them): they freeze with their hands up, or run, or both
+    // (up a while, then off); the gun lowered, the moment passes
+    if (pl && g.aimingAt === c && this.fear <= 0 && !this.held) {
+      const r = Math.random(); this.held = r < 0.45 ? 'hands' : r < 0.75 ? 'run' : 'both'; this.heldT = rand(2, 5);
+      if (this.held === 'run') this.scare(pl.root.x, pl.root.z, rand(8, 14));
+      if (c.npc && Math.random() < 0.6) import('./voice.js').then(V => V.say(c, pick(['Whoa, whoa!', 'Don\'t shoot!', 'Please, no!', 'Easy! Easy!', 'I got nothing!', 'Okay, okay!']), 0.9, g.audio));
+    }
+    if (this.held && this.fear <= 0) {
+      if (g.aimingAt === c) this.heldT = Math.max(this.heldT, 0.8);
+      this.heldT -= dt;
+      if (this.held === 'both' && this.heldT < 0 && g.aimingAt === c) { this.held = null; this.scare(pl.root.x, pl.root.z, rand(8, 14)); }
+      else if (this.heldT < -2 && g.aimingAt !== c) this.held = null;
+      else if (this.held !== 'run') {
+        c.handsUp = 0.3; c.moveIntent.set(0, 0, 0);
+        c.wantHeading = Math.atan2(pl.root.x - c.root.x, pl.root.z - c.root.z);
+        return;
+      }
+    }
     if (this.fear > 0) {
       this.fear -= dt;
       let dx = c.root.x - this.from.x, dz = c.root.z - this.from.z; const d = Math.hypot(dx, dz) || 1; dx /= d; dz /= d;
