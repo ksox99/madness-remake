@@ -738,7 +738,7 @@ class Game {
     const env = this.env;
     for (let i = 0; i < 120; i++) {
       const s = env.randomSpot(minD + i * 0.4, 6, from);   // (further out the longer it looks)
-      if (!s) continue;
+      if (!s || (env.waterAt?.(s.x, s.z) && i < 110)) continue;   // (not in the water)
       const n = env.terrain ? env.terrain.normalAt(s.x, s.z) : _up;
       if (n.y < (i < 60 ? 0.96 : 0.9) || Math.abs(s.y - env.floorAt(s.x, s.z)) > 0.05) continue;
       const r = kind === 'heli' ? 4 : kind === 'truck' || kind === 'technical' || kind === 'suv' || kind === 'sedan' ? 2.8 : 1.6;   // (room for the blades; a truck's length)

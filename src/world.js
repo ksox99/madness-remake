@@ -1580,6 +1580,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
       const a = R(0, Math.PI * 2), d = R(minD, minD + 30), x = from.x + Math.cos(a) * d, z = from.z + Math.sin(a) * d;
       if (Math.abs(x) > WORLD_HALF - 2 || Math.abs(z) > WORLD_HALF - 2) continue;
       const y = env.groundAt(x, z, 1e4);
+      if (env.waterAt?.(x, z) && i < tries - 1) continue;   // (never in the water: a car, a man, a camp)
       if (env.near(x, z, 0.5).some(b => x > b.min.x - 0.4 && x < b.max.x + 0.4 && z > b.min.z - 0.4 && z < b.max.z + 0.4 && b.min.y < y + 1.8 && b.max.y > y + 0.05)) continue;
       return { x, y, z };
     }
