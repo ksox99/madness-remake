@@ -160,7 +160,9 @@ function town(C) {
   const ROT = { s: 0, e: 1, n: 2, w: 3 };
   const build = (wx, wz, rot, w, d, o) => {
     const ex = rot % 2 ? d / 2 : w / 2, ez = rot % 2 ? w / 2 : d / 2;
-    const hs = [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]].map(([a, c]) => terrain.heightAt(wx + a * ex, wz + c * ez));
+    // (the ground sampled all over the footprint, not just the corners: a hump between them, and a
+    // sidewalk or road line draped over it, came up through the floor as a stripe)
+    const hs = []; for (let a = -1; a <= 1.001; a += 0.25) for (let c = -1; c <= 1.001; c += 0.25) hs.push(terrain.heightAt(wx + a * ex, wz + c * ez));
     const hi = Math.max(...hs), lo = Math.min(...hs), fy = hi + 0.03;
     if (fy - lo > 1.3) B.boxW(wx - ex - 0.15, lo - 0.4, wz - ez - 0.15, wx + ex + 0.15, fy - 1.3, wz + ez + 0.15, 'concrete', { deck: true });
     const res = house(B, wx, wz, rot, w, d, fy, o); posts.push(...res.posts);
