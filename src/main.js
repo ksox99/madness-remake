@@ -2075,6 +2075,9 @@ class Game {
       const geo = new THREE.PlaneGeometry(1, 1); geo.rotateX(-Math.PI / 2);
       const mat = new THREE.MeshBasicMaterial({ color: 0x141210, transparent: true, opacity: 0.55, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
       const m = new THREE.InstancedMesh(geo, mat, SKID_N); m.count = 0; m.frustumCulled = false; m.renderOrder = 1;
+      // (bounds as big as the world, as with the blood: computed once with every mark at the origin, the
+      // marks were culled from any view that didn't take in the origin)
+      geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e4); m.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e4);
       m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.scene.add(m);
       S = this.skids = { m, i: 0 };
     }
