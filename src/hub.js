@@ -863,10 +863,10 @@ export class Hub {
   // ---- random encounters out on a job: now and then, somewhere off ahead of you (out of sight, not on
   // top of you), something's going on: a patrol, a wreck with its dead, a car broken down with its
   // people held up by bandits, a supply drop with a couple of guards, a dead traveller and his things
-  encounters(dt) {
+  encounters(dt, force = null) {
     const g = this.game, pl = g.player, env = g.env;
     this.encT = (this.encT ?? rand(50, 100)) - dt;
-    if (this.encT > 0 || !pl.alive) return;
+    if ((this.encT > 0 && !force) || !pl.alive) return;
     this.encT = rand(70, 140);
     const from = pl.seat ? { x: pl.seat.pos.x + pl.seat.vel.x * 6, z: pl.seat.pos.z + pl.seat.vel.z * 6 } : pl.root;
     let s = null;
@@ -876,7 +876,13 @@ export class Hub {
     const G = { poi: { x: s.x, z: s.z, r: 25, y: s.y }, at: [], made: true, alert: false, leash: true, chars: [] };
     const guard = (c) => { const b = g.brains[g.brains.length - 1]; if (b) b.guard = G; G.chars.push(c); return c; };
     const dead = (k) => { const c = this.spawnHostile(k, near(6), false); c.kill('encounter'); return c; };
-    const kind = pick(['patrol', 'patrol', 'wreck', 'stranded', 'drop', 'traveller']);
+    // (one of a man's own gun, kept to him: a sniper's rifle, a brute's machine gun)
+    const armed = (k, wk, at) => { g.spawnArena(k, WEAPONS[wk] || null, at); const c = g.characters[g.characters.length - 1]; c.heading = c.wantHeading = Math.random() * 6.28; return c; };
+    const box = (k, r = 5, grid = null, cash = 0) => { const q = near(r); return g.addContainer(k, q.x, q.y, q.z, undefined, grid, cash); };
+    const civDead = (r = 4) => { const c = this.spawnCiv(near(r)); c?.kill?.('encounter'); return c; };
+    const kind = force || pick(['patrol', 'patrol', 'wreck', 'stranded', 'drop', 'traveller', 'execution', 'camp', 'roadblock', 'sniper', 'grave', 'helicrash',
+      'abandoned', 'survivor', 'cache', 'aftermath', 'convoy', 'squad', 'looters', 'fuel', 'brokedown']);
+    g.logEvent?.(`encounter: ${kind}`);
     if (kind === 'patrol') { const n = 2 + Math.floor(Math.random() * 3); for (let i = 0; i < n; i++) guard(this.spawnHostile(pick(['drone', 'drone', 'enforcer']), near(8), false)); G.leash = false; }
     else if (kind === 'wreck') {
       const v = g.placeVehicle(pick(['truck', 'sedan', 'suv', 'technical']), s, 0); if (v) { v.hp = v.def.hp * 0.12; v.fuel = Math.random() * 0.2; }
@@ -889,9 +895,60 @@ export class Hub {
     } else if (kind === 'drop') {
       for (const k of ['crate', 'crate', 'medbox']) { const q = near(5); g.addContainer(k, q.x, q.y, q.z); }
       for (let i = 0; i < 2; i++) guard(this.spawnHostile(pick(['drone', 'enforcer']), near(8), false));
-    } else {
+    } else if (kind === 'traveller') {
       const c = this.spawnCiv(near(3)); c?.kill?.('encounter');
       const q = near(3); g.addContainer(Math.random() < 0.25 ? 'guncase' : 'cooler', q.x, q.y, q.z);
+    } else if (kind === 'execution') {   // (a prisoner or two, about to be shot, unless you get there first)
+      for (let i = 0, n = 1 + Math.floor(Math.random() * 2); i < n; i++) this.spawnCiv(near(2), { mode: 'stand' });
+      for (let i = 0; i < 3; i++) guard(this.spawnHostile(pick(['drone', 'enforcer']), near(6), true));
+      civDead(4);
+    } else if (kind === 'camp') {   // (bandits settled in for the night: their stores about them)
+      for (let i = 0, n = 3 + Math.floor(Math.random() * 3); i < n; i++) guard(this.spawnHostile('drone', near(9), true));
+      box('crate'); box('crate'); box('cooler'); box('locker');
+    } else if (kind === 'roadblock') {   // (across the nearest road: two trucks and the men who stop people)
+      let r = s, bd = Infinity; for (const pts of env.roads || []) for (const q of pts) { const d = Math.hypot(q.x - s.x, q.z - s.z); if (d < bd) { bd = d; r = q; } }
+      if (bd < 60) { s.x = r.x; s.z = r.z; s.y = env.groundAt(r.x, r.z, 1e4); G.poi.x = s.x; G.poi.z = s.z; }
+      for (const k of [pick(['truck', 'technical']), pick(['truck', 'suv', 'sedan'])]) { const q = near(5); g.placeVehicle(k, q, 0, Math.random() * 6.28); }
+      for (let i = 0, n = 3 + Math.floor(Math.random() * 2); i < n; i++) guard(this.spawnHostile(pick(['drone', 'enforcer']), near(8), false));
+      box('crate', 6);
+    } else if (kind === 'sniper') {   // (a marksman out on his own, and a spotter beside him)
+      guard(armed('enforcer', pick(['svd', 'mosin', 'kar98k', 'm14']), near(3))); guard(this.spawnHostile('drone', near(4), false)); G.leash = true;
+      box('locker', 3);
+    } else if (kind === 'grave') {   // (somebody's been busy: a row of the dead, and what they had)
+      for (let i = 0, n = 4 + Math.floor(Math.random() * 3); i < n; i++) civDead(6);
+      box('cabinet', 4); box('stash', 6, null, 20 + Math.floor(Math.random() * 80));
+    } else if (kind === 'helicrash') {   // (a minicopter come down: the pilot dead, his gun case)
+      const v = g.placeVehicle('heli', s, 0); if (v) { v.hp = v.def.hp * 0.08; v.fuel = Math.random() * 0.3; }
+      dead('enforcer'); box('guncase', 4); box('medbox', 5);
+    } else if (kind === 'abandoned') {   // (a car left at the roadside, keys in, half a tank, something in the trunk)
+      const v = g.placeVehicle(pick(['sedan', 'suv', 'truck']), s, 0); if (v) v.fuel = 0.25 + Math.random() * 0.45;
+    } else if (kind === 'survivor') {   // (the last one standing from a fight: his friends dead about him, the medicine he was after)
+      for (let i = 0; i < 3; i++) dead(pick(['drone', 'enforcer']));
+      guard(this.spawnHostile('enforcer', near(4), false)); box('medbox', 4);
+    } else if (kind === 'cache') {   // (hidden, and nobody minding it: lucky)
+      box('guncase', 3); box('crate', 3); box('locker', 3);
+    } else if (kind === 'aftermath') {   // (two sides met here: a few left of each)
+      for (let i = 0; i < 3; i++) dead(pick(['drone', 'enforcer'])); civDead(7); civDead(7);
+      guard(this.spawnHostile('drone', near(9), false)); box('crate', 7); box('locker', 7);
+    } else if (kind === 'convoy') {   // (stopped for the night: two vehicles, their crews, their cargo)
+      for (const k of ['truck', pick(['technical', 'suv'])]) { const q = near(6); g.placeVehicle(k, q, 0, Math.random() * 6.28); }
+      guard(armed('brute', pick(['rpk', 'm60', 'm249', 'mg42']), near(6)));
+      for (let i = 0; i < 3; i++) guard(this.spawnHostile(pick(['drone', 'enforcer']), near(8), false));
+      box('crate', 6); box('crate', 6); box('guncase', 6);
+    } else if (kind === 'squad') {   // (a heavy patrol: a brute with a machine gun out front)
+      guard(armed('brute', pick(['rpk', 'm60', 'm249']), near(4)));
+      for (let i = 0; i < 4; i++) guard(this.spawnHostile(pick(['enforcer', 'enforcer', 'drone']), near(8), false));
+      G.leash = false;
+    } else if (kind === 'looters') {   // (going through someone's things: the someone lying there)
+      civDead(3); box('cabinet', 3); box('stash', 4, null, 30 + Math.floor(Math.random() * 120));
+      for (let i = 0; i < 3; i++) guard(this.spawnHostile('drone', near(6), true));
+    } else if (kind === 'fuel') {   // (somebody's fuel dump: cans in a footlocker, a guard or none)
+      const F = new Grid(BOX_N); F.add('gascan_f', 1); F.add(pick(['gascan', 'gascan_q']), 1); if (Math.random() < 0.4) F.add('gascan', 1);
+      box('locker', 3, F);
+      if (Math.random() < 0.6) for (let i = 0, n = 1 + Math.floor(Math.random() * 2); i < n; i++) guard(this.spawnHostile('drone', near(7), true));
+    } else {   // brokedown: a car out of gas and its people beside it, nobody bothering them (yet)
+      const v = g.placeVehicle(pick(['sedan', 'suv', 'truck']), s, 0); if (v) v.fuel = 0;
+      for (let i = 0, n = 1 + Math.floor(Math.random() * 2); i < n; i++) this.spawnCiv(near(4), { mode: 'stand' });
     }
   }
   // a carload of them, from off down the road
