@@ -31,7 +31,7 @@ import { Hub, Talk } from './hub.js';
 import { WeaponRadial } from './radial.js';
 const _fr = new THREE.Vector3(), _ff = new THREE.Vector3(), _fd = new THREE.Vector3(), _fp = new THREE.Vector3(), _fu = new THREE.Vector3();
 const _rv1 = new THREE.Vector3(), _rv2 = new THREE.Vector3(), _rv3 = new THREE.Vector3(), _rv4 = new THREE.Vector3(), _rm = new THREE.Matrix4();
-import { Audio, SOUND_LIST, MIX_CHANNELS } from './audio.js';
+import { Audio, SOUND_LIST, MIX_CHANNELS, engineVoice } from './audio.js';
 const BLEED_LOUD = 0.6;   // a body bleeding this fast (see Character.totalBleedRate) is heard at full
 const BLEED_BAD = 0.25;   // ...and this fast, it's a bad wound, heard pouring out
 const POOL_LOUD = 2;   // a pool growing by this much in a moment (see BloodSystem.deposit) is heard at full
@@ -1258,7 +1258,7 @@ class Game {
         const want = v.kind !== 'heli' ? (v.truck ? (v.onGround ? clampN(vf / 44, 0, 1) * 0.85 + Math.abs(v.input.thr) * 0.15 : Math.abs(v.input.thr) * 0.5) : v.onGround ? clampN(vf / 24, 0, 1) * 0.75 + Math.abs(v.input.thr) * 0.25 : Math.abs(v.input.thr)) : clampN(v.col / 1.4, 0, 1);   // (a car: the revs go with the road speed, flat out only past its top speed, rolling downhill)
         v.rpm += (want - v.rpm) * Math.min(1, dt * (want > v.rpm ? 4 : 2));
         if (v.idle && !(v.fuel > 0)) v.idle = false;   // (out of gas: it stalls)
-        this.audio.engine?.(v.id, { kind: v.bike ? 'quad' : v.car ? v.kind : v.truck ? 'truck' : v.kind, on: (!!v.rider || (v.idle && !v.drowned)) && v.fuel > 0, rpm: v.rpm, load: v.kind !== 'heli' ? Math.abs(v.input.thr) : v.load || 0, rotor: v.rotor, pos: v.pos, inside: (v.rider === pl && (this.vcam.fp > 0.5 || v.truck)) });
+        this.audio.engine?.(v.id, { kind: v.kind, on: (!!v.rider || (v.idle && !v.drowned)) && v.fuel > 0, rpm: v.rpm, load: v.kind !== 'heli' ? Math.abs(v.input.thr) : v.load || 0, rotor: v.rotor, pos: v.pos, inside: (v.rider === pl && (this.vcam.fp > 0.5 || v.truck)) });
       }
       // the tyres: rolling and sliding (heard), and the dust they throw up off loose ground
       if (v.kind !== 'heli') this.vehicleTires(v, dt);
@@ -1313,7 +1313,7 @@ class Game {
     if (far && !(v.tireOn)) return;
     v.tireOn = !far;
     if (far) { A.tiresStop?.(v.id); return; }
-    A.tires?.(v.id, { speed: n ? sp : 0, skid, loose: loose * 2 >= n && n > 0, heavy: !!v.truck, pos: v.pos, inside: v.rider === pl && (v.truck || this.vcam.fp > 0.5) });
+    A.tires?.(v.id, { speed: n ? sp : 0, skid, loose: loose * 2 >= n && n > 0, heavy: !!v.truck, tyre: engineVoice(v.kind).tyre, pos: v.pos, inside: v.rider === pl && (v.truck || this.vcam.fp > 0.5) });
   }
   // a machine that's hurt smokes; at nothing it burns a few seconds and goes up; the wreck burns on
   vehicleFire(v, dt) {
