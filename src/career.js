@@ -288,6 +288,7 @@ export class Career {
     // how it went, how you came round (a paid hospital or the free clinic), and how many small jobs for
     // somebody else before the contact and the mayor will trust you again
     this.recover = d.recover ? Grid.from(RECOVER_N, d.recover) : null; this.recoverNote = d.recoverNote || null;
+    this.phone = d.phone || null;   // the phone's texts (see phone.js)
     this.woke = d.woke || null; this.benched = d.benched || 0; this.deaths = d.deaths || 0;
     // the warehouse: what's been paid for (a locker and its size, a workbench, a recovery crew, a doctor)
     this.up = { locker: 0, bench: 0, crew: 0, doc: 0, ...(d.up || {}) };
@@ -320,7 +321,7 @@ export class Career {
       this.mags = {}; for (const k of game.inventory) { const A = game.ammo[k]; if (A) this.mags[k] = A.mag; }
     }
     if (this.temp) return;   // (an arena's kit: not a career)
-    try { localStorage.setItem(this.key || slotKey(Career.slot), JSON.stringify({ tips: this.tips || {}, slugs: [...SLUGGED], seed: this.seed, cash: this.cash, bag: this.bag.cells, armor: this.armor, weapons: this.weapons, mags: this.mags, day: this.day, done: this.done, rep: this.rep, job: this.job, offers: this.offers, home: this.home, time: this.time, mods: this.mods, snap: this.snap, cond: this.cond, garage: this.garage, ride: this.ride, recover: this.recover?.cells || null, recoverNote: this.recoverNote, woke: this.woke, benched: this.benched, deaths: this.deaths, up: this.up, locker: this.locker.cells })); } catch {}
+    try { localStorage.setItem(this.key || slotKey(Career.slot), JSON.stringify({ tips: this.tips || {}, slugs: [...SLUGGED], seed: this.seed, cash: this.cash, bag: this.bag.cells, armor: this.armor, weapons: this.weapons, mags: this.mags, day: this.day, done: this.done, rep: this.rep, job: this.job, offers: this.offers, home: this.home, time: this.time, mods: this.mods, snap: this.snap, cond: this.cond, garage: this.garage, ride: this.ride, recover: this.recover?.cells || null, recoverNote: this.recoverNote, phone: this.phone, woke: this.woke, benched: this.benched, deaths: this.deaths, up: this.up, locker: this.locker.cells })); } catch {}
   }
   // a fresh start: a pistol, a carbine, a few rounds, a couple of injectors and a plate
   starter(keys) {

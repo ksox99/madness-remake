@@ -648,6 +648,7 @@ export class Hub {
       setTimeout(() => g.msg('YOUR CONTACT\'S PEOPLE ARE GOING FOR YOUR GEAR · SEE HIM AT THE WAREHOUSE', 6), 3200);
       C.woke = null; C.save(g);
     }
+    g.phone?.newSave();   // (first time home on this save: the contact texts about the phone)
     this.parkCurb(10);
     // a few cars about the streets
     for (let i = 0; i < 16; i++) this.addTraffic();
@@ -737,12 +738,13 @@ export class Hub {
     C.job = null; C.snap = null; C.ride = null; C.home = 'warehouse'; C.day++;
     g.mission = null;
     C.benched = 2; C.deaths++;
+    g.phone?.died(C.woke === 'paid', bill, kept || old, !all.length && !old);
     C.save();
     return `EVERYTHING ON YOU IS GONE · ${C.woke === 'paid' ? `${money(bill)} MEDICAL BILL` : 'NO MONEY FOR THE BILL · THE FREE CLINIC'} · THE CONTACT AND THE MAYOR WON'T USE YOU FOR A WHILE`;
   }
   trustBack(job) {
     const C = this.C;
-    if (C.benched > 0 && job && !AIR_GIVERS.includes(job.giver)) { C.benched--; this.game.msg(C.benched ? `${C.benched} MORE JOB BEFORE THE BIG WORK COMES BACK` : 'THE CONTACT AND THE MAYOR WILL TALK TO YOU AGAIN', 5); }
+    if (C.benched > 0 && job && !AIR_GIVERS.includes(job.giver)) { C.benched--; this.game.phone?.trusted(C.benched); this.game.msg(C.benched ? `${C.benched} MORE JOB BEFORE THE BIG WORK COMES BACK` : 'THE CONTACT AND THE MAYOR WILL TALK TO YOU AGAIN', 5); }
   }
   // the warehouse tab at the contact's desk: what can be bought for the place, guns put right at the
   // bench, and the cars in the bays fixed up
@@ -878,7 +880,7 @@ export class Hub {
     if (paid && job) {
       C.cash += job.pay; C.done.push(job.id); C.rep[job.giver] = (C.rep[job.giver] || 0) + 1;
       if (job.item) C.bag.take(job.item.id, 1);
-      this.trustBack(job);
+      this.trustBack(job); this.game.phone?.paid(job);
     }
     C.home = job?.travel === 'air' ? 'airport' : job?.travel === 'road' ? 'exit' : 'warehouse';
     { const sv = g.player?.seat; C.ride = job?.travel === 'road' && sv && sv.kind !== 'heli' && !sv.dead ? this.carData(sv) : null; this.syncGarage(); }
@@ -1363,7 +1365,7 @@ export class Hub {
   }
   finishLocal() {
     const g = this.game, C = this.C, job = C.job; this.obj.done = true;
-    C.cash += job.pay; C.done.push(job.id); C.rep[job.giver] = (C.rep[job.giver] || 0) + 1; this.trustBack(job); C.job = null; C.day++;
+    C.cash += job.pay; C.done.push(job.id); C.rep[job.giver] = (C.rep[job.giver] || 0) + 1; this.trustBack(job); this.game.phone?.paid(job); C.job = null; C.day++;
     C.save(g);
     g.announce(`THE BLOCK IS OURS · PAID ${money(job.pay)}`);
     g.audio.play('magin', 0.7);

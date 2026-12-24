@@ -32,6 +32,7 @@ import { WeaponRadial } from './radial.js';
 const _fr = new THREE.Vector3(), _ff = new THREE.Vector3(), _fd = new THREE.Vector3(), _fp = new THREE.Vector3(), _fu = new THREE.Vector3();
 const _rv1 = new THREE.Vector3(), _rv2 = new THREE.Vector3(), _rv3 = new THREE.Vector3(), _rv4 = new THREE.Vector3(), _rm = new THREE.Matrix4();
 import { Audio, SOUND_LIST, MIX_CHANNELS, engineVoice } from './audio.js';
+import { Phone } from './phone.js';
 const BLEED_LOUD = 0.6;   // a body bleeding this fast (see Character.totalBleedRate) is heard at full
 const BLEED_BAD = 0.25;   // ...and this fast, it's a bad wound, heard pouring out
 const POOL_LOUD = 2;   // a pool growing by this much in a moment (see BloodSystem.deposit) is heard at full
@@ -94,7 +95,7 @@ class Game {
     this.bloodEnv(this.env); this.blood = new BloodSystem(this.scene, this.env);
     this.audio = new Audio();
     this.pda = new PDA(this);
-    this.inv = new InvUI(this); this.talk = new Talk(this); this.hub = new Hub(this); this.VehicleClass = Vehicle;
+    this.inv = new InvUI(this); this.talk = new Talk(this); this.phone = new Phone(this); this.hub = new Hub(this); this.VehicleClass = Vehicle;
     this.music = new Music(this.audio);
     // display toggles (remembered): crosshair, shake, shadows, censor...
     // defaults (until changed in the menu): a white hollow crosshair at half size, an 8 px dot, and a
@@ -306,7 +307,7 @@ class Game {
         return;
       }
       if (this.relocking) return;   // the desktop shell is putting the pointer back in the middle
-      if (this.inv?.open || this.talk?.open) return;   // (let go for the inventory)
+      if (this.inv?.open || (this.talk?.open || this.phone?.open)) return;   // (let go for the inventory)
       this.logEvent('mouse released');
       this.lockLostAt = performance.now();
       if (this.running && !this.paused && !this.over && !this.picking) this.setPaused(true);
@@ -334,7 +335,7 @@ class Game {
     window.__bleedoutRelock = () => { this.lockMouse(); return true; };
     c.addEventListener('mousedown', (e) => {
       if (this.picking) return;
-      if (this.inv?.open || this.talk?.open) return;
+      if (this.inv?.open || (this.talk?.open || this.phone?.open)) return;
       if (this.running && !this.paused && !this.edgeAim && document.pointerLockElement !== c) { this.lockMouse(); return; }
       if (this.radial?.open) { this.radial.click(e.button); return; }
       if (this.pda?.open && e.button === 0) { this.pda.setPing(); return; }   // (the map: a ping where its cursor is)
@@ -381,7 +382,7 @@ class Game {
     $('exit').addEventListener('click', exitGame); $('pexit').addEventListener('click', exitGame);
     this.setupSoundRoom();
     // clicking out of the window pauses instead of running on unseen
-    window.addEventListener('blur', () => { if (this.running && !this.over && !this.inv?.open && !this.talk?.open) this.setPaused(true); });
+    window.addEventListener('blur', () => { if (this.running && !this.over && !this.inv?.open && !(this.talk?.open || this.phone?.open)) this.setPaused(true); });
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.running && !this.over) this.setPaused(true); });
   }
 
@@ -474,7 +475,7 @@ class Game {
     this.lockMouse();
     const c = $('c');
     for (const t of [120, 450, 1000, 1700, 2600]) setTimeout(() => {
-      if (document.pointerLockElement === c || !this.running || this.paused || this.inv?.open || this.talk?.open) return;
+      if (document.pointerLockElement === c || !this.running || this.paused || this.inv?.open || (this.talk?.open || this.phone?.open)) return;
       if (window.bleedoutWindow?.relock) window.bleedoutWindow.relock(); else this.lockMouse();
     }, t);
   }
@@ -482,7 +483,7 @@ class Game {
   keepMouse() {
     const c = $('c');
     if (document.pointerLockElement === c || this.edgeAim || !this.running || this.paused || this.over || this.picking) return;
-    if (this.inv?.open || this.talk?.open || this.pda?.open || this.optOpen || this.relocking) return;
+    if (this.inv?.open || (this.talk?.open || this.phone?.open) || this.pda?.open || this.optOpen || this.relocking) return;
     const now = performance.now(); if (now - (this._keepT || 0) < 1500) return; this._keepT = now;
     window.bleedoutWindow?.relock?.();   // (the desktop app only: it can ask as if clicked; a browser needs a real click)
   }
@@ -517,6 +518,8 @@ class Game {
     // takes it back instead, or it stayed loose until a click)
     const escBack = () => { if (k === 'escape') setTimeout(() => { if (document.pointerLockElement !== $('c') && this.running && !this.paused) (window.bleedoutWindow?.relock || (() => this.lockMouse()))(); }, 30); };
     if (this.talk.open) { if (k === 'escape' || k === 'f') { this.talk.close(); escBack(); } return; }
+    if (this.phone?.open) { if (k === 'escape' || k === 'arrowup') { this.phone.close(); escBack(); } return; }
+    if (k === 'arrowup' && this.env?.open && this.career && !this.career.temp && pl?.alive && !this.over) { this.pda?.close?.(); this.phone.show(); return; }
     if (this.inv.open) { if (k === 'escape' || k === 'i' || k === 'tab' || k === 'f') { this.inv.close(); escBack(); } return; }   // (the inventory has the mouse)
     if (k === 'm') { this.pda.toggle(); this.focusHeld = false; this.mouseDown = false; return; }   // (no aiming down the sights with the map up)
     // (in a car: the backpack with the car's trunk beside it, empty or not)
@@ -3792,7 +3795,7 @@ class Game {
         if (now - F.t > 500) { $('fpsc').textContent = `${Math.round(F.n * 1000 / (now - F.t))} FPS  ${(1000 * (now - F.t) / F.n / 1000).toFixed(1)} ms  worst ${F.worst.toFixed(0)}`; F.t = now; F.n = 0; F.worst = 0; } } }
     const real = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
-    if (!this.running || this.paused || this.picking || this.talk?.open || this.travelling) { /* (the inventory doesn't stop the world: you can walk with it open) */ this.windBuild = 0; if (!this.sfxOpen) this.audio.setWind?.(0); this.audio.chute?.(false); this.audio.flameLoop?.(false); this.audio.bleedTick?.(); this.audio.moveTick?.(); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
+    if (!this.running || this.paused || this.picking || (this.talk?.open || this.phone?.open) || this.travelling) { /* (the inventory doesn't stop the world: you can walk with it open) */ this.windBuild = 0; if (!this.sfxOpen) this.audio.setWind?.(0); this.audio.chute?.(false); this.audio.flameLoop?.(false); this.audio.bleedTick?.(); this.audio.moveTick?.(); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
     // slow motion
     const pl = this.player;
     const target = 1;   // (no slow motion: you die at full speed)
@@ -3891,7 +3894,7 @@ class Game {
     // waves (the open map has none: just who's posted about the places, see updateOpen)
     if (this.env.open) { this.dayNight?.update(dt, this.camera); this.audio.skyCraft?.(this.dayNight?.traffic?.sounds || []); this.wx = this.weather?.update(dt, this.camera, this) || null; if (this.career && this.dayNight) this.career.time = this.dayNight.t; if (this.dayNight && this.env.winLitMat) this.env.winLitMat.emissiveIntensity = 0.15 + this.dayNight.night * 1.6; if (this.dayNight) this.nightLights?.update(dt, this.dayNight.night, this.camera, this.renderer, this.lightMovers());
       // what wet blood mirrors is the sky: by night there's next to nothing to mirror
-      if (this.dayNight && (this._bloodLT = (this._bloodLT || 0) - dt) <= 0) { this._bloodLT = 0.5; const k = BLOOD_ENV.k * (1 - 0.85 * this.dayNight.night); this.blood?.group?.traverse(o => { if (o.material?.envMap) o.material.envMapIntensity = k; }); } this.updateOpen(dt); this.ambTick(dt); this.hub.update(dt); if ((this._cullT = (this._cullT || 0) + dt) > 0.2) { this._cullT = 0; this.cullTick(); } }
+      if (this.dayNight && (this._bloodLT = (this._bloodLT || 0) - dt) <= 0) { this._bloodLT = 0.5; const k = BLOOD_ENV.k * (1 - 0.85 * this.dayNight.night); this.blood?.group?.traverse(o => { if (o.material?.envMap) o.material.envMapIntensity = k; }); } this.updateOpen(dt); this.ambTick(dt); this.hub.update(dt); this.phone?.update(real); if ((this._cullT = (this._cullT || 0) + dt) > 0.2) { this._cullT = 0; this.cullTick(); } }
     else if (this.env.experimental) { /* (no waves: you bring them in yourself) */ }
     else if (this.spawnQueue.length) {
       this.spawnTimer -= dt;
