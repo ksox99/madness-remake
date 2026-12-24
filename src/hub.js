@@ -14,7 +14,8 @@ const GARAGE_MAX = 3, REG_FEE = 2000;
 // dying: the bill (the doctor on retainer halves it), and what the warehouse can be built up with
 export const MED_BILL = 500;
 export const UPGRADES = {
-  locker: { name: 'GEAR LOCKER', costs: [1500, 3500, 7000], text: (l) => `Somewhere safe for your gear: what's in it is never lost when you are. ${LOCKER_N[l + 1]} spaces.` },
+  locker: { name: 'STASH EXPANSION', costs: [2000, 4000, 8000], text: (l) => `More shelving for the warehouse stash: ${LOCKER_N[l]} spaces to ${LOCKER_N[l + 1]}. What's in the stash is never lost when you are.` },
+  pack: { name: 'BIGGER PACK', costs: [3000], text: () => 'A proper rucksack: 48 spaces to carry instead of 24.' },
   bench: { name: 'WORKBENCH', costs: [2500], text: () => 'A bench and tools in back. Every gun you carry put right for free, any time you ask.' },
   crew: { name: 'RECOVERY CREW', costs: [3000, 6000], text: (l) => l ? 'A second team: they get there first nearly every time and lose almost nothing.' : 'People on call to go for your gear when you go down: more of it comes back, more often.' },
   doc: { name: 'DOCTOR ON RETAINER', costs: [4000], text: () => `A doctor who makes house calls. The bill when you go down is halved to ${money(MED_BILL / 2)}.` },
@@ -638,7 +639,7 @@ export class Hub {
     C.home = 'warehouse';
     // your locker (once it's bought): at the stash spot in the warehouse, the same grid the save keeps
     this.lockerBox = null;
-    if (C.up.locker && P.warehouse?.stash) { const s = P.warehouse.stash; this.lockerBox = g.addContainer('locker', s.x, s.y, s.z, P.warehouse.rot * Math.PI / 2, C.locker, 0); this.lockerBox.name = 'YOUR LOCKER'; this.lockerBox.searched = true; }
+    if (P.warehouse?.stash) { const s = P.warehouse.stash; this.lockerBox = g.addContainer('locker', s.x, s.y, s.z, P.warehouse.rot * Math.PI / 2, C.locker, 0); this.lockerBox.name = 'WAREHOUSE STASH'; this.lockerBox.searched = true; }
     // come round after a death: patched up at the hospital, or the free clinic's half job
     if (C.woke) {
       const pl = g.player;
@@ -727,7 +728,7 @@ export class Hub {
     }
     C.recover = rec; C.recoverNote = old && !kept ? null : !all.length ? 'You had nothing on you worth going back for.' : !kept ? 'My people went for your gear. Scavengers had been through it. There was nothing left.' : null;
     // nothing carried any more
-    C.bag = new Grid(BAG_N); C.weapons = []; C.mags = {}; C.mods = {}; C.cond = {}; C.armor = 0;
+    C.bag = new Grid(C.bagN); C.weapons = []; C.mags = {}; C.mods = {}; C.cond = {}; C.armor = 0;
     g.inventory = [];
     // the bill
     const bill = C.up.doc ? MED_BILL / 2 : MED_BILL;
@@ -773,16 +774,22 @@ export class Hub {
     });
     p.appendChild(btn('BACK', back));
   }
+  // standing in your warehouse (home, not on a job): the stash comes up with your inventory
+  inWarehouse() {
+    const g = this.game, W = g.env?.town?.places?.warehouse, p = g.player?.root;
+    return !!(W && p && !g.mission && this.lockerBox && W.hw && Math.abs(p.x - W.x) < W.hw && Math.abs(p.z - W.z) < W.hd);
+  }
   dented(v) { return !!v && (v.hp < v.def.hp - 0.5 || v.hullOff?.size > 0 || v.wheels?.some(w => w.gone)); }
   repairCost(d) { return Math.max(150, Math.round((1 - (d.hp ?? 1)) * 2400 / 50) * 50 + 150); }
   buyUpgrade(k) {
     const g = this.game, C = this.C, U = UPGRADES[k], l = C.up[k] || 0, cost = U.costs[l];
     if (cost == null || C.cash < cost) return;
     C.cash -= cost; C.up[k] = l + 1;
+    if (k === 'pack') C.bag = Grid.from(C.bagN, C.bag.cells);
     if (k === 'locker') {
       C.locker = Grid.from(LOCKER_N[C.up.locker], C.locker.cells);
       if (this.lockerBox) this.lockerBox.grid = C.locker;
-      else { const P = g.env.town?.places, s = P?.warehouse?.stash; if (s) { this.lockerBox = g.addContainer('locker', s.x, s.y, s.z, P.warehouse.rot * Math.PI / 2, C.locker, 0); this.lockerBox.name = 'YOUR LOCKER'; this.lockerBox.searched = true; } }
+      else { const P = g.env.town?.places, s = P?.warehouse?.stash; if (s) { this.lockerBox = g.addContainer('locker', s.x, s.y, s.z, P.warehouse.rot * Math.PI / 2, C.locker, 0); this.lockerBox.name = 'WAREHOUSE STASH'; this.lockerBox.searched = true; } }
     }
     g.audio.play('magin', 0.7); g.msg(`${U.name} BOUGHT`); C.save(g);
     if (g.talk?.open) g.talk.render();

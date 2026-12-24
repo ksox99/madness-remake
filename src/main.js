@@ -529,7 +529,7 @@ class Game {
       // (at the back of a car: its trunk, even an empty one)
       const tv = !this.nearestContainer() && this.trunkVehicle();
       if (tv) { if (!tv.trunk) { const L = tv.reg >= 0 ? { grid: new Grid(BOX_N), cash: 0 } : rollLoot('trunk'); tv.trunk = { kind: 'trunk', name: trunkName(tv), grid: L.grid, cash: L.cash, x: tv.pos.x, y: tv.pos.y, z: tv.pos.z }; } this.search(tv.trunk); return; }
-      this.inv.show(this.nearestContainer()); return; }
+      this.inv.show(this.nearestContainer() || (this.hub.inWarehouse?.() ? this.hub.lockerBox : null)); return; }
     if (k === 'escape' || k === 'p') {
       if (k === 'escape' && performance.now() - (this.lockLostAt || 0) < 400) return;
       this.setPaused(!this.paused); return;
@@ -3859,7 +3859,7 @@ class Game {
       const B = this.inv.box, bp = B.body?.pelvis || B;
       // (a car's trunk goes where the car goes: measured from the car as it is now, and fine from the seat)
       const tv = bp.kind === 'trunk' ? this.vehicles.find(v => v.trunk === bp) : null, at = tv ? tv.pos : bp;
-      const far = tv ? pl.seat !== tv && Math.hypot(at.x - pl.root.x, at.z - pl.root.z) > tv.boxH.z + 3.2 : bp.x != null && Math.hypot(bp.x - pl.root.x, bp.z - pl.root.z) > 3.2;
+      const far = bp === this.hub.lockerBox ? !this.hub.inWarehouse() : tv ? pl.seat !== tv && Math.hypot(at.x - pl.root.x, at.z - pl.root.z) > tv.boxH.z + 3.2 : bp.x != null && Math.hypot(bp.x - pl.root.x, bp.z - pl.root.z) > 3.2;
       if (far) { this.inv.box = null; this.inv.render(); }
     }
     if (pl.seat) this.vehicleInput(dt); else this.playerInputFP(dt);

@@ -4,9 +4,10 @@
 // your home town.
 import { WEAPONS } from './weapons.js';
 
-export const BAG_N = 48;        // backpack cells
+export const BAG_N = 48;        // backpack cells (the big pack, bought at the warehouse)
+export const BAG_SMALL = 24;    // the pack you start with
 export const BOX_N = 18;        // a container's cells
-export const LOCKER_N = [0, 24, 48, 72];   // the warehouse locker, at each size
+export const LOCKER_N = [48, 72, 96, 120];   // the warehouse stash, at each size (free to start, bigger as it's paid for)
 export const RECOVER_N = 96;   // (what comes back after a death: room for all of it)
 export const ARMOR_MAX = 100;
 
@@ -242,6 +243,19 @@ export function rollLoot(kind, extra = []) {
   return { grid: g, cash };
 }
 
+// a fallback kit in the stash: a worn, cheap gun (loaded), a few mags' worth of rounds for it, and
+// something to patch up with and something to eat
+const KIT_GUNS = ['glock', 'm1911', 'revolver', 'mosin', 'kar98k', 'shotgun', 'sks', 'mini14'];
+export function stockKits(grid, n) {
+  for (let k = 0; k < n; k++) {
+    const key = pick(KIT_GUNS.filter(g => WEAPONS[g] && ITEMS['gun_' + g])); if (!key) return;
+    const w = WEAPONS[key], id = 'gun_' + key, i = grid.spot(id);
+    if (i >= 0) grid.place(i, { id, n: 1, c: Math.round(R(0.6, 0.9) * 100) / 100, a: w.magSize || 0 });
+    const cls = ammoClass(w); if (cls && !w.noReload) grid.add(AMMO_ITEM[cls], (w.magSize || 5) * 3);
+    grid.add(pick(['plate', 'injector', 'injector']), 1); grid.add(pick(['mre', 'beans', 'jerky']), 1); grid.add('water', 1);
+  }
+}
+
 // ---------------------------------------------------------------- the save
 const KEY = 'bleedout.career';
 const slotKey = (n) => n > 1 ? `${KEY}.${n}` : KEY;   // (slot 1 is the old single save)
@@ -253,7 +267,7 @@ export class Career {
     this.key = slotKey(Career.slot);       // (the slot it was loaded from, and saves back to)
     this.seed = d.seed ?? Math.floor(Math.random() * 2 ** 31);
     this.cash = d.cash ?? 400;
-    this.bag = Grid.from(BAG_N, d.bag);
+    this.bag = Grid.from(BAG_N, d.bag);   // (sized properly below, once the upgrades are read)
     this.armor = d.armor ?? 0;
     this.weapons = d.weapons || null;      // the guns carried (keys), and what's loaded in each
     this.mags = d.mags || {};
@@ -277,9 +291,20 @@ export class Career {
     this.woke = d.woke || null; this.benched = d.benched || 0; this.deaths = d.deaths || 0;
     // the warehouse: what's been paid for (a locker and its size, a workbench, a recovery crew, a doctor)
     this.up = { locker: 0, bench: 0, crew: 0, doc: 0, ...(d.up || {}) };
-    this.locker = Grid.from(LOCKER_N[this.up.locker] || BOX_N, d.locker);
+    this.locker = Grid.from(LOCKER_N[this.up.locker] || LOCKER_N[0], d.locker);
+    if (d.locker == null) stockKits(this.locker, 2);   // (a new stash: a couple of kits to fall back on)
     // (anything in the bag that's not in the catalogue any more: gone)
-    this.bag = Grid.from(BAG_N, this.bag.cells);
+    // the pack: small until the big one's bought; anything that won't fit in it goes to the stash
+    { const n = this.up.pack ? BAG_N : BAG_SMALL, old = this.bag.cells; this.bag = new Grid(n);
+      old.forEach((c, k) => {
+        if (!c || c.ref != null || !ITEMS[c.id]) return;
+        const [w, h] = Grid.dims(c), cp = Grid.copy(c);
+        if (k < n && this.bag.fits(k, w, h)) return this.bag.place(k, cp);
+        let at = this.bag.spot(c.id); if (at >= 0) { delete cp.r; return this.bag.place(at, cp); }
+        at = this.locker.spot(c.id); if (at >= 0) { delete cp.r; this.locker.place(at, cp); }
+      }); }
+  }
+  get bagN() { return this.up.pack ? BAG_N : BAG_SMALL;
   }
   get level() { return 1 + Math.floor(this.done.length / 5); }   // a level for every five jobs done
   get toNext() { return 5 - this.done.length % 5; }
