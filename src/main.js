@@ -811,9 +811,19 @@ class Game {
     const now = performance.now(); if (now - (this._gpsT || 0) < 500) return; this._gpsT = now;
     if (!this.gps || this.gps.env !== env) { this.gps = new GPS(env); this.ping = null; }
     const at = pl.seat ? pl.seat.pos : pl.root, R = [];
-    let goal = null, gd = Infinity;
-    for (const m of this.marks || []) if (m.gps) { const d = Math.hypot(m.x - at.x, m.z - at.z); if (d < gd) { gd = d; goal = m; } }
-    if (goal && gd > 25) R.push({ col: '#ffd23a', pts: this.gps.route(at.x, at.z, goal.x, goal.z) });
+    let goal = null, gd = Infinity, gpts = null;
+    const cand = (this.marks || []).filter(m => m.gps), len = (P) => { let s = 0; for (let i = 1; i < P.length; i++) s += Math.hypot(P[i].x - P[i - 1].x, P[i].z - P[i - 1].z); return s; };
+    const keyOf = (m) => `${Math.round(m.x)},${Math.round(m.z)}`;
+    if (cand.length > 1) {
+      // (several to go for: the nearest by the roads, not as the crow flies; worked out every few seconds)
+      if (now - (this._gpsPickT || 0) > 4000 || !cand.some(m => keyOf(m) === this._gpsKey)) {
+        this._gpsPickT = now; let best = Infinity;
+        for (const m of cand) { const P = this.gps.route(at.x, at.z, m.x, m.z), L = len(P); if (L < best) { best = L; goal = m; gpts = P; } }
+        this._gpsKey = goal && keyOf(goal);
+      } else goal = cand.find(m => keyOf(m) === this._gpsKey);
+    } else goal = cand[0] || null;
+    if (goal) gd = Math.hypot(goal.x - at.x, goal.z - at.z);
+    if (goal && gd > 25) R.push({ col: '#ffd23a', pts: gpts || this.gps.route(at.x, at.z, goal.x, goal.z) });
     if (this.ping) { const d = Math.hypot(this.ping.x - at.x, this.ping.z - at.z); if (d < 12) { this.ping = null; this.msg('REACHED YOUR PING'); } else R.push({ col: '#4ad6c8', pts: this.gps.route(at.x, at.z, this.ping.x, this.ping.z) }); }
     this.routes = R.reverse();   // (the job's line drawn last: on top where they share a road)
   }

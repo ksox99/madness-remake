@@ -1001,6 +1001,17 @@ export class Hub {
       }
     } else {
       this.obj.exit = { x: st.x, z: st.z, y: pl.rootY, label: 'ROAD HOME' };
+      // (and other ways out by road: out at the far ends of the map's roads, well apart from each
+      // other and from where you came in, so finishing at the far end doesn't mean driving all the way back)
+      this.obj.exits = [this.obj.exit];
+      const ends = [];
+      for (const r of env.roads || []) for (let i = 0; i < r.length; i += 8) { const q = r[i]; if (!pois.some(p => Math.hypot(p.x - q.x, p.z - q.z) < (p.r || 40) + 30)) ends.push(q); }
+      for (let k = 0; k < 2 && ends.length; k++) {
+        let best = null, bs = 0;
+        for (const q of ends) { const s = Math.min(...this.obj.exits.map(e => Math.hypot(e.x - q.x, e.z - q.z))); if (s > bs) { bs = s; best = q; } }
+        if (!best || bs < 450) break;
+        this.obj.exits.push({ x: best.x, z: best.z, y: env.groundAt(best.x, best.z, 1e4), label: 'ROAD HOME' });
+      }
       // you drove here: you turn up at the wheel, pointed at the nearest of the places (with what was
       // left in the tank when you left town)
       const tgt = pois.slice().sort((a, b) => far(a) - far(b))[0], yaw = tgt ? Math.atan2(tgt.x - st.x, tgt.z - st.z) : Math.random() * 6.28;
@@ -1033,7 +1044,7 @@ export class Hub {
       for (const p of o.pois) { const cleared = o.Gs && o.Gs[o.pois.indexOf(p)] && this.cleared(o.Gs[o.pois.indexOf(p)]); if (!cleared) M.push({ x: p.x, z: p.z, col: '#ff4a3a', label: 'TARGET', gps: true }); }
       if (o.target?.alive) M.push({ x: o.target.root.x, z: o.target.root.z, col: '#ff2a1a', gps: !o.pois.length });
     }
-    if (o.exit && (o.done || this.game.mission?.travel === 'road')) M.push({ x: o.exit.x, z: o.exit.z, col: o.done ? '#7dcf7a' : '#5aa8ff', label: o.exit.label, gps: !!o.done || (!o.pois?.length && !o.target?.alive) });
+    for (const E of o.exits || (o.exit ? [o.exit] : [])) if (o.done || this.game.mission?.travel === 'road') M.push({ x: E.x, z: E.z, col: o.done ? '#7dcf7a' : '#5aa8ff', label: E.label, gps: !!o.done || (!o.pois?.length && !o.target?.alive) });
     return M;
   }
   cleared(G) { return G.made && G.chars.length && G.chars.every(c => !c.alive || !c.conscious); }
@@ -1350,7 +1361,7 @@ export class Hub {
         this.encounters(dt);
         if (this.assaultT <= 0) { this.assaultT = rand(200, 320); if (!inZone && this.cars.filter(v => v.ai && !v.dead).length < 2) this.sendCar(pl.root, false, null, !!pl.seat); }
       } else {
-        const E = o.exit, d = Math.hypot(E.x - pl.root.x, E.z - pl.root.z);
+        const E = (o.exits || [o.exit]).reduce((a, b) => Math.hypot(a.x - pl.root.x, a.z - pl.root.z) < Math.hypot(b.x - pl.root.x, b.z - pl.root.z) ? a : b), d = Math.hypot(E.x - pl.root.x, E.z - pl.root.z);
         if (job.travel === 'air') { if (d < 60 && (!this.ride || this.ride.mode === 'leave')) this.pickupRide(); }
         else if (d < 10 || (pl.seat && Math.hypot(E.x - pl.seat.pos.x, E.z - pl.seat.pos.z) < 12)) this.goHome(true);
       }

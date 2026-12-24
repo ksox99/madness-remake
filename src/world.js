@@ -686,6 +686,11 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   // ---- roads: every place joined to its nearest (a spanning tree), plus a couple of loops
   const roadM = new Float32Array(GN * GN);
   const edges = [];
+  // the lie of the land, picked per map (its own roll, so the places stay where they'd be): open
+  // country you can drive across, a mix of open ground and mountain ranges, or the old valleys (the
+  // roads the only way through). More loops in the roads the more open it is. Home stays as it was
+  const LAYOUTS = { open: { loops: 7, mask: [0.25, 0.75], roll: 0.45 }, mixed: { loops: 5, mask: [-0.15, 0.3], roll: 0.25 }, valleys: { loops: 3, mask: null, roll: 0 } };
+  const layout = town?.hub ? 'valleys' : (() => { const r = mulberry(seed ^ 0x51a7)(); return r < 0.38 ? 'open' : r < 0.78 ? 'mixed' : 'valleys'; })(), LY = LAYOUTS[layout];
   {
     const inT = [pois[0]], out = pois.slice(1);
     while (out.length) {
@@ -693,7 +698,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
       out.forEach((p, i) => inT.forEach((q, j) => { const d = Math.hypot(p.x - q.x, p.z - q.z); if (d < bd) { bd = d; bi = i; bj = j; } }));
       edges.push([out[bi], inT[bj]]); inT.push(out[bi]); out.splice(bi, 1);
     }
-    for (let k = 0; k < 2; k++) { const a = pois[Math.floor(rng() * pois.length)], b = pois.slice().sort((p, q) => Math.hypot(p.x - a.x, p.z - a.z) - Math.hypot(q.x - a.x, q.z - a.z))[2]; if (b && !edges.some(e => (e[0] === a && e[1] === b) || (e[0] === b && e[1] === a))) edges.push([a, b]); }
+    for (let k = 0; k < LY.loops; k++) { const a = pois[Math.floor(rng() * pois.length)], b = pois.slice().sort((p, q) => Math.hypot(p.x - a.x, p.z - a.z) - Math.hypot(q.x - a.x, q.z - a.z))[2 + Math.floor(rng() * 2)]; if (b && !edges.some(e => (e[0] === a && e[1] === b) || (e[0] === b && e[1] === a))) edges.push([a, b]); }
   }
   const roads = [];
   for (const [a, b] of edges) {
@@ -745,7 +750,11 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
       const x = i * CELL - WORLD_HALF, z = j * CELL - WORLD_HALF;
       const hills = Math.max(0, 0.55 + 0.6 * noise(x / 240 + 31, z / 240 - 7, 3));
       const ridge = 1 - Math.abs(noise(x / 150 - 13, z / 150 + 41, 3));
-      H[k] += A * w * (0.55 * Math.pow(hills, 1.4) + 0.75 * ridge * ridge * ridge) + w * 3 * noise(x / 18, z / 18, 2);   // (and broken up close: rocks and gullies)
+      // (where the mountains are: everywhere in the valleys; in ranges across the mixed land; only
+      // here and there in open country, which otherwise just rolls)
+      const reg = LY.mask ? sstep(LY.mask[0], LY.mask[1], noise(x / 650 + 7, z / 650 - 3, 2)) : 1;
+      H[k] += A * w * reg * (0.55 * Math.pow(hills, 1.4) + 0.75 * ridge * ridge * ridge) + w * (1 + 2 * reg) * noise(x / 18, z / 18, 2)   // (and broken up close: rocks and gullies)
+        + A * LY.roll * w * (1 - reg) * hills * 0.35;   // (the open ground's long, low swells)
     }
   }
   // the start: on a road, a little way out of the place nearest the middle
@@ -1575,7 +1584,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   start.y = terrain.heightAt(start.x, start.z);
   env.start = start; env.startFace = face;
   env.pois = pois; env.roads = roads; env.loot = loot; env.stores = B.stores || []; env.streets = townInfo?.streets || [];
-  env.seed = seed;
+  env.seed = seed; env.layout = layout;
   // the oasis pool: wade in the shallows, swim in the middle (see Env.waterAt)
   env.water = pois.filter(p => p.kind === 'oasis').map(p => ({ x: p.x, z: p.z, y: p.y - 1.2, r: 19, pond: true }));
   if (cityRing) {
