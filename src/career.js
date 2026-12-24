@@ -6,6 +6,8 @@ import { WEAPONS } from './weapons.js';
 
 export const BAG_N = 48;        // backpack cells
 export const BOX_N = 18;        // a container's cells
+export const LOCKER_N = [0, 24, 48, 72];   // the warehouse locker, at each size
+export const RECOVER_N = 96;   // (what comes back after a death: room for all of it)
 export const ARMOR_MAX = 100;
 
 // what a gun eats: the rounds in your bag are pooled by kind, not by gun
@@ -268,6 +270,14 @@ export class Career {
     this.garage = d.garage ?? null;        // registered cars, kept at the warehouse (null: not set up yet)
     this.ride = d.ride || null;            // the car you drove off to a job in (and back in)
     this.snap = d.snap || null;            // what you set out on the job with (put back if it's quit)
+    // after a death: what your contact's people got back (picked up from him; null: nothing coming),
+    // how it went, how you came round (a paid hospital or the free clinic), and how many small jobs for
+    // somebody else before the contact and the mayor will trust you again
+    this.recover = d.recover ? Grid.from(RECOVER_N, d.recover) : null; this.recoverNote = d.recoverNote || null;
+    this.woke = d.woke || null; this.benched = d.benched || 0; this.deaths = d.deaths || 0;
+    // the warehouse: what's been paid for (a locker and its size, a workbench, a recovery crew, a doctor)
+    this.up = { locker: 0, bench: 0, crew: 0, doc: 0, ...(d.up || {}) };
+    this.locker = Grid.from(LOCKER_N[this.up.locker] || BOX_N, d.locker);
     // (anything in the bag that's not in the catalogue any more: gone)
     this.bag = Grid.from(BAG_N, this.bag.cells);
   }
@@ -285,7 +295,7 @@ export class Career {
       this.mags = {}; for (const k of game.inventory) { const A = game.ammo[k]; if (A) this.mags[k] = A.mag; }
     }
     if (this.temp) return;   // (an arena's kit: not a career)
-    try { localStorage.setItem(this.key || slotKey(Career.slot), JSON.stringify({ tips: this.tips || {}, slugs: [...SLUGGED], seed: this.seed, cash: this.cash, bag: this.bag.cells, armor: this.armor, weapons: this.weapons, mags: this.mags, day: this.day, done: this.done, rep: this.rep, job: this.job, offers: this.offers, home: this.home, time: this.time, mods: this.mods, snap: this.snap, cond: this.cond, garage: this.garage, ride: this.ride })); } catch {}
+    try { localStorage.setItem(this.key || slotKey(Career.slot), JSON.stringify({ tips: this.tips || {}, slugs: [...SLUGGED], seed: this.seed, cash: this.cash, bag: this.bag.cells, armor: this.armor, weapons: this.weapons, mags: this.mags, day: this.day, done: this.done, rep: this.rep, job: this.job, offers: this.offers, home: this.home, time: this.time, mods: this.mods, snap: this.snap, cond: this.cond, garage: this.garage, ride: this.ride, recover: this.recover?.cells || null, recoverNote: this.recoverNote, woke: this.woke, benched: this.benched, deaths: this.deaths, up: this.up, locker: this.locker.cells })); } catch {}
   }
   // a fresh start: a pistol, a carbine, a few rounds, a couple of injectors and a plate
   starter(keys) {

@@ -7,10 +7,20 @@
 import * as THREE from 'three';
 import { Character } from './body.js';
 import { WEAPONS } from './weapons.js';
-import { ITEMS, Grid, BOX_N, registerItem, ammoClass, AMMO_ITEM, slotOf, gunItem } from './career.js';
+import { ITEMS, Grid, BOX_N, BAG_N, LOCKER_N, RECOVER_N, registerItem, ammoClass, AMMO_ITEM, slotOf, gunItem } from './career.js';
 import { makeTransportHeli } from './town.js';
 import { CAR_PAINT, randomCar, trunkName } from './vehicles.js';
 const GARAGE_MAX = 3, REG_FEE = 2000;
+// dying: the bill (the doctor on retainer halves it), and what the warehouse can be built up with
+export const MED_BILL = 500;
+export const UPGRADES = {
+  locker: { name: 'GEAR LOCKER', costs: [1500, 3500, 7000], text: (l) => `Somewhere safe for your gear: what's in it is never lost when you are. ${LOCKER_N[l + 1]} spaces.` },
+  bench: { name: 'WORKBENCH', costs: [2500], text: () => 'A bench and tools in back. Every gun you carry put right for free, any time you ask.' },
+  crew: { name: 'RECOVERY CREW', costs: [3000, 6000], text: (l) => l ? 'A second team: they get there first nearly every time and lose almost nothing.' : 'People on call to go for your gear when you go down: more of it comes back, more often.' },
+  doc: { name: 'DOCTOR ON RETAINER', costs: [4000], text: () => `A doctor who makes house calls. The bill when you go down is halved to ${money(MED_BILL / 2)}.` },
+};
+const SCAV = [[0.18, 0.45], [0.08, 0.28], [0.03, 0.15]];   // (by recovery crew: the odds nothing comes back, and of each thing being picked off)
+const AIR_GIVERS = ['contact', 'mayor'];   // (the big-job people: they stop trusting you after a death)
 
 const $ = (id) => document.getElementById(id);
 const rand = (a, b) => a + Math.random() * (b - a);
@@ -500,6 +510,7 @@ export class Talk {
     const g = this.game, C = g.career, n = this.npc, H = g.hub, p = $('talkp');
     const btn = (label, fn, cls = '', dis = false) => { const b = document.createElement('button'); b.className = 'btn ' + cls; b.textContent = label; b.disabled = dis; b.onclick = () => { fn(); }; return b; };
     p.innerHTML = `<span class="cash">${money(C.cash)}</span><h2>${n.name}</h2><h4>${n.title}</h4><div class="say">"${n.line}"</div>`;
+    if (this.tab === 'ware' && n.role === 'contact') { H.warePanel(p, btn, () => this.render(), () => { this.tab = 'main'; this.render(); }); return; }
     if (this.tab === 'guns') {
       p.insertAdjacentHTML('beforeend', `<h4>FIREARMS · YOU'RE LEVEL ${C.level} (${C.toNext} JOB${C.toNext > 1 ? 'S' : ''} TO THE NEXT) · BETTER IRON COMES OUT FOR PEOPLE WHO'VE PROVEN THEMSELVES</h4>`);
       for (const k of [...n.guns].sort((a, b) => (GUN_LEVEL[a] || 1) - (GUN_LEVEL[b] || 1))) {
@@ -518,6 +529,8 @@ export class Talk {
     if (job && job.giver === n.role) {
       p.insertAdjacentHTML('beforeend', `<div class="job"><b>${job.title}</b><span class="pay">${money(job.pay)}</span><p>${job.text}</p><small>${job.how} · IN PROGRESS</small></div>`);
       p.appendChild(btn('CALL IT OFF', () => { C.job = null; C.save(g); H.refreshMarks(); g.msg('JOB DROPPED'); this.render(); }));
+    } else if (n.role in GIVERS && AIR_GIVERS.includes(n.role) && C.benched > 0) {
+      p.insertAdjacentHTML('beforeend', `<div class="say">${n.role === 'contact' ? 'You got yourself killed out there. I can\'t put someone that careless on anything that matters.' : 'I heard what happened. I can\'t have my name near anybody that reckless.'} Do some smaller work around town and show me you can keep your head down. <b>${C.benched} more job${C.benched > 1 ? 's' : ''}</b> for the sheriff, Big Ray or Twitch.</div>`);
     } else if (n.role in GIVERS) {
       const offers = H.offersFor(n.role);
       if (!offers.length) p.insertAdjacentHTML('beforeend', '<div class="say">Nothing right now. Come back tomorrow.</div>');
@@ -542,9 +555,18 @@ export class Talk {
       if (cand) p.appendChild(btn(`REGISTER THE ${cand.name} OUTSIDE · ${money(REG_FEE)}`, () => { H.register(cand); this.render(); }, 'go', G.length >= GARAGE_MAX || C.cash < REG_FEE));
       else p.insertAdjacentHTML('beforeend', '<div class="say">Bring a car round front and I\'ll do the paperwork. One off the street round here, I\'ll register, but I won\'t scrap it after: those have owners.</div>');
     }
+    if (n.role === 'contact') {
+      if (C.recover) {
+        const got = C.recover.cells.filter(c => c && c.ref == null).length;
+        if (!got && C.recoverNote) p.insertAdjacentHTML('beforeend', `<div class="say">${C.recoverNote}</div>`);
+        else p.appendChild(btn(`YOUR GEAR · ${got} THING${got > 1 ? 'S' : ''} MY PEOPLE GOT BACK`, () => { this.close(); g.inv.show({ name: 'RECOVERED GEAR', grid: C.recover, cash: 0, recovered: true }); }, 'go'));
+        if (!got) { C.recover = null; C.recoverNote = null; C.save(g); }
+      }
+      p.appendChild(btn('THE WAREHOUSE · UPGRADES & REPAIRS', () => { this.tab = 'ware'; this.render(); }, 'go'));
+    }
     if (n.shop) p.appendChild(btn(n.shop === 'guns' ? 'AMMO & PLATES' : n.shop === 'trader' ? 'TRADE' : 'BROWSE THE SHELVES', () => { H.openShop(n.shop); this.close(); }, 'go'));
     if (n.guns) p.appendChild(btn('FIREARMS', () => { this.tab = 'guns'; this.render(); }, 'go'));
-    p.appendChild(btn('LEAVE', () => this.close()));
+    p.appendChild(btn('LEAVE', () => { this.tab = 'main'; this.close(); }));
   }
 }
 
@@ -614,6 +636,17 @@ export class Hub {
     if (rideCar) g.enterVehicle(rideCar, 'drive');   // (back down the highway at the wheel)
     C.ride = null;
     C.home = 'warehouse';
+    // your locker (once it's bought): at the stash spot in the warehouse, the same grid the save keeps
+    this.lockerBox = null;
+    if (C.up.locker && P.warehouse?.stash) { const s = P.warehouse.stash; this.lockerBox = g.addContainer('locker', s.x, s.y, s.z, P.warehouse.rot * Math.PI / 2, C.locker, 0); this.lockerBox.name = 'YOUR LOCKER'; this.lockerBox.searched = true; }
+    // come round after a death: patched up at the hospital, or the free clinic's half job
+    if (C.woke) {
+      const pl = g.player;
+      if (C.woke === 'clinic') { pl.hp = pl.hpMax * 0.5; C.armor = 0; }
+      setTimeout(() => g.announce(C.woke === 'clinic' ? 'FREE CLINIC · HALF PATCHED UP · NO ARMOR' : `PATCHED UP · ${money(C.woke === 'paid' ? (C.up.doc ? MED_BILL / 2 : MED_BILL) : 0)} MEDICAL BILL`), 600);
+      setTimeout(() => g.msg('YOUR CONTACT\'S PEOPLE ARE GOING FOR YOUR GEAR · SEE HIM AT THE WAREHOUSE', 6), 3200);
+      C.woke = null; C.save(g);
+    }
     this.parkCurb(10);
     // a few cars about the streets
     for (let i = 0; i < 16; i++) this.addTraffic();
@@ -669,6 +702,103 @@ export class Hub {
       this.cars.push(v);
       return v;
     }
+  }
+  // ---- dying (the career): everything you carried is gone; the contact sends people for it and some
+  // of it comes back (picked off by scavengers, or none at all); the bill comes out of your cash, or it's
+  // the free clinic; any job is lost; the contact and the mayor won't use you till you've done two
+  // smaller jobs for somebody else. Returns the line for the game-over screen
+  died() {
+    const g = this.game, C = this.C;
+    const all = [];
+    for (const c of C.bag.cells) if (c && c.ref == null && !c.id.startsWith('job_')) all.push(Grid.copy(c));
+    for (const k of g.inventory || []) {
+      const w = WEAPONS[k], id = gunItem?.(k) || 'gun_' + k; if (!w || w.melee || !ITEMS[id]) continue;
+      all.push({ id, n: 1, c: C.cond[k] ?? 1, a: g.ammo?.[k]?.mag || 0 });
+      for (const m of Object.values(C.mods[k] || {})) if (ITEMS[m]) all.push({ id: m, n: 1 });
+    }
+    const [none, pick] = SCAV[C.up.crew] || SCAV[0], rec = new Grid(RECOVER_N);
+    // (anything from last time still waiting at the contact's: it's safe there)
+    let kept = 0, old = 0;
+    for (const c of C.recover?.cells || []) if (c && c.ref == null) { const i = rec.spot(c.id); if (i >= 0) { rec.place(i, Grid.copy(c)); old++; } }
+    if (Math.random() >= none) for (const c of all) {
+      if (c.n > 1) c.n = Math.round(c.n * (1 - Math.random() * pick * 1.6));   // (a stack: some taken out of it)
+      if (c.n < 1 || Math.random() < pick) continue;
+      const i = rec.spot(c.id); if (i < 0) continue; rec.place(i, c); kept++;
+    }
+    C.recover = rec; C.recoverNote = old && !kept ? null : !all.length ? 'You had nothing on you worth going back for.' : !kept ? 'My people went for your gear. Scavengers had been through it. There was nothing left.' : null;
+    // nothing carried any more
+    C.bag = new Grid(BAG_N); C.weapons = []; C.mags = {}; C.mods = {}; C.cond = {}; C.armor = 0;
+    g.inventory = [];
+    // the bill
+    const bill = C.up.doc ? MED_BILL / 2 : MED_BILL;
+    if (C.cash >= bill) { C.cash -= bill; C.woke = 'paid'; } else C.woke = 'clinic';
+    // the job's gone, home to town, and the big work dries up for a while
+    C.job = null; C.snap = null; C.ride = null; C.home = 'warehouse'; C.day++;
+    g.mission = null;
+    C.benched = 2; C.deaths++;
+    C.save();
+    return `EVERYTHING ON YOU IS GONE · ${C.woke === 'paid' ? `${money(bill)} MEDICAL BILL` : 'NO MONEY FOR THE BILL · THE FREE CLINIC'} · THE CONTACT AND THE MAYOR WON'T USE YOU FOR A WHILE`;
+  }
+  trustBack(job) {
+    const C = this.C;
+    if (C.benched > 0 && job && !AIR_GIVERS.includes(job.giver)) { C.benched--; this.game.msg(C.benched ? `${C.benched} MORE JOB BEFORE THE BIG WORK COMES BACK` : 'THE CONTACT AND THE MAYOR WILL TALK TO YOU AGAIN', 5); }
+  }
+  // the warehouse tab at the contact's desk: what can be bought for the place, guns put right at the
+  // bench, and the cars in the bays fixed up
+  warePanel(p, btn, rerender, back) {
+    const g = this.game, C = this.C;
+    p.insertAdjacentHTML('beforeend', '<h4>THE WAREHOUSE · WHAT MONEY BUYS HERE</h4>');
+    for (const [k, U] of Object.entries(UPGRADES)) {
+      const l = C.up[k] || 0, max = l >= U.costs.length, cost = U.costs[l];
+      const row = document.createElement('div'); row.className = 'job';
+      row.innerHTML = `<b>${U.name}${U.costs.length > 1 ? ` · ${max ? 'MAXED' : `TIER ${l + 1} OF ${U.costs.length}`}` : max ? ' · BOUGHT' : ''}</b>${max ? '' : `<span class="pay">${money(cost)}</span>`}<p>${max ? 'Done.' : U.text(l)}</p>`;
+      if (!max) row.appendChild(btn(C.cash < cost ? 'NOT ENOUGH CASH' : 'BUY', () => this.buyUpgrade(k), 'go', C.cash < cost));
+      p.appendChild(row);
+    }
+    if (C.up.bench) {
+      const worn = (g.inventory || []).filter(k => (C.cond[k] ?? 1) < 0.999);
+      p.appendChild(btn(worn.length ? `WORKBENCH · PUT ${worn.length} GUN${worn.length > 1 ? 'S' : ''} RIGHT (FREE)` : 'WORKBENCH · YOUR GUNS ARE IN SHAPE', () => { for (const k of worn) C.cond[k] = 1; g.audio.play('magin', 0.6); g.msg('GUNS REPAIRED'); C.save(g); rerender(); }, '', !worn.length));
+    }
+    // the cars in the bays: what's broken on each, and the bill to fix it
+    this.syncGarage();
+    const G = C.garage || [];
+    if (G.length) p.insertAdjacentHTML('beforeend', '<h4>REPAIRS · THE CARS IN YOUR BAYS</h4>');
+    G.forEach((d, i) => {
+      const hp = d.hp ?? 1, cost = this.repairCost(d), v = g.vehicles.find(q => q.reg === i && !q.dead);
+      const row = document.createElement('div'); row.className = 'gun';
+      row.innerHTML = `<span>${d.kind.toUpperCase()} <small style="color:#7e796e">${Math.round(hp * 100)}%${v?.dents ? ' · DENTED' : ''}</small></span>`;
+      const fresh = hp >= 0.999 && !this.dented(v);
+      row.appendChild(btn(fresh ? 'NOTHING TO FIX' : !v ? 'NOT HERE' : `REPAIR · ${money(cost)}`, () => this.repairCar(i), '', fresh || !v || C.cash < cost));
+      p.appendChild(row);
+    });
+    p.appendChild(btn('BACK', back));
+  }
+  dented(v) { return !!v && (v.hp < v.def.hp - 0.5 || v.hullOff?.size > 0 || v.wheels?.some(w => w.gone)); }
+  repairCost(d) { return Math.max(150, Math.round((1 - (d.hp ?? 1)) * 2400 / 50) * 50 + 150); }
+  buyUpgrade(k) {
+    const g = this.game, C = this.C, U = UPGRADES[k], l = C.up[k] || 0, cost = U.costs[l];
+    if (cost == null || C.cash < cost) return;
+    C.cash -= cost; C.up[k] = l + 1;
+    if (k === 'locker') {
+      C.locker = Grid.from(LOCKER_N[C.up.locker], C.locker.cells);
+      if (this.lockerBox) this.lockerBox.grid = C.locker;
+      else { const P = g.env.town?.places, s = P?.warehouse?.stash; if (s) { this.lockerBox = g.addContainer('locker', s.x, s.y, s.z, P.warehouse.rot * Math.PI / 2, C.locker, 0); this.lockerBox.name = 'YOUR LOCKER'; this.lockerBox.searched = true; } }
+    }
+    g.audio.play('magin', 0.7); g.msg(`${U.name} BOUGHT`); C.save(g);
+    if (g.talk?.open) g.talk.render();
+  }
+  // a car fixed up in its bay: taken away and brought back like new (dents and all gone), its fuel,
+  // radio and trunk as they were
+  repairCar(i) {
+    const g = this.game, C = this.C, d = C.garage?.[i], v = g.vehicles.find(q => q.reg === i && !q.dead);
+    if (!d || !v) return; const cost = this.repairCost(d); if (C.cash < cost) return;
+    if (g.player?.seat === v) g.leaveVehicle(g.player);
+    const data = { ...this.carData(v), hp: 1 }, at = { x: v.pos.x, z: v.pos.z, y: v.pos.y - 1, yaw: Math.atan2(v.axis(2, new THREE.Vector3()).x, v.axis(2, new THREE.Vector3()).z) };
+    v.dispose(); g.vehicles.splice(g.vehicles.indexOf(v), 1); const ci = this.cars.indexOf(v); if (ci >= 0) this.cars.splice(ci, 1);
+    const nv = this.spawnCar({ ...data, reg: i }, at); if (this.myCar === v) this.myCar = nv;
+    C.garage[i] = { ...data, reg: undefined }; C.cash -= cost;
+    g.audio.play('magin', 0.7); g.msg(`${d.kind.toUpperCase()} REPAIRED`); C.save(g);
+    if (g.talk?.open) g.talk.render();
   }
   // ---- jobs
   offersFor(role) {
@@ -741,6 +871,7 @@ export class Hub {
     if (paid && job) {
       C.cash += job.pay; C.done.push(job.id); C.rep[job.giver] = (C.rep[job.giver] || 0) + 1;
       if (job.item) C.bag.take(job.item.id, 1);
+      this.trustBack(job);
     }
     C.home = job?.travel === 'air' ? 'airport' : job?.travel === 'road' ? 'exit' : 'warehouse';
     { const sv = g.player?.seat; C.ride = job?.travel === 'road' && sv && sv.kind !== 'heli' && !sv.dead ? this.carData(sv) : null; this.syncGarage(); }
@@ -751,9 +882,9 @@ export class Hub {
     this.fade(paid ? `JOB DONE · +${money(job.pay)}` : 'BACK HOME', () => { g.reset(); g.announce(paid ? `PAID ${money(job.pay)}` : 'HOME'); });
   }
   // ---- cars you own: what one is (to be rebuilt the same somewhere else), and building it
-  carData(v) { return { radio: !!v.radio, town: !!(v.townCar || (!this.game.mission && !v.fromJob && !(v.reg >= 0))), kind: v.kind, paint: v.paint, fuel: v.fuel ?? 1, trunk: v.trunk ? v.trunk.grid.cells.map(c => c && c.ref == null ? Grid.copy(c) : null) : null, reg: v.reg ?? -1 }; }
+  carData(v) { return { hp: v.def?.hp ? Math.max(0.05, Math.min(1, v.hp / v.def.hp)) : 1, radio: !!v.radio, town: !!(v.townCar || (!this.game.mission && !v.fromJob && !(v.reg >= 0))), kind: v.kind, paint: v.paint, fuel: v.fuel ?? 1, trunk: v.trunk ? v.trunk.grid.cells.map(c => c && c.ref == null ? Grid.copy(c) : null) : null, reg: v.reg ?? -1 }; }
   dressCar(v, d) {
-    v.mine = true; v.reg = d.reg ?? -1; v.townCar = !!d.town; if (d.radio != null) v.radio = d.radio; if (d.fuel != null) v.fuel = d.fuel;
+    v.mine = true; v.reg = d.reg ?? -1; v.townCar = !!d.town; if (d.radio != null) v.radio = d.radio; if (d.fuel != null) v.fuel = d.fuel; if (d.hp != null && v.def?.hp) v.hp = v.def.hp * d.hp;
     if (d.trunk) v.trunk = { kind: 'trunk', name: trunkName(v), grid: Grid.from(BOX_N, d.trunk), cash: 0, x: v.pos.x, y: v.pos.y, z: v.pos.z };
     else if (v.reg >= 0 || d.trunk === null) v.trunk = { kind: 'trunk', name: trunkName(v), grid: new Grid(BOX_N), cash: 0, x: v.pos.x, y: v.pos.y, z: v.pos.z };
     return v;
@@ -1225,7 +1356,7 @@ export class Hub {
   }
   finishLocal() {
     const g = this.game, C = this.C, job = C.job; this.obj.done = true;
-    C.cash += job.pay; C.done.push(job.id); C.rep[job.giver] = (C.rep[job.giver] || 0) + 1; C.job = null; C.day++;
+    C.cash += job.pay; C.done.push(job.id); C.rep[job.giver] = (C.rep[job.giver] || 0) + 1; this.trustBack(job); C.job = null; C.day++;
     C.save(g);
     g.announce(`THE BLOCK IS OURS · PAID ${money(job.pay)}`);
     g.audio.play('magin', 0.7);

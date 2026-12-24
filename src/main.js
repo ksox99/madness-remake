@@ -642,7 +642,7 @@ class Game {
     // fresh kit each time
     if (this.running && this.env.open) {
       if (!this.career || this.career.temp) this.career = Career.load() || new Career();
-      if (!this.career.weapons?.length) { this.career.starter(this.fitSlots(['ar15', 'glock'].filter(k => WEAPONS[k]))); this.career.save(); }
+      if (this.career.weapons == null || (!this.career.weapons.length && !this.career.deaths && !this.career.done.length)) { this.career.starter(this.fitSlots(['ar15', 'glock'].filter(k => WEAPONS[k]))); this.career.save(); }
       this.inventory = this.career.weapons.filter(k => WEAPONS[k] && slotOf(WEAPONS[k]));   // (a blade from an old save: gone)
       for (const k of this.inventory) { const w = WEAPONS[k]; if (w.magSize) this.ammoOf(k).mag = Math.min(w.magSize, this.career.mags[k] ?? w.magSize); }
     } else {
@@ -656,7 +656,7 @@ class Game {
     this.wave = 1; this.spawnQueue = []; this.spawnTimer = 0; this.waveClearT = 0;
     this.stats = { kills: 0, headshots: 0, severed: 0 };
     this.weaponIdx = 0; this.swap = null;
-    this.player = new Character(this, 'player', this.env.start.x, this.env.start.z, Math.PI, this.gunDef(this.inventory[0]) || WEAPONS[this.inventory[0]]);   // (as it's fitted: its light and sight on it from the start)
+    this.player = new Character(this, 'player', this.env.start.x, this.env.start.z, Math.PI, (this.inventory.length ? this.gunDef(this.inventory[0]) || WEAPONS[this.inventory[0]] : WEAPONS.fists));   // (nothing carried: bare hands)   // (as it's fitted: its light and sight on it from the start)
     this.player.speed = 4.2;
     this.player.twoHand = true;   // every gun in both hands by default (middle click lets go)
     this.player.laneZ = this.env.start.z;
@@ -2943,6 +2943,8 @@ class Game {
       this.audio.play('groan', 1);
       this.audio.deathStart(DEATH_T);
       $('cause').textContent = { fall: 'FELL TO YOUR DEATH', head: 'HEADSHOT', burned: 'BURNED ALIVE', blast: 'BLOWN APART', decapitated: 'DECAPITATED' }[cause] || 'YOU DIED';
+      // the career: everything carried lost, a bill, the work drying up (settled now: quitting doesn't dodge it)
+      this.deathNote = this.env?.open && this.career && !this.career.temp && this.hub ? this.hub.died() : null;
       return;
     }
     this.stats.kills++;
@@ -3901,7 +3903,7 @@ class Game {
       if (this.waveClearT > 1 && !this.clearSaid) { this.clearSaid = true; this.announce('CLEAR'); }
       if (this.waveClearT > 4.5) { this.waveClearT = 0; this.clearSaid = false; this.nextMap(); }
     }
-    if (this.over) { this.overTime += real; if (this.overTime > DEATH_T && !this.deathCut) { this.deathCut = true; $('blackout').style.display = 'block'; this.audio.deathCut(); } if (this.overTime > DEATH_T + 1.2) { $('gameover').style.display = 'flex'; $('final').textContent = `wave ${this.wave} · ${this.stats.kills} kills · ${this.stats.headshots} headshots · ${this.stats.severed} limbs`; } }
+    if (this.over) { this.overTime += real; if (this.overTime > DEATH_T && !this.deathCut) { this.deathCut = true; $('blackout').style.display = 'block'; this.audio.deathCut(); } if (this.overTime > DEATH_T + 1.2) { $('gameover').style.display = 'flex'; $('final').textContent = this.deathNote || `wave ${this.wave} · ${this.stats.kills} kills · ${this.stats.headshots} headshots · ${this.stats.severed} limbs`; } }
 
     // heartbeat audio when the player is losing blood
     if (pl.alive) {
