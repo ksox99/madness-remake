@@ -312,6 +312,9 @@ class Game {
       }
       if (this.relocking) return;   // the desktop shell is putting the pointer back in the middle
       if (this.inv?.open || (this.talk?.open || this.phone?.open)) return;   // (let go for the inventory)
+      // (Esc closing the inventory, a talk or the phone: the browser lets go of the mouse for that same Esc a
+      // moment after we took it back. That's not the pause menu: take it again)
+      if (performance.now() - (this.uiEscAt || -1e9) < 800) { setTimeout(() => { if (this.running && !this.paused && document.pointerLockElement !== c) (window.bleedoutWindow?.relock || (() => this.lockMouse()))(); }, 120); return; }
       this.logEvent('mouse released');
       this.lockLostAt = performance.now();
       if (this.running && !this.paused && !this.over && !this.picking) this.setPaused(true);
@@ -520,7 +523,7 @@ class Game {
     if (k === ']' || (k === 'n' && !(this.env.open && this.running && this.career?.bag.count('nvg')))) { if (this.music.pos < 0) this.music.play(0); else this.music.next(); return; }
     // (Esc isn't a key the browser lets take the mouse back with: closing with it, the desktop shell
     // takes it back instead, or it stayed loose until a click)
-    const escBack = () => { if (k === 'escape') setTimeout(() => { if (document.pointerLockElement !== $('c') && this.running && !this.paused) (window.bleedoutWindow?.relock || (() => this.lockMouse()))(); }, 30); };
+    const escBack = () => { if (k === 'escape') this.uiEscAt = performance.now(); if (k === 'escape') setTimeout(() => { if (document.pointerLockElement !== $('c') && this.running && !this.paused) (window.bleedoutWindow?.relock || (() => this.lockMouse()))(); }, 30); };
     if (this.talk.open) { if (k === 'escape' || k === 'f') { this.talk.close(); escBack(); } return; }
     if (this.phone?.open) { if (!this.phone.key(k)) { this.phone.close(); escBack(); } return; }
     if (k === 'arrowup' && this.env?.open && this.career && !this.career.temp && pl?.alive && !this.over) { this.pda?.close?.(); this.phone.show(); return; }
@@ -1553,6 +1556,41 @@ class Game {
   // lamps nearest the camera. The other fixtures still glow; they just don't light anything.
   // rough, non-metal surfaces (floor, walls, crates, blocks: most of the screen) have no visible
   // shine, so they get the plain diffuse material, which costs far less per light per pixel
+  // people by how far off they are (each is ~30 parts, every one a draw, and a dozen more in the shadow
+  // pass: a busy street was 1800 draws): past 25 m no shadow, past 40 m the small parts (hands, feet,
+  // eyes, buckles) not drawn, past 160 m not drawn at all. Only ever puts back what it took away
+  charLod(dt) {
+    if ((this._lodT = (this._lodT || 0) - dt) > 0) return;
+    this._lodT = 0.2;
+    const cp = this.camera.position;
+    for (const c of this.characters) {
+      if (c.isPlayer || !c.meshes) continue;
+      const p = c.pelvis, d = Math.hypot(p.x - cp.x, p.z - cp.z), lvl = d > 160 ? 3 : d > 40 ? 2 : d > 25 ? 1 : 0;
+      if (c._lod === lvl) continue;
+      c._lod = lvl;
+      for (const e of c.meshes) e.m?.traverse?.(o => {
+        if (!o.isMesh) return;
+        if (o._sh0 === undefined) { o._sh0 = o.castShadow; if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); o._small = o.geometry.boundingSphere.radius * Math.max(o.scale.x, o.scale.y, o.scale.z) < 0.09; }
+        o.castShadow = o._sh0 && lvl === 0;
+        const hide = lvl === 3 || (lvl === 2 && o._small);
+        if (hide && o.visible) { o.visible = false; o._lh = true; } else if (!hide && o._lh) { o.visible = true; o._lh = false; }
+      });
+    }
+    // cars the same: past 60 m their small parts (mirrors, handles, lamps' trim, wheel nuts) go, past 300 m the car
+    const mine = this.player?.seat;
+    for (const v of this.vehicles) {
+      if (v === mine || !v.mesh) continue;
+      const d = Math.hypot(v.pos.x - cp.x, v.pos.z - cp.z), lvl = d > 300 ? 3 : d > 60 ? 2 : 0;
+      if (v._lod === lvl) continue;
+      v._lod = lvl;
+      v.mesh.traverse(o => {
+        if (!o.isMesh) return;
+        if (o._small === undefined) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); o._small = o.geometry.boundingSphere.radius * Math.max(o.scale.x, o.scale.y, o.scale.z) < 0.16; }
+        const hide = lvl === 3 || (lvl === 2 && o._small);
+        if (hide && o.visible) { o.visible = false; o._lh = true; } else if (!hide && o._lh) { o.visible = true; o._lh = false; }
+      });
+    }
+  }
   farCullTick(dt) {
     if (!this.farCull?.length || (this.farT -= dt) > 0) return;
     this.farT = 0.3;
@@ -2305,10 +2343,10 @@ class Game {
   nearestContainer() {
     const pl = this.player; if (!pl?.alive || pl.seat || !this.containers?.length) return null;
     const yaw = this.look?.yaw || 0, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
-    let best = null, bd = 1.7;
+    let best = null, bd = 3.4;   // (twice what it was)
     for (const c of this.containers) {
       const p = this.containerPos(c), dx = p.x - pl.root.x, dz = p.z - pl.root.z, d = Math.hypot(dx, dz);
-      if (Math.abs(p.y - pl.rootY) > 1.6 || d > bd) continue;
+      if (Math.abs(p.y - pl.rootY) > 2.2 || d > bd) continue;
       if (d > 0.6 && (dx * fx + dz * fz) / d < 0.2) continue;   // (one you're facing)
       bd = d; best = c;
     }
@@ -3983,7 +4021,7 @@ class Game {
       const B = this.inv.box, bp = B.body?.pelvis || B;
       // (a car's trunk goes where the car goes: measured from the car as it is now, and fine from the seat)
       const tv = bp.kind === 'trunk' ? this.vehicles.find(v => v.trunk === bp) : null, at = tv ? tv.pos : bp;
-      const far = bp === this.hub.lockerBox ? !this.hub.inWarehouse() : tv ? pl.seat !== tv && Math.hypot(at.x - pl.root.x, at.z - pl.root.z) > tv.boxH.z + 3.2 : bp.x != null && Math.hypot(bp.x - pl.root.x, bp.z - pl.root.z) > 3.2;
+      const far = bp === this.hub.lockerBox ? !this.hub.inWarehouse() : tv ? pl.seat !== tv && Math.hypot(at.x - pl.root.x, at.z - pl.root.z) > tv.boxH.z + 3.2 : bp.x != null && Math.hypot(bp.x - pl.root.x, bp.z - pl.root.z) > 4.6;
       if (far) { this.inv.box = null; this.inv.render(); }
     }
     if (pl.seat) this.vehicleInput(dt); else this.playerInputFP(dt);
@@ -4011,7 +4049,7 @@ class Game {
     this.blood.update(dt, this.camera);
     this.perfAcc.physics += tB - tP; this.perfAcc.blood += performance.now() - tB;
     this.gunfire.update(dt);
-    this.fixtures?.update(dt); this.lamps?.update(dt); this.breakables?.update(dt); this.tlights?.update(dt); this.farCullTick(dt); this.lootMarks(); this.debris.update(dt); this.glass.update(dt);
+    this.fixtures?.update(dt); this.lamps?.update(dt); this.breakables?.update(dt); this.tlights?.update(dt); this.farCullTick(dt); this.charLod(dt); this.lootMarks(); this.debris.update(dt); this.glass.update(dt);
     this.fx.update(dt);
     this.updateTriggers(dt);
     this.updateLoose(dt); this.updateCasings(dt); this.updateBloodSounds(dt);
