@@ -52,7 +52,7 @@ const LINES = {
   deposit: ['Deposit received: {pay}. Available balance updated.', 'A deposit of {pay} has posted to your account.', 'Incoming transfer: {pay}.'],
   // a new save: the contact introducing the phone
   intro: [
-    'This is a clean phone. Keep it on you. Up arrow to pull it out.',
+    'This is a clean phone. Keep it on you. Don\'t give the number out.',
     'Jobs worth your time come in here. Better money than walking into somebody\'s office. They don\'t keep: answer by tomorrow or it goes to someone else.',
     'Your stash is in the warehouse. Anything in it stays safe. Anything on you when you die doesn\'t. Pack accordingly.',
     'Come see me at my desk when you\'re ready. I\'ve got work.',
@@ -73,7 +73,8 @@ export class Phone {
 #phone .hd button{background:none;border:1px solid #3a3d44;color:#c8c3b8;font:inherit;font-size:11px;padding:2px 8px;cursor:pointer}
 #phone .body{flex:1;overflow:auto;padding:8px 12px}
 #phone .th{padding:10px 6px;border-bottom:1px solid #1a1c20;cursor:pointer}
-#phone .th:hover{background:#15171b}
+#phone .th.sel{background:#1b1e23;box-shadow:inset 3px 0 0 #d4a017}
+#phone .card button.sel:not(:disabled){background:#2a5a34;border-color:#6ad08a;color:#fff}
 #phone .th b{font-weight:normal;letter-spacing:2px;font-size:12px}
 #phone .th p{margin:4px 0 0;font-size:11px;color:#8a857a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #phone .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#4ad66a;margin-right:6px}
@@ -110,7 +111,7 @@ export class Phone {
     const g = this.game, A = g.audio, c = A?.ctx;
     if (c && A.master) {   // (two short buzzes: a motor under the desk)
       const t = c.currentTime, o = c.createOscillator(), gn = c.createGain(); o.type = 'square'; o.frequency.value = 150; gn.gain.value = 0;
-      for (const s of [0, 0.32]) { gn.gain.setValueAtTime(0, t + s); gn.gain.linearRampToValueAtTime(0.05, t + s + 0.02); gn.gain.setValueAtTime(0.05, t + s + 0.2); gn.gain.linearRampToValueAtTime(0, t + s + 0.23); }
+      for (const s of [0, 0.32]) { gn.gain.setValueAtTime(0, t + s); gn.gain.linearRampToValueAtTime(0.018, t + s + 0.02); gn.gain.setValueAtTime(0.018, t + s + 0.2); gn.gain.linearRampToValueAtTime(0, t + s + 0.23); }
       const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 700; o.connect(lp); lp.connect(gn); gn.connect(A.master); o.start(t); o.stop(t + 0.7);
     }
     if (!this.open) { const now = performance.now(); if (now - (this._toast || 0) > 2500) g.msg(`NEW TEXT · ${WHO[from] || from} · ↑ PHONE`, 3); this._toast = now; this.badge.classList.remove('buzz'); void this.badge.offsetWidth; this.badge.classList.add('buzz'); }
@@ -166,11 +167,32 @@ export class Phone {
   }
 
   // ---- the screen
-  show() { if (this.open) return; if (!this.P) return; this.open = true; this.view = null; this.el.classList.add('on'); if (document.pointerLockElement) document.exitPointerLock?.(); this.game.audio.play('switch', 0.4); this.render(); this.updateBadge(); }
+  show() { if (this.open) return; if (!this.P) return; this.open = true; this.view = null; this.sel = 0; this.el.classList.add('on'); this.game.audio.play('switch', 0.4); this.render(); this.updateBadge(); }
   close() {
     if (!this.open) return; this.open = false; this.el.classList.remove('on');
     const g = this.game; g.mouseDown = false; if (g.running && !g.paused) g.regainMouse(); this.updateBadge();
   }
+  // the keys (the phone's run off the arrows, not the mouse): in the list ↑↓ pick a thread, → or
+  // ENTER open it, ← or ESC put it away; in a thread ↑↓ scroll, → or ENTER take the latest job on
+  // offer, ← back to the list. Returns false when the phone should go away
+  key(k) {
+    const P = this.P; if (!P) return false;
+    if (!this.view) {
+      const n = new Set(P.msgs.map(m => m.from)).size;
+      if (k === 'arrowup') { this.sel = Math.max(0, (this.sel || 0) - 1); this.tick(); }
+      else if (k === 'arrowdown') { this.sel = Math.min(n - 1, (this.sel || 0) + 1); this.tick(); }
+      else if (k === 'arrowright' || k === 'enter') { const t = this.el.querySelector('.th.sel'); if (t) { this.view = t.dataset.from; this.tick(); } }
+      else if (k === 'arrowleft' || k === 'escape') return false;
+      return true;
+    }
+    const body = this.el.querySelector('.body');
+    if (k === 'arrowup' && body) body.scrollTop -= 60;
+    else if (k === 'arrowdown' && body) body.scrollTop += 60;
+    else if (k === 'arrowright' || k === 'enter') { const b = this.el.querySelector('[data-job].sel'); if (b) b.click(); }
+    else if (k === 'arrowleft' || k === 'escape') { this.view = null; this.tick(); }
+    return true;
+  }
+  tick() { this.game.audio.play('ui', 0.25); this.render(); }
   render() {
     const P = this.P, g = this.game, C = this.C; if (!P) return;
     const d = new Date(), clock = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;   // (the same clock as the bodycam's stamp)
@@ -197,9 +219,11 @@ export class Phone {
       }
       html += '</div>';
     }
-    html += '<div class="ft">↑ / ESC · PUT IT AWAY</div>';
+    html += `<div class="ft">${this.view ? '↑↓ SCROLL · → / ENTER ACCEPT · ← BACK' : '↑↓ PICK · → / ENTER OPEN · ← / ESC PUT IT AWAY'}</div>`;
     this.el.innerHTML = html;
-    for (const e of this.el.querySelectorAll('[data-from]')) e.onclick = () => { this.view = e.dataset.from; this.render(); };
+    const ths = this.el.querySelectorAll('[data-from]'); this.sel = Math.max(0, Math.min(ths.length - 1, this.sel || 0)); ths[this.sel]?.classList.add('sel'); ths[this.sel]?.scrollIntoView({ block: 'nearest' });
+    const jb = [...this.el.querySelectorAll('[data-job]')].filter(b => !b.disabled); jb[jb.length - 1]?.classList.add('sel');
+    for (const e of ths) e.onclick = () => { this.view = e.dataset.from; this.render(); };
     const bk = this.el.querySelector('[data-back]'); if (bk) bk.onclick = () => { this.view = null; this.render(); };
     for (const e of this.el.querySelectorAll('[data-job]')) e.onclick = () => {
       const m = P.msgs.find(q => q.id === e.dataset.job); if (!m || C.job || g.mission) return;

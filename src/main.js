@@ -521,7 +521,7 @@ class Game {
     // takes it back instead, or it stayed loose until a click)
     const escBack = () => { if (k === 'escape') setTimeout(() => { if (document.pointerLockElement !== $('c') && this.running && !this.paused) (window.bleedoutWindow?.relock || (() => this.lockMouse()))(); }, 30); };
     if (this.talk.open) { if (k === 'escape' || k === 'f') { this.talk.close(); escBack(); } return; }
-    if (this.phone?.open) { if (k === 'escape' || k === 'arrowup') { this.phone.close(); escBack(); } return; }
+    if (this.phone?.open) { if (!this.phone.key(k)) { this.phone.close(); escBack(); } return; }
     if (k === 'arrowup' && this.env?.open && this.career && !this.career.temp && pl?.alive && !this.over) { this.pda?.close?.(); this.phone.show(); return; }
     if (this.inv.open) { if (k === 'escape' || k === 'i' || k === 'tab' || k === 'f') { this.inv.close(); escBack(); } return; }   // (the inventory has the mouse)
     if (k === 'm') { this.pda.toggle(); this.focusHeld = false; this.mouseDown = false; return; }   // (no aiming down the sights with the map up)
