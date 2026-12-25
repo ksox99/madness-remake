@@ -3987,7 +3987,14 @@ class Game {
       if (far) { this.inv.box = null; this.inv.render(); }
     }
     if (pl.seat) this.vehicleInput(dt); else this.playerInputFP(dt);
-    for (const b of this.brains) b.update(dt);
+    // (the thinking of people far off done less often, on the time saved up: past 60 m every other frame,
+    // past 120 m every fourth. Their bodies still move every frame; only the deciding is thinned out)
+    { const px = pl.root.x, pz = pl.root.z, F = this._bF = (this._bF || 0) + 1;
+      for (const b of this.brains) {
+        const c = b.c, d2 = c?.pelvis ? (c.pelvis.x - px) ** 2 + (c.pelvis.z - pz) ** 2 : 0, every = d2 > 14400 ? 4 : d2 > 3600 ? 2 : 1;
+        b._acc = (b._acc || 0) + dt;
+        if (every === 1 || (F + (b._ph ??= Math.floor(Math.random() * 4))) % every === 0) { const t = b._acc; b._acc = 0; b.update(Math.min(t, 0.1)); }
+      } }
     for (const c of this.characters) c.update(dt);
     // standing characters don't overlap
     for (let i = 0; i < this.characters.length; i++) for (let j = i + 1; j < this.characters.length; j++) {
