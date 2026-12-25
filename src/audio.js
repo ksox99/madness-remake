@@ -1215,6 +1215,7 @@ export class Audio {
       const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 2200;
       const cg = c.createGain(); cg.gain.value = 0;
       cs.connect(hp); hp.connect(cg); cg.connect(this.master);
+      hs.keep = cs.keep = true;   // (kept through a level change: hushAll stopping them left the drag silent for good)
       hs.start(); cs.start();
       D = this._drag = { hg, cg, bp };
     }
