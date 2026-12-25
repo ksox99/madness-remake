@@ -32,6 +32,8 @@ ipcMain.handle('sys:info', () => ({
 // the like) it creeps to an edge of the screen and sticks there, and the mouse stops reporting motion
 // that way. When it reaches an edge the page lets go of the lock and takes it again, which puts the
 // pointer back in the middle.
+const uiOpen = new Map();   // webContents id -> a menu is open
+ipcMain.on('ui:open', (e, on) => uiOpen.set(e.sender.id, !!on));
 const watch = new Map();   // webContents id -> interval
 ipcMain.on('cursor:lock', (e, on) => {
   const wc = e.sender, id = wc.id, win = BrowserWindow.fromWebContents(wc);
@@ -135,6 +137,9 @@ function createWindow() {
   // F11 toggles fullscreen; the game itself owns Esc (pause)
   win.webContents.on('before-input-event', (e, input) => {
     if (input.type === 'keyDown' && input.key === 'F11') { setFull(win, !win.isFullScreen()); e.preventDefault(); }
+    // (Esc with a menu open: kept from Chromium, which would refuse the mouse lock for a second after it,
+    // and handed to the page itself, so closing the inventory gives the mouse straight back)
+    if (input.key === 'Escape' && uiOpen.get(win.webContents.id)) { e.preventDefault(); if (input.type === 'keyDown') win.webContents.send('ui:esc'); }
   });
   win.loadURL('app://game/index.html');
 }

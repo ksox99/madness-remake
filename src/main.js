@@ -261,6 +261,9 @@ class Game {
   }
 
   bindInput() {
+    // (the desktop app: Esc with a menu open comes from the shell instead, see desktop/main.cjs)
+    window.bleedoutWindow?.onEsc?.(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Escape' })); });
+    setInterval(() => { const on = !!(this.inv?.open || this.phone?.open || this.talk?.open || this.pda?.open || this.optOpen || this.paused); if (on !== this._uiOn) { this._uiOn = on; window.bleedoutWindow?.uiOpen?.(on); } }, 50);
     window.addEventListener('keydown', (e) => {
       const k = e.key.toLowerCase();
       if (['w', 'a', 's', 'd', ' ', 'shift', 'e', 'g', 'f', 'v', 'tab', 'q', 'control', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
