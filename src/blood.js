@@ -383,6 +383,10 @@ export class BloodSystem {
     return s;
   }
   node(s, x, y, z, vx, vy, vz, w) {
+    // (nothing streams from a wound hung up in the air: a piece caught on something unseen, high over the
+    // ground with nothing under it, otherwise left a red cloud hanging in the sky. On a roof or a deck the
+    // ground found is that, so those still bleed)
+    const E = this.env; if (E.terrain && y - E.groundAt(x, z, y + 0.2) > 3) return;
     if (s.nodes.length >= 90) s.nodes.shift();
     s.nodes.push({ x, y, z, vx, vy, vz, w, age: 0, t: this.clock, live: true });
   }
