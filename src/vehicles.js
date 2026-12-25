@@ -437,7 +437,15 @@ export class Vehicle {
       if (w.drive && I.thr !== 0 && !(I.hand && w.hand)) {
         const P = D.power * Math.abs(I.thr) * (this.hp < D.hp * 0.25 ? 0.55 : 1) * (this.drowned ? 0 : 1) * (this.fuel > 0 ? 1 : 0), f = Math.min(D.maxForce, P / Math.max(2, Math.abs(vL)));
         const vmax = dir > 0 ? D.vmax : D.vrev;   // (no top-speed cap off the road: the ground's grip and drag are enough)
-        Fl += dir * f * w.drive * (vL * dir > vmax ? 0 : 1);
+        if (!this.manual) Fl += dir * f * w.drive * (vL * dir > vmax ? 0 : 1);
+        else if (this.gear) {
+          // (the manual box: the throttle pushes the way the gear goes, hard in the low ones; each gear
+          // tops out at its own speed (the limiter), and a high gear from too slow just bogs)
+          const g = this.gear, gd = g < 0 ? -1 : 1, top = this.gearTop(g), vr = vL * gd;
+          let fg = Math.min(D.maxForce * (g < 0 ? 1 : GEAR_PULL[g - 1]), P / Math.max(2, Math.abs(vL)));
+          if (g > 1 && vr < top * 0.3) fg *= Math.max(0.15, vr / (top * 0.3));
+          Fl += gd * fg * w.drive * (vr > top ? 0 : 1);
+        }
       }
       if (I.brake > 0) Fl += -clamp(vL * m * 0.25 / h / this.wheels.length, -1, 1) * D.brakeF * I.brake / this.wheels.length * 4;
       if (I.hand && w.hand) Fl = -clamp(vL * 4, -1, 1) * mu * Fs * 0.9;
@@ -700,6 +708,7 @@ export class Vehicle {
       if (d < 0.5 && depth > 0.06) { w.bent = (w.bent || 0) + depth * (Math.random() < 0.5 ? -0.8 : 0.8); if (depth > 0.16 && Math.random() < 0.35) this.loseWheel(w, Ld); }
     }
   }
+  gearTop(g) { return g < 0 ? this.def.vrev : g > 0 ? this.def.vmax * GEAR_TOP[g - 1] : 0; }
   // the knocks since last frame: damage (and the rider feels it) and dents
   takeHits() {
     let worst = 0;
@@ -1427,6 +1436,8 @@ const CAR_DEFS = {
 };
 // what's on the road: the town's mix (the city's has its cabs)
 // what a vehicle's storage is called: a car's trunk, a pickup's bed, the quad's rack, the scooter's saddlebags
+// the manual box: each gear's top speed (a share of the vehicle's top speed) and how hard it pulls
+const GEAR_TOP = [0.28, 0.47, 0.66, 0.84, 1.0], GEAR_PULL = [1, 0.8, 0.62, 0.5, 0.42];
 export const trunkName = (v) => v.kind === 'quad' ? 'RACK' : v.kind === 'scooter' ? 'SADDLEBAGS' : v.kind === 'tuktuk' ? 'LUGGAGE' : v.truck && !v.car ? 'TRUCK BED' : 'TRUNK';
 export const TOWN_CARS = ['sedan', 'sedan', 'sedan', 'suv', 'suv', 'hatch', 'hatch', 'wagon', 'wagon', 'coupe', 'muscle', 'van', 'van', 'convert', 'jeep', 'jeep', 'box', 'micro', 'police'];
 // and what each part of the world drives besides (the city's cabs, the desert's off-roaders, the jungle's

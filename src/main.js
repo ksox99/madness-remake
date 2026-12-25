@@ -33,6 +33,7 @@ const _fr = new THREE.Vector3(), _ff = new THREE.Vector3(), _fd = new THREE.Vect
 const _rv1 = new THREE.Vector3(), _rv2 = new THREE.Vector3(), _rv3 = new THREE.Vector3(), _rv4 = new THREE.Vector3(), _rm = new THREE.Matrix4();
 import { Audio, SOUND_LIST, MIX_CHANNELS, engineVoice } from './audio.js';
 import { Phone } from './phone.js';
+import { Shifter } from './shifter.js';
 const BLEED_LOUD = 0.6;   // a body bleeding this fast (see Character.totalBleedRate) is heard at full
 const BLEED_BAD = 0.25;   // ...and this fast, it's a bad wound, heard pouring out
 const POOL_LOUD = 2;   // a pool growing by this much in a moment (see BloodSystem.deposit) is heard at full
@@ -95,7 +96,7 @@ class Game {
     this.bloodEnv(this.env); this.blood = new BloodSystem(this.scene, this.env);
     this.audio = new Audio();
     this.pda = new PDA(this);
-    this.inv = new InvUI(this); this.talk = new Talk(this); this.phone = new Phone(this); this.hub = new Hub(this); this.VehicleClass = Vehicle;
+    this.inv = new InvUI(this); this.talk = new Talk(this); this.phone = new Phone(this); this.shifter = new Shifter(this); this.hub = new Hub(this); this.VehicleClass = Vehicle;
     this.music = new Music(this.audio);
     // display toggles (remembered): crosshair, shake, shadows, censor...
     // defaults (until changed in the menu): a white hollow crosshair at half size, an 8 px dot, and a
@@ -140,6 +141,7 @@ class Game {
     $('xsize').addEventListener('input', (e) => { this.view.xsize = +e.target.value / 100; saveView(); });
     $('censor').addEventListener('click', () => { this.view.censor = !this.view.censor; saveView(); });
     $('manualbolt').addEventListener('click', () => { this.view.manualBolt = !this.view.manualBolt; saveView(); });
+    $('manualgears').addEventListener('click', () => { this.view.manualGears = !this.view.manualGears; saveView(); });
     $('invfly').addEventListener('click', () => { this.view.invFly = !this.view.invFly; saveView(); });
     // the map (title screen only): a picture of each, or random; then the side, where the map has them
     // the mode first: arena (waves, a map per run), open world (free roam), experimental (a bare room,
@@ -291,6 +293,7 @@ class Game {
       if (this.skipMove > 0) { this.skipMove--; if (locked) return; }   // (the jump of a re-centred pointer)
       if (locked && this.radial?.open) { this.radial.move(e.movementX, e.movementY); return; }   // (the weapon wheel has the mouse)
       if (locked && this.pda?.open) { this.pda.moveCursor(e.movementX, e.movementY); return; }   // (the map open: the mouse moves its cursor, not your view)
+      if (this.shifter?.on) { this.shifter.move(e.movementX, e.movementY); return; }   // (the stick has the mouse while it's held)
       if (locked) { const sn = (this.view.sens ?? 0.8) / 0.8; this.lookDX += e.movementX * sn; this.lookDY += e.movementY * sn; }
       else if (this.running && !this.paused && !this.inv?.open) { const sn = (this.view.sens ?? 0.8) / 0.8; this.freeDX += (e.movementX || 0) * sn; this.freeDY += (e.movementY || 0) * sn; }   // (sensitivity: 80%, the default, is how it's always been)
       else this.mousePx.set(e.clientX, e.clientY);
@@ -340,8 +343,8 @@ class Game {
       if (this.radial?.open) { this.radial.click(e.button); return; }
       if (this.pda?.open && e.button === 0) { this.pda.setPing(); return; }   // (the map: a ping where its cursor is)
       if (this.pda?.open && e.button === 2) { this.pda.drag = true; return; }   // (and the right button drags it about)
-      if (e.button === 0) { this.mouseDown = true; this.firedThisPress = false; } if (e.button === 2) this.focusHeld = true; if (e.button === 1) { e.preventDefault(); this.toggleTwoHand(); } });
-    window.addEventListener('mouseup', (e) => { if (e.button === 0) this.mouseDown = false; if (e.button === 2) { this.focusHeld = false; if (this.pda) this.pda.drag = false; } });
+      if (e.button === 0) { this.mouseDown = true; this.firedThisPress = false; } if (e.button === 2) this.focusHeld = true; if (e.button === 1) { e.preventDefault(); const sv = this.player?.seat; if (this.view.manualGears && sv && sv.rider === this.player && sv.kind !== 'heli') this.shifter.start(sv); else this.toggleTwoHand(); } });
+    window.addEventListener('mouseup', (e) => { if (e.button === 1) this.shifter.end(); if (e.button === 0) this.mouseDown = false; if (e.button === 2) { this.focusHeld = false; if (this.pda) this.pda.drag = false; } });
     c.addEventListener('contextmenu', (e) => e.preventDefault());
     window.addEventListener('wheel', (e) => {
       if (!this.running) return;
@@ -1131,9 +1134,16 @@ class Game {
       const vf = v.vel.dot(v.axis(2, _v));
       I.steer = st;
       I.hand = k[' '] ? 1 : 0;
+      if (I.hand && !v._handWas && !this.paused) this.audio.handbrake?.((this.vcam?.fp ?? 0) > 0.5, !v.bike && !CAR_STYLES[v.kind]?.open);   // (the lever, yanked)
+      v._handWas = I.hand;
       I.pitch = fw;
       // S brakes while it's going forward, then backs up; W the same the other way
-      if (fw > 0) { I.thr = vf < -1 ? 0 : 1; I.brake = vf < -1 ? 1 : 0; }
+      v.manual = !!this.view.manualGears;
+      if (v.manual) {   // (the manual box: W is the gas, S the brake; which way it goes is the gear's business)
+        if (v.gear == null) v.gear = 0;
+        I.thr = fw > 0 ? 1 : 0; I.brake = fw < 0 ? 1 : (fw === 0 && Math.abs(vf) < 0.6 ? 0.3 : 0);
+      }
+      else if (fw > 0) { I.thr = vf < -1 ? 0 : 1; I.brake = vf < -1 ? 1 : 0; }
       else if (fw < 0) { I.thr = vf > 1 ? 0 : -1; I.brake = vf > 1 ? 1 : 0; }
       else { I.thr = 0; I.brake = Math.abs(vf) < 0.6 ? 0.3 : 0; }
     } else {
@@ -1152,6 +1162,7 @@ class Game {
   updateVehicles(dt) {
     const pl = this.player, dfm = this.deform.on ? this.deform : null;
     for (const v of this.vehicles) {
+      if (v.rider !== pl) { v.manual = false; if (this.shifter?.v === v) this.shifter.end(); }
       if (!v.rider && !v.ai) { const I = v.input; I.thr = 0; I.steer = 0; I.hand = 0; I.pitch = 0; I.roll = 0; I.yaw = 0; I.lift = 0; I.brake = 1; }
       // the knocks: damage and dents; the blades striking anything snap off
       v.takeHits();
@@ -1268,8 +1279,11 @@ class Game {
       if (v.dead || v.drowned) this.audio.engineStop?.(v.id);
       else {
         const vf = Math.abs(v.vel.dot(v.axis(2, _v)));
-        const want = v.kind !== 'heli' ? (v.truck ? (v.onGround ? clampN(vf / 44, 0, 1) * 0.85 + Math.abs(v.input.thr) * 0.15 : Math.abs(v.input.thr) * 0.5) : v.onGround ? clampN(vf / 24, 0, 1) * 0.75 + Math.abs(v.input.thr) * 0.25 : Math.abs(v.input.thr)) : clampN(v.col / 1.4, 0, 1);   // (a car: the revs go with the road speed, flat out only past its top speed, rolling downhill)
-        v.rpm += (want - v.rpm) * Math.min(1, dt * (want > v.rpm ? 4 : 2));
+        let want = v.kind !== 'heli' ? (v.truck ? (v.onGround ? clampN(vf / 44, 0, 1) * 0.85 + Math.abs(v.input.thr) * 0.15 : Math.abs(v.input.thr) * 0.5) : v.onGround ? clampN(vf / 24, 0, 1) * 0.75 + Math.abs(v.input.thr) * 0.25 : Math.abs(v.input.thr)) : clampN(v.col / 1.4, 0, 1);   // (a car: the revs go with the road speed, flat out only past its top speed, rolling downhill)
+        // (the manual box: the revs go with the road speed against the gear's top (a low gear screams,
+        // a shift up drops them); in neutral the gas just revs it, free)
+        if (v.manual && v.kind !== 'heli') want = !v.gear ? Math.abs(v.input.thr) * 0.95 : clampN(Math.abs(vf) / v.gearTop(v.gear), 0, 1.05) * 0.88 + Math.abs(v.input.thr) * 0.12;
+        v.rpm += (want - v.rpm) * Math.min(1, dt * (want > v.rpm ? (v.manual && !v.gear ? 7 : 4) : 2));
         if (v.idle && !(v.fuel > 0)) v.idle = false;   // (out of gas: it stalls)
         this.audio.engine?.(v.id, { kind: v.kind, on: (!!v.rider || (v.idle && !v.drowned)) && v.fuel > 0, rpm: v.rpm, load: v.kind !== 'heli' ? Math.abs(v.input.thr) : v.load || 0, rotor: v.rotor, pos: v.pos, inside: (v.rider === pl && (this.vcam.fp > 0.5 || v.truck)) });
       }
@@ -3020,6 +3034,7 @@ class Game {
     $('vfps').textContent = `FPS COUNTER: ${this.view.fpsShow ? 'ON' : 'OFF'}`;
     $('fpsc').style.display = this.view.fpsShow ? 'block' : 'none';
     $('manualbolt').textContent = `MANUAL BOLT: ${this.view.manualBolt ? 'ON' : 'OFF'}`;
+    $('manualgears').textContent = `MANUAL GEARBOX: ${this.view.manualGears ? 'ON (HOLD MIDDLE MOUSE TO SHIFT)' : 'OFF'}`;
     $('invfly').textContent = `INVERT FLIGHT: ${this.view.invFly ? 'ON' : 'OFF'}`;
     const map = THEMES.includes(this.view.map) ? this.view.map : 'random';
     for (const el of $('maps').children) el.classList.toggle('sel', el.dataset.map === map);
