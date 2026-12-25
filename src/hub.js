@@ -175,11 +175,19 @@ export function lightOf(axis, t) {
   return k < 9 ? 'G' : k < 11.5 ? 'Y' : 'R';
 }
 const _up = new THREE.Vector3(0, 1, 0);
+// which lane, as a distance right of the street's middle: a two-lane street, the right half; an avenue,
+// either of its two lanes that way; one-way, either lane of the whole street
+function laneOff(a, b) {
+  const w = a?.way?.get(b); if (!w) return 2.1;
+  if (w.four) return Math.random() < 0.5 ? 1.9 : 5.2;
+  if (w.one) return Math.random() < 0.5 ? -1.9 : 1.9;
+  return 2.1;
+}
 export class DriverBrain {
   constructor(v, game, o) {
     this.v = v; this.game = game; this.o = o; this.mode = o.mode;   // 'traffic' | 'assault'
     this.stuckT = 0; this.hp0 = v.hp; this.done = false;
-    if (o.mode === 'traffic') { this.dir = o.dir; this.at = o.at; if (o.to) { this.from = o.at; this.at = o.to; const L = Math.hypot(o.to.x - o.at.x, o.to.z - o.at.z) || 1, rx = -(o.to.z - o.at.z) / L, rz = (o.to.x - o.at.x) / L; this.goal = { x: o.to.x + rx * 2.1, z: o.to.z + rz * 2.1 }; } else this.pickNext(); }
+    if (o.mode === 'traffic') { this.dir = o.dir; this.at = o.at; if (o.to) { this.from = o.at; this.at = o.to; const L = Math.hypot(o.to.x - o.at.x, o.to.z - o.at.z) || 1, rx = -(o.to.z - o.at.z) / L, rz = (o.to.x - o.at.x) / L; const off = laneOff(o.at, o.to); this.goal = { x: o.to.x + rx * off, z: o.to.z + rz * off }; } else this.pickNext(); }
     // somebody in the driver's seat
     const S = v.def.seat?.pelvis || [0.36, 0.2, -0.28], col = o.mode === 'assault' ? 0x3a3a30 : pick([0x2a2c30, 0x5a5e62, 0x6a1e1e, 0x3a4a2a, 0xa8732a, 0x34445e]);
     const d = this.dummy = new THREE.Group();
@@ -251,12 +259,14 @@ export class DriverBrain {
   }
   pickNext() {
     // (the streets are a graph of corners: on to one joined to this, not back the way it came unless it's a dead end)
-    const here = this.at; let opts = here.adj.filter(o => o !== this.from);
+    const here = this.at, ok = (o) => here.way?.get(o)?.ok !== false;   // (no wrong way down a one-way street)
+    let opts = here.adj.filter(o => o !== this.from && ok(o));
+    if (!opts.length) opts = here.adj.filter(ok);
     if (!opts.length) opts = here.adj;
     const next = pick(opts); this.from = here; this.at = next;
     const L = Math.hypot(next.x - here.x, next.z - here.z) || 1; this.dir = [(next.x - here.x) / L, (next.z - here.z) / L];
     const rx = -this.dir[1], rz = this.dir[0];   // (the right-hand side of the street, going that way (an American town): east-bound, that's the south side, +z)
-    this.goal = { x: next.x + rx * 2.1, z: next.z + rz * 2.1 };
+    const off = laneOff(here, next); this.goal = { x: next.x + rx * off, z: next.z + rz * off };
   }
   // shot where they sit: one of the crew slumps (the driver: the car's let go)
   crewHit(m, point, dir) {
@@ -376,7 +386,7 @@ export class DriverBrain {
       // a crossing ahead: its light. Stopped at the line on red (and on yellow, unless too close to stop)
       if (!this.panicT && X?.adj?.length >= 3 && g.env.tlMats) {
         const st = lightOf(Math.abs(this.dir[0]) > Math.abs(this.dir[1]) ? 'A' : 'B', g.lightT || 0);
-        const dn = Math.hypot(X.x - v.pos.x, X.z - v.pos.z), line = 7, gap = dn - line;
+        const dn = Math.hypot(X.x - v.pos.x, X.z - v.pos.z), line = (Math.abs(this.dir[0]) > Math.abs(this.dir[1]) ? X.hx : X.hz) + 3 || 7, gap = dn - line;
         if (st !== 'G' && gap > -0.5 && gap < 30 && !(st === 'Y' && gap < sp * sp / 8 + 1)) want = Math.min(want, gap < 1.2 ? 0 : Math.max(2, gap * 0.6));
         else if (gap < 18) want = Math.min(want, 7);
       }
@@ -694,7 +704,7 @@ export class Hub {
   addTraffic() {
     const g = this.game, T = g.env.town;
     for (let tries = 0; tries < 10; tries++) {
-      const at = pick(T.nodes), to = pick(at.adj), x = at.x, z = at.z;
+      const at = pick(T.nodes), okA = at.adj.filter(q => at.way?.get(q)?.ok !== false), to = pick(okA.length ? okA : at.adj), x = at.x, z = at.z;
       const dir = [Math.sign(to.x - at.x), Math.sign(to.z - at.z)];
       if (Math.hypot(x - g.player.root.x, z - g.player.root.z) < 40) continue;
       if (g.vehicles.some(v => Math.hypot(v.pos.x - x, v.pos.z - z) < 14)) continue;

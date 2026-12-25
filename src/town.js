@@ -62,21 +62,39 @@ function town(C) {
     has[i][j] = inner && rng() < keep;
   }
   const blk = (i, j) => i >= 0 && j >= 0 && i < NB && j < NB && has[i][j];
+  // what kind of street each line is: a four-lane avenue through the middle each way (two in the city),
+  // a few one-way streets (in pairs, opposite ways, the city's whole inner grid), the rest two lanes.
+  // AX/AZ: half the asphalt of the street along x = xs[i] / z = zs[j]; OX/OZ: one-way, +1 / -1 (which
+  // way along the line, toward the higher index) or 0
+  const AX = xs.map(() => AS), AZ = zs.map(() => AS), OX = xs.map(() => 0), OZ = zs.map(() => 0), AV = 7;
+  const jmPre = n + (rng() < 0.5 ? 0 : 1);   // (the highway's street: kept two-lane, the highway runs on from it)
+  { const avX = [n + (rng() < 0.5 ? 0 : 1)], avZ = [jmPre === n ? n + 1 : n];
+    if (city) { avX.push(avX[0] === n ? n - 1 : n + 2); avZ.push(avZ[0] === n ? n - 1 : n + 2); }
+    for (const i of avX) if (i > 0 && i < NB) AX[i] = AV;
+    for (const j of avZ) if (j > 0 && j < NB && j !== jmPre) AZ[j] = AV;
+    const ones = (A, O, skip) => { let d = rng() < 0.5 ? 1 : -1, k = 0;
+      for (let i = 1; i < A.length - 1; i++) { if (A[i] !== AS || i === skip) continue; if (city ? Math.abs(i - n) <= 2 || rng() < 0.3 : Math.abs(i - n) <= 2 && rng() < 0.4 && k < 2) { O[i] = d; d = -d; k++; } } };
+    ones(AX, OX, -1); ones(AZ, OZ, jmPre); }
   // the streets: a stretch runs between two corners wherever a block lies along it
   const nodes = new Map(), segs = [];
-  const node = (i, j) => { const k = i + ',' + j; let o = nodes.get(k); if (!o) nodes.set(k, o = { i, j, x: px + xs[i], z: pz + zs[j], adj: [] }); return o; };
+  const node = (i, j) => { const k = i + ',' + j; let o = nodes.get(k); if (!o) nodes.set(k, o = { i, j, x: px + xs[i], z: pz + zs[j], adj: [], hx: AX[i], hz: AZ[j], way: new Map() }); return o; };
   for (let i = 0; i <= NB; i++) for (let j = 0; j < NB; j++) if (blk(i - 1, j) || blk(i, j)) segs.push([node(i, j), node(i, j + 1), 'z']);
   for (let j = 0; j <= NB; j++) for (let i = 0; i < NB; i++) if (blk(i, j - 1) || blk(i, j)) segs.push([node(i, j), node(i + 1, j), 'x']);
-  for (const [a, b] of segs) { a.adj.push(b); b.adj.push(a); }
+  for (const [a, b, ax] of segs) {
+    a.adj.push(b); b.adj.push(a);
+    // (each way along it: may you drive it (one-way), and how many lanes that way)
+    const one = ax === 'z' ? OX[a.i] : OZ[a.j], four = (ax === 'z' ? AX[a.i] : AZ[a.j]) === AV;
+    a.way.set(b, { ok: one >= 0, lanes: four ? 2 : one ? 2 : 1, one: !!one, four }); b.way.set(a, { ok: one <= 0, lanes: four ? 2 : one ? 2 : 1, one: !!one, four });
+  }
   // the highway out east, off the easternmost corner of a middle street
-  const jm = n + (rng() < 0.5 ? 0 : 1);
+  const jm = jmPre;
   let east = null; for (const o of nodes.values()) if (o.j === jm && (!east || o.i > east.i)) east = o;
   const exitLen = 175, exit = { x: east.x + exitLen - 14, z: east.z + 2.1 };
   // the blocks, and what each one is
   const blocks = [];
   for (let i = 0; i < NB; i++) for (let j = 0; j < NB; j++) {
     if (!has[i][j]) continue;
-    const x0 = xs[i] + AS, x1 = xs[i + 1] - AS, z0 = zs[j] + AS, z1 = zs[j + 1] - AS;
+    const x0 = xs[i] + AX[i], x1 = xs[i + 1] - AX[i + 1], z0 = zs[j] + AZ[j], z1 = zs[j + 1] - AZ[j + 1];
     const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, ring = Math.max(Math.abs(i - n), Math.abs(j - n));
     blocks.push({ i, j, ox0: x0, ox1: x1, oz0: z0, oz1: z1, x0: x0 + SW, x1: x1 - SW, z0: z0 + SW, z1: z1 - SW, cx, cz, ring, d: Math.hypot(cx, cz), diag: Math.abs(i - n) === 1 && Math.abs(j - n) === 1 });
   }
@@ -104,13 +122,39 @@ function town(C) {
     pad(a + 2, b + 2, c - 2, d - 2, terrain.heightAt(px + ex, pz + ez), 7);
   }
   // ---- the streets laid over the hills, a yellow line down each; the highway out
+  // (two-lane: a dashed yellow line; an avenue: a double yellow, dashed white between its lanes; one-way:
+  // a dashed white line, and arrows painted down it the way it goes)
   for (const [a, b, ax] of segs) {
-    if (ax === 'z') { drape(B, 'asphalt', a.x - AS, a.z + AS, a.x + AS, b.z - AS, 0.04); for (let t = a.z + AS + 2; t < b.z - AS - 3; t += 6) drape(B, 'lineY', a.x - 0.08, t, a.x + 0.08, t + 3, 0.06); }
-    else { drape(B, 'asphalt', a.x + AS, a.z - AS, b.x - AS, a.z + AS, 0.04); for (let t = a.x + AS + 2; t < b.x - AS - 3; t += 6) drape(B, 'lineY', t, a.z - 0.08, t + 3, a.z + 0.08, 0.06); }
+    const h = ax === 'z' ? AX[a.i] : AZ[a.j], one = ax === 'z' ? OX[a.i] : OZ[a.j];
+    const s0 = (ax === 'z' ? a.z + AZ[a.j] : a.x + AX[a.i]), s1 = (ax === 'z' ? b.z - AZ[b.j] : b.x - AX[b.i]), c = ax === 'z' ? a.x : a.z;
+    // (a stripe along the street, at an offset across it: [s from, s to] along, [o0, o1] across)
+    const st = (m, f, t, o0, o1) => ax === 'z' ? drape(B, m, c + o0, f, c + o1, t, 0.06) : drape(B, m, f, c + o0, t, c + o1, 0.06);
+    if (ax === 'z') drape(B, 'asphalt', c - h, s0, c + h, s1, 0.04); else drape(B, 'asphalt', s0, c - h, s1, c + h, 0.04);
+    if (h === AV) {
+      st('lineY', s0 + 1, s1 - 1, -0.26, -0.1); st('lineY', s0 + 1, s1 - 1, 0.1, 0.26);
+      for (let t = s0 + 2; t < s1 - 3; t += 7) for (const o of [-3.5, 3.5]) st('lineW', t, t + 3, o - 0.08, o + 0.08);
+    } else if (one) {
+      for (let t = s0 + 2; t < s1 - 3; t += 6) st('lineW', t, t + 3, -0.08, 0.08);
+      // arrows, one in each lane, every so often
+      for (let t = s0 + 8; t < s1 - 8; t += 22) for (const o of [-2, 2]) {
+        const tip = one > 0 ? t + 2.2 : t - 2.2, dd = one > 0 ? 1 : -1;
+        st('lineW', Math.min(t - dd * 1.6, t + dd * 0.6), Math.max(t - dd * 1.6, t + dd * 0.6), o - 0.12, o + 0.12);
+        for (let k = 0; k < 4; k++) { const w = 0.55 - k * 0.14, at = t + dd * (0.6 + k * 0.4); st('lineW', Math.min(at, at + dd * 0.4), Math.max(at, at + dd * 0.4), o - w, o + w); }
+      }
+    } else for (let t = s0 + 2; t < s1 - 3; t += 6) st('lineY', t, t + 3, -0.08, 0.08);
   }
-  for (const o of nodes.values()) drape(B, 'asphalt', o.x - AS, o.z - AS, o.x + AS, o.z + AS, 0.045);
+  for (const o of nodes.values()) drape(B, 'asphalt', o.x - o.hx, o.z - o.hz, o.x + o.hx, o.z + o.hz, 0.045);
+  // ONE WAY signs at the corners where a one-way street starts
+  for (const [a, b, ax] of segs) {
+    const one = ax === 'z' ? OX[a.i] : OZ[a.j]; if (!one) continue;
+    const from = one > 0 ? a : b, to = one > 0 ? b : a, L = Math.hypot(to.x - from.x, to.z - from.z) || 1, ux = (to.x - from.x) / L, uz = (to.z - from.z) / L, rx = -uz, rz = ux;
+    const hw = ax === 'z' ? from.hz : from.hx, ha = ax === 'z' ? from.hx : from.hz;
+    const sx = from.x + ux * (hw + 1.6) + rx * (ha + 0.9), sz = from.z + uz * (hw + 1.6) + rz * (ha + 0.9), sy = terrain.heightAt(sx, sz);
+    B.boxW(sx - 0.04, sy, sz - 0.04, sx + 0.04, sy + 2.6, sz + 0.04, 'steel', {}, 1);
+    const m = signMesh('←  ONE WAY', 1.1, 0.34, '#111111', '#f4f4f4'); m.position.set(sx, sy + 2.45, sz); m.rotation.y = Math.atan2(-rx, -rz); group.add(m);   // (facing the street: its arrow points the way it goes)
+  }
   // (the country's scrub kept off the streets and sidewalks)
-  for (const [a, b] of segs) markRoad(Math.min(a.x, b.x) - AS - SW, Math.min(a.z, b.z) - AS - SW, Math.max(a.x, b.x) + AS + SW, Math.max(a.z, b.z) + AS + SW);
+  for (const [a, b, ax] of segs) { const h = ax === 'z' ? AX[a.i] : AZ[a.j], hn = ax === 'z' ? Math.max(a.hz, b.hz) : Math.max(a.hx, b.hx); markRoad(Math.min(a.x, b.x) - (ax === 'z' ? h : hn) - SW, Math.min(a.z, b.z) - (ax === 'z' ? hn : h) - SW, Math.max(a.x, b.x) + (ax === 'z' ? h : hn) + SW, Math.max(a.z, b.z) + (ax === 'z' ? hn : h) + SW); }
   markRoad(east.x, east.z - AS - 2, east.x + exitLen + 4, east.z + AS + 2);
   drape(B, 'asphalt', east.x + AS, east.z - AS, east.x + exitLen, east.z + AS, 0.04);
   for (let t = east.x + AS + 2; t < east.x + exitLen - 3; t += 6) drape(B, 'lineY', t, east.z - 0.08, t + 3, east.z + 0.08, 0.06);
@@ -422,7 +466,7 @@ function town(C) {
   for (const s of free) { if (rng() < 0.5) awning(s, pick(['clothR', 'clothB', 'clothC'])); if (rng() < 0.6) sign(s, pick(STY ? STY.signs : ['DINER', 'BARBER', 'HARDWARE', 'PHARMACY', 'BOOKS', 'ANTIQUES', 'INSURANCE', 'PAWN', 'BAKERY', 'LAUNDRY']), pick(['#3a2a1a', '#1a2a3a', '#2a3a1a', '#3a1a1a']), '#f0e8d0'); }
   if (places.gangHouses?.length) { const h = pick(places.gangHouses); places.dealer = { x: h.x, z: h.z, out: h.out, in: h.in, name: 'TRAP HOUSE' }; delete places.gangHouses; }
   B.frame(0, 0, 0);
-  // traffic lights at the crossings (three streets or more): a pole on the near right-hand corner of
+  // traffic lights at the crossings (three streets or more): a pole on the far right-hand corner of
   // each street coming in, its head facing the traffic on it; the lamps lit by the game, on a cycle
   // (see Hub: the east-west streets and the north-south ones take turns)
   const crossings = [];
@@ -431,7 +475,8 @@ function town(C) {
     crossings.push(o);
     for (const q of o.adj) {
       const L = Math.hypot(q.x - o.x, q.z - o.z) || 1, ux = (q.x - o.x) / L, uz = (q.z - o.z) / L, rx = uz, rz = -ux;   // (the right-hand side for the cars coming in, toward -u)
-      const x = o.x + ux * (AS + 1.1) + rx * (AS + 0.9), z = o.z + uz * (AS + 1.1) + rz * (AS + 0.9), y = terrain.heightAt(x, z) + 0.13;
+      const hA = Math.abs(ux) > Math.abs(uz) ? o.hx : o.hz, hS = Math.abs(ux) > Math.abs(uz) ? o.hz : o.hx;   // (the street across, and this one's own half-width)
+      const x = o.x - ux * (hA + 1.1) + rx * (hS + 0.9), z = o.z - uz * (hA + 1.1) + rz * (hS + 0.9), y = terrain.heightAt(x, z) + 0.13;   // (across the crossing, on the far right corner, American style: in plain sight as you come up to it)
       const ax = Math.abs(ux) > Math.abs(uz) ? 'A' : 'B';
       B.boxW(x - 0.07, y, z - 0.07, x + 0.07, y + 3.4, z + 0.07, 'paint', {});
       B.vboxW(x - 0.18, y + 3.3, z - 0.18, x + 0.18, y + 4.3, z + 0.18, 'dark');
@@ -444,7 +489,7 @@ function town(C) {
   }
   // the start (home): inside the warehouse beside your car
   const start = hub && places.warehouse ? places.warehouse.in : null;
-  const half = Math.max(-xs[0], xs[xs.length - 1], -zs[0], zs[zs.length - 1]) + AS;
+  const half = Math.max(-xs[0], xs[xs.length - 1], -zs[0], zs[zs.length - 1]) + AV;
   // (the streets as lines, for the map and the GPS: every block's edge, the highway out, the lanes)
   const streets = segs.map(([a, b]) => [{ x: a.x, z: a.z }, { x: b.x, z: b.z }]);
   streets.push([{ x: east.x, z: east.z }, { x: east.x + exitLen, z: east.z }]);

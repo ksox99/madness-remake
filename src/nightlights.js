@@ -5,7 +5,7 @@
 // are in the scene all the time (adding or removing one recompiles every shader); by day they're dark.
 import * as THREE from 'three';
 
-const POOL = 16, REACH = 700, FULL = 60;   // (real lights: how many, how far off they start fading in, and where they're full)
+const POOL = 8, REACH = 700, FULL = 60;   // (real lights: how many, how far off they start fading in, and where they're full)
 
 export class NightLights {
   constructor(scene, list) {
