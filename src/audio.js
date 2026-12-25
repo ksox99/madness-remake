@@ -1242,7 +1242,19 @@ export class Audio {
     const c = this.ctx; if (!c) return;
     let out = this.master;
     if (!inside && shut) { const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900; lp.connect(this.master); out = lp; }
-    this.seg('handbrake', c.currentTime, (inside ? 0.5 : shut ? 0.32 : 0.42) * this.mixGain('foley'), { index: 0, rate: 0.97 + Math.random() * 0.06, fadeOut: 0.06, out });
+    this.loadSamples(); const buf = this.samples?.handbrake; if (!buf) return;
+    this.handbrakeOff();
+    const t = c.currentTime, src = c.createBufferSource(), g = c.createGain(), lvl = (inside ? 0.5 : shut ? 0.32 : 0.42) * this.mixGain('foley') * Math.pow(10, (-12 + 8.8) / 20);
+    src.buffer = buf; src.playbackRate.value = 0.97 + Math.random() * 0.06;
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(lvl, t + 0.004);
+    src.connect(g); g.connect(out); src.start(t); src.stop(t + buf.duration + 0.05);
+    this._hb = { src, g }; src.onended = () => { if (this._hb?.src === src) this._hb = null; };
+  }
+  // let go of it early (a short tug): the rest of the ratchet cut off, a quick fade
+  handbrakeOff() {
+    const h = this._hb; if (!h) return; this._hb = null;
+    const t = this.ctx.currentTime; h.g.gain.cancelScheduledValues(t); h.g.gain.setValueAtTime(h.g.gain.value, t); h.g.gain.linearRampToValueAtTime(0.0001, t + 0.04);
+    try { h.src.stop(t + 0.05); } catch (e) {}
   }
   radioClick(on) {
     const c = this.ctx; if (!c || !this.noise) return; const t = c.currentTime, g0 = 0.5 * this.mixGain('handling');

@@ -1135,6 +1135,7 @@ class Game {
       I.steer = st;
       I.hand = k[' '] ? 1 : 0;
       if (I.hand && !v._handWas && !this.paused) this.audio.handbrake?.((this.vcam?.fp ?? 0) > 0.5, !v.bike && !CAR_STYLES[v.kind]?.open);   // (the lever, yanked)
+      if (!I.hand && v._handWas) this.audio.handbrakeOff?.();
       v._handWas = I.hand;
       I.pitch = fw;
       // S brakes while it's going forward, then backs up; W the same the other way
