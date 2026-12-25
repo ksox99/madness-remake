@@ -936,6 +936,15 @@ export class Vehicle {
           const knob = _v.set(S.pelvis[0] - 0.42 - kx * 0.09, S.pelvis[1] + 0.2 - Math.abs(ky) * 0.03, S.pelvis[2] + 0.38 - ky * 0.13);
           hp.lerp(knob, Math.min(1, this._shB));
         }
+        // (the handbrake: the same hand down to the lever between the seats, a little behind the gear
+        // stick, and pulling it up while it's held)
+        const hb = !on && this.input.hand > 0 && !this.dead;
+        this._hbB = (this._hbB || 0) + ((hb ? 1 : 0) - (this._hbB || 0)) * 0.25;
+        if (this._hbB > 0.01) {
+          const pull = Math.min(1, this._hbB * 1.2);
+          const lever = _v.set(S.pelvis[0] - 0.3, S.pelvis[1] + 0.06 + pull * 0.12, S.pelvis[2] + 0.12 - pull * 0.05);
+          hp.lerp(lever, Math.min(1, this._hbB));
+        }
       }
       const sh = out[s ? P.RSH : P.LSH], el = out[s ? P.REL : P.LEL], ha = out[s ? P.RHA : P.LHA];
       ha.copy(hp);
