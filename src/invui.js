@@ -250,12 +250,24 @@ export class InvUI {
     if (g.giveGun(key, this.box, s)) G.clearAt(at);
   }
   stowGun(key, i, where = 'box') {
-    const g = this.game, G = this.gridOf(where); if (!G || (where === 'box' && (!this.box || this.box.shop))) return;
+    if (where === 'box' && this.box?.shop) { this.sellSlotGun(key); return; }
+    const g = this.game, G = this.gridOf(where); if (!G || (where === 'box' && !this.box)) return;
     const id = 'gun_' + key, [w, h] = Grid.size(id);
     if (!G.fits(i, w, h)) i = G.spot(id); if (i < 0) { g.msg('NO ROOM'); return; }
     // (the rounds in it go back into the bag: the room for it is held while they do)
     G.place(i, { id, n: 1, c: g.career.cond[key] ?? 1 });
     g.dropSlotWeapon(key, { add: () => 0, cells: [] });
+  }
+  // a gun sold straight out of its slot onto a shop's shelf: priced as it would be out of the bag (by
+  // its condition), the rounds in it back into your bag
+  sellSlotGun(key) {
+    const g = this.game, id = 'gun_' + key, it = ITEMS[id], G = this.box?.grid; if (!it || !G) return;
+    const c = g.career.cond[key] ?? 1;
+    const v = Math.floor((it.value ?? (it.price ?? 0) * 0.4) * (0.4 + 0.6 * c));
+    G.add(id, 1); const cell = G.cells.find(q => q && q.id === id && q.c == null); if (cell) cell.c = c;
+    g.dropSlotWeapon(key, { add: () => 0, cells: [] });
+    g.career.cash += v; g.audio.play('magin', 0.4); g.msg(`SOLD · ${money(v)}`);
+    this.render();
   }
   // the right click menu: what can be done with a thing, where it is
   menu(src, x, y) {
@@ -278,6 +290,7 @@ export class InvUI {
       }
     }
     this.closeMenu();
+    if (this.tip) this.tip.style.display = 'none';   // (the item info gets out of the way of the menu)
     const m = this.menuEl = document.createElement('div');
     m.style.cssText = `position:fixed;left:${x}px;top:${y}px;z-index:47;background:#15161a;border:1px solid #4a4d55;min-width:130px;font:11px "Courier New",monospace;letter-spacing:3px;box-shadow:0 4px 14px #000`;
     for (const [lab, fn] of opts) {
@@ -321,6 +334,7 @@ export class InvUI {
   }
   popMenu(opts, x, y) {
     this.closeMenu();
+    if (this.tip) this.tip.style.display = 'none';   // (the item info gets out of the way of the menu)
     const m = this.menuEl = document.createElement('div');
     m.style.cssText = `position:fixed;left:${x}px;top:${y}px;z-index:47;background:#15161a;border:1px solid #4a4d55;min-width:130px;font:11px "Courier New",monospace;letter-spacing:3px;box-shadow:0 4px 14px #000`;
     for (const [lab, fn] of opts) {
@@ -487,7 +501,7 @@ export class InvUI {
       });
     }
     $('invinfo').style.display = 'none';
-    if (!h) { t.style.display = 'none'; return; }
+    if (!h || this.menuEl) { t.style.display = 'none'; return; }   // (none while a right-click menu's open)
     t.innerHTML = h.replace(/<b>/g, '<b style="color:#d4a017;font-weight:normal;letter-spacing:2px">');
     this.tipEl = [...document.querySelectorAll(':hover')].pop() || null;
     t.style.display = 'block'; this.placeTip();
