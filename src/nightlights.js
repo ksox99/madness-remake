@@ -62,22 +62,25 @@ export class NightLights {
   buildPools(ground) {
     const G = 7, list = this.list.filter(L => L.on && !L.inside && !L.candle && !L.noPool);
     if (!list.length) return;
-    const per = G * G, P = new Float32Array(list.length * per * 3), F = new Float32Array(list.length * per), idx = [];
+    const per = G * G, P = new Float32Array(list.length * per * 3), F = new Float32Array(list.length * per).fill(1), UV = new Float32Array(list.length * per * 2), idx = [];
     list.forEach((L, n) => {
       const R = Math.min(9, (L.r || 10) * 0.55), y0 = L.y; L.pool = n;
       for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
         const u = i / (G - 1) * 2 - 1, v = j / (G - 1) * 2 - 1, x = L.x + u * R, z = L.z + v * R, k = n * per + j * G + i;
         P[k * 3] = x; P[k * 3 + 1] = ground(x, z, y0) + 0.07; P[k * 3 + 2] = z;
-        const r = Math.min(1, Math.hypot(u, v)); F[k] = (1 - r) * (1 - r);
+        UV[k * 2] = (u + 1) / 2; UV[k * 2 + 1] = (v + 1) / 2;   // (the falloff's in a round texture: a falloff set at the grid's points came out square)
         if (i < G - 1 && j < G - 1) { const a = n * per + j * G + i; idx.push(a, a + G, a + 1, a + 1, a + G, a + G + 1); }
       }
     });
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(P, 3));
     g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(P.length), 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(UV, 2));
     g.setIndex(idx); g.computeBoundingSphere();
+    const cv = document.createElement('canvas'); cv.width = cv.height = 64; const x2 = cv.getContext('2d'), gr = x2.createRadialGradient(32, 32, 0, 32, 32, 32);
+    gr.addColorStop(0, '#fff'); gr.addColorStop(0.35, 'rgba(255,255,255,0.45)'); gr.addColorStop(0.7, 'rgba(255,255,255,0.12)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x2.fillStyle = gr; x2.fillRect(0, 0, 64, 64);
     this.poolList = list; this.poolF = F; this.poolPer = per;
-    this.poolMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    this.poolMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(cv), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
     this.pools = new THREE.Mesh(g, this.poolMat); this.pools.renderOrder = 3; this.pools.frustumCulled = false; this.scene.add(this.pools);
     for (const L of list) this.poolTint(L, 1);
     this.poolFade = new Set();
@@ -128,7 +131,7 @@ export class NightLights {
     }
     // the fake pools: there at night, each one giving way to the real light that's taken its lamp
     if (this.pools) {
-      this.poolMat.opacity = on * 0.32; this.pools.visible = on > 0.01;
+      this.poolMat.opacity = on * 0.5; this.pools.visible = on > 0.01;
       for (const L of this.poolFade) {
         const held = this.pool.some(l => l.lamp === L), w = L.on ? 1 - (held ? L._real || 0 : 0) : 0;
         if (Math.abs(w - (L._pw ?? 1)) > 0.01 || (w === 1 && L._pw !== 1)) this.poolTint(L, w);
@@ -146,6 +149,6 @@ export class NightLights {
   dispose() {
     this.scene.remove(this.points); this.points.geometry.dispose(); this.mat.dispose();
     for (const l of this.pool) this.scene.remove(l);
-    if (this.pools) { this.scene.remove(this.pools); this.pools.geometry.dispose(); this.poolMat.dispose(); }
+    if (this.pools) { this.scene.remove(this.pools); this.pools.geometry.dispose(); this.poolMat.map?.dispose(); this.poolMat.dispose(); }
   }
 }

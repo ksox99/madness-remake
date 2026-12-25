@@ -282,6 +282,7 @@ export class Career {
     this.tips = d.tips || {};   // (first-time tips already shown in this save)
     this.mods = d.mods || {}; SLUGGED.clear(); for (const k of d.slugs || []) SLUGGED.add(k);             // attachments on each gun carried: { key: { optic, light } }    // where you turn up in town next
     this.garage = d.garage ?? null;        // registered cars, kept at the warehouse (null: not set up yet)
+    this.airCar = d.airCar || null;        // the car you left at the airfield when you flew out (it waits there)
     this.ride = d.ride || null;            // the car you drove off to a job in (and back in)
     this.snap = d.snap || null;            // what you set out on the job with (put back if it's quit)
     // after a death: what your contact's people got back (picked up from him; null: nothing coming),
@@ -321,7 +322,7 @@ export class Career {
       this.mags = {}; for (const k of game.inventory) { const A = game.ammo[k]; if (A) this.mags[k] = A.mag; }
     }
     if (this.temp) return;   // (an arena's kit: not a career)
-    try { localStorage.setItem(this.key || slotKey(Career.slot), JSON.stringify({ tips: this.tips || {}, slugs: [...SLUGGED], seed: this.seed, cash: this.cash, bag: this.bag.cells, armor: this.armor, weapons: this.weapons, mags: this.mags, day: this.day, done: this.done, rep: this.rep, job: this.job, offers: this.offers, home: this.home, time: this.time, mods: this.mods, snap: this.snap, cond: this.cond, garage: this.garage, ride: this.ride, recover: this.recover?.cells || null, recoverNote: this.recoverNote, phone: this.phone, woke: this.woke, benched: this.benched, deaths: this.deaths, up: this.up, locker: this.locker.cells })); } catch {}
+    try { localStorage.setItem(this.key || slotKey(Career.slot), JSON.stringify({ tips: this.tips || {}, slugs: [...SLUGGED], seed: this.seed, cash: this.cash, bag: this.bag.cells, armor: this.armor, weapons: this.weapons, mags: this.mags, day: this.day, done: this.done, rep: this.rep, job: this.job, offers: this.offers, home: this.home, time: this.time, mods: this.mods, snap: this.snap, cond: this.cond, garage: this.garage, ride: this.ride, airCar: this.airCar || null, recover: this.recover?.cells || null, recoverNote: this.recoverNote, phone: this.phone, woke: this.woke, benched: this.benched, deaths: this.deaths, up: this.up, locker: this.locker.cells })); } catch {}
   }
   // a fresh start: a pistol, a carbine, a few rounds, a couple of injectors and a plate
   starter(keys) {

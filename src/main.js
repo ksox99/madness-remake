@@ -973,6 +973,7 @@ class Game {
     });
   }
   enterVehicle(v, role = this.vehRole(v)) {
+    if (role === 'drive' && v.kind !== 'heli' && v.kind !== 'jet' && !v.def?.air) { this.lastDriven = v; if (v.airCar && this.career) { this.career.airCar = null; v.airCar = false; } }   // (the car left at the airfield: yours again once you're in it)
     // (anybody else in your seat's row or the back: hauled out first, the dead and the living)
     if (role === 'drive') {
       const B = v.ai; if (B?.crew) { for (const m of B.crew) if (m.c || m.alive) B.evict(m); B.done = true; B.exits = []; v.ai = null; }

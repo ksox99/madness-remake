@@ -638,8 +638,10 @@ export class Hub {
     if (C.garage == null) C.garage = [{ kind: 'suv', paint: CAR_PAINT[Math.floor(Math.random() * CAR_PAINT.length)], fuel: 1, trunk: null }];
     const ride = home === 'exit' ? C.ride : null, bays = P.warehouse?.bays || (P.warehouse?.car ? [P.warehouse.car] : []);
     this.myCar = null;
-    C.garage.forEach((d, i) => { if (ride && ride.reg === i) return; const b = bays[i]; if (b) { const v = this.spawnCar({ ...d, reg: i }, b); if (!this.myCar) this.myCar = v; } });
+    const AC = C.airCar;
+    C.garage.forEach((d, i) => { if (ride && ride.reg === i) return; if (AC && AC.reg === i) return; const b = bays[i]; if (b) { const v = this.spawnCar({ ...d, reg: i }, b); if (!this.myCar) this.myCar = v; } });
     let rideCar = null;
+    if (AC && env.airport) { const v = this.spawnCar(AC, AC); v.airCar = true; if (!(AC.reg >= 0)) v.fromJob = !AC.town; }   // (still where you left it at the airfield)
     if (ride) { const at = this.exitSpot(4); rideCar = this.myCar = this.spawnCar(ride, at); rideCar.fromJob = true; }   // (driven home from a job: yours to register)
     // and where you start: home in the warehouse, off the plane at the airfield, or back down the highway
     const st = home === 'airport' && env.airport ? env.airport.jet.board : home === 'exit' ? this.exitSpot(0) : null;
@@ -862,6 +864,8 @@ export class Hub {
     this.snapshot();
     if (g.player?.seat) job.fuel = g.player.seat.fuel;
     this.syncGarage();
+    // (flying out: the car you drove to the airfield is left parked where you got out of it, and waits there)
+    if (job.travel === 'air' && !g.mission) { const lv = g.lastDriven; if (lv && !lv.dead && g.vehicles.includes(lv) && g.env.airport) { const A = g.env.airport; if (Math.hypot(lv.pos.x - A.x, lv.pos.z - A.z) < 260) C.airCar = { ...this.carData(lv), reg: lv.reg ?? -1, x: lv.pos.x, y: lv.pos.y, z: lv.pos.z, yaw: lv.yaw() }; } }
     const sv = g.player?.seat; C.ride = job.travel === 'road' && sv && sv.kind !== 'heli' && !sv.dead ? this.carData(sv) : null;
     g.mission = job; job.state = 'field'; C.save(g);
     this.fade(job.travel === 'air' ? `${job.ride === 'jet' ? 'WHEELS UP' : 'DUSTOFF'} · ${job.title}` : `ON THE ROAD · ${job.title}`, () => { g.reset(); g.announce(job.title); });
