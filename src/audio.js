@@ -298,6 +298,9 @@ export class Audio {
     for (const n of this.live || []) if (!n.keep) { try { n.stop(t); } catch {} this.live.delete(n); }
     this.movers = [];
     this.bleedTick(true);
+    // (anything cached that held what was just stopped is dropped, so it's built afresh next time)
+    if (this.skyV) { for (const v of this.skyV.values()) try { v.g?.disconnect(); } catch {} this.skyV.clear(); }
+    if (this.chuteSnd) { try { this.chuteSnd.out.disconnect(); } catch {} this.chuteSnd = null; }
   }
   // the bodies cleared away (experimental mode): anything still groaning stops, the rest plays on
   hushVoices() {
@@ -680,7 +683,7 @@ export class Audio {
     A.airLp.frequency.setTargetAtTime(L.indoor ? 260 : 700, t, 0.5);
     A.hum.gain.setTargetAtTime((L.hum || 0) * 0.06 * mg, t, 1.2);
     // rain: a hiss of it all round (on the roof, indoors), and the wind getting up with the weather
-    A.rain.gain.setTargetAtTime(((L.rain || 0) > 0.01 ? 0.25 + 0.75 * Math.sqrt(L.rain) : 0) * 0.06 * this.mixGain('amb') * (L.indoor ? 0.6 : 1), t, 1.5);
+    A.rain.gain.setTargetAtTime(((L.rain || 0) > 0.01 ? 0.25 + 0.75 * Math.sqrt(L.rain) : 0) * 0.13 * this.mixGain('amb') * (L.indoor ? 0.6 : 1), t, 1.5);
     A.rainF.frequency.setTargetAtTime(L.indoor ? 1400 : 3200, t, 0.5);
     if (L.gale) A.air.gain.setTargetAtTime(((L.air || 0) * 0.05 + L.gale * 0.07) * mg, t, 1.2);
     A.ins.gain.setTargetAtTime((L.insects || 0) * 0.018 * mg, t, 1.5);
@@ -728,7 +731,7 @@ export class Audio {
     const c = this.ctx, sr = c.sampleRate, len = sr * 4, nb = c.createBuffer(1, len, sr), d = nb.getChannelData(0);
     // (pink-ish noise, looped)
     let b0 = 0, b1 = 0, b2 = 0; for (let i = 0; i < len; i++) { const w = Math.random() * 2 - 1; b0 = 0.997 * b0 + w * 0.029; b1 = 0.985 * b1 + w * 0.032; b2 = 0.95 * b2 + w * 0.048; d[i] = (b0 + b1 + b2 + w * 0.02) * 1.6; }
-    const src = (rate = 1) => { const s = c.createBufferSource(); s.buffer = nb; s.loop = true; s.playbackRate.value = rate; s.loopStart = 0; s.start(c.currentTime, Math.random() * 3.5); return s; };
+    const src = (rate = 1) => { const s = c.createBufferSource(); s.buffer = nb; s.loop = true; s.playbackRate.value = rate; s.loopStart = 0; s.keep = true; s.start(c.currentTime, Math.random() * 3.5); return s; };
     // air: noise through a moving low-pass, swelling with the gusts
     const air = c.createGain(), airLp = c.createBiquadFilter(), gust = c.createGain(); air.gain.value = 0; gust.gain.value = 1;
     airLp.type = 'lowpass'; airLp.frequency.value = 700; src(0.9).connect(airLp); airLp.connect(gust); gust.connect(air); air.connect(this.master);
@@ -736,7 +739,7 @@ export class Audio {
     const hum = c.createGain(), hLp = c.createBiquadFilter(); hum.gain.value = 0; hLp.type = 'lowpass'; hLp.frequency.value = 160; src(0.5).connect(hLp); hLp.connect(hum); hum.connect(this.master);
     // insects: a high band of noise, buzzing (pulsed fast)
     const ins = c.createGain(), bp = c.createBiquadFilter(), am = c.createGain(), lfo = c.createOscillator(), lg = c.createGain();
-    ins.gain.value = 0; bp.type = 'bandpass'; bp.frequency.value = 5200; bp.Q.value = 4; am.gain.value = 0.5; lfo.frequency.value = 38; lg.gain.value = 0.5; lfo.connect(lg); lg.connect(am.gain); lfo.start();
+    ins.gain.value = 0; bp.type = 'bandpass'; bp.frequency.value = 5200; bp.Q.value = 4; am.gain.value = 0.5; lfo.frequency.value = 38; lg.gain.value = 0.5; lfo.connect(lg); lg.connect(am.gain); (lfo.keep = true, lfo.start());
     src(1.3).connect(bp); bp.connect(am); am.connect(ins); ins.connect(this.master);
     const rain = c.createGain(), rainF = c.createBiquadFilter(); rain.gain.value = 0; rainF.type = 'lowpass'; rainF.frequency.value = 3200;
     const rhp = c.createBiquadFilter(); rhp.type = 'highpass'; rhp.frequency.value = 500; src(1.7).connect(rhp); rhp.connect(rainF); rainF.connect(rain); rain.connect(this.master);
@@ -1178,6 +1181,7 @@ export class Audio {
       src.connect(lp); lp.connect(lo); src.connect(bp); bp.connect(hi); lo.connect(g); hi.connect(g); g.connect(this.master);
       const l1 = c.createOscillator(), l1g = c.createGain(); l1.frequency.value = 5.3; l1g.gain.value = 160; l1.connect(l1g); l1g.connect(lp.frequency);
       const l2 = c.createOscillator(), l2g = c.createGain(); l2.frequency.value = 11.7; l2g.gain.value = 0.25; l2.connect(l2g); l2g.connect(lo.gain);
+      src.keep = l1.keep = l2.keep = true;   // (kept through level changes, like the wind)
       src.start(); l1.start(); l2.start();
       this.flameS = { g, srcs: [src, l1, l2], on: false };
     }
