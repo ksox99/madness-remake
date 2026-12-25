@@ -800,7 +800,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   for (const k of ['sidingW', 'sidingY', 'sidingB', 'sidingG', 'woodR', 'brick', 'brickD', 'shingle', 'shingleR', 'asphalt', 'walk', 'lawn']) if (mats[k].m.map) mats[k].m.map.needsUpdate = true;
   const B = new Builder(boxes, group, mats);
   B.candles = theme === 'desert' || T.veg === 'jungle'; B.theme = theme;   // (no wiring out there: candles indoors)
-  B.nav = []; B.panes = []; B.doors = []; B.clear = []; B.solid = []; B.tents = []; B.props = []; B.trees = [];
+  B.nav = []; B.panes = []; B.doors = []; B.clear = []; B.solid = []; B.tents = []; B.props = []; B.trees = []; B.wtrunks = [];
   // somewhere outdoor clutter can go: not in front of a door or a window (see house())
   const clearAt = (x0, z0, x1, z1) => !B.clear.some(r => x0 < r[2] && x1 > r[0] && z0 < r[3] && z1 > r[1]);
   const treeAt = (x0, z0, x1, z1) => clearAt(x0, z0, x1, z1) && !B.solid.some(r => x0 < r[2] && x1 > r[0] && z0 < r[3] && z1 > r[1]);   // (a tree: nor in a house)
@@ -851,8 +851,9 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   const leafTree = (x, z, y, k = 1) => {
     if (!treeAt(x - 1, z - 1, x + 1, z + 1)) return;
     const h = R(5, 8) * k;
-    B.ghostW(x - 0.22, y, z - 0.22, x + 0.22, y + h * 0.6, z + 0.22, { mat: 'bark' });
-    B.addGeo(new THREE.CylinderGeometry(0.14 * k, 0.24 * k, h * 0.65, 7), 'bark', x, y + h * 0.32, z);
+    const gb = B.ghostW(x - 0.22, y, z - 0.22, x + 0.22, y + h * 0.6, z + 0.22, { mat: 'bark', resist: 300 });
+    // (the trunk: one of the shared instanced trunks, so gunfire carves it like a tree of the woods)
+    B.wtrunks.push({ box: gb, x, y: y - 0.05, z, k: 0.92 * k, th: h * 0.65, ry: R(0, 6) });
     if (theme === 'forest' && rng() < 0.6) for (let i = 0; i < 3; i++) B.addGeo(new THREE.ConeGeometry((2.2 - i * 0.55) * k, 2.6 * k, 8), 'leaf', x, y + h * 0.45 + i * 1.5 * k, z, R(0, 6));
     else for (let i = 0; i < 4; i++) B.addGeo(new THREE.IcosahedronGeometry(R(1.4, 2.2) * k, 0), 'leaf', x + R(-1, 1) * k, y + h * 0.7 + R(0, 1.6) * k, z + R(-1, 1) * k, R(0, 6));
   };
@@ -860,8 +861,8 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   const palmTree = (x, z, y, k = 1) => {
     const lean = R(-0.15, 0.15), ry = R(0, 6);
     if (!treeAt(x - 1, z - 1, x + 1, z + 1)) return;
-    B.ghostW(x - 0.25, y, z - 0.25, x + 0.25, y + 6 * k, z + 0.25);
-    B.addGeo(new THREE.CylinderGeometry(0.15 * k, 0.26 * k, 7 * k, 7), 'bark', x, y + 3.5 * k, z, ry, 1, 1, 1, lean);
+    const gb = B.ghostW(x - 0.25, y, z - 0.25, x + 0.25, y + 6 * k, z + 0.25, { mat: 'bark', resist: 300 });
+    B.wtrunks.push({ box: gb, x, y, z, k, th: 7 * k, ry, lean });
     const top = new THREE.Vector3(0, 7 * k, 0).applyEuler(new THREE.Euler(lean, ry, 0, 'YXZ'));
     const fr = new THREE.BoxGeometry(0.5, 0.04, 2.6); fr.translate(0, 0, 1.3);
     for (let i = 0; i < 8; i++) B.addGeo(fr, 'frond', x + top.x, y + top.y, z + top.z, i * Math.PI / 4 + R(0, 0.3), k, k, k, 0.35 + R(0, 0.25));
@@ -1584,6 +1585,14 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   env.buildGrid(8);
   env.arena = true; env.open = true;
   env.theme = theme; env.worldTheme = T.name; env.outdoor = true; env.floorTex = sand; env.floorTile = TILE;
+  // the builder's trees' trunks (town streets, yards, parks, palms): drawn together, carved when hit
+  if (B.wtrunks.length) {
+    const tg = new THREE.CylinderGeometry(0.16, 0.26, 1, 7); tg.translate(0, 0.5, 0);
+    const tm = new THREE.InstancedMesh(tg, mats.bark.m, B.wtrunks.length), o = new THREE.Object3D(); o.rotation.order = 'YXZ';
+    B.wtrunks.forEach((w, i) => { o.position.set(w.x, w.y, w.z); o.rotation.set(w.lean || 0, w.ry, 0); o.scale.set(w.k, w.th, w.k); o.updateMatrix(); tm.setMatrixAt(i, o.matrix); w.box.wtree = { mesh: tm, i, x: w.x, y: w.y, z: w.z, k: w.k, th: w.th, ry: w.ry, lean: w.lean }; });
+    tm.castShadow = true; tm.receiveShadow = true; tm.computeBoundingSphere(); group.add(tm);
+    if (!B.barkMat) B.barkMat = mats.bark.m;
+  }
   env.tents = B.tents; env.panes = B.panes; env.doors = B.doors; env.props = B.props; env.trees = B.trees; env.barkMat = B.barkMat; env.stoneMat = mats.stone.m; env.doorMat = mats.darkwood.m;
   env.spawns = []; env.lamps = []; env.spots = []; env.nav = B.nav.map(n => new THREE.Vector3(n.x, n.y, n.z)); env.features = []; env.stepFeatures = () => {};
   env.layout = 'open'; env.group = group; env.viewFar = 720;

@@ -68,6 +68,14 @@ function pushPts(A, B) {
 
 // ------------------------------------------------------------------ building the models
 // parts are gathered per material and merged into one mesh each (a frame of fifty tubes is one draw)
+// a door mirror: a stalk out from the body at (x0, y, z), a housing on the end of it turned to face
+// back, the glass in its back (s: which side, -1 or 1)
+function mirror(K, s, x0, y, z, out = 0.13, mat = 'trim') {
+  const xh = s * (Math.abs(x0) + out);
+  K.tube([x0, y - 0.03, z + 0.02], [xh - s * 0.05, y - 0.01, z], 0.016, mat);
+  K.box(0.17, 0.11, 0.06, mat, xh, y + 0.02, z);
+  K.box(0.15, 0.09, 0.006, 'mirror', xh, y + 0.02, z - 0.032);
+}
 class Kit {
   constructor(mats) { this.mats = mats; this.parts = {}; }
   add(geo, mat, pos, rot, scale) {
@@ -121,6 +129,7 @@ function mats() {
     tube: std(0x9a5a2a, { roughness: 0.55, metalness: 0.35 }), olive: std(0x5c5a3a, { roughness: 0.65, metalness: 0.2 }),
     blade: std(0x2a2a2a, { roughness: 0.5, metalness: 0.3 }), stripe: std(0xd8b018, { roughness: 0.5 }), glass: new THREE.MeshStandardMaterial({ color: 0x9fb4b8, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.35 }),
     disc: new THREE.MeshBasicMaterial({ color: 0x202020, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }),
+    mirror: std(0x9aa8b2, { roughness: 0.08, metalness: 0.35, emissive: 0x2c3640 }),
     gauge: std(0xe8e2d0, { roughness: 0.4 }), engine: std(0x3a3b3d, { roughness: 0.45, metalness: 0.6 }),
   });
 }
@@ -300,7 +309,7 @@ export class Vehicle {
       this.mesh.traverse(o => { if (!o.isMesh) return; if (o.material === base) o.material = own; else if (Array.isArray(o.material)) o.material = o.material.map(m => m === base ? own : m); });
       const bb = new THREE.Box3().setFromObject(this.mesh), h = bb.max.y - bb.min.y;
       this.lampF = new THREE.Vector3(0, bb.min.y + h * (this.bike ? 0.45 : 0.36), bb.max.z + 0.05); this.lampW = Math.min(0.75, (bb.max.x - bb.min.x) * 0.32);
-      this.lampR = new THREE.Vector3(0, bb.min.y + h * 0.4, bb.min.z - 0.1);
+      this.lampR = new THREE.Vector3(0, bb.min.y + h * 0.3, bb.min.z - 0.55);   // (well back of the tail, so it washes the back and the road evenly instead of lighting up a spare wheel hung there)
       this.lightsSet = null;   // (null: on by themselves after dark; true / false: switched with H)
     }
     this.wheelMeshes = this.wheels.map(w => { const m = wheelMesh(w.r, w.w, mats(), kind === 'quad'); this.mesh.add(m); return m; });
@@ -684,18 +693,45 @@ export class Vehicle {
     if (this.hp <= 0 && !this.burnT) { this.hp = 0; this.burnT = 0.001; }
   }
   // crumple the panels round world point p, pushed along dir (into the machine), up to depth
+  // (the body's panels, the first time it's dented, cut into small triangles, so a dent has points
+  // to push in and folds the panel instead of nudging a corner; until then it stays cheap)
+  tessellate() {
+    if (this._tess) return; this._tess = true;
+    for (const m of this.skin) {
+      const g0 = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry, names = Object.keys(g0.attributes).filter(n => n !== 'normal');
+      const src = names.map(n => g0.attributes[n]), out = names.map(() => []), MAX2 = 0.17 * 0.17;
+      const P = g0.attributes.position, tri = (a, b, c, dep) => {
+        // (split the longest edge in two until every edge is short)
+        const L = (u, v) => (u.p[0] - v.p[0]) ** 2 + (u.p[1] - v.p[1]) ** 2 + (u.p[2] - v.p[2]) ** 2;
+        const ab = L(a, b), bc = L(b, c), ca = L(c, a), mx = Math.max(ab, bc, ca);
+        if (mx < MAX2 || dep > 9) { for (const v of [a, b, c]) v.vals.forEach((arr, k) => out[k].push(...arr)); return; }
+        const mid = (u, v) => ({ p: u.p.map((x, k) => (x + v.p[k]) / 2), vals: u.vals.map((arr, k) => arr.map((x, j) => (x + v.vals[k][j]) / 2)) });
+        if (mx === ab) { const d = mid(a, b); tri(a, d, c, dep + 1); tri(d, b, c, dep + 1); }
+        else if (mx === bc) { const d = mid(b, c); tri(a, b, d, dep + 1); tri(a, d, c, dep + 1); }
+        else { const d = mid(c, a); tri(a, b, d, dep + 1); tri(d, b, c, dep + 1); }
+      };
+      const vert = (i) => { const vals = src.map(A => { const r = []; for (let j = 0; j < A.itemSize; j++) r.push(A.array[i * A.itemSize + j]); return r; }); return { i, p: vals[names.indexOf('position')], vals }; };
+      for (let i = 0; i < P.count; i += 3) tri(vert(i), vert(i + 1), vert(i + 2), 0);
+      const g = new THREE.BufferGeometry();
+      names.forEach((n, k) => g.setAttribute(n, new THREE.Float32BufferAttribute(out[k], src[k].itemSize)));
+      g.computeVertexNormals(); g.computeBoundingSphere();
+      m.geometry.dispose(); m.geometry = g; m.userData.p0 = g.attributes.position.array.slice();
+    }
+  }
   dent(p, dir, depth, R = 0.45) {
+    this.tessellate();
     const L = _v.subVectors(p, this.pos).applyQuaternion(_q.copy(this.q).invert()), Ld = _v2.copy(dir).applyQuaternion(_q).normalize();
     // (pulled in toward the middle a little, so a knock on a wheel still finds the body above it)
     L.lerp(_v3.copy(this.boxC), 0.15);
-    const R2 = R * R, mx = this.def.dentMax;
+    const R2 = R * R, mx = this.def.dentMax * 2;
     for (const m of this.skin) {
       const A = m.geometry.attributes.position, a = A.array, p0 = m.userData.p0;
       let any = false;
       for (let i = 0; i < a.length; i += 3) {
         const dx = a[i] - L.x, dy = a[i + 1] - L.y, dz = a[i + 2] - L.z, d2 = dx * dx + dy * dy + dz * dz;
         if (d2 > R2) continue;
-        const k = (1 - Math.sqrt(d2) / R) ** 2 * depth;
+        // (crumpled, not a smooth bowl: each point pushed in by its own share)
+        const hn = Math.sin(p0[i] * 91.7 + p0[i + 1] * 47.3 + p0[i + 2] * 63.1) * 43758.5; const k = (1 - Math.sqrt(d2) / R) ** 2 * depth * (0.6 + 0.8 * (hn - Math.floor(hn)));
         let x = a[i] + Ld.x * k, y = a[i + 1] + Ld.y * k, z = a[i + 2] + Ld.z * k;
         const ox = x - p0[i], oy = y - p0[i + 1], oz = z - p0[i + 2], ol = Math.hypot(ox, oy, oz);
         if (ol > mx) { const f = mx / ol; x = p0[i] + ox * f; y = p0[i + 1] + oy * f; z = p0[i + 2] + oz * f; }
@@ -718,7 +754,7 @@ export class Vehicle {
       worst = Math.max(worst, k.dv);
       this.hurt((k.dv - 4.5) * 7);
       this.crashFx(k.p, k.n, k.dv);
-      this.dent(k.p, k.n, clamp((k.dv - 4) * 0.022, 0, 0.2), 0.35 + clamp(k.dv * 0.02, 0, 0.3));
+      this.dent(k.p, k.n, clamp((k.dv - 3.5) * 0.04, 0, 0.38), 0.4 + clamp(k.dv * 0.03, 0, 0.45));
     }
     this.hits.length = 0;
     return worst;
@@ -1111,7 +1147,7 @@ function buildTruck(color, gunKey, makeGun) {
     K.path(arch(ZR, WY, WR + 0.03, YB).map(([z, y]) => [s * 0.875, y, z]), 0.028, 'trim');
     K.box(0.01, 0.6, 0.012, 'trim', s * 0.872, 0.12, 0.79).box(0.01, 0.6, 0.012, 'trim', s * 0.872, 0.12, -0.62);
     K.box(0.02, 0.035, 0.13, 'chrome', s * 0.875, 0.3, -0.5);
-    K.box(0.05, 0.13, 0.17, 'trim', s * 0.95, 0.6, 0.66).tube([s * 0.86, 0.56, 0.7], [s * 0.93, 0.58, 0.68], 0.015, 'trim');
+    mirror(K, s, s * 0.86, 0.58, 0.66, 0.15);
     K.box(0.12, 0.19, 0.04, 'tail', s * 0.79, 0.265, -2.5).box(0.12, 0.07, 0.041, 'rev', s * 0.79, 0.13, -2.5).box(0.12, 0.05, 0.041, 'amber', s * 0.79, 0.055, -2.5);
     K.box(0.04, 0.06, 1.58, 'trim', s * 0.86, -0.19, -0.07);
     // headlamps and indicators in the front of the wings
@@ -1275,9 +1311,10 @@ function buildCar(color, style) {
     if (!S.small) K.box(0.01, 0.55, 0.012, 'trim', s * 0.872, 0.15, ws - 0.13).box(0.01, 0.55, 0.012, 'trim', s * 0.872, 0.15, -0.3);
     if (!boxy && !S.small) K.box(0.01, 0.5, 0.012, 'trim', s * 0.872, 0.17, -1.2);
     K.box(0.02, 0.03, 0.12, 'chrome', s * 0.878, 0.33, ws - 0.4);
-    K.box(0.05, 0.11, 0.16, 'trim', s * 0.93, belt + 0.18, ws - 0.1);   // mirror
+    mirror(K, s, s * 0.86, belt + 0.12, ws - 0.1, 0.13);
     // lamps: tall ones up the back corners (a hatch or tailgate), low ones on a boot
-    if (hatchy) K.box(0.1, 0.42, 0.05, 'tail', s * 0.72, belt + 0.2, zR - 0.03).box(0.1, 0.08, 0.051, 'rev', s * 0.72, belt - 0.06, zR - 0.03);
+    if (S.open && suv) K.box(0.16, 0.13, 0.05, 'tail', s * 0.7, belt - 0.14, zR - 0.03).box(0.16, 0.06, 0.051, 'rev', s * 0.7, belt - 0.255, zR - 0.03);   // (an open jeep: small square lamps set low in the back corners)
+    else if (hatchy) K.box(0.1, 0.42, 0.05, 'tail', s * 0.72, belt + 0.2, zR - 0.03).box(0.1, 0.08, 0.051, 'rev', s * 0.72, belt - 0.06, zR - 0.03);
     else if (boxy) K.box(0.14, 0.3, 0.05, 'tail', s * 0.85, 0.35, zR - 0.03).box(0.1, 0.08, 0.051, 'rev', s * 0.85, 0.12, zR - 0.03);
     else K.box(0.3, 0.12, 0.05, 'tail', s * 0.6, 0.34, zR - 0.03).box(0.12, 0.06, 0.051, 'rev', s * 0.33, 0.34, zR - 0.03);
     const ly = S.nose === 'tall' ? belt - 0.2 : S.nose === 'wedge' ? 0.12 : 0.26;

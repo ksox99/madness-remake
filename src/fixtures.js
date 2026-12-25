@@ -76,7 +76,8 @@ export class Fixtures {
     const w = box.wtree; if (!w) return null; box.wtree = null;
     const hl = Math.min(3.2 * w.k, w.th * 0.5), r0 = 0.26 * w.k, r1 = (0.26 - 0.1 * hl / w.th) * w.k;
     const o = new THREE.Object3D(); o.position.set(w.x, w.y + hl, w.z); o.rotation.set(0, w.ry, 0);
-    if (w.lean) { o.rotation.order = 'YXZ'; o.rotation.set(w.lean, w.ry, 0); }   // (a palm's lean kept above the carved stub) o.scale.set(w.k * r1 / (0.26 * w.k), w.th - hl, w.k * r1 / (0.26 * w.k)); o.updateMatrix();
+    if (w.lean) { o.rotation.order = 'YXZ'; o.rotation.set(w.lean, w.ry, 0); }   // (a palm's lean kept above the carved stub)
+    o.scale.set(w.k * r1 / (0.26 * w.k), w.th - hl, w.k * r1 / (0.26 * w.k)); o.updateMatrix();
     w.mesh.setMatrixAt(w.i, o.matrix); w.mesh.instanceMatrix.needsUpdate = true;
     const t = { x: w.x, z: w.z, y0: w.y, h: hl, r0, r1, box };
     this.buildTree(t); this.trees.push(t);
