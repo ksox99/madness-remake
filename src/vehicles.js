@@ -888,6 +888,17 @@ export class Vehicle {
       // (a steering wheel: the hands at ten to two on the rim, going round with it)
       if (S.wheel) { hp.applyAxisAngle(_v2.set(0, 0, 1), -st * WHEEL_TURN).applyAxisAngle(_v2.set(1, 0, 0), S.wheel.tilt).add(_v.set(...S.wheel.c)); }
       if (this.kind === 'heli' && s === 1) { hp.z += this.input.pitch * 0.05; hp.x -= this.input.roll * 0.05; }
+      // (working the gear stick: the right hand off the wheel and down beside the seat, on the knob,
+      // moving with it through the gate)
+      if (s === 1 && S.wheel && c.isPlayer) {
+        const sf = c.game?.shifter, on = sf?.v === this;
+        this._shB = (this._shB || 0) + ((on ? 1 : 0) - (this._shB || 0)) * 0.25;
+        if (this._shB > 0.01) {
+          const kx = on ? sf.kx + (sf.ox || 0) : 0, ky = on ? sf.ky + (sf.oy || 0) : 0;
+          const knob = _v.set(S.pelvis[0] - 0.42 - kx * 0.09, S.pelvis[1] + 0.2 - Math.abs(ky) * 0.03, S.pelvis[2] + 0.38 - ky * 0.13);
+          hp.lerp(knob, Math.min(1, this._shB));
+        }
+      }
       const sh = out[s ? P.RSH : P.LSH], el = out[s ? P.REL : P.LEL], ha = out[s ? P.RHA : P.LHA];
       ha.copy(hp);
       if (pass || c.slump) ha.set(pel.x + (s ? -0.14 : 0.14) * sc + (c.slump ? (s ? -0.1 : 0.1) : 0), pel.y + 0.05, pel.z + 0.34 * sc);   // (a passenger, or slumped dead: hands down in the lap)

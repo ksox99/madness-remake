@@ -1336,10 +1336,11 @@ class Game {
         let want = v.kind !== 'heli' ? (v.truck ? (v.onGround ? clampN(vf / 44, 0, 1) * 0.85 + Math.abs(v.input.thr) * 0.15 : Math.abs(v.input.thr) * 0.5) : v.onGround ? clampN(vf / 24, 0, 1) * 0.75 + Math.abs(v.input.thr) * 0.25 : Math.abs(v.input.thr)) : clampN(v.col / 1.4, 0, 1);   // (a car: the revs go with the road speed, flat out only past its top speed, rolling downhill)
         // (the manual box: the revs go with the road speed against the gear's top (a low gear screams,
         // a shift up drops them); in neutral the gas just revs it, free)
-        if (v.manual && v.kind !== 'heli') want = !v.gear ? Math.abs(v.input.thr) * 0.95 : clampN(Math.abs(vf) / v.gearTop(v.gear), 0, 1.05) * 0.88 + Math.abs(v.input.thr) * 0.12;
+        // (in gear the revs are the road speed through the gear: a downshift at speed over-revs it, up past the redline and bouncing off the limiter)
+        if (v.manual && v.kind !== 'heli') { want = !v.gear ? Math.abs(v.input.thr) * 0.95 : clampN(Math.abs(vf) / v.gearTop(v.gear), 0, 1.45) * 0.88 + Math.abs(v.input.thr) * 0.12; if (want > 1.05) want += Math.sin(performance.now() / 28) * 0.04; }
         v.rpm += (want - v.rpm) * Math.min(1, dt * (want > v.rpm ? (v.manual && !v.gear ? 7 : 4) : 2));
         if (v.idle && !(v.fuel > 0)) v.idle = false;   // (out of gas: it stalls)
-        this.audio.engine?.(v.id, { kind: v.kind, on: (!!v.rider || (v.idle && !v.drowned)) && v.fuel > 0, rpm: v.rpm, load: v.kind !== 'heli' ? Math.abs(v.input.thr) : v.load || 0, rotor: v.rotor, pos: v.pos, inside: (v.rider === pl && (this.vcam.fp > 0.5 || v.truck)) });
+        this.audio.engine?.(v.id, { kind: v.kind, on: (!!v.rider || (v.idle && !v.drowned)) && v.fuel > 0, rpm: v.rpm, manual: !!v.manual, load: v.kind !== 'heli' ? Math.abs(v.input.thr) : v.load || 0, rotor: v.rotor, pos: v.pos, inside: (v.rider === pl && (this.vcam.fp > 0.5 || v.truck)) });
       }
       // the tyres: rolling and sliding (heard), and the dust they throw up off loose ground
       if (v.kind !== 'heli') this.vehicleTires(v, dt);

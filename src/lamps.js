@@ -175,17 +175,22 @@ export class TrafficLights extends StreetLamps {
     this.headMat = new THREE.MeshStandardMaterial({ color: 0x151412, roughness: 0.9 });
     this.poleGeo = new THREE.BoxGeometry(0.14, 3.4, 0.14); this.poleGeo.translate(0, 1.7, 0);
     this.headGeo = new THREE.BoxGeometry(0.36, 1.0, 0.36); this.headGeo.translate(0, 3.8, 0);
-    this.lampGeo = new THREE.BoxGeometry(0.2, 0.2, 0.05);
+    // (each lamp a round lens facing its own street, in a hood: a tube open underneath, standing out
+    // in front of it, so from the side or the street across you see the hood and not the light)
+    this.lampGeo = new THREE.CircleGeometry(0.1, 18); this.lampGeo.translate(0, 0, 0.005);
+    this.hoodGeo = new THREE.CylinderGeometry(0.125, 0.125, 0.24, 18, 1, true, 0.7, Math.PI * 2 - 1.4); this.hoodGeo.rotateX(Math.PI / 2); this.hoodGeo.translate(0, 0, 0.12);
+    this.hoodMat = new THREE.MeshStandardMaterial({ color: 0x1c1d1a, roughness: 0.85, side: THREE.DoubleSide });
     this.darkLamp = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, roughness: 0.4 });
     const n = Math.max(1, this.list.length);
     this.poles = new THREE.InstancedMesh(this.poleGeo, this.poleMat, n);
     this.heads = new THREE.InstancedMesh(this.headGeo, this.headMat, n);
     this.lamps = {};
     for (const k of ['RA', 'YA', 'GA', 'RB', 'YB', 'GB']) this.lamps[k] = new THREE.InstancedMesh(this.lampGeo, env.tlMats?.[k] || this.darkLamp, n);
+    this.hoods = new THREE.InstancedMesh(this.hoodGeo, this.hoodMat, n * 3);
     this.list.forEach((L, i) => { L.i = i; L.min0 = L.box.min.clone(); L.max0 = L.box.max.clone(); });
     for (const k in this.lamps) for (let i = 0; i < n; i++) this.lamps[k].setMatrixAt(i, ZERO);
     this.list.forEach(L => this.show(L));
-    for (const m of [this.poles, this.heads, ...Object.values(this.lamps)]) { m.castShadow = m === this.poles || m === this.heads; m.receiveShadow = true; m.computeBoundingSphere(); game.scene.add(m); }
+    for (const m of [this.poles, this.heads, this.hoods, ...Object.values(this.lamps)]) { m.castShadow = m === this.poles || m === this.heads; m.receiveShadow = true; m.computeBoundingSphere(); game.scene.add(m); }
     // the glow each throws on the road in front of it: an additive disc, the colour of the lamp that's lit
     const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
     const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
@@ -215,7 +220,8 @@ export class TrafficLights extends StreetLamps {
     _q.setFromAxisAngle(_up, Math.atan2(L.ux, L.uz));
     this.poles.setMatrixAt(L.i, _m.compose(_s.set(L.x, L.y, L.z), _q, _w.set(1, 1, 1)));
     this.heads.setMatrixAt(L.i, _m.compose(_s.set(L.x, L.y, L.z), _q, _w.set(1, 1, 1)));
-    ['R', 'Y', 'G'].forEach((c, k) => this.lamps[c + L.ax].setMatrixAt(L.i, _m.compose(_s.set(L.x + L.ux * 0.2, L.y + 4.12 - k * 0.32, L.z + L.uz * 0.2), _q, _w.set(1, 1, 1))));
+    ['R', 'Y', 'G'].forEach((c, k) => { _m.compose(_s.set(L.x + L.ux * 0.185, L.y + 4.12 - k * 0.32, L.z + L.uz * 0.185), _q, _w.set(1, 1, 1)); this.lamps[c + L.ax].setMatrixAt(L.i, _m); this.hoods.setMatrixAt(L.i * 3 + k, _m); });
+    this.hoods.instanceMatrix.needsUpdate = true;
     if (this.glow) this.tint(L);
     for (const m of [this.poles, this.heads, ...Object.values(this.lamps)]) m.instanceMatrix.needsUpdate = true;
   }
@@ -223,13 +229,14 @@ export class TrafficLights extends StreetLamps {
     if (this.glow) this.tint(L, true);
     this.poles.setMatrixAt(L.i, ZERO); this.heads.setMatrixAt(L.i, ZERO);
     for (const c of ['R', 'Y', 'G']) this.lamps[c + L.ax].setMatrixAt(L.i, ZERO);
+    for (let k = 0; k < 3; k++) this.hoods.setMatrixAt(L.i * 3 + k, ZERO); this.hoods.instanceMatrix.needsUpdate = true;
     for (const m of [this.poles, this.heads, ...Object.values(this.lamps)]) m.instanceMatrix.needsUpdate = true;
   }
   fallMesh(L) {
     const mesh = new THREE.Group();
     const pm = new THREE.Mesh(this.poleGeo, this.poleMat); pm.castShadow = true; mesh.add(pm);
     const hm = new THREE.Mesh(this.headGeo, this.headMat); hm.castShadow = true; mesh.add(hm);
-    ['R', 'Y', 'G'].forEach((c, k) => { const lm = new THREE.Mesh(this.lampGeo, this.darkLamp); lm.position.set(0, 4.12 - k * 0.32, 0.2); mesh.add(lm); });
+    ['R', 'Y', 'G'].forEach((c, k) => { const lm = new THREE.Mesh(this.lampGeo, this.darkLamp); lm.position.set(0, 4.12 - k * 0.32, 0.185); mesh.add(lm); const hd = new THREE.Mesh(this.hoodGeo, this.hoodMat); hd.position.copy(lm.position); mesh.add(hd); });
     return mesh;
   }
   update(dt) {
@@ -268,7 +275,8 @@ export class TrafficLights extends StreetLamps {
     }
   }
   dispose() {
-    for (const m of [this.poles, this.heads, this.glow, ...Object.values(this.lamps)]) { this.game.scene.remove(m); m.dispose(); }
+    for (const m of [this.poles, this.heads, this.glow, this.hoods, ...Object.values(this.lamps)]) { this.game.scene.remove(m); m.dispose(); }
+    this.hoodGeo.dispose(); this.hoodMat.dispose();
     for (const d of this.down) this.game.scene.remove(d.mesh);
     this.poleGeo.dispose(); this.headGeo.dispose(); this.lampGeo.dispose(); this.glowGeo.dispose(); this.glowMat.map.dispose(); this.glowMat.dispose();
     this.env.breakTL = null;

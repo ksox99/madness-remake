@@ -953,7 +953,7 @@ export class Audio {
       e = { out, lp, pn, o1, o2, mlp, mg, ng, lfo, nb, kind: s.kind };
       E.set(id, e);
     }
-    const r = Math.max(0, Math.min(1, s.rpm || 0)), on = s.on ? 1 : 0, load = s.load || 0;
+    const r = Math.max(0, Math.min(s.manual ? 1.4 : 1, s.rpm || 0)), on = s.on ? 1 : 0, load = s.load || 0;
     // where it is: fades with distance, loses its top, sits on its side
     let k = 1, side = 0, d = 0;
     const Ear = this.ear;
@@ -989,7 +989,9 @@ export class Audio {
       T(e.lfo.frequency, 1 + ro * 11);   // (two blades: the chop speeds up as they wind up)
       T(e.nb.frequency, 300 + ro * 500 + load * 300);
     }
-    T(e.out.gain, k * W * (s.inside ? 0.8 : 1.1), 0.08);
+    // (the manual box: loud with the revs, so a shift up drops it back, and an over-rev screams)
+    const rv = s.manual ? 0.45 + 0.6 * Math.min(r, 1) + 0.5 * Math.max(0, r - 1) : 1;
+    T(e.out.gain, k * W * (s.inside ? 0.8 : 1.1) * rv, 0.08);
     T(e.lp.frequency, Math.max(900, 16000 / (1 + d * 0.1)));
     if (e.pn) T(e.pn.pan, Math.max(-0.8, Math.min(0.8, side * 0.8)));
   }
