@@ -109,7 +109,7 @@ class Game {
     // the open map used to be one of the maps; it's its own mode now
     if (this.view.map === 'open') { this.view.mode = 'open'; this.view.map = 'random'; }
     if (!['arena', 'open', 'exp'].includes(this.view.mode)) this.view.mode = 'arena';
-    for (const key of ['reticle', 'shake', 'shadows', 'mblur', 'carcam']) $('view' + key).addEventListener('click', () => this.toggleView(key));
+    for (const key of ['reticle', 'shake', 'shadows', 'mblur', 'carcam', 'nocam']) $('view' + key).addEventListener('click', () => this.toggleView(key));
     // resolution (what's rendered, scaled to fill the window), frame limiter, vsync, fps counter
     {
       const opt = (sel, list) => { sel.innerHTML = ''; for (const [v, t] of list) { const o = document.createElement('option'); o.value = v; o.textContent = t; sel.appendChild(o); } };
@@ -263,7 +263,7 @@ class Game {
     window.addEventListener('keydown', (e) => {
       const k = e.key.toLowerCase();
       if (['w', 'a', 's', 'd', ' ', 'shift', 'e', 'g', 'f', 'v', 'tab', 'q', 'control', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) e.preventDefault();
-      if (!this.keys[k]) this.onKeyDown(k);
+      if (!this.keys[k]) { if (k === 'r') this._rAt = performance.now(); this.onKeyDown(k); }
       this.keys[k] = true;
     });
     window.addEventListener('keyup', (e) => {
@@ -271,8 +271,8 @@ class Game {
       this.keys[k] = false;
       // (R tapped in a car: the radio on/off; held, it's the volume on the wheel; with a gun out the window, a reload)
       if (k === 'r' && this.player?.seat && this.player.seat.gunner !== this.player && !this.driveBy) {
-        const v = this.player.seat;
-        if (!this.radioScrolled) {
+        const v = this.player.seat, held = performance.now() - (this._rAt || 0);
+        if (!this.radioScrolled && held < 1000) {
           if (!this.music.tracks.length) this.msg('CAR RADIO · NO MUSIC · PICK A FOLDER IN OPTIONS > MUSIC', 4);
           else { v.radio = !v.radio; this.radioPref = v.radio; this.audio.radioClick?.(v.radio); this.msg(v.radio ? 'RADIO ON' : 'RADIO OFF', 1.5); }
         }
@@ -1112,6 +1112,53 @@ class Game {
     this.ejectCasing?.(pl, w, muz, dir, 0.4);
     this.shake = Math.max(this.shake, (w.shake || 0.1) * 0.5);
     this.updateWeaponHud();
+  }
+  // the dash: a speedometer and the gear, lit, on a little pod over the steering column (on a bike or
+  // a quad, up on the bars); from the chase camera the same readout sits at the bottom of the screen
+  dashTick(v) {
+    const fp = v && (this.vcam?.fp ?? 0) > 0.5 && !this.thirdPerson;
+    const el = this._spdHud || (this._spdHud = Object.assign(document.body.appendChild(document.createElement('div')), { id: 'spdhud' }));
+    if (!el.style.cssText) el.style.cssText = 'position:fixed;left:50%;bottom:62px;transform:translateX(-50%);z-index:20;pointer-events:none;font:bold 15px "Courier New",monospace;letter-spacing:3px;color:#e6e1d5;background:rgba(8,9,10,.62);padding:5px 14px;border-radius:3px;display:none;white-space:nowrap';
+    if (this._dashV && this._dashV !== v) { this._dashV.mesh.remove(this._dash.m); this._dashV = null; }
+    if (!v) { if (el.style.display !== 'none') el.style.display = 'none'; return; }
+    const vf = v.vel.dot(v.axis(2, _v)), mph = Math.round(Math.abs(vf) * 2.237);
+    const gear = v.manual ? (v.gear > 0 ? String(v.gear) : v.gear < 0 ? 'R' : 'N') : (v.input.thr < 0 && vf < 0.5 ? 'R' : Math.abs(vf) < 0.3 && !v.input.thr ? 'P' : 'D');
+    const hd = fp ? 'none' : 'block'; if (el.style.display !== hd) el.style.display = hd;
+    if (!fp) { const t = `${String(mph).padStart(3, ' ')} MPH  ·  ${gear}`; if (el.textContent !== t) el.textContent = t; }
+    // the pod
+    let D = this._dash;
+    if (!D) {
+      const cv = document.createElement('canvas'); cv.width = 256; cv.height = 112;
+      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.17, 0.074), new THREE.MeshBasicMaterial({ map: tex, toneMapped: false }));
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.185, 0.086, 0.04), new THREE.MeshStandardMaterial({ color: 0x141518, roughness: 0.7 })); back.position.z = -0.021; m.add(back);
+      D = this._dash = { cv, tex, m, k: '' };
+    }
+    if (this._dashV !== v) {
+      const d = v.def, w = d.seat?.wheel, e = d.eye || [0, 1, 0];
+      const p = w ? [0, e[1] - 0.22, e[2] + 0.58] : [e[0], e[1] - 0.3, e[2] + 0.45];   // (a car: the middle of the dash, clear of the wheel)
+      D.m.position.set(...p);
+      const dir = _v2.set(e[0] - p[0], e[1] - p[1], e[2] - p[2]).normalize();
+      D.m.quaternion.setFromUnitVectors(_v3c.set(0, 0, 1), dir);
+      v.mesh.add(D.m); this._dashV = v; D.k = '';
+    }
+    D.m.visible = fp;
+    if (!fp) return;
+    const key = mph + gear; if (D.k === key) return; D.k = key;
+    const c = D.cv.getContext('2d'); c.fillStyle = '#060708'; c.fillRect(0, 0, 256, 112);
+    // the dial: 0 to 120, a needle
+    const cx = 72, cy = 64, R = 46, a0 = Math.PI * 0.8, a1 = Math.PI * 2.2;
+    c.strokeStyle = '#3a3d44'; c.lineWidth = 3; c.beginPath(); c.arc(cx, cy, R, a0, a1); c.stroke();
+    c.fillStyle = '#9a958a'; c.font = '11px "Courier New",monospace'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    for (let s = 0; s <= 120; s += 20) { const a = a0 + (a1 - a0) * s / 120; c.strokeStyle = '#c8c3b8'; c.lineWidth = 2; c.beginPath(); c.moveTo(cx + Math.cos(a) * (R - 7), cy + Math.sin(a) * (R - 7)); c.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); c.stroke(); c.fillText(s, cx + Math.cos(a) * (R - 17), cy + Math.sin(a) * (R - 17)); }
+    const an = a0 + (a1 - a0) * Math.min(mph, 125) / 120;
+    c.strokeStyle = '#ff6a2a'; c.lineWidth = 3; c.beginPath(); c.moveTo(cx, cy); c.lineTo(cx + Math.cos(an) * (R - 4), cy + Math.sin(an) * (R - 4)); c.stroke();
+    c.fillStyle = '#ff6a2a'; c.beginPath(); c.arc(cx, cy, 4, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#e6e1d5'; c.font = 'bold 13px "Courier New",monospace'; c.fillText(mph, cx, cy + 26);
+    // the gear
+    c.strokeStyle = '#3a3d44'; c.lineWidth = 2; c.strokeRect(160, 18, 76, 76);
+    c.fillStyle = gear === 'R' ? '#ff5a3a' : '#d4a017'; c.font = 'bold 54px "Courier New",monospace'; c.fillText(gear, 198, 58);
+    D.tex.needsUpdate = true;
   }
   // driving: WASD (and the camera's own mouse look: see VehicleCam)
   vehicleInput(dt) {
@@ -3009,14 +3056,15 @@ class Game {
     this.view[key] = !this.view[key];
     localStorage.setItem('bleedout.view', JSON.stringify(this.view));
     this.renderView();
-    if (this.running) this.msg(`${{ reticle: 'CROSSHAIR', shake: 'SCREEN SHAKE', mblur: 'MOTION BLUR', carcam: 'BODYCAM IN 3RD-PERSON DRIVING' }[key]} ${this.view[key] ? 'ON' : 'OFF'}`);
+    if (this.running) this.msg(`${{ reticle: 'CROSSHAIR', shake: 'SCREEN SHAKE', mblur: 'MOTION BLUR', carcam: 'BODYCAM IN 3RD-PERSON DRIVING', nocam: 'BODYCAM FILTER' }[key]} ${(key === 'nocam' ? !this.view[key] : this.view[key]) ? 'ON' : 'OFF'}`);
   }
   renderView() {
     $('viewreticle').textContent = `CURSOR DOT: ${this.view.reticle ? 'ON' : 'OFF'}`;
     $('viewshake').textContent = `SHAKE: ${this.view.shake ? 'ON' : 'OFF'}`;
     $('viewshadows').textContent = `SHADOWS: ${this.view.shadows ? 'ON' : 'OFF'}`;
     $('viewmblur').textContent = `MOTION BLUR: ${this.view.mblur ? 'ON' : 'OFF'}`;
-    $('viewcarcam').textContent = `CAR CAM FILTER: ${this.view.carcam ? 'ON' : 'OFF'}`;
+    $('viewcarcam').textContent = `CAR CAM FILTER: ${this.view.carcam ? 'ON' : 'OFF'}`; $('viewcarcam').style.display = this.view.nocam ? 'none' : '';
+    $('viewnocam').textContent = `BODYCAM FILTER: ${this.view.nocam ? 'OFF' : 'ON'}`;
     // shadows off: no shadow map pass at all (the biggest single cost after the lights)
     if (this.renderer.shadowMap.enabled !== !!this.view.shadows) {
       this.renderer.shadowMap.enabled = !!this.view.shadows;
@@ -3826,7 +3874,7 @@ class Game {
         if (now - F.t > 500) { $('fpsc').textContent = `${Math.round(F.n * 1000 / (now - F.t))} FPS  ${(1000 * (now - F.t) / F.n / 1000).toFixed(1)} ms  worst ${F.worst.toFixed(0)}`; F.t = now; F.n = 0; F.worst = 0; } } }
     const real = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
-    if (!this.running || this.paused || this.picking || (this.talk?.open || this.phone?.open) || this.travelling) { /* (the inventory doesn't stop the world: you can walk with it open) */ this.windBuild = 0; if (!this.sfxOpen) this.audio.setWind?.(0); this.audio.chute?.(false); this.audio.flameLoop?.(false); this.audio.bleedTick?.(); this.audio.moveTick?.(); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
+    if (!this.running || this.paused || this.picking || this.talk?.open || this.travelling) { /* (the inventory doesn't stop the world: you can walk with it open) */ this.windBuild = 0; if (!this.sfxOpen) this.audio.setWind?.(0); this.audio.chute?.(false); this.audio.flameLoop?.(false); this.audio.bleedTick?.(); this.audio.moveTick?.(); this.music.setRate(1); this.render(real); this.perfReset(performance.now()); return; }
     // slow motion
     const pl = this.player;
     const target = 1;   // (no slow motion: you die at full speed)
@@ -4466,7 +4514,7 @@ class Game {
     });
   }
   // (the way the game is seen, except driving in third person, where it's off unless you turn it on)
-  bodycamOn() { const v = this.player?.seat; return !(v && this.vcam && this.vcam.fp < 0.5 && !this.view.carcam); }
+  bodycamOn() { if (this.view.nocam) return false; const v = this.player?.seat; return !(v && this.vcam && this.vcam.fp < 0.5 && !this.view.carcam); }
   bodycamPass(bw, bh) {
     let P = this.postFx;
     if (!P) {
@@ -4880,6 +4928,7 @@ class Game {
         const seg = $('fuseg'); if (seg._k !== key) { seg._k = key; seg.innerHTML = Array.from({ length: 10 }, (_, i) => i < n ? `<div style="flex:1;background:${col};box-shadow:0 0 5px ${col}aa,0 0 1px ${col}"></div>` : `<div style="flex:1;background:#ffffff14;border:1px solid #ffffff1a"></div>`).join(''); }
         const t = f <= 0 ? 'EMPTY' : Math.round(f * 100) + '%', fv = $('fuval'); if (fv.textContent !== t) { fv.textContent = t; fv.style.color = col; fv.style.textShadow = `0 0 6px ${col}88`; }
       } }
+    this.dashTick(pl?.seat && pl.seat.rider === pl && pl.seat.kind !== 'heli' ? pl.seat : null);
     { const sb = $('stbar'), st = this.stamina ?? 1; sb.style.width = `${(st * 100).toFixed(1)}%`; sb.style.background = this.blown ? '#7a4a2a' : '#c9c3b2'; }
     $('hpbar').style.background = frac > 0.5 ? '#b3121e' : frac > 0.25 ? '#d8571a' : '#f0d020';
     $('hpval').textContent = `${Math.max(0, Math.ceil(frac * 100))}%`;
@@ -4915,9 +4964,11 @@ class Game {
     $('prompt').style.display = np || nv || pl.seat || chuteHint || fc ? 'block' : 'none';
     $('prompt').classList.toggle('seat', !!pl.seat);   // (in a seat: down at the bottom, on a dark backing)
     {
-      // (the in-car list: 10 s after you get in it fades away; it's back while you aim out the window)
+      // (the in-car list: 10 s after you get in it fades away; it's back while R's held a second)
       if (pl.seat !== this._seatOf) { this._seatOf = pl.seat; this.seatT = 0; } else this.seatT = (this.seatT || 0) + real;
-      const op = pl.seat && !this.driveBy && this.seatT > 10 ? Math.max(0, 1 - (this.seatT - 10)).toFixed(2) : '';
+      const rHeld = this.keys.r && !this.radioScrolled && performance.now() - (this._rAt || 0) >= 1000;   // (R held a second: the list's back)
+      if (rHeld) this.seatT = Math.min(this.seatT, 10);
+      const op = pl.seat && !rHeld && this.seatT > 10 ? Math.max(0, 1 - (this.seatT - 10)).toFixed(2) : '';
       if ($('prompt').style.opacity !== op) $('prompt').style.opacity = op;
     }
     if (fc) { const el = $('prompt'), h = `<div>T · HAIL · Y · TAUNT${fc.npc ? ` · F · TALK TO ${fc.npc.name}` : ''}</div>`; if (el._h !== h) { el._h = h; el.innerHTML = h; } }

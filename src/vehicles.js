@@ -377,10 +377,10 @@ export class Vehicle {
   sub() {
     const env = this.game.env, D = this.def, m = this.mass, I = this.dead ? DEAD_IN : this.input;
     this.updateInertia();
-    // burning fuel while someone's at the wheel: hard on the throttle five minutes a tank, idling a trickle
+    // burning fuel while someone's at the wheel: hard on the throttle fifteen minutes a tank, idling a trickle
     if (this.rider && this.rider === this.game.player && !this.dead && this.fuel > 0) {
       const work = this.kind === 'heli' ? 0.35 + 0.65 * this.rotor : 0.07 + 0.93 * Math.abs(I.thr);
-      this.fuel = Math.max(0, this.fuel - work * h / 300);
+      this.fuel = Math.max(0, this.fuel - work * h / 900);
     }
     // gravity and air
     this.vel.y -= G * h;

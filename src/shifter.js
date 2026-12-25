@@ -48,7 +48,7 @@ export class Shifter {
   set(g) {
     const v = this.v; if (!v || v.gear === g) return;
     const was = v.gear ?? 0; v.gear = g;
-    if (g !== 0 || was !== 0) this.game.audio.shiftClunk?.(g !== 0);   // (kerchunk into gear; just the rattle out of one)
+    if (g !== 0 || was !== 0) this.game.audio.shiftClunk?.(g !== 0, Math.abs(v.vel.dot(v.axis(2, v.vel.clone()))) / (v.def.vmax || 24), !!v.radio);   // (kerchunk into gear; just the rattle out of one)
     if (g !== 0 && was !== 0) v.rpm = Math.min(1, Math.max(0.15, Math.abs(v.vel.dot(v.axis(2, v.vel.clone()))) / (v.gearTop(g) || 1)));   // (the revs jump to the new gear)
   }
   draw() {

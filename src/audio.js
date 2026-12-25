@@ -1220,8 +1220,8 @@ export class Audio {
   // the radio's switch: a sharp plastic tick (two clicks, the detent) and a little thunk in the dash
   // the gear stick: a rattle of the linkage coming out of the gate, then (into a gear) the heavy
   // kerchunk of the synchros catching: a thud low in the floor, a clack of metal on top
-  shiftClunk(into) {
-    const c = this.ctx; if (!c || !this.noise) return; const t = c.currentTime, g0 = 0.9 * this.mixGain('foley');
+  shiftClunk(into, fast = 0, radio = false) {   // (radio on: louder all round, to be heard over the music)   // (fast 0..1: louder the faster you're going, to be heard over the road)
+    const c = this.ctx; if (!c || !this.noise) return; const t = c.currentTime, g0 = (0.9 + 1.8 * Math.min(1, fast)) * (radio ? 1.8 : 1) * this.mixGain('foley');
     const burst = (at, f, q, v, len) => {
       const s = c.createBufferSource(); s.buffer = this.noise;
       const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f * (0.9 + Math.random() * 0.2); bp.Q.value = q;
