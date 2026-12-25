@@ -33,6 +33,10 @@ export class Shifter {
     // up to its slop, and the rest of the push moves it along the slot)
     const SL = 0.2; this.ox = (this.ox || 0) * 0.82 + dx * s * 0.6; this.oy = (this.oy || 0) * 0.82 + dy * s * 0.6;
     const ol = Math.hypot(this.ox, this.oy); if (ol > SL) { this.ox *= SL / ol; this.oy *= SL / ol; }
+    // (neutral's a wide, springy spot: near the rail the knob's pulled onto it, and a push sideways
+    // from anywhere near it takes it straight onto the rail)
+    if (Math.abs(this.ky) < 0.4 && Math.abs(dx) > Math.abs(dy)) this.ky = 0;
+    else if (Math.abs(this.ky) < 0.3 && Math.abs(dy) < 3) this.ky *= 0.55;
     if (Math.abs(this.ky) < 0.2) { this.kx = Math.max(-1, Math.min(1, this.kx + dx * s)); }
     // (up or down only in a column: it snaps into the nearest one if it's close)
     const col = COLS.reduce((a, b) => Math.abs(b - this.kx) < Math.abs(a - this.kx) ? b : a);

@@ -73,7 +73,8 @@ export class Phone {
 #phone .hd button{background:none;border:1px solid #3a3d44;color:#c8c3b8;font:inherit;font-size:11px;padding:2px 8px;cursor:pointer}
 #phone .body{flex:1;overflow:auto;padding:8px 12px}
 #phone .th{padding:10px 6px;border-bottom:1px solid #1a1c20;cursor:pointer}
-#phone .th.sel{background:#1b1e23;box-shadow:inset 3px 0 0 #d4a017}
+#phone .th.sel{background:#3a3220;box-shadow:inset 4px 0 0 #d4a017,0 0 0 1px #d4a01788}
+#phone .th.sel b,#phone .th.sel p{color:#ffe08a}
 #phone .card button.sel:not(:disabled){background:#2a5a34;border-color:#6ad08a;color:#fff}
 #phone .th b{font-weight:normal;letter-spacing:2px;font-size:12px}
 #phone .th p{margin:4px 0 0;font-size:11px;color:#8a857a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

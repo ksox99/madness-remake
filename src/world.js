@@ -9,6 +9,7 @@
 import * as THREE from 'three';
 import { Env } from './physics.js';
 import { buildTown } from './town.js';
+import { addBreakable } from './breakables.js';
 import { wreckCar } from './wrecks.js';
 import { furnishRoom } from './furnish.js';
 import { grassTex, litterTex, canvasTex, grain, blots, tex, sandTex, adobeTex, plankTex, sandbagTex, hescoTex, barkTex, concreteTexture, rockGeo } from './level.js';
@@ -1137,13 +1138,18 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
       const [hx, hz] = B.tx(-12, -6); house(B, hx, hz, rot, R(9, 12), R(7, 9), py, { floors: rng() < 0.5 ? 2 : 1, wall: ['sidingW', 'sidingY', 'sidingB', 'sidingG'][Math.floor(rng() * 4)], gable: true }).posts.forEach(post); B.frame(px, pz, rot);
       const [bx, bz] = B.tx(14, 4); house(B, bx, bz, (rot + 1) % 4, 14, 10, py, { floors: 2, wall: 'woodR', gable: true, roofKey: 'shingleR', floorMat: 'wood' }).posts.forEach(post); B.frame(px, pz, rot);
       { const [sx, sz] = B.tx(24, -6); B.ghostW(sx - 2.6, py, sz - 2.6, sx + 2.6, py + 12, sz + 2.6, { mat: 'metal' }); B.addGeo(new THREE.CylinderGeometry(2.6, 2.6, 12, 18), 'steel', sx, py + 6, sz); B.addGeo(new THREE.SphereGeometry(2.6, 18, 8, 0, Math.PI * 2, 0, Math.PI / 2), 'steel', sx, py + 12, sz); }
-      // a post and rail fence round the yard (a gap for the lane)
-      for (const [a0, b0, a1, b1] of [[-26, -20, 32, -20], [-26, 22, 32, 22], [-26, -20, -26, 22], [32, -20, 32, 8]]) {
-        const L = Math.hypot(a1 - a0, b1 - b0), n = Math.ceil(L / 3);
-        for (let i = 0; i <= n; i++) { const [x, z] = B.tx(a0 + (a1 - a0) * i / n, b0 + (b1 - b0) * i / n); B.boxW(x - 0.07, py - 0.3, z - 0.07, x + 0.07, py + 1.2, z + 0.07, 'darkwood'); }
-        for (const yy of [0.5, 1.0]) { const [x0, z0, x1, z1] = B.world(Math.min(a0, a1) - 0.03, Math.min(b0, b1) - 0.03, Math.max(a0, a1) + 0.03, Math.max(b0, b1) + 0.03); B.vboxW(x0, py + yy, z0, x1, py + yy + 0.1, z1, 'wood'); }
+      // a post and rail fence round the yard, a gate gap in the middle of every side (whichever way the
+      // lane comes in, you can drive in), each panel breakable: drive through it if you like
+      for (const [a0, b0, a1, b1] of [[-26, -20, 32, -20], [-26, 22, 32, 22], [-26, -20, -26, 22], [32, -20, 32, 22]]) {
+        const L = Math.hypot(a1 - a0, b1 - b0), n = Math.ceil(L / 3), sl = L / n, mid = n / 2;
+        for (let i = 0; i < n; i++) {
+          if (Math.abs(i + 0.5 - mid) < 1.6) continue;   // (the gate: about ten metres open)
+          const t = (i + 0.5) / n, [x, z] = B.tx(a0 + (a1 - a0) * t, b0 + (b1 - b0) * t);
+          const yaw = (Math.abs(a1 - a0) > Math.abs(b1 - b0) ? 0 : Math.PI / 2) + rot * Math.PI / 2;
+          addBreakable(B, 'fence', x, terrain.heightAt(x, z), z, yaw, sl);
+        }
       }
-      for (let i = 0; i < 6; i++) { const [x, z] = B.tx(R(-20, 28), R(10, 19)); if (!clearAt(x - 1, z - 1, x + 1, z + 1)) continue; B.ghostW(x - 0.7, py, z - 0.7, x + 0.7, py + 1.4, z + 0.7); B.addGeo(new THREE.CylinderGeometry(0.75, 0.75, 1.3, 14), 'clothC', x, py + 0.75, z, 0, 1, 1, 1, Math.PI / 2); }
+      for (let i = 0; i < 6; i++) { const [x, z] = B.tx(R(-20, 28), R(10, 19)); if (!clearAt(x - 1, z - 1, x + 1, z + 1)) continue; addBreakable(B, 'bale', x, terrain.heightAt(x, z), z, (rot + (rng() < 0.5 ? 1 : 0)) * Math.PI / 2); }
       for (let i = 0; i < 4; i++) { const [x, z] = B.tx(R(-24, 24), R(-18, 18)); palm(x, z, py, R(0.9, 1.2)); }
       { const [x, z] = B.tx(2, 14); car(x, z, py, rng() < 0.5, false); }
       p.field = true;
@@ -1616,6 +1622,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     env.surfLift = (x, z) => { for (const r of W) if (x >= Math.min(r[0], r[2]) && x <= Math.max(r[0], r[2]) && z >= Math.min(r[1], r[3]) && z <= Math.max(r[1], r[3])) return 0.13; return 0; }; }
   env.nightLights = B.lights; env.winLitMat = mats.winLit.m;   // (the lit windows up the towers: on at dusk, see main)
   env.streetLamps = [...(townInfo?.lamps || []), ...roadLamps];
+  env.breakables = B.breakables || [];
   // the surface underfoot outdoors: the ground, or what's laid over it (see LIFT)
   // how far off the road a spot is, for a wheel: 0 on a road or in a settlement, 1 out in the
   // wilds (the dunes' soft sand, the forest's roots and stumps, the jungle's swamp)

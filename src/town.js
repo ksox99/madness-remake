@@ -5,6 +5,7 @@
 // street lamps. Returns where things are: the street grid (for traffic), the sidewalks (for people
 // walking), the places that matter, and where you start.
 import * as THREE from 'three';
+import { addBreakable } from './breakables.js';
 import { wreckCar } from './wrecks.js';
 
 export const BLK = 66;          // street to street
@@ -261,7 +262,7 @@ function town(C) {
     if (extra > 20) B.vbox(-w / 2 + 1.5, y1 + extra, -d / 2 + 1.5, w / 2 - 1.5, y1 + extra + 1.6, d / 2 - 1.5, 'metal', 0);   // (plant on the roof)
   };
   const tree = (lx, lz, k) => { const [x, z] = W(lx, lz); palm(x, z, terrain.heightAt(x, z) - 0.05, k); };
-  const bench = (lx, lz) => { const [bx, bz] = W(lx, lz), by = terrain.heightAt(bx, bz); B.boxW(bx - 1, by - 0.2, bz - 0.25, bx + 1, by + 0.45, bz + 0.25, 'wood', { deck: true }); };
+  const bench = (lx, lz) => { const [bx, bz] = W(lx, lz), by = terrain.heightAt(bx, bz); addBreakable(B, 'bench', bx, by, bz, rng() < 0.5 ? 0 : Math.PI); };
   for (const b of blocks) {
     const sides = ['s', 'n', 'e', 'w'];
     if (b.type === 'square') {

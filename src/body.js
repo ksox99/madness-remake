@@ -2035,7 +2035,7 @@ export class Character {
           // a print in soft ground (sand, snow)
           if (dfm && dfm.onGround(ft.p.x, ft.p.y - ft.r, ft.p.z)) dfm.foot(ft.p.x + Math.sin(this.heading) * 0.04, ft.p.z + Math.cos(this.heading) * 0.04, Math.atan2(Math.cos(this.heading), Math.sin(this.heading)), this.rootVel.lengthSq() > 16 ? 0.042 : 0.032);
           const wet = blood.wetAt(ft.p.x, ft.p.z);
-          if (wet > 0.05) { this.footWet[s] = Math.min(12, this.footWet[s] + 3 + wet * 4); blood.takeWet(ft.p.x, ft.p.z, 0.02); }
+          if (wet > 0.05) { const np = !this.isPlayer; this.footWet[s] = Math.min(np ? 3 : 12, this.footWet[s] + (np ? 1.5 : 3) + wet * (np ? 1 : 4)); blood.takeWet(ft.p.x, ft.p.z, np ? 0.12 : 0.02); }   // (passers-by: a few prints, and their feet wear the pool down, or the whole town tracks one pool about)
           if (this.footWet[s] > 0.5) {
             blood.footprint(ft.p.x, ft.p.z, Math.atan2(Math.cos(this.heading), Math.sin(this.heading)), s === 0, 0.18 + 0.06 * Math.min(10, this.footWet[s]), ft.p.y);
             this.footWet[s] -= 1;

@@ -34,6 +34,7 @@ const _rv1 = new THREE.Vector3(), _rv2 = new THREE.Vector3(), _rv3 = new THREE.V
 import { Audio, SOUND_LIST, MIX_CHANNELS, engineVoice } from './audio.js';
 import { Phone } from './phone.js';
 import { Shifter } from './shifter.js';
+import { Breakables } from './breakables.js';
 const BLEED_LOUD = 0.6;   // a body bleeding this fast (see Character.totalBleedRate) is heard at full
 const BLEED_BAD = 0.25;   // ...and this fast, it's a bad wound, heard pouring out
 const POOL_LOUD = 2;   // a pool growing by this much in a moment (see BloodSystem.deposit) is heard at full
@@ -1139,7 +1140,7 @@ class Game {
       const p = w ? [0, e[1] - 0.22, e[2] + 0.58] : [e[0], e[1] - 0.3, e[2] + 0.45];   // (a car: the middle of the dash, clear of the wheel)
       D.m.position.set(...p);
       const dir = _v2.set(e[0] - p[0], e[1] - p[1], e[2] - p[2]).normalize();
-      D.m.quaternion.setFromUnitVectors(_v3c.set(0, 0, 1), dir);
+      D.m.quaternion.setFromRotationMatrix(_m4c.lookAt(_v3c.set(...e), _v4c.set(...p), _v.set(0, 1, 0)));   // (square to you, upright: no roll)
       v.mesh.add(D.m); this._dashV = v; D.k = '';
     }
     D.m.visible = fp;
@@ -1210,6 +1211,11 @@ class Game {
   updateVehicles(dt) {
     const pl = this.player, dfm = this.deform.on ? this.deform : null;
     for (const v of this.vehicles) {
+      // (shadows: the small parts never cast one; a car more than 35 m off casts none at all, it's a
+      // smudge at that distance and every part's another draw in the shadow pass)
+      { const far = (v.pos.x - this.camera.position.x) ** 2 + (v.pos.z - this.camera.position.z) ** 2 > 35 * 35;
+        if (!v._shParts) { v._shParts = []; const _s = new THREE.Vector3(); v.mesh.traverse(o => { if (!o.isMesh || !o.castShadow || !o.geometry) return; if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); if (o.geometry.boundingSphere.radius * Math.max(...o.getWorldScale(_s).toArray()) < 0.4) o.castShadow = false; else v._shParts.push(o); }); v._shFar = null; }
+        if (v._shFar !== far) { v._shFar = far; for (const o of v._shParts) o.castShadow = !far; } }
       if (v.rider !== pl) { v.manual = false; if (this.shifter?.v === v) this.shifter.end(); }
       if (!v.rider && !v.ai) { const I = v.input; I.thr = 0; I.steer = 0; I.hand = 0; I.pitch = 0; I.roll = 0; I.yaw = 0; I.lift = 0; I.brake = 1; }
       // the knocks: damage and dents; the blades striking anything snap off
@@ -1559,6 +1565,15 @@ class Game {
       }
       o.material = L;
     });
+    // (small things cast no shadow: a post, a hydrant, a sign's a few pixels of shadow, and each is one
+    // more draw in the shadow pass, which redraws everything within 48 m every frame)
+    const _s = new THREE.Sphere();
+    env.group.traverse((o) => {
+      if (!o.isMesh || !o.castShadow || o.isInstancedMesh || !o.geometry) return;
+      if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+      const sc = o.getWorldScale(_v3c), r = o.geometry.boundingSphere.radius * Math.max(sc.x, sc.y, sc.z);
+      if (r < 0.45) o.castShadow = false;
+    });
     if (cache.size > 200) cache.clear();
     this._warmLights = true;
   }
@@ -1676,6 +1691,7 @@ class Game {
     if (env.open && env.themeT) this.dayNight = new DayNight(this.scene, env, env.themeT, t0);
     this.weather?.dispose(); this.weather = env.open && env.themeT && !env.themeT.town?.hub ? new Weather(this.scene, env) : null;   // (home stays fair: the weather's out on the jobs)
     this.lamps?.dispose(); this.lamps = (env.streetLamps || env.town?.lamps)?.length ? new StreetLamps(this, env) : null;
+    this.breakables?.dispose(); this.breakables = env.breakables?.length ? new Breakables(this, env) : null;
     this.nightLights?.dispose(); this.nightLights = env.open && env.nightLights?.length ? new NightLights(this.scene, env.nightLights, (x, z, y) => Math.max(env.groundAt(x, z, y), env.surfaceAt ? Math.min(env.surfaceAt(x, z), y) : -1e9)) : null;
     // the weapon light: always in the scene (a light coming and going would rebuild every shader),
     // dark until it's switched on
@@ -3962,7 +3978,7 @@ class Game {
     this.blood.update(dt, this.camera);
     this.perfAcc.physics += tB - tP; this.perfAcc.blood += performance.now() - tB;
     this.gunfire.update(dt);
-    this.fixtures?.update(dt); this.lamps?.update(dt); this.lootMarks(); this.debris.update(dt); this.glass.update(dt);
+    this.fixtures?.update(dt); this.lamps?.update(dt); this.breakables?.update(dt); this.lootMarks(); this.debris.update(dt); this.glass.update(dt);
     this.fx.update(dt);
     this.updateTriggers(dt);
     this.updateLoose(dt); this.updateCasings(dt); this.updateBloodSounds(dt);
