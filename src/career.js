@@ -232,11 +232,15 @@ export const BOX_KINDS = {
   trunk: { name: 'TRUNK', loot: () => [[pick(['gascan_l', 'gascan_q', 'gascan_q', 'gascan', 'gascan', 'gascan_f']), 0.405], [pick(['gascan_l', 'gascan_q', 'gascan']), 0.095], ['tools', 0.25], ['repkit', 0.04], [junk('work'), 0.5], [junk('home'), 0.3], ['water', 0.25], ['cigs', 0.15], [pick(['ammo_pistol', 'ammo_shell', 'ammo_rifle']), 0.25], ['plate', 0.04], ['injector', 0.08]] },
   guncase: { name: 'GUN CASE', loot: () => [[pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell']), 1], [pick(['ammo_rifle', 'ammo_pistol', 'ammo_magnum']), 0.5], ['plate', 0.5], [pick(['opt_dot', 'opt_scope2', 'opt_scope8', 'fl_light', 'opt_scope', 'opt_scope', 'opt_nvdot', 'opt_nvscope', 'nvg']), 0.55], [pick(['opt_dot', 'fl_light', 'opt_scope']), 0.2], ['repkit', 0.15]] },
 };
+// out on a job, food and injectors are next to nowhere to be found (bring your own): set as each place loads
+let scarce = false;
+export function setLootScarce(on) { scarce = !!on; }
 // fill a grid from a kind's table (cash goes in as money: returned separately)
 export function rollLoot(kind, extra = []) {
   const g = new Grid(BOX_N); let cash = 0;
   for (const [id, p] of [...BOX_KINDS[kind].loot(), ...extra]) {
-    if (Math.random() > (ITEMS[id]?.kind === 'ammo' ? p * 0.2 : JUNK_SET.has(id) ? p * 0.25 : p)) continue;   // (rounds are scarce: a fifth as often as the table says)
+    const sk = scarce && (ITEMS[id]?.kind === 'food' || ITEMS[id]?.kind === 'med') ? 0.08 : 1;   // (on a job: about one in twelve as often)
+    if (Math.random() > (ITEMS[id]?.kind === 'ammo' ? p * 0.2 : JUNK_SET.has(id) ? p * 0.25 : p) * sk) continue;   // (rounds are scarce: a fifth as often as the table says)
     if (id === 'cash') { cash += RI(2, 30) * 5 * (kind === 'locker' ? 3 : 1); continue; }
     const it = ITEMS[id]; g.add(id, it.kind === 'ammo' ? Math.max(1, Math.round(it.box * R(0.15, 0.5))) : 1);   // (and a handful, not a box)
   }

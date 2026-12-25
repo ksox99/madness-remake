@@ -25,7 +25,7 @@ import { SmokeRibbons } from './smokeribbons.js';
 import { StreetLamps, TrafficLights } from './lamps.js';
 import { talkTo } from './voice.js';
 import { Weather } from './weather.js';
-import { Career, SAVE_SLOTS, ITEMS, Grid, slotOf, SLOT_CAP, SLOT_ORDER, ammoClass, AMMO_ITEM, rollLoot, BOX_KINDS, BOX_N, ARMOR_MAX, CARRY_MAX, itemWeight } from './career.js';
+import { Career, SAVE_SLOTS, ITEMS, Grid, slotOf, SLOT_CAP, SLOT_ORDER, ammoClass, AMMO_ITEM, rollLoot, setLootScarce, BOX_KINDS, BOX_N, ARMOR_MAX, CARRY_MAX, itemWeight } from './career.js';
 import { InvUI } from './invui.js';
 import { Hub, Talk } from './hub.js';
 import { WeaponRadial } from './radial.js';
@@ -716,7 +716,7 @@ class Game {
         if (ITEMS[gunItem(key)]) { L.grid.add(gunItem(key), 1); const gc = L.grid.cells.find(c => c?.id === gunItem(key)); if (gc) { gc.c = 0.7 + Math.random() * 0.3; gc.a = WEAPONS[key].magSize || 0; } }
         const q = this.floorSpot(s, 0, 4) || { x: s.x, y: env.groundAt(s.x, s.z, s.y + 1.5), z: s.z };
         this.addContainer('guncase', q.x, q.y, q.z, Math.random() * 6.28, L.grid, L.cash);
-        const m = env.randomSpot(2, 30, s); this.addItemPickup(Math.random() < 0.6 ? 'injector' : 'plate', 1, m.x, m.y, m.z);
+        const m = env.randomSpot(2, 30, s); this.addItemPickup(Math.random() < (this.mission ? 0.05 : 0.6) ? 'injector' : 'plate', 1, m.x, m.y, m.z);
       }
       // things to go through: crates and lockers at the armed places, coolers and cabinets where people live
       const kinds = { village: ['cabinet', 'cooler', 'cabinet', 'locker'], compound: ['crate', 'crate', 'locker', 'medbox'], outpost: ['crate', 'medbox'], checkpoint: ['crate', 'cooler'], camp: ['cooler', 'crate', 'locker'], gas: ['cooler', 'cabinet'], oasis: ['cooler'], crash: ['crate', 'medbox'], ruins: ['locker'] }[p.kind] || [];
@@ -1721,6 +1721,7 @@ class Game {
 
   // swap the stage: old geometry and blood go, a fresh blood system paints the new one
   setLevel(env) {
+    setLootScarce(!!(env.open && this.mission));   // (food and injectors all but gone out on a job)
     this.audio?.ambience?.({}, 0);   // (the last place's sounds die away)
     if (this.env === env) return;
     this.logEvent?.(`level: ${env.features?.length ?? 0} features, ${env.boxes?.length ?? '?'} boxes, ${env.lamps?.length ?? '?'} lamps`);
