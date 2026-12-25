@@ -12,7 +12,7 @@ import { makeTransportHeli } from './town.js';
 import { CAR_PAINT, randomCar, trunkName } from './vehicles.js';
 const GARAGE_MAX = 3, REG_FEE = 2000;
 // dying: the bill (the doctor on retainer halves it), and what the warehouse can be built up with
-export const MED_BILL = 500;
+export const MED_BILL = 1000;
 export const UPGRADES = {
   locker: { name: 'STASH EXPANSION', costs: [2000, 4000, 8000], text: (l) => `More shelving for the warehouse stash: ${LOCKER_N[l]} spaces to ${LOCKER_N[l + 1]}. What's in the stash is never lost when you are.` },
   pack: { name: 'BIGGER PACK', costs: [3000], text: () => 'A proper rucksack: 48 spaces to carry instead of 24.' },
