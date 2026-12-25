@@ -17,6 +17,7 @@ void main() {
   gl_Position = p.xyww; gl_Position.z *= 0.99999;   // (always at the far plane: drawn behind everything)
 }`;
 const FRAG = `
+uniform float uFogK; uniform vec3 uFogCol;
 uniform vec3 uSun, uMoon, uTop, uHorizon, uHaze, uSunCol, uCloudLit, uCloudDark, uRidge;
 uniform float uNight, uTime, uSunUp, uCover;
 varying vec3 vDir;
@@ -72,6 +73,10 @@ void main() {
   float ridge2 = 0.006 + 0.018 * (0.6 * max(0.0, sin(az * 5.0 + 4.1)) + 0.4 * abs(sin(az * 13.0 + 1.1)));
   if (h < ridge) col = mix(col, uRidge, 0.55);
   if (h < ridge2) col = mix(col, mix(uRidge, uHaze, 0.35), 0.75);
+  // the fog over the sky too, as thick as it is on the land: up from the horizon (higher the thicker it
+  // is), and in heavy weather a veil over all of it, the stars and the clouds dimmed behind it
+  col = mix(col, uFogCol, uFogK * (1.0 - smoothstep(-0.01, 0.05 + 0.45 * uFogK, h)));
+  col = mix(col, uFogCol, 0.35 * uFogK * uFogK);
   // below the horizon: the haze
   col = mix(col, uHaze, smoothstep(0.004, -0.03, h));
   gl_FragColor = vec4(col, 1.0);
@@ -222,7 +227,7 @@ export class DayNight {
     this.dayHorizon = mixC(C(theme.fog[0]), C('#8fa6b8'), 0.35);
     this.uni = {
       uSun: { value: new THREE.Vector3() }, uMoon: { value: new THREE.Vector3() },
-      uTop: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uHaze: { value: new THREE.Color() }, uRidge: { value: new THREE.Color() },
+      uTop: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() }, uHaze: { value: new THREE.Color() }, uFogK: { value: 0.3 }, uFogCol: { value: new THREE.Color() }, uRidge: { value: new THREE.Color() },
       uSunCol: { value: new THREE.Color() }, uCloudLit: { value: new THREE.Color() }, uCloudDark: { value: new THREE.Color() },
       uNight: { value: 0 }, uTime: { value: 0 }, uSunUp: { value: 1 }, uCover: { value: 0.5 + Math.random() * 0.12 },
     };
@@ -265,6 +270,9 @@ export class DayNight {
     if (cam) this.dome.position.copy(cam.position);
     // the fog takes the horizon's colour
     if (this.scene.fog) this.scene.fog.color.copy(haze);
+    // (how thick: the sky's band of it from how close the fog comes in, rain and dust closing it)
+    if (this.scene.fog) U.uFogCol.value = this.scene.fog.color;   // (the same colour object: whatever the weather's made of it by the time it's drawn)
+    U.uFogK.value = this.scene.fog ? Math.max(0.15, Math.min(1, Math.pow(300 / Math.max(1, this.scene.fog.far), 1.5))) : 0.15;
     // the light: the sun by day, the moon by night (cross-faded through the horizon)
     const env = this.env, key = env.sunLight, hemi = env.hemiLight;
     if (key) {
