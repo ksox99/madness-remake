@@ -1306,6 +1306,14 @@ class Game {
             if (rel > 10 && c.alive) c.kill('vehicle');
             else if (rel > 6) c.addStumble?.(_v, rel * 6, 'torso');
           }
+          // (blood: a burst off them the way the car's going and up, more the harder it hit, and a splash
+          // straight onto the car's nose where they met it)
+          if (this.blood && c !== pl && rel > 4.5) {
+            const vd = _v.copy(v.vel).normalize(), at = (this._hitAt ||= new THREE.Vector3()).copy(c.pelvis); at.y += 0.25;
+            this.blood.spray(at, _v4c.copy(vd).multiplyScalar(0.6).add(_up), Math.min(60, Math.round(rel * 3)), Math.min(9, 2 + rel * 0.4), 0.7, 0.03);
+            const back = _v4c.copy(vd).negate();
+            for (let q = 0; q < Math.min(10, 2 + rel * 0.5); q++) v.bloodSplat(_v3c.copy(at).addScaledVector(vd, 0.6).add(_v2.set((Math.random() - 0.5) * 0.9, (Math.random() - 0.5) * 0.7, (Math.random() - 0.5) * 0.9)), back, 0.05 + Math.random() * 0.05);
+          }
           this.audio.play('slam', Math.min(1, rel / 14), c.pelvis); this.audio.play('bodyfall', Math.min(1, rel / 10), c.pelvis);
           v.vel.multiplyScalar(0.96);
         } else if (c.standing) {
@@ -1566,7 +1574,7 @@ class Game {
     const cp = this.camera.position;
     for (const c of this.characters) {
       if (c.isPlayer || !c.meshes) continue;
-      const p = c.pelvis, d = Math.hypot(p.x - cp.x, p.z - cp.z), lvl = d > 160 ? 3 : d > 40 ? 2 : d > 25 ? 1 : 0;
+      const p = c.pelvis, d = Math.hypot(p.x - cp.x, p.z - cp.z), lvl = d > 125 || (d > 50 && this.hillHides(p.x, p.y + 1.9, p.z)) ? 3 : d > 32 ? 2 : d > 22 ? 1 : 0;
       if (c._lod === lvl) continue;
       c._lod = lvl;
       for (const e of c.meshes) e.m?.traverse?.(o => {
@@ -1581,7 +1589,7 @@ class Game {
     const mine = this.player?.seat;
     for (const v of this.vehicles) {
       if (v === mine || !v.mesh) continue;
-      const d = Math.hypot(v.pos.x - cp.x, v.pos.z - cp.z), lvl = d > 300 ? 3 : d > 60 ? 2 : 0;
+      const d = Math.hypot(v.pos.x - cp.x, v.pos.z - cp.z), lvl = d > 230 || (d > 60 && this.hillHides(v.pos.x, v.pos.y + 2, v.pos.z)) ? 3 : d > 45 ? 2 : 0;
       if (v._lod === lvl) continue;
       v._lod = lvl;
       v.mesh.traverse(o => {
@@ -1592,13 +1600,26 @@ class Game {
       });
     }
   }
+  // is the ground in the way? The line from the camera to (x, y, z) (the top of a thing) checked against
+  // the terrain at a dozen points along it: a town over the brow of a hill isn't drawn at all (the GPU
+  // would draw all of it only for the hill to cover it)
+  hillHides(x, y, z) {
+    const t = this.env?.terrain; if (!t?.heightAt) return false;
+    const p = this.camera.position;
+    for (let i = 1; i < 12; i++) {
+      const f = i / 12, lx = p.x + (x - p.x) * f, lz = p.z + (z - p.z) * f, ly = p.y + (y - p.y) * f;
+      if (t.heightAt(lx, lz) > ly + 1.5) return true;
+    }
+    return false;
+  }
   farCullTick(dt) {
     if (!this.farCull?.length || (this.farT -= dt) > 0) return;
     this.farT = 0.3;
     const p = this.camera.position;
     for (const e of this.farCull) {
       const o = e.o; if (!o.parent) continue;
-      const far = (e.x - p.x) ** 2 + (e.z - p.z) ** 2 + (e.y - p.y) ** 2 * 0.5 > e.d2;
+      const dd = (e.x - p.x) ** 2 + (e.z - p.z) ** 2;
+      const far = dd + (e.y - p.y) ** 2 * 0.5 > e.d2 || (dd > (60 + e.r) ** 2 && this.hillHides(e.x, e.y + e.r, e.z) && (e.r < 25 || [0, 1.57, 3.14, 4.71].every(a => this.hillHides(e.x + Math.cos(a) * e.r * 0.8, e.y + e.r, e.z + Math.sin(a) * e.r * 0.8))));
       // (only ever un-hide what this hid: something smashed or taken away stays gone)
       if (far && o.visible) { o.visible = false; o._fc = true; } else if (!far && o._fc) { o.visible = true; o._fc = false; }
     }
@@ -1737,11 +1758,13 @@ class Game {
     // or a shed past 170), and each is a draw. Checked a few times a second, not every frame
     this.farCull = [];
     if (env.open) for (const o of env.group.children) {
-      if (!o.isMesh || o.isInstancedMesh || !o.visible) continue;
+      if (!o.isMesh || !o.visible || o === env.terrain?.mesh) continue;
+      if (o.isInstancedMesh) o.computeBoundingSphere();
       const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere();
-      const r = g.boundingSphere.radius * Math.max(o.scale.x, o.scale.y, o.scale.z); if (r > 4) continue;
-      o.updateMatrixWorld(); const c = g.boundingSphere.center.clone().applyMatrix4(o.matrixWorld);
-      this.farCull.push({ o, x: c.x, y: c.y, z: c.z, d2: (r < 0.8 ? 90 : r < 2 ? 140 : 190) ** 2 });
+      const bs = o.isInstancedMesh ? o.boundingSphere : g.boundingSphere;
+      const r = bs.radius * Math.max(o.scale.x, o.scale.y, o.scale.z); if (r > 400) continue;   // (the big ones: hidden only behind a hill)
+      o.updateMatrixWorld(); const c = bs.center.clone().applyMatrix4(o.matrixWorld);
+      this.farCull.push({ o, x: c.x, y: c.y, z: c.z, r, d2: o.isInstancedMesh ? 1e12 : (r < 0.8 ? 65 : r < 2 ? 105 : r < 4 ? 150 : r < 10 ? 330 : r < 25 ? 520 : 1e6) ** 2 });
     }
     this.farT = 0;
     // (the fixtures' small things, a bottle, a knob, a stack of paper, cast no shadow either: see cheapenLevel)
@@ -3895,6 +3918,7 @@ class Game {
       // the pose before this step, so drawing can blend between the last two (see smoothPose)
       for (const c of chars) for (const pt of c.particles) (pt.ip || (pt.ip = new THREE.Vector3())).copy(pt.p);
       for (const pr of this.props) for (const pt of pr.parts || []) (pt.ip || (pt.ip = new THREE.Vector3())).copy(pt.p);
+      if (this.blood) this.blood.cars = this.vehicles;
       for (const v of this.vehicles) v.step();
       for (let i = 0; i < this.vehicles.length; i++) { const A = this.vehicles[i]; if (A.glide) continue; for (let j = i + 1; j < this.vehicles.length; j++) if (!this.vehicles[j].glide) collideVehicles(A, this.vehicles[j]); }
       for (const c of chars) c.substep(this.env);
@@ -4604,15 +4628,15 @@ class Game {
   }
   // (the way the game is seen, except driving in third person, where it's off unless you turn it on)
   bodycamOn() { if (this.view.nocam) return false; const v = this.player?.seat; return !(v && this.vcam && this.vcam.fp < 0.5 && !this.view.carcam); }
-  bodycamPass(bw, bh) {
+  bodycamPass(bw, bh, clean = false) {
     let P = this.postFx;
     if (!P) {
       const mat = new THREE.ShaderMaterial({
-        uniforms: { tDiffuse: { value: null }, res: { value: new THREE.Vector2(1, 1) }, src: { value: new THREE.Vector2(1, 1) }, time: { value: 0 }, hurt: { value: 0 }, mb: { value: new THREE.Vector3() }, keep: { value: new THREE.Vector3(0.5, 0.5, 0) }, boxes: { value: Array.from({ length: CENSOR_MAX }, () => new THREE.Vector4()) }, nBox: { value: 0 } },
+        uniforms: { clean: { value: 0 }, tDiffuse: { value: null }, res: { value: new THREE.Vector2(1, 1) }, src: { value: new THREE.Vector2(1, 1) }, time: { value: 0 }, hurt: { value: 0 }, mb: { value: new THREE.Vector3() }, keep: { value: new THREE.Vector3(0.5, 0.5, 0) }, boxes: { value: Array.from({ length: CENSOR_MAX }, () => new THREE.Vector4()) }, nBox: { value: 0 } },
         depthTest: false, depthWrite: false,
         vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
         fragmentShader: `
-          uniform sampler2D tDiffuse; uniform vec2 res; uniform vec2 src; uniform float time; uniform float hurt; uniform vec4 boxes[${CENSOR_MAX}]; uniform int nBox; uniform vec3 mb; uniform vec3 keep; varying vec2 vUv;
+          uniform float clean; uniform sampler2D tDiffuse; uniform vec2 res; uniform vec2 src; uniform float time; uniform float hurt; uniform vec4 boxes[${CENSOR_MAX}]; uniform int nBox; uniform vec3 mb; uniform vec3 keep; varying vec2 vUv;
           float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
           float luma(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
           vec2 lens(vec2 uv){
@@ -4638,6 +4662,13 @@ class Game {
           }
           void main(){
             vec2 uv = vUv;
+            // (no bodycam, only the motion blur: the picture as it is, smeared, censored if that's on)
+            if (clean > 0.5) {
+              vec2 d0 = uv; bool cz = false;
+              for (int i = 0; i < ${CENSOR_MAX}; i++) { if (i >= nBox) break; vec4 b = boxes[i]; if (d0.x > b.x && d0.x < b.z && d0.y > b.y && d0.y < b.w) { cz = true; break; } }
+              if (cz) { float B = src.y / 80.0; d0 = (floor(d0 * src / B) + 0.5) * B / src; }
+              vec3 c0 = toneMapping(tap(d0)); gl_FragColor = vec4(linearToOutputTexel(vec4(c0, 1.0)).rgb, 1.0); return;
+            }
             // tape: each pair of lines wobbles sideways a hair
             float line = floor(gl_FragCoord.y / 2.0);
             uv.x += (hash(vec2(line, floor(time * 30.0))) - 0.5) * 0.0011;
@@ -4696,13 +4727,14 @@ class Game {
     }
     // a cheap camera: about 720 lines, whatever the screen (down to 360 as your health runs out)
     // (and dying, on down toward 180)
-    const lines = 720 - 90 * Math.round((this.hurtFx || 0) * 4) - 60 * Math.round((this.deathFx || 0) * 3);
+    const lines = clean ? bh : 720 - 90 * Math.round((this.hurtFx || 0) * 4) - 60 * Math.round((this.deathFx || 0) * 3);   // (clean: the screen's own size)
     const k = Math.min(1, lines / bh), rw = Math.max(64, Math.round(bw * k)), rh = Math.max(64, Math.round(bh * k));
-    if (!P.rt || P.rt.width !== rw || P.rt.height !== rh) {
-      P.rt?.dispose();
-      P.rt = new THREE.WebGLRenderTarget(rw, rh, { type: THREE.HalfFloatType, depthBuffer: true });
+    if (!P.rt || P.rt.width !== rw || P.rt.height !== rh || P.rtClean !== clean) {
+      P.rt?.dispose(); P.rtClean = clean;
+      P.rt = new THREE.WebGLRenderTarget(rw, rh, { type: THREE.HalfFloatType, depthBuffer: true, samples: clean ? 4 : 0 });   // (clean: smoothed edges, as the screen has)
       P.mat.uniforms.tDiffuse.value = P.rt.texture;
     }
+    P.mat.uniforms.clean.value = clean ? 1 : 0;
     return P;
   }
   // the censor: a screen box (scene uv: x0, y0, x1, y1) round every corpse in view, and round any
@@ -4819,15 +4851,8 @@ class Game {
   // than asked for); point sprites are sized to that buffer too
   draw() {
     const r = this.renderer, gl = r.getContext(), cv = r.domElement;
-    // the sun's shadow map redrawn every other frame (half the shadow pass; at these frame rates a
-    // shadow a frame behind can't be seen), and the sun only moved to follow you on a frame it's redrawn,
-    // or the old map would be laid down in the new place for a frame
-    if (r.shadowMap.enabled) {
-      this._shF = (this._shF || 0) + 1;
-      const redraw = (this._shF & 1) === 0 || this._shForce; this._shForce = false;
-      r.shadowMap.autoUpdate = false; r.shadowMap.needsUpdate = redraw;
-      if (redraw) this.env.follow?.(this.camera.position);
-    } else this.env.follow?.(this.camera.position);
+    if (r.shadowMap.enabled) { r.shadowMap.autoUpdate = true; }   // (every frame: at half rate a moving car's shadow lagged a frame behind it every other frame, and juddered)
+    this.env.follow?.(this.camera.position);
     if (this.dayNight) this.dayNight.dome.position.copy(this.camera.position);
     this.nightGear();
     this.trunkTick(); this.keepMouse(); this.carTops();
@@ -4838,7 +4863,8 @@ class Game {
     const t0 = performance.now();
     const q = this.running && !this.paused && this.perfAcc && this.gpuTimer();
     const pr = r.getPixelRatio(), bw = gl.drawingBufferWidth || cv.width, bh = gl.drawingBufferHeight || cv.height;
-    const post = this.bodycamOn() ? this.bodycamPass(bw, bh) : null;
+    // (no bodycam: the pass still runs for the motion blur, clean, if that's on)
+    const post = this.bodycamOn() ? this.bodycamPass(bw, bh) : this.view.mblur && this.running && !this.paused ? this.bodycamPass(bw, bh, true) : null;
     // (point sprites are sized in pixels of whatever's drawn to: the bodycam draws smaller)
     const eh = post ? post.rt.height : bh;
     if (bw !== this._bw || eh !== this._bh) {

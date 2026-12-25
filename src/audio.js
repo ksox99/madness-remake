@@ -1219,8 +1219,8 @@ export class Audio {
       D = this._drag = { hg, cg, bp };
     }
     const t = c.currentTime, g0 = this.mixGain('foley');
-    D.hg.gain.setTargetAtTime(level * 0.09 * g0, t, level > 0 ? 0.12 : 0.08);
-    D.cg.gain.setTargetAtTime(level * 0.16 * g0, t, level > 0 ? 0.2 : 0.06);
+    D.hg.gain.setTargetAtTime(level * 0.18 * g0, t, level > 0 ? 0.12 : 0.08);
+    D.cg.gain.setTargetAtTime(level * 0.32 * g0, t, level > 0 ? 0.2 : 0.06);
     D.bp.frequency.setTargetAtTime(1100 + level * 500, t, 0.3);   // (the draw tightens as it goes)
   }
   // the radio's switch: a sharp plastic tick (two clicks, the detent) and a little thunk in the dash
@@ -1252,6 +1252,16 @@ export class Audio {
       const g = c.createGain(); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(v * g0, at + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, at + len);
       s.connect(bp); bp.connect(g); g.connect(this.master); s.start(at, Math.random() * 0.5, len + 0.02);
     };
+    if (this._cam !== false) {   // (bodycam: the bassier, heavier clunk; clean audio keeps the lighter one)
+      burst(t, 1400, 3, 0.25, 0.035); burst(t + 0.025, 900, 3, 0.2, 0.035);
+      if (!into) return;
+      const k = t + 0.07;
+      burst(k, 650, 1.4, 0.8, 0.07); burst(k + 0.004, 2400, 4, 0.18, 0.04); burst(k + 0.03, 380, 2, 0.45, 0.1); burst(k + 0.002, 180, 1.2, 0.7, 0.12);
+      const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(95, k); o.frequency.exponentialRampToValueAtTime(34, k + 0.16);
+      const og = c.createGain(); og.gain.setValueAtTime(1.5 * g0, k); og.gain.exponentialRampToValueAtTime(0.0001, k + 0.22);
+      o.connect(og); og.connect(this.master); o.start(k); o.stop(k + 0.24);
+      return;
+    }
     burst(t, 2200, 3, 0.25, 0.03); burst(t + 0.025, 1500, 3, 0.18, 0.03);   // (out of the old gear)
     if (!into) return;
     const k = t + 0.07;

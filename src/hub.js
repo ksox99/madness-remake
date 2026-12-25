@@ -247,7 +247,11 @@ export class DriverBrain {
       const want = Math.atan2(this.goal.x - v.pos.x, this.goal.z - v.pos.z);
       let dy = want - this.gYaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
       this.gYaw += Math.max(-1.6 * h, Math.min(1.6 * h, dy));
-      const sp = this.gSp * (Math.abs(dy) > 0.6 ? 0.5 : 1);
+      let sp = this.gSp * (Math.abs(dy) > 0.6 ? 0.5 : 1);
+      // (even gliding, it doesn't drive through another car: it waits behind it, or for it to cross)
+      { const fx = Math.sin(this.gYaw), fz = Math.cos(this.gYaw);
+        for (const o of this.game.vehicles) { if (o === v) continue; const dx = o.pos.x - v.pos.x, dz = o.pos.z - v.pos.z, ah = dx * fx + dz * fz, sd = Math.abs(dx * fz - dz * fx);
+          if (ah > 0 && ah < 9 && (sd < 2.2 || (sd < 4.5 && (o.id ?? 0) < (v.id ?? 0)))) { sp = 0; break; } } }
       v.pos.x += Math.sin(this.gYaw) * sp * h; v.pos.z += Math.cos(this.gYaw) * sp * h;
       v.pos.y = env.groundAt(v.pos.x, v.pos.z, v.pos.y + 3) + this.gY;
       v.q.setFromAxisAngle(_up, this.gYaw);
@@ -401,6 +405,9 @@ export class DriverBrain {
         const dx = o.pos.x - v.pos.x, dz = o.pos.z - v.pos.z, ahead = dx * fwd.x + dz * fwd.z, side = Math.abs(dx * fwd.z - dz * fwd.x);
         // (a car ahead in the lane: keep back from it, as fast as it goes)
         if (ahead > 0 && ahead < 20 && side < 2) { const os = o.vel.dot(fwd); want = Math.min(want, ahead < 6.5 ? 0 : Math.max(0, os + (ahead - 9) * 0.6)); }
+        // (one crossing just ahead, off to the side: give way to it. Only one of the two gives way, by
+        // which came first, so two at a crossing never both sit waiting for the other)
+        else if (ahead > 1 && ahead < 11 && side < 4.5 && (o.id ?? 0) < (v.id ?? 0)) { if (o.vel.lengthSq() > 1 || side < 3) want = Math.min(want, ahead < 6 ? 0 : 2); }
       }
       if (pl.seat && pl.seat !== v) { const o = pl.seat, dx = o.pos.x - v.pos.x, dz = o.pos.z - v.pos.z, ahead = dx * fwd.x + dz * fwd.z, side = Math.abs(dx * fwd.z - dz * fwd.x); if (ahead > 0 && ahead < 12 && side < 2.2) want = 0; }
     }

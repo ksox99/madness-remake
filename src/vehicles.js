@@ -29,6 +29,26 @@ const charMat = () => CHAR || (CHAR = new THREE.MeshStandardMaterial({ color: 0x
 
 // two machines against each other: the points round each (its hull and its box's corners) pushed out
 // of the other's box, with an impulse shared between them by mass and lever
+// ---- blood on cars (see bloodSplat)
+let _bRay = null, _splatGeo = null, _splatMat = null;
+const _bD = new THREE.Vector3(), _bM = new THREE.Matrix4(), _bP = new THREE.Vector3(), _bN = new THREE.Vector3(), _bQ = new THREE.Quaternion(), _bQ2 = new THREE.Quaternion(), _bZ = new THREE.Vector3(0, 0, 1), _bS = new THREE.Vector3(), _bMat = new THREE.Matrix4();
+// (a ragged blob, a few drips flung off it: one shape for all, turned and sized each time)
+function splatGeo() {
+  if (_splatGeo) return _splatGeo;
+  const sh = new THREE.Shape(), N = 18;
+  for (let i = 0; i <= N; i++) { const a = i / N * Math.PI * 2, r = 0.05 * (0.75 + 0.35 * Math.sin(a * 3 + 1) * Math.sin(a * 5) + (i % 4 === 0 ? 0.25 : 0)); const x = Math.cos(a) * r, y = Math.sin(a) * r; i ? sh.lineTo(x, y) : sh.moveTo(x, y); }
+  const parts = [new THREE.ShapeGeometry(sh)];
+  for (let j = 0; j < 4; j++) { const a = j * 1.7 + 0.4, d = 0.07 + j * 0.012, c = new THREE.CircleGeometry(0.008 + 0.004 * (j % 2), 6); c.translate(Math.cos(a) * d, Math.sin(a) * d, 0); parts.push(c); }
+  let n = 0; for (const g of parts) n += g.toNonIndexed().attributes.position.count;
+  const P = new Float32Array(n * 3); let o = 0;
+  for (const g of parts) { const ng = g.toNonIndexed(); P.set(ng.attributes.position.array, o); o += ng.attributes.position.array.length; }
+  _splatGeo = new THREE.BufferGeometry(); _splatGeo.setAttribute('position', new THREE.BufferAttribute(P, 3)); _splatGeo.computeVertexNormals();
+  return _splatGeo;
+}
+function splatMat() {
+  return _splatMat || (_splatMat = new THREE.MeshStandardMaterial({ color: 0x5a0606, roughness: 0.25, metalness: 0.1, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+}
+
 export function collideVehicles(A, B) {
   if (A.pos.distanceTo(B.pos) > A.radius + B.radius) return;
   pushPts(A, B); pushPts(B, A);
@@ -299,6 +319,14 @@ export class Vehicle {
     this.boxC = new THREE.Vector3(...D.box.c); this.boxH = new THREE.Vector3(...D.box.h);
     this.colPts = this.hull.slice();
     for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) this.colPts.push(new THREE.Vector3(sx * this.boxH.x, sy * this.boxH.y, sz * this.boxH.z).add(this.boxC));
+    // (and the middles of its edges and faces: a corner alone let one car's side swallow another's nose
+    // when no corner of either ended up inside the other)
+    for (const sx of [-1, 0, 1]) for (const sy of [-1, 0, 1]) for (const sz of [-1, 0, 1]) {
+      const nz = (sx !== 0) + (sy !== 0) + (sz !== 0); if (nz === 3 || nz === 0) continue;
+      this.colPts.push(new THREE.Vector3(sx * this.boxH.x, sy * this.boxH.y * 0.6, sz * this.boxH.z).add(this.boxC));
+    }
+    // (two more along each side, low, at the doors)
+    for (const sx of [-1, 1]) for (const sz of [-0.5, 0.5]) this.colPts.push(new THREE.Vector3(sx * this.boxH.x, -this.boxH.y * 0.3, sz * this.boxH.z).add(this.boxC));
     this.radius = this.boxH.length() + this.boxC.length();
     this.paint = this.paint ?? game.nextPaint ?? (this.bike ? BIKE_PAINT[Math.floor(Math.random() * BIKE_PAINT.length)] : car ? CAR_PAINT[Math.floor(Math.random() * CAR_PAINT.length)] : truck ? TRUCK_PAINT[Math.floor(Math.random() * TRUCK_PAINT.length)] : null);
     const built = kind === 'heli' ? buildCopter() : car ? buildCar(this.paint, kind) : truck ? buildTruck(this.paint, this.gunKey, k => makeWeaponMesh(WEAPONS[k])) : kind === 'tuktuk' ? buildTuk(this.paint) : kind === 'scooter' ? buildScooter(this.paint) : buildQuad(this.paint);
@@ -318,10 +346,41 @@ export class Vehicle {
     // the panels that crumple: the merged meshes of the body itself (each keeps where its points
     // started, so no dent goes deeper than dentMax)
     this.skin = this.mesh.children.filter(o => o.isMesh && o !== built.disc);
+    // (the details over the body, the grille, the trim, the badges, the lamps, drawn a hair nearer in the
+    // depth test: laid flat on a panel they flickered through it. The body's the material with the most of it)
+    { const cnt = new Map(); for (const o of this.skin) { const m = o.material; if (m && !Array.isArray(m)) cnt.set(m, (cnt.get(m) || 0) + o.geometry.attributes.position.count); }
+      let body = null, bn = 0; for (const [m, n] of cnt) if (n > bn) { bn = n; body = m; }
+      this.mesh.traverse(o => { const m = o.material; if (!o.isMesh || !m || Array.isArray(m) || m === body || m.transparent) return; m.polygonOffset = true; m.polygonOffsetFactor = -1; m.polygonOffsetUnits = -2; }); }
     for (const m of this.skin) m.userData.p0 = m.geometry.attributes.position.array.slice();
     this.Iinv = new THREE.Matrix3();
     this.updateInertia();
     this.sync(1);
+  }
+  // blood on the paint: a drop (or a body) meeting the car leaves a splat right on its skin, where a ray
+  // along the way it was going meets it, turned flat to the panel. All of a car's splats are one
+  // instanced mesh (one draw), the oldest painted over once there are 90
+  bloodSplat(from, dir, size = 0.06) {
+    if (!this.skin?.length || this.dead && this.burnt) return false;
+    const fr = (performance.now() / 16) | 0;
+    if ((this._bsF || 0) === fr && (this._bsN = (this._bsN || 0) + 1) > 6) return false;   // (a few rays a frame, per car)
+    if (this._bsF !== fr) { this._bsF = fr; this._bsN = 1; }
+    const rc = _bRay || (_bRay = new THREE.Raycaster());
+    rc.set(from, _bD.copy(dir).normalize()); rc.far = 1.6;
+    const hit = rc.intersectObjects(this.skin, false)[0]; if (!hit || !hit.face) return false;
+    let M = this.bloodM;
+    if (!M) {
+      M = this.bloodM = new THREE.InstancedMesh(splatGeo(), splatMat(), 90); M.count = 0; M.frustumCulled = false; M.renderOrder = 2;
+      this.bloodN = 0; this.mesh.add(M);
+    }
+    // (in the car's own frame: it rides along with it)
+    const inv = _bM.copy(this.mesh.matrixWorld).invert();
+    const p = _bP.copy(hit.point).applyMatrix4(inv), n = _bN.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).transformDirection(inv);
+    p.addScaledVector(n, 0.006);
+    _bQ.setFromUnitVectors(_bZ, n); _bQ.multiply(_bQ2.setFromAxisAngle(_bZ, Math.random() * 6.28));
+    const k = size * (0.7 + Math.random() * 0.8) * 9;
+    const i = this.bloodN++ % 90;
+    M.setMatrixAt(i, _bMat.compose(p, _bQ, _bS.set(k * (0.8 + Math.random() * 0.5), k, k))); M.count = Math.min(90, this.bloodN); M.instanceMatrix.needsUpdate = true;
+    return true;
   }
   dispose() { this.game.scene.remove(this.mesh); this.game.audio.engineStop?.(this.id); this.game.audio.scrape?.(this.id, 0); this.game.audio.tiresStop?.(this.id); }
   // the solid parts of it, for small things (cases) to land on and bounce off: a local point r from

@@ -906,7 +906,7 @@ export class BloodSystem {
     const N = this.N, pos = this.pos, vel = this.vel, env = this.env, hx = this.hx, hz = this.hz;
     const sizes = this.sizeAttr.array;
     const g = -9.81 * dt;
-    const tmp = new THREE.Vector3();
+    const tmp = new THREE.Vector3(), tmp2 = this._t2 || (this._t2 = new THREE.Vector3());
     for (let i = 0; i < N; i++) {
       if (!this.alive[i]) { sizes[i] = 0; continue; }
       const k = i * 3; this.mute = this.hushed(this.srcOf[i]);
@@ -917,6 +917,11 @@ export class BloodSystem {
       pos[k] += vel[k] * dt; pos[k + 1] += vel[k + 1] * dt; pos[k + 2] += vel[k + 2] * dt;
       this.life[i] -= dt;
       // (into a wall or a box on the way: it stops there)
+      // (a car on the way: it lands on the paint)
+      if (this.cars?.length) { let hitCar = false;
+        for (const v of this.cars) { if (!v.car || v.glide) continue; const dx = pos[k] - v.pos.x, dz = pos[k + 2] - v.pos.z; if (dx * dx + dz * dz > (v.radius + 0.3) ** 2) continue;
+          if (v.bloodSplat(tmp.set(ox, oy, oz), tmp2.set(vel[k], vel[k + 1], vel[k + 2]), this.size[i])) { hitCar = true; break; } }
+        if (hitCar) { this.alive[i] = 0; sizes[i] = 0; pos[k + 1] = -10; continue; } }
       const hb = this.sweepBox(ox, oy, oz, pos[k], pos[k + 1], pos[k + 2]);
       if (hb) { pos[k] = this.hitAt.x; pos[k + 1] = this.hitAt.y; pos[k + 2] = this.hitAt.z; }
       const x = pos[k], y = pos[k + 1], z = pos[k + 2], s = this.size[i];
