@@ -1182,7 +1182,10 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     }
     if (p.kind === 'town' || p.kind === 'airport') {
       B.inHub = !!p.hub;
+      const nL0 = B.lights ? B.lights.length : 0; if (town?.city) B.isCity = true;
       const info = buildTown(p.kind, { city: !!town?.city, B, house, palm, car, crates, clearAt, terrain, p, rng, R, theme, hub: !!p.hub, group, boxes, mats, loot, pad, drape, ribbon, noise, pois, markRoad, half: WORLD_HALF });
+      // (lamps close together in a town, their pools overlapping, and lit buildings among them: each one dimmer than a lamp out on a lone road)
+      if (B.lights) for (let q = nL0; q < B.lights.length; q++) B.lights[q].k = (B.lights[q].k ?? 1) * (town?.city ? 0.45 : 0.6);
       if (p.kind === 'town') townInfo = info; else airInfo = info;
       B.frame(0, 0, 0);
     }
@@ -1624,6 +1627,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   env.streetLamps = [...(townInfo?.lamps || []), ...roadLamps];
   env.breakables = B.breakables || [];
   env.trafficLights = townInfo?.tlights || [];
+  env.city = !!B.isCity;
   // the surface underfoot outdoors: the ground, or what's laid over it (see LIFT)
   // how far off the road a spot is, for a wheel: 0 on a road or in a settlement, 1 out in the
   // wilds (the dunes' soft sand, the forest's roots and stumps, the jungle's swamp)
