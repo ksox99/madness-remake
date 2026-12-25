@@ -1117,7 +1117,7 @@ class Game {
     if (v.gunner === pl) { this.mountedFire(v, dt); }
     // a one-handed gun out of the window: right mouse held to aim (the glass knocked out the first
     // time), left to fire. Otherwise left mouse is the horn
-    const dbk = v.rider === pl && v.kind !== 'heli' && this.focusHeld && !this.paused && !this.pda.open && !this.inv?.open ? this.driveByGun() : null;
+    const dbk = v.rider === pl && v.kind !== 'heli' && !this.smoke && this.focusHeld && !this.paused && !this.pda.open && !this.inv?.open ? this.driveByGun() : null;
     this.driveBy = dbk;
     v.leanOut = (v.leanOut || 0) + ((dbk ? 1 : 0) - (v.leanOut || 0)) * Math.min(1, dt * 7);
     if (!dbk && this.dbGun) this.dbGun.visible = false;
@@ -1808,7 +1808,7 @@ class Game {
     // a drag (right mouse, held): the off hand comes up and grips it (0.3 s), and while the button's
     // held you draw on it, the cherry bright and burning fast; let go and the hand takes it out of your
     // mouth, you blow out a cloud as thick as the drag was long, and it goes back in
-    const want = !!(this.focusHeld && !this.inv?.open && !this.paused && !pl.seat);
+    const want = !!(this.focusHeld && !this.inv?.open && !this.paused && !this.pda?.open && (!pl.seat || (pl.seat.gunner !== pl && pl.seat.kind !== 'heli')));   // (in a car too: right mouse is the drag, not the gun out of the window)
     if (!S.ph) S.ph = 'idle';
     S.pt = (S.pt || 0) + dt;
     const go = (ph) => { S.ph = ph; S.pt = 0; };
@@ -1884,16 +1884,23 @@ class Game {
       S.puff -= dt; S.puffAcc = (S.puffAcc || 0) + dt;
       while (S.puffAcc > 0.035) {
         S.puffAcc -= 0.035;
-        const k = S.puffK, Q = S.puffQ || cam.quaternion, p = _v.set((Math.random() - 0.5) * 0.03, -0.06, -0.14).applyQuaternion(Q).add(cam.getWorldPosition(_v4c));   // (blown the way you faced when you breathed out: turning your head doesn't swing it)
+        const k = S.puffK, Q = S.puffQ || cam.quaternion, p = _v.set((Math.random() - 0.5) * 0.03, -0.06, -0.14).applyQuaternion(Q).add(S.puffCar && this.player?.particles ? _v4c.copy(this.player.particles[0].p) : cam.getWorldPosition(_v4c));   // (in a car: from your own head, whatever the camera's doing)   // (blown the way you faced when you breathed out: turning your head doesn't swing it)
         const vel = _v2.set((Math.random() - 0.5) * 0.12, -0.02 + Math.random() * 0.06, -(0.25 + k * 0.3)).applyQuaternion(Q); vel.y += 0.12 + Math.random() * 0.06;   // (out of the mouth, slowly, and drifting up)
         const tone = Math.round(0xd8 * (1 - 0.55 * (this.dayNight?.night ?? 0))), col = (tone << 16) | (tone << 8) | (tone + 4 > 255 ? 255 : tone + 4);
-        this.fx.cigPuff(p, vel, 2.2 + k * 1.6, 0.025 + k * 0.015 + Math.random() * 0.01, col, 0.35 + k * 0.2, this._cigVel, this.player?.seat ? 0.25 : 1.1);
+        this.fx.cigPuff(p, vel, 2.2 + k * 1.6, 0.025 + k * 0.015 + Math.random() * 0.01, col, 0.35 + k * 0.2, this._cigVel, S.puffCar ? 2.4 : this.player?.seat ? 0.25 : 1.1);   // (out of the window: the slipstream takes it)
       }
     }
     if (S.ph === 'out' && !S.blown) {
       S.blown = true;
       const k = Math.min(1, 0.25 + S.held / 3), dur = 0.5 + k * 1.6;
       S.puff = dur; S.puffK = k; S.puffQ = (S.puffQ || new THREE.Quaternion()).copy(cam.getWorldQuaternion(_q2c));
+      // (in a car with windows: blown out of your side's window (the driver's on the left), a little forward)
+      const sv = pl.seat; S.puffCar = !!(sv && !sv.bike && !CAR_STYLES[sv.kind]?.open && sv.kind !== 'heli');
+      if (S.puffCar) {
+        const side = sv.axis(0, _v3c).multiplyScalar(sv.rider === pl ? 1 : -1), fwd = sv.axis(2, _v4c);
+        const out = side.multiplyScalar(0.85).addScaledVector(fwd, 0.35).normalize();
+        S.puffQ.setFromUnitVectors(_v2.set(0, 0, -1), out);
+      }
     }
     if (S.ph !== 'out' && S.ph !== 'away') S.blown = false;
   }
