@@ -1146,6 +1146,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
         for (let i = 0; i < n; i++) {
           if (Math.abs(i + 0.5 - mid) < 1.6) continue;   // (the gate: about ten metres open)
           const t = (i + 0.5) / n, [x, z] = B.tx(a0 + (a1 - a0) * t, b0 + (b1 - b0) * t);
+          if (roads.some(rd => rd.some(q => Math.abs(q.x - x) < 7 && Math.abs(q.z - z) < 7 && Math.hypot(q.x - x, q.z - z) < 6.5))) continue;   // (no panel across the lane wherever it really comes in)
           const yaw = (Math.abs(a1 - a0) > Math.abs(b1 - b0) ? 0 : Math.PI / 2) + rot * Math.PI / 2;
           addBreakable(B, 'fence', x, terrain.heightAt(x, z), z, yaw, sl);
         }
@@ -1242,7 +1243,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     const keep = new Uint8Array(GN * GN);
     for (const b of B.boxes) { const i0 = Math.max(0, Math.floor((b.min.x - 8 + WORLD_HALF) / CELL)), i1 = Math.min(GN - 1, Math.ceil((b.max.x + 8 + WORLD_HALF) / CELL)), j0 = Math.max(0, Math.floor((b.min.z - 8 + WORLD_HALF) / CELL)), j1 = Math.min(GN - 1, Math.ceil((b.max.z + 8 + WORLD_HALF) / CELL)); if (i1 - i0 > 60 || j1 - j0 > 60) continue; for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) keep[j * GN + i] = 1; }
     // (every road across it keeps an embankment under it, full width, sloping off into the water)
-    const paths = [...roads, ...(townInfo.lanes || []), (() => { const e = townInfo.exit, P = []; for (let t = 0; t <= 175; t += 4) P.push({ x: e.x - 161 + t, z: e.z - 2.1 }); return P; })()];
+    const paths = [...roads, ...(townInfo.lanes || []), (() => { const e = townInfo.exit, P = []; const EL = townInfo.exitLen || 175; for (let t = 0; t <= EL; t += 4) P.push({ x: e.x - EL + 14 + t, z: e.z - 2.1 }); return P; })()];
     // (the dirt roads stop at the town's edge, short of its streets: each joined on to the nearest
     // corner of them by a paved stretch, so every road over the water leads into the city)
     for (const pts of roads) for (const end of [pts[0], pts[pts.length - 1]]) {

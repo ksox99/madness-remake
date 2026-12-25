@@ -90,7 +90,8 @@ function town(C) {
   // the highway out east, off the easternmost corner of a middle street
   const jm = jmPre;
   let east = null; for (const o of nodes.values()) if (o.j === jm && (!east || o.i > east.i)) east = o;
-  const exitLen = 175, exit = { x: east.x + exitLen - 14, z: east.z + 2.1 };
+  // (the city's highway runs on out over its water to dry land the far side: it ended halfway across and you drove off into the river)
+  const exitLen = city ? Math.max(175, p.r + 95 - Math.abs(east.x - px)) : 175, exit = { x: east.x + exitLen - 14, z: east.z + 2.1 };
   // the blocks, and what each one is
   const blocks = [];
   for (let i = 0; i < NB; i++) for (let j = 0; j < NB; j++) {
@@ -182,13 +183,16 @@ function town(C) {
       const [dx0, dz0] = dirs.sort((u, v) => (v[0] * lx + v[1] * lz) - (u[0] * lx + u[1] * lz))[0];
       let h = Math.atan2(dz0, dx0); const h0 = h, len = R(170, 280), ph = rng() * 100, pts = [{ x: o.x, z: o.z }];
       let x = o.x, z = o.z;
-      for (let t = 4; t < len; t += 4) {
+      // (a city's lane goes on over the water ring to dry land, or stops short of it: never ends out on the water)
+      for (let t = 4; t < (city ? 900 : len); t += 4) {
+        if (city && t >= len && Math.hypot(x - px, z - pz) > p.r + 90) break;
         if (t > 24) h += 0.05 * noise(t / 60 + ph, ph, 2) * 4; h = h0 + Math.max(-0.9, Math.min(0.9, Math.atan2(Math.sin(h - h0), Math.cos(h - h0))));
         x += Math.cos(h) * 4; z += Math.sin(h) * 4;
         if (Math.abs(x) > (C.half || 805) - 25 || Math.abs(z) > (C.half || 805) - 25 || (pois || []).some(q => q !== p && Math.hypot(q.x - x, q.z - z) < q.r + 25)) break;
         if (t > 12 && inBlock(x - px, z - pz, 2)) break;
         pts.push({ x, z });
       }
+      if (city) { const out = (q) => Math.hypot(q.x - px, q.z - pz); while (pts.length && out(pts[pts.length - 1]) > p.r - 45 && out(pts[pts.length - 1]) < p.r + 85) pts.pop(); }
       if (pts.length < 12) continue;
       angs.push(ang); lanes.push(pts);
       ribbon(B, 'asphalt', pts, 3.2, 0.05);
@@ -491,7 +495,7 @@ function town(C) {
   const streets = segs.map(([a, b]) => [{ x: a.x, z: a.z }, { x: b.x, z: b.z }]);
   streets.push([{ x: east.x, z: east.z }, { x: east.x + exitLen, z: east.z }]);
   for (const l of lanes) streets.push(l.map(q => ({ x: q.x, z: q.z })));
-  return { crossings, tlights, walks, x: px, z: pz, y, lamps, posts, curb, nodes: [...nodes.values()], exit, lanes, streets, cx: px, cz: pz, half, places, nav, parked, start, blocks: blocks.map(b => ({ x0: px + b.x0, z0: pz + b.z0, x1: px + b.x1, z1: pz + b.z1, type: b.type })) };
+  return { crossings, tlights, walks, x: px, z: pz, y, lamps, posts, curb, nodes: [...nodes.values()], exit, exitLen, lanes, streets, cx: px, cz: pz, half, places, nav, parked, start, blocks: blocks.map(b => ({ x0: px + b.x0, z0: pz + b.z0, x1: px + b.x1, z1: pz + b.z1, type: b.type })) };
 }
 
 function airport(C) {
