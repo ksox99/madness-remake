@@ -190,13 +190,24 @@ export class TrafficLights extends StreetLamps {
     const c = document.createElement('canvas'); c.width = c.height = 64; const x = c.getContext('2d');
     const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.5, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
     x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
-    this.glowMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.2, polygonOffset: true, polygonOffsetFactor: -4 });
-    this.glowGeo = new THREE.PlaneGeometry(5, 5); this.glowGeo.rotateX(-Math.PI / 2);
-    this.glow = new THREE.InstancedMesh(this.glowGeo, this.glowMat, n); this.glow.renderOrder = 3;
-    this.list.forEach(L => { const gx = L.x + L.ux * 2, gz = L.z + L.uz * 2; L.gy = env.groundAt(gx, gz, L.y + 1) + 0.05; L.gx = gx; L.gz = gz; this.glow.setColorAt(L.i, new THREE.Color(0)); });
-    this.list.forEach(L => this.show(L));
-    this.glow.computeBoundingSphere(); this.glow.frustumCulled = false; game.scene.add(this.glow);
-    this.state = {};
+    this.glowMat = new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.2, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    // (all of them one mesh, each a little grid laid over the ground under it, so it follows a slope or
+    // a camber instead of cutting into it; its colour in the vertices, black when out)
+    const G = 7, S = 5, per = G * G, pos = new Float32Array(this.list.length * per * 3), uv = new Float32Array(this.list.length * per * 2), idx = [];
+    const lift = (x, z) => env.surfLift?.(x, z) || 0;
+    this.list.forEach((L, li) => {
+      const cx = L.x + L.ux * 2, cz = L.z + L.uz * 2; L.gv = li * per;
+      for (let a = 0; a < G; a++) for (let b = 0; b < G; b++) {
+        const x = cx + (a / (G - 1) - 0.5) * S, z = cz + (b / (G - 1) - 0.5) * S, k = L.gv + a * G + b;
+        pos.set([x, env.groundAt(x, z, L.y + 1) + lift(x, z) + 0.06, z], k * 3); uv.set([a / (G - 1), b / (G - 1)], k * 2);
+        if (a < G - 1 && b < G - 1) idx.push(k, k + 1, k + G, k + 1, k + G + 1, k + G);
+      }
+    });
+    this.glowGeo = new THREE.BufferGeometry();
+    this.glowGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); this.glowGeo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    this.glowGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(pos.length), 3)); this.glowGeo.setIndex(idx); this.glowGeo.computeBoundingSphere();
+    this.glow = new THREE.Mesh(this.glowGeo, this.glowMat); this.glow.renderOrder = 3; game.scene.add(this.glow);
+    this.state = {}; this.col = {};
     env.breakTL = (b, v, p) => this.knock(b.tl, v, p);
   }
   get len() { return TL_H; }
@@ -205,11 +216,11 @@ export class TrafficLights extends StreetLamps {
     this.poles.setMatrixAt(L.i, _m.compose(_s.set(L.x, L.y, L.z), _q, _w.set(1, 1, 1)));
     this.heads.setMatrixAt(L.i, _m.compose(_s.set(L.x, L.y, L.z), _q, _w.set(1, 1, 1)));
     ['R', 'Y', 'G'].forEach((c, k) => this.lamps[c + L.ax].setMatrixAt(L.i, _m.compose(_s.set(L.x + L.ux * 0.2, L.y + 4.12 - k * 0.32, L.z + L.uz * 0.2), _q, _w.set(1, 1, 1))));
-    if (this.glow) { this.glow.setMatrixAt(L.i, _m.makeTranslation(L.gx, L.gy, L.gz)); this.glow.instanceMatrix.needsUpdate = true; }
+    if (this.glow) this.tint(L);
     for (const m of [this.poles, this.heads, ...Object.values(this.lamps)]) m.instanceMatrix.needsUpdate = true;
   }
   hide(L) {
-    if (this.glow) { this.glow.setMatrixAt(L.i, ZERO); this.glow.instanceMatrix.needsUpdate = true; }
+    if (this.glow) this.tint(L, true);
     this.poles.setMatrixAt(L.i, ZERO); this.heads.setMatrixAt(L.i, ZERO);
     for (const c of ['R', 'Y', 'G']) this.lamps[c + L.ax].setMatrixAt(L.i, ZERO);
     for (const m of [this.poles, this.heads, ...Object.values(this.lamps)]) m.instanceMatrix.needsUpdate = true;
@@ -233,9 +244,13 @@ export class TrafficLights extends StreetLamps {
       const st = ['R', 'Y', 'G'].find(c => M[c + a].emissiveIntensity > 1) || '';
       if (this.state[a] === st) continue; this.state[a] = st; ch = true;
       const col = new THREE.Color(st === 'R' ? 0xff2a1a : st === 'Y' ? 0xffa020 : st === 'G' ? 0x30ff70 : 0);
-      for (const L of this.list) if (L.ax === a) this.glow.setColorAt(L.i, col);
+      this.col[a] = col; for (const L of this.list) if (L.ax === a && !L.down) this.tint(L);
     }
-    if (ch) this.glow.instanceColor.needsUpdate = true;
+  }
+  tint(L, off) {
+    const c = off ? null : this.col?.[L.ax], A = this.glowGeo.getAttribute('color');
+    for (let k = 0; k < 49; k++) A.setXYZ(L.gv + k, c ? c.r : 0, c ? c.g : 0, c ? c.b : 0);
+    A.needsUpdate = true;
   }
   // back up: 90 s on, with the player 40 m off (or 15 m off and looking the other way)
   regrow() {
