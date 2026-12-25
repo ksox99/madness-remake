@@ -5,10 +5,11 @@
 // are in the scene all the time (adding or removing one recompiles every shader); by day they're dark.
 import * as THREE from 'three';
 
+const _c = new THREE.Color();
 const POOL = 8, REACH = 700, FULL = 60;   // (real lights: how many, how far off they start fading in, and where they're full)
 
 export class NightLights {
-  constructor(scene, list) {
+  constructor(scene, list, ground) {
     this.scene = scene; this.list = list || [];
     const n = this.list.length, P = new Float32Array(n * 3), C = new Float32Array(n * 3), S = new Float32Array(n), col = new THREE.Color();
     this.list.forEach((L, i) => {
@@ -53,6 +54,40 @@ export class NightLights {
     for (let i = 0; i < POOL; i++) { const l = new THREE.PointLight(0xffc070, 0, 14, 1.3); scene.add(l); this.pool.push(l); }
     this.lit = this.list.filter(L => L.on);
     this.t = 0; this.near = [];
+    if (ground) this.buildPools(ground);
+  }
+  // a fake pool of light on the ground under every outdoor lamp: a little grid draped over the ground
+  // (one draw for all of them). It's what you see of a lamp's light from off down the street; when a real
+  // light takes the lamp over, its fake pool fades out as the real one fades in, so nothing pops
+  buildPools(ground) {
+    const G = 7, list = this.list.filter(L => L.on && !L.inside && !L.candle && !L.noPool);
+    if (!list.length) return;
+    const per = G * G, P = new Float32Array(list.length * per * 3), F = new Float32Array(list.length * per), idx = [];
+    list.forEach((L, n) => {
+      const R = Math.min(9, (L.r || 10) * 0.55), y0 = L.y; L.pool = n;
+      for (let j = 0; j < G; j++) for (let i = 0; i < G; i++) {
+        const u = i / (G - 1) * 2 - 1, v = j / (G - 1) * 2 - 1, x = L.x + u * R, z = L.z + v * R, k = n * per + j * G + i;
+        P[k * 3] = x; P[k * 3 + 1] = ground(x, z, y0) + 0.07; P[k * 3 + 2] = z;
+        const r = Math.min(1, Math.hypot(u, v)); F[k] = (1 - r) * (1 - r);
+        if (i < G - 1 && j < G - 1) { const a = n * per + j * G + i; idx.push(a, a + G, a + 1, a + 1, a + G, a + G + 1); }
+      }
+    });
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(P, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(P.length), 3));
+    g.setIndex(idx); g.computeBoundingSphere();
+    this.poolList = list; this.poolF = F; this.poolPer = per;
+    this.poolMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+    this.pools = new THREE.Mesh(g, this.poolMat); this.pools.renderOrder = 3; this.pools.frustumCulled = false; this.scene.add(this.pools);
+    for (const L of list) this.poolTint(L, 1);
+    this.poolFade = new Set();
+  }
+  poolTint(L, w) {
+    if (L.pool == null || !this.pools) return;
+    L._pw = w;
+    const A = this.pools.geometry.attributes.color, c = _c.set(L.c ?? 0xffc070).multiplyScalar(w * (L.k ?? 1)), b = L.pool * this.poolPer;
+    for (let k = b; k < b + this.poolPer; k++) { const f = this.poolF[k]; A.array[k * 3] = c.r * f; A.array[k * 3 + 1] = c.g * f; A.array[k * 3 + 2] = c.b * f; }
+    A.needsUpdate = true;
   }
   update(dt, night, cam, renderer) {
     this.t += dt;
@@ -89,6 +124,16 @@ export class NightLights {
       l.intensity = (L.always ? 1 : on) * (L.k ?? 1) * (L.r || 10) * (L.candle ? 5 : L.inside ? 7 : 9) * l.f * fd * fd * (3 - 2 * fd);
       // (a candle wavers)
       if (L.candle) l.intensity *= 0.82 + 0.1 * Math.sin(this.t * 9 + L.phase) + 0.08 * Math.sin(this.t * 23.7 + L.phase * 3);
+      if (L.pool != null) { L._real = l.f * fd * fd * (3 - 2 * fd); this.poolFade.add(L); }
+    }
+    // the fake pools: there at night, each one giving way to the real light that's taken its lamp
+    if (this.pools) {
+      this.poolMat.opacity = on * 0.32; this.pools.visible = on > 0.01;
+      for (const L of this.poolFade) {
+        const held = this.pool.some(l => l.lamp === L), w = L.on ? 1 - (held ? L._real || 0 : 0) : 0;
+        if (Math.abs(w - (L._pw ?? 1)) > 0.01 || (w === 1 && L._pw !== 1)) this.poolTint(L, w);
+        if (!held) { L._real = 0; if (w === 1 || !L.on) this.poolFade.delete(L); }
+      }
     }
   }
   // a lamp knocked down: dark from now on
@@ -96,9 +141,11 @@ export class NightLights {
     const L = this.list[i]; if (!L || !L.on) return;
     L.on = false; this.lit = this.lit.filter(q => q !== L); this.near = this.near.filter(q => q !== L); this.sortT = 0; for (const l of this.pool) if (l.lamp === L) { l.lamp = null; l.intensity = 0; }
     const S = this.points.geometry.attributes.size; S.array[i] = 0; S.needsUpdate = true;
+    this.poolTint(L, 0);
   }
   dispose() {
     this.scene.remove(this.points); this.points.geometry.dispose(); this.mat.dispose();
     for (const l of this.pool) this.scene.remove(l);
+    if (this.pools) { this.scene.remove(this.pools); this.pools.geometry.dispose(); this.poolMat.dispose(); }
   }
 }

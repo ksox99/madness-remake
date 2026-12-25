@@ -125,7 +125,7 @@ function mats() {
     plastic: std(0x8c2a1e, { roughness: 0.55 }), plasticD: std(0x5a1a14, { roughness: 0.6 }),
     frame: std(0x1d1e20, { roughness: 0.5, metalness: 0.4 }), steel: std(0x8a8d90, { roughness: 0.35, metalness: 0.7 }),
     rubber: std(0x151515, { roughness: 0.95 }), seat: std(0x262422, { roughness: 0.8 }), rim: std(0x6f6a5c, { roughness: 0.4, metalness: 0.6 }),
-    lamp: std(0xfff4d0, { emissive: 0x302810, roughness: 0.2 }), red: std(0x9a1010, { emissive: 0x200000 }),
+    lamp: std(0xffe2b0, { emissive: 0x302810, roughness: 0.2 }), red: std(0x9a1010, { emissive: 0x200000 }),
     tube: std(0x9a5a2a, { roughness: 0.55, metalness: 0.35 }), olive: std(0x5c5a3a, { roughness: 0.65, metalness: 0.2 }),
     blade: std(0x2a2a2a, { roughness: 0.5, metalness: 0.3 }), stripe: std(0xd8b018, { roughness: 0.5 }), glass: new THREE.MeshStandardMaterial({ color: 0x9fb4b8, roughness: 0.05, metalness: 0.1, transparent: true, opacity: 0.35 }),
     disc: new THREE.MeshBasicMaterial({ color: 0x202020, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }),
@@ -135,18 +135,19 @@ function mats() {
 }
 // a chunky tyre on a rim: radius r, width w (axle along x)
 function wheelMesh(r, w, M, knobs = true) {
-  const g = new THREE.Group();
-  const tyre = new THREE.Mesh(new THREE.CylinderGeometry(r, r, w, 22, 1), M.rubber); tyre.rotation.z = Math.PI / 2; g.add(tyre);
+  // (all of a wheel in a few meshes, one per material: tyre and tread, rim, hub, nuts. It was nine
+  // draws a wheel, and only the tyre's worth a shadow)
+  const g = new THREE.Group(), K = new Kit(M), Z = [0, 0, Math.PI / 2], V = (x, y, z) => new THREE.Vector3(x, y, z);
+  K.add(new THREE.CylinderGeometry(r, r, w, 22, 1), 'rubber', V(0, 0, 0), Z);
   if (knobs) {   // tread blocks round the tyre
-    const k = new THREE.BoxGeometry(w * 0.42, 0.035, 0.05), n = 16;
-    const im = new THREE.InstancedMesh(k, M.rubber, n * 2), o = new THREE.Object3D();
-    for (let i = 0; i < n * 2; i++) { const a = (i % n) / n * Math.PI * 2 + (i >= n ? Math.PI / n : 0), sx = i >= n ? -1 : 1; o.position.set(sx * w * 0.24, Math.cos(a) * r, Math.sin(a) * r); o.rotation.set(a, 0, 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix); }
-    im.castShadow = true; g.add(im);
+    const n = 16;
+    for (let i = 0; i < n * 2; i++) { const a = (i % n) / n * Math.PI * 2 + (i >= n ? Math.PI / n : 0), sx = i >= n ? -1 : 1; K.add(new THREE.BoxGeometry(w * 0.42, 0.035, 0.05), 'rubber', V(sx * w * 0.24, Math.cos(a) * r, Math.sin(a) * r), [a, 0, 0]); }
   }
-  const rim = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.58, r * 0.58, w * 1.02, 14, 1), M.rim); rim.rotation.z = Math.PI / 2; g.add(rim);
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.2, r * 0.2, w * 1.1, 8, 1), M.steel); hub.rotation.z = Math.PI / 2; g.add(hub);
-  for (let i = 0; i < 5; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(w * 1.05, r * 0.08, r * 0.08), M.frame); const a = i / 5 * Math.PI * 2; b.position.set(0, Math.cos(a) * r * 0.36, Math.sin(a) * r * 0.36); g.add(b); }
-  g.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  K.add(new THREE.CylinderGeometry(r * 0.58, r * 0.58, w * 1.02, 14, 1), 'rim', V(0, 0, 0), Z);
+  K.add(new THREE.CylinderGeometry(r * 0.2, r * 0.2, w * 1.1, 8, 1), 'steel', V(0, 0, 0), Z);
+  for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; K.add(new THREE.BoxGeometry(w * 1.05, r * 0.08, r * 0.08), 'frame', V(0, Math.cos(a) * r * 0.36, Math.sin(a) * r * 0.36)); }
+  K.build(g);
+  g.traverse(o => { if (o.isMesh) { o.castShadow = o.material === M.rubber; o.receiveShadow = true; } });
   return g;
 }
 

@@ -20,6 +20,19 @@ function holeMat() {
   return (_holeMat = new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, roughness: 0.9, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
 }
 
+// boxes and the like into one geometry: [geometry, x, y, z] each, moved there and joined
+function mergeGeos(list) {
+  const parts = list.map(([g, x, y, z]) => { const n = g.index ? g.toNonIndexed() : g; n.translate(x, y, z); return n; });
+  const out = new THREE.BufferGeometry();
+  for (const name of ['position', 'normal', 'uv']) {
+    if (!parts.every(g => g.attributes[name])) continue;
+    const sz = parts[0].attributes[name].itemSize, arr = new Float32Array(parts.reduce((a, g) => a + g.attributes[name].count * sz, 0));
+    let o = 0; for (const g of parts) { arr.set(g.attributes[name].array, o); o += g.attributes[name].array.length; }
+    out.setAttribute(name, new THREE.BufferAttribute(arr, sz));
+  }
+  out.computeBoundingSphere(); return out;
+}
+
 export class Fixtures {
   constructor(game, env) {
     this.game = game; this.env = env;
@@ -46,12 +59,12 @@ export class Fixtures {
       const dm = env.doorMat || new THREE.MeshStandardMaterial({ color: 0x5a3d22, roughness: 0.8 });
       const km = new THREE.MeshStandardMaterial({ color: 0x8a7a50, roughness: 0.35, metalness: 0.8 });
       for (const D of this.doors) {
-        const piv = new THREE.Group(), slab = new THREE.Mesh(new THREE.BoxGeometry(D.W, D.H, DOOR_T), dm);
-        slab.position.set(D.W / 2, D.H / 2, 0); slab.castShadow = true; slab.receiveShadow = true; piv.add(slab);
-        D.parts = [slab]; D.knobs = []; D.mat = dm;
-        // two cross rails, a knob each side
-        for (const y of [0.45, D.H - 0.45]) { const r = new THREE.Mesh(new THREE.BoxGeometry(D.W - 0.1, 0.12, DOOR_T + 0.02), dm); r.position.set(D.W / 2, y, 0); piv.add(r); D.parts.push(r); }
-        for (const z of [-1, 1]) { const k = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), km); k.position.set(D.W - 0.09, 1.0, z * (DOOR_T / 2 + 0.03)); piv.add(k); D.knobs.push(k); }
+        // (the slab and its two cross rails one mesh, the two knobs another: two draws a door, not five)
+        const piv = new THREE.Group();
+        const slab = new THREE.Mesh(mergeGeos([[new THREE.BoxGeometry(D.W, D.H, DOOR_T), D.W / 2, D.H / 2, 0], ...[0.45, D.H - 0.45].map(y => [new THREE.BoxGeometry(D.W - 0.1, 0.12, DOOR_T + 0.02), D.W / 2, y, 0])]), dm);
+        slab.castShadow = true; slab.receiveShadow = true; piv.add(slab);
+        D.parts = [slab]; D.mat = dm;
+        const kn = new THREE.Mesh(mergeGeos([-1, 1].map(z => [new THREE.SphereGeometry(0.035, 8, 6), D.W - 0.09, 1.0, z * (DOOR_T / 2 + 0.03)])), km); piv.add(kn); D.knobs = [kn];
         piv.position.set(D.hx, D.y, D.hz);
         D.piv = piv; grp.add(piv);
         // the turn of the slab shut (along u), and the quarter turn from there to open outward (along n)

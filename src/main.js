@@ -1553,6 +1553,17 @@ class Game {
   // lamps nearest the camera. The other fixtures still glow; they just don't light anything.
   // rough, non-metal surfaces (floor, walls, crates, blocks: most of the screen) have no visible
   // shine, so they get the plain diffuse material, which costs far less per light per pixel
+  farCullTick(dt) {
+    if (!this.farCull?.length || (this.farT -= dt) > 0) return;
+    this.farT = 0.3;
+    const p = this.camera.position;
+    for (const e of this.farCull) {
+      const o = e.o; if (!o.parent) continue;
+      const far = (e.x - p.x) ** 2 + (e.z - p.z) ** 2 + (e.y - p.y) ** 2 * 0.5 > e.d2;
+      // (only ever un-hide what this hid: something smashed or taken away stays gone)
+      if (far && o.visible) { o.visible = false; o._fc = true; } else if (!far && o._fc) { o.visible = true; o._fc = false; }
+    }
+  }
   cheapenLevel(env) {
     const cache = this._lambert || (this._lambert = new Map());
     env.group.traverse((o) => {
@@ -1682,6 +1693,19 @@ class Game {
     this.bloodEnv(env);
     this.blood = new BloodSystem(this.scene, env);
     this.fixtures = new Fixtures(this, env);
+    // small things far off aren't drawn: a post, a sign, a crate is a pixel or two past 90 m (a car
+    // or a shed past 170), and each is a draw. Checked a few times a second, not every frame
+    this.farCull = [];
+    if (env.open) for (const o of env.group.children) {
+      if (!o.isMesh || o.isInstancedMesh || !o.visible) continue;
+      const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere();
+      const r = g.boundingSphere.radius * Math.max(o.scale.x, o.scale.y, o.scale.z); if (r > 4) continue;
+      o.updateMatrixWorld(); const c = g.boundingSphere.center.clone().applyMatrix4(o.matrixWorld);
+      this.farCull.push({ o, x: c.x, y: c.y, z: c.z, d2: (r < 0.8 ? 90 : r < 2 ? 140 : 190) ** 2 });
+    }
+    this.farT = 0;
+    // (the fixtures' small things, a bottle, a knob, a stack of paper, cast no shadow either: see cheapenLevel)
+    env.group.traverse(o => { if (o.isMesh && o.castShadow && !o.isInstancedMesh) { if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere(); if (o.geometry.boundingSphere.radius * Math.max(o.scale.x, o.scale.y, o.scale.z) < 0.45) o.castShadow = false; } });
     this.audio.setRoom(env);
     this.camera.far = env.viewFar || 120; this.camera.updateProjectionMatrix();
     this.resize();
@@ -1694,13 +1718,13 @@ class Game {
     this.lamps?.dispose(); this.lamps = (env.streetLamps || env.town?.lamps)?.length ? new StreetLamps(this, env) : null;
     this.breakables?.dispose(); this.breakables = env.breakables?.length ? new Breakables(this, env) : null;
     this.tlights?.dispose(); this.tlights = env.trafficLights?.length ? new TrafficLights(this, env) : null;
-    this.nightLights?.dispose(); this.nightLights = env.open && env.nightLights?.length ? new NightLights(this.scene, env.nightLights, (x, z, y) => Math.max(env.groundAt(x, z, y), env.surfaceAt ? Math.min(env.surfaceAt(x, z), y) : -1e9)) : null;
+    this.nightLights?.dispose(); this.nightLights = env.open && env.nightLights?.length ? new NightLights(this.scene, env.nightLights, (x, z, y) => Math.max(env.groundAt(x, z, y) + (env.surfLift?.(x, z) || 0), env.surfaceAt ? Math.min(env.surfaceAt(x, z), y) : -1e9)) : null;
     // the weapon light: always in the scene (a light coming and going would rebuild every shader),
     // dark until it's switched on
     if (env.open && !this.headL) {
       // the car you're in: two headlamp beams and a glow off the back (always in the scene, dark when
       // not wanted: adding a light later would recompile every shader)
-      this.headL = [0, 1].map(() => { const L = new THREE.SpotLight(0xfff2dc, 0, 70, 0.42, 0.5, 1.2); this.scene.add(L); this.scene.add(L.target); return L; });
+      this.headL = [0, 1].map(() => { const L = new THREE.SpotLight(0xffc888, 0, 70, 0.42, 0.55, 1.2); this.scene.add(L); this.scene.add(L.target); return L; });
       this.tailL = new THREE.PointLight(0xff2010, 0, 7, 1.6); this.scene.add(this.tailL);
     }
     if (env.open && !this.wlight) {
@@ -1993,10 +2017,10 @@ class Game {
     const on = !!(v && v.lampF && !v.dead && v.kind !== 'heli' && this.vehLightsOn(v) && v.fuel > 0);
     // (cars driven by anyone else: their lamps lit after dark)
     const dark = (this.dayNight?.night ?? 0) > 0.45;
-    for (const o of this.vehicles) if (o !== v && o.headMat) { const w = dark && !!(o.ai || o.rider || o.idle) && !o.dead; if (o._hl !== w) { o._hl = w; o.headMat.emissive.setHex(w ? 0xfff0c8 : 0x302810); o.headMat.emissiveIntensity = w ? 3 : 1; } }
-    if (v?.headMat) { const w = on; if (v._hl !== w) { v._hl = w; v.headMat.emissive.setHex(w ? 0xfff0c8 : 0x302810); v.headMat.emissiveIntensity = w ? 3 : 1; } }
+    for (const o of this.vehicles) if (o !== v && o.headMat) { const w = dark && !!(o.ai || o.rider || o.idle) && !o.dead; if (o._hl !== w) { o._hl = w; o.headMat.emissive.setHex(w ? 0xffcc80 : 0x302810); o.headMat.emissiveIntensity = w ? 3 : 1; } }
+    if (v?.headMat) { const w = on; if (v._hl !== w) { v._hl = w; v.headMat.emissive.setHex(w ? 0xffcc80 : 0x302810); v.headMat.emissiveIntensity = w ? 2.6 : 1; } }
     this.headL.forEach((L, i) => {
-      L.intensity = on ? 160 : 0; if (!on) return;
+      L.intensity = on ? 135 : 0; if (!on) return;   // (halogen: warm, a touch dimmer than the white it was)
       const s = i ? 1 : -1, p = _v.set(s * v.lampW, v.lampF.y, v.lampF.z); v.toWorld(p, p); L.position.copy(p);
       const t = _v2.set(s * v.lampW * 1.6, v.lampF.y - 2.2, v.lampF.z + 22); v.toWorld(t, t); L.target.position.copy(t); L.target.updateMatrixWorld();
     });
@@ -3980,7 +4004,7 @@ class Game {
     this.blood.update(dt, this.camera);
     this.perfAcc.physics += tB - tP; this.perfAcc.blood += performance.now() - tB;
     this.gunfire.update(dt);
-    this.fixtures?.update(dt); this.lamps?.update(dt); this.breakables?.update(dt); this.tlights?.update(dt); this.lootMarks(); this.debris.update(dt); this.glass.update(dt);
+    this.fixtures?.update(dt); this.lamps?.update(dt); this.breakables?.update(dt); this.tlights?.update(dt); this.farCullTick(dt); this.lootMarks(); this.debris.update(dt); this.glass.update(dt);
     this.fx.update(dt);
     this.updateTriggers(dt);
     this.updateLoose(dt); this.updateCasings(dt); this.updateBloodSounds(dt);
@@ -4748,7 +4772,15 @@ class Game {
   // than asked for); point sprites are sized to that buffer too
   draw() {
     const r = this.renderer, gl = r.getContext(), cv = r.domElement;
-    this.env.follow?.(this.camera.position);   // (the open map's sun: its shadows come with you)
+    // the sun's shadow map redrawn every other frame (half the shadow pass; at these frame rates a
+    // shadow a frame behind can't be seen), and the sun only moved to follow you on a frame it's redrawn,
+    // or the old map would be laid down in the new place for a frame
+    if (r.shadowMap.enabled) {
+      this._shF = (this._shF || 0) + 1;
+      const redraw = (this._shF & 1) === 0 || this._shForce; this._shForce = false;
+      r.shadowMap.autoUpdate = false; r.shadowMap.needsUpdate = redraw;
+      if (redraw) this.env.follow?.(this.camera.position);
+    } else this.env.follow?.(this.camera.position);
     if (this.dayNight) this.dayNight.dome.position.copy(this.camera.position);
     this.nightGear();
     this.trunkTick(); this.keepMouse(); this.carTops();
