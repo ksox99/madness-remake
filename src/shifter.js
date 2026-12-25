@@ -22,36 +22,34 @@ export class Shifter {
   }
   end() {
     if (!this.v) return;
-    if (Math.abs(this.ky) < 0.75) { this.ky = 0; this.set(0); }   // (let go between gears: neutral)
+    // (let go most of the way into a slot: it drops on in; short of that, back to neutral)
+    const g = this.gearAt(0.4); if (g) { this.ky = Math.sign(this.ky); this.set(g); } else { this.ky = 0; this.set(0); }
     this.v = null; this.cv.style.display = 'none';
   }
-  // the mouse, while held: the knob follows along the slots
+  // the mouse, while held. On the neutral rail it slides freely side to side (an up or down push just
+  // leans it off the rail, with plenty of give); a column takes it once it leans toward a slot by a
+  // column it's at or sliding toward, so a diagonal from neutral goes on into the corner gear. In a
+  // slot it runs up and down, a sideways push leaning it, and near the rail a sideways shove pops it
+  // back onto the rail
   move(dx, dy) {
     if (!this.v) return;
-    const s = 0.012;
-    // (some play in the gate: the knob wobbles a little off the slot it's in, in whatever way you push,
-    // up to its slop, and the rest of the push moves it along the slot)
-    const SL = 0.2; this.ox = (this.ox || 0) * 0.82 + dx * s * 0.6; this.oy = (this.oy || 0) * 0.82 + dy * s * 0.6;
-    const ol = Math.hypot(this.ox, this.oy); if (ol > SL) { this.ox *= SL / ol; this.oy *= SL / ol; }
-    // (neutral's a wide, springy spot: near the rail the knob's pulled onto it, and a push sideways
-    // from anywhere near it takes it straight onto the rail)
-    // (the neutral lane, side to side, is the easy way: on it a push that's at all sideways slides the
-    // knob along the lane, a wobble of up or down in it ignored; it only drops into a column's slot
-    // when the push is clearly up or down)
-    const onRail = Math.abs(this.ky) < 0.3, side = Math.abs(dx) > Math.abs(dy) * 0.6;
-    if (Math.abs(this.ky) < 0.45 && side) this.ky = 0;
-    if (onRail && side) this.kx = Math.max(-1, Math.min(1, this.kx + dx * s));
-    // (up or down only in a column: it snaps into the nearest one if it's close)
-    const col = COLS.reduce((a, b) => Math.abs(b - this.kx) < Math.abs(a - this.kx) ? b : a);
-    if ((!side || !onRail) && Math.abs(col - this.kx) < 0.3) {
-      if (dy && onRail) this.kx = col;
-      if (this.kx === col) this.ky = Math.max(-1, Math.min(1, this.ky + dy * s));
+    const s = 0.014, TOL = 0.3, cl = (x, a) => Math.max(-a, Math.min(a, x));
+    let ox = this.ox || 0, oy = this.oy || 0;
+    if (Math.abs(this.ky) >= 0.2) {
+      this.ky = cl(this.ky + dy * s, 1); ox = cl(ox + dx * s * 0.7, TOL);
+      if (Math.abs(this.ky) < 0.4 && Math.abs(dx) > Math.abs(dy) * 1.5) { this.ky = 0; ox = 0; }
+      if (Math.abs(this.ky) < 0.2) { this.ky = 0; oy = 0; }
+    } else {
+      this.ky = 0; this.kx = cl(this.kx + dx * s, 1); oy = cl(oy + dy * s, TOL); ox = 0;
+      const c = COLS.reduce((a, b) => Math.abs(b - this.kx) < Math.abs(a - this.kx) ? b : a), off = c - this.kx;
+      const toward = Math.abs(dx) < Math.abs(dy) * 0.5 || (Math.abs(off) > 0.02 && Math.sign(off) === Math.sign(dx)) || Math.abs(off) < 0.02 && Math.abs(dx) < Math.abs(dy);
+      if (Math.abs(off) < 0.4 && Math.abs(oy) > 0.12 && toward) { this.kx = c; this.ky = Math.sign(oy) * 0.25; oy = 0; }
     }
-    if (Math.abs(this.ky) < 0.14 && Math.abs(dy) < Math.abs(dx)) this.ky *= 0.7;   // (settling onto the rail as you slide across)
-    const g = Math.abs(this.ky) > 0.75 && this.kx === col ? GEARS[`${col},${Math.sign(this.ky)}`] : 0;
-    this.set(g);
+    this.ox = ox; this.oy = oy;
+    this.set(this.gearAt());
     this.draw();
   }
+  gearAt(th = 0.55) { return Math.abs(this.ky) > th && COLS.includes(this.kx) ? GEARS[`${this.kx},${Math.sign(this.ky)}`] : 0; }
   set(g) {
     const v = this.v; if (!v || v.gear === g) return;
     const was = v.gear ?? 0; v.gear = g;
