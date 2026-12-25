@@ -3858,11 +3858,13 @@ class Game {
       if (w && !w.melee && e > 0.001) {
         // (the muzzle dipped and turned across the body, the whole gun lowered with it: tipped about the
         // grip alone, the stock came up into your face)
-        const ang = 0.55 * e, c0 = Math.cos(ang), s0 = Math.sin(ang);
+        const ang = (/^(ak|rpk)/.test(w.key || '') ? 0.42 : 0.55) * e, c0 = Math.cos(ang), s0 = Math.sin(ang);
         const up = _v.copy(u).addScaledVector(va, -u.dot(va)).normalize();
         va.multiplyScalar(c0).addScaledVector(up, -s0).addScaledVector(r, -0.28 * e).normalize();
         // (a pistol held lower than this drops right out of the frame)
-        const pz = w.cat === 'pistols' ? 0.45 : 1;
+        // (the AKs: their deep magazines and the way they're held carried them lower than the rest, half out of frame)
+        const ak = /^(ak|rpk)/.test(w.key || '');
+        const pz = w.cat === 'pistols' ? 0.45 : ak ? 0.55 : 1;
         hand.addScaledVector(u, -0.13 * pz * e).addScaledVector(d, 0.05 * e).addScaledVector(r, 0.03 * e);
       }
     }
