@@ -133,7 +133,11 @@ export class Phone {
     for (const m of P.msgs) if (m.job && !m.job.taken && !m.job.gone && m.job.day < this.C.day) { m.job.gone = true; }
     // a job worth a text: every few minutes, at home with nothing on, from somebody who'll still use you
     const C = this.C, home = !g.mission && g.env.town?.places?.warehouse;
-    if (home && !C.job && P.intro && !g.over) {
+    // (one offer at a time: none while one's still open, until it's taken and done, turned down, or gone stale)
+    const opens = P.msgs.filter(m => m.job && !m.job.taken && !m.job.gone);
+    for (let i = 0; i < opens.length - 1; i++) opens[i].job.gone = true;   // (an old save with a pile of them: the newest stands)
+    const open = opens.length > 0;
+    if (home && !C.job && !open && P.intro && !g.over) {
       if (!P.nextJob || P.nextJob > this.t + 900) P.nextJob = this.t + 90 + Math.random() * 120;
       if (this.t > P.nextJob) {
         P.nextJob = this.t + 180 + Math.random() * 240;
@@ -189,6 +193,7 @@ export class Phone {
     const body = this.el.querySelector('.body');
     if (k === 'arrowup' && body) { body.scrollTop -= 60; this.tone('nav'); }
     else if (k === 'arrowdown' && body) { body.scrollTop += 60; this.tone('nav'); }
+    else if (k === 'backspace' || k === 'delete') { const b = [...this.el.querySelectorAll('[data-deny]')].pop(); if (b) b.click(); else this.tone('deny'); }
     else if (k === 'arrowright' || k === 'enter') { const b = this.el.querySelector('[data-job].sel'); if (b) { this.tone('pick'); b.click(); } else this.tone('deny'); }
     else if (k === 'arrowleft' || k === 'escape') { this.tone('back'); this.view = null; this.tick(); }
     return true;
@@ -215,18 +220,22 @@ export class Phone {
         m.read = true;
         html += `<div class="bub">${esc(m.body)}<div class="when">DAY ${m.day}</div></div>`;
         if (m.job) {
-          const o = m.job, st = o.taken ? 'TAKEN' : o.gone ? 'GONE' : C.job ? 'FINISH YOUR CURRENT JOB FIRST' : g.mission ? 'GET HOME FIRST' : null;
-          html += `<div class="card"><b>${o.title}</b><span class="pay">${money(o.pay)}</span><br>${esc(o.text)}<br><span style="color:#6a665e">${o.how}</span><button data-job="${m.id}" ${st ? 'disabled' : ''}>${st || 'ACCEPT'}</button></div>`;
+          const o = m.job, st = o.taken ? 'TAKEN' : o.declined ? 'DECLINED' : o.gone ? 'GONE' : C.job ? 'FINISH YOUR CURRENT JOB FIRST' : g.mission ? 'GET HOME FIRST' : null;
+          html += `<div class="card"><b>${o.title}</b><span class="pay">${money(o.pay)}</span><br>${esc(o.text)}<br><span style="color:#6a665e">${o.how}</span><button data-job="${m.id}" ${st ? 'disabled' : ''}>${st || 'ACCEPT'}</button>${!o.taken && !o.gone ? `<button data-deny="${m.id}">DECLINE</button>` : ''}</div>`;
         }
       }
       html += '</div>';
     }
-    html += `<div class="ft">${this.view ? '↑↓ SCROLL · → / ENTER ACCEPT · ← BACK' : '↑↓ PICK · → / ENTER OPEN · ← / ESC PUT IT AWAY'}</div>`;
+    html += `<div class="ft">${this.view ? '↑↓ SCROLL · → / ENTER ACCEPT · BACKSPACE DECLINE · ← BACK' : '↑↓ PICK · → / ENTER OPEN · ← / ESC PUT IT AWAY'}</div>`;
     this.el.innerHTML = html;
     const ths = this.el.querySelectorAll('[data-from]'); this.sel = Math.max(0, Math.min(ths.length - 1, this.sel || 0)); ths[this.sel]?.classList.add('sel'); ths[this.sel]?.scrollIntoView({ block: 'nearest' });
     const jb = [...this.el.querySelectorAll('[data-job]')].filter(b => !b.disabled); jb[jb.length - 1]?.classList.add('sel');
     for (const e of ths) e.onclick = () => { this.view = e.dataset.from; this.render(); };
     const bk = this.el.querySelector('[data-back]'); if (bk) bk.onclick = () => { this.view = null; this.render(); };
+    for (const e of this.el.querySelectorAll('[data-deny]')) e.onclick = () => {
+      const m = P.msgs.find(q => q.id === e.dataset.deny); if (!m || m.job.taken) return;
+      m.job.gone = true; m.job.declined = true; P.nextJob = this.t + 120 + Math.random() * 180; this.tone('back'); this.render();
+    };
     for (const e of this.el.querySelectorAll('[data-job]')) e.onclick = () => {
       const m = P.msgs.find(q => q.id === e.dataset.job); if (!m || C.job || g.mission) return;
       m.job.taken = true; g.hub.accept(m.job); this.render();
