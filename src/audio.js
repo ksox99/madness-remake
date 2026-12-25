@@ -198,7 +198,11 @@ export class Audio {
       const lim = c.createDynamicsCompressor(); lim.threshold.value = -2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.08;
       this.mvol = c.createGain(); this.mvol.gain.value = this.mixGain('master');   // (the master slider)
       this.final.connect(this.mvol); this.mvol.connect(lim); lim.connect(c.destination);   // (the very end: everything you hear passes here)
-      this.dry = c.createGain(); this.out.connect(this.dry); this.dry.connect(this.final);
+      this.dry = c.createGain(); this.out.connect(this.dry);
+      // (the clean mix gets a gentle leveller of its own: the body mic's squash is what had brought the quiet
+      // things up, a reload, a lighter, a drag on a cigarette, and without it they were lost under the rest)
+      { const dc = c.createDynamicsCompressor(); dc.threshold.value = -30; dc.knee.value = 12; dc.ratio.value = 3.5; dc.attack.value = 0.012; dc.release.value = 0.18;
+        const dm = c.createGain(); dm.gain.value = 1.35; this.dry.connect(dc); dc.connect(dm); dm.connect(this.final); }
       // sound effects: master -> drive (soft-clipping saturation, the crunch) -> a fast, hard
       // compressor (the punch: everything slams up loud and the transient pokes through) -> out
       this.master = c.createGain(); this.master.gain.value = 1.0; this.mainMaster = this.master;
