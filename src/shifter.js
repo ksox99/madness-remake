@@ -16,27 +16,32 @@ export class Shifter {
   }
   get on() { return !!this.v; }
   start(v) {
+    this.ox = this.oy = 0; this._relax ||= setInterval(() => { if (!this.v || (Math.abs(this.ox) < 0.005 && Math.abs(this.oy) < 0.005)) return; this.ox *= 0.7; this.oy *= 0.7; this.draw(); }, 33);   // (left alone, it settles back into the slot)
     this.v = v; const p = POS[v.gear ?? 0] || [0, 0]; this.kx = p[0]; this.ky = p[1];
     this.cv.style.display = 'block'; this.draw();
   }
   end() {
     if (!this.v) return;
-    if (Math.abs(this.ky) < 0.8) { this.ky = 0; this.set(0); }   // (let go between gears: neutral)
+    if (Math.abs(this.ky) < 0.75) { this.ky = 0; this.set(0); }   // (let go between gears: neutral)
     this.v = null; this.cv.style.display = 'none';
   }
   // the mouse, while held: the knob follows along the slots
   move(dx, dy) {
     if (!this.v) return;
     const s = 0.012;
-    if (Math.abs(this.ky) < 0.14) { this.kx = Math.max(-1, Math.min(1, this.kx + dx * s)); }
+    // (some play in the gate: the knob wobbles a little off the slot it's in, in whatever way you push,
+    // up to its slop, and the rest of the push moves it along the slot)
+    const SL = 0.2; this.ox = (this.ox || 0) * 0.82 + dx * s * 0.6; this.oy = (this.oy || 0) * 0.82 + dy * s * 0.6;
+    const ol = Math.hypot(this.ox, this.oy); if (ol > SL) { this.ox *= SL / ol; this.oy *= SL / ol; }
+    if (Math.abs(this.ky) < 0.2) { this.kx = Math.max(-1, Math.min(1, this.kx + dx * s)); }
     // (up or down only in a column: it snaps into the nearest one if it's close)
     const col = COLS.reduce((a, b) => Math.abs(b - this.kx) < Math.abs(a - this.kx) ? b : a);
     if (Math.abs(col - this.kx) < 0.22) {
-      if (dy && Math.abs(this.ky) < 0.14) this.kx = col;
+      if (dy && Math.abs(this.ky) < 0.2) this.kx = col;
       if (this.kx === col) this.ky = Math.max(-1, Math.min(1, this.ky + dy * s));
     }
     if (Math.abs(this.ky) < 0.14 && Math.abs(dy) < Math.abs(dx)) this.ky *= 0.7;   // (settling onto the rail as you slide across)
-    const g = Math.abs(this.ky) > 0.8 && this.kx === col ? GEARS[`${col},${Math.sign(this.ky)}`] : 0;
+    const g = Math.abs(this.ky) > 0.75 && this.kx === col ? GEARS[`${col},${Math.sign(this.ky)}`] : 0;
     this.set(g);
     this.draw();
   }
@@ -63,7 +68,7 @@ export class Shifter {
     }
     c.fillStyle = g === 0 ? '#d4a017' : '#5a5650'; c.fillText('N', X(0) + 16, Y(0) - 12);
     // the knob
-    c.fillStyle = g ? '#d4a017' : '#e6e1d5'; c.beginPath(); c.arc(X(this.kx), Y(this.ky), 8, 0, Math.PI * 2); c.fill();
+    c.fillStyle = g ? '#d4a017' : '#e6e1d5'; c.beginPath(); c.arc(X(this.kx + (this.ox || 0)), Y(this.ky + (this.oy || 0)), 8, 0, Math.PI * 2); c.fill();
     c.strokeStyle = '#111'; c.lineWidth = 2; c.stroke();
   }
 }
