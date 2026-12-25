@@ -1252,13 +1252,13 @@ export class Audio {
       const g = c.createGain(); g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(v * g0, at + 0.002); g.gain.exponentialRampToValueAtTime(0.0001, at + len);
       s.connect(bp); bp.connect(g); g.connect(this.master); s.start(at, Math.random() * 0.5, len + 0.02);
     };
-    burst(t, 1400, 3, 0.25, 0.035); burst(t + 0.025, 900, 3, 0.2, 0.035);   // (out of the old gear)
+    burst(t, 2200, 3, 0.25, 0.03); burst(t + 0.025, 1500, 3, 0.18, 0.03);   // (out of the old gear)
     if (!into) return;
     const k = t + 0.07;
-    burst(k, 650, 1.4, 0.8, 0.07); burst(k + 0.004, 2400, 4, 0.18, 0.04); burst(k + 0.03, 380, 2, 0.45, 0.1); burst(k + 0.002, 180, 1.2, 0.7, 0.12);   // (the clack, a little tick of metal, and the low knock of it through the floor)
-    const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(95, k); o.frequency.exponentialRampToValueAtTime(34, k + 0.16);
-    const og = c.createGain(); og.gain.setValueAtTime(1.5 * g0, k); og.gain.exponentialRampToValueAtTime(0.0001, k + 0.22);
-    o.connect(og); og.connect(this.master); o.start(k); o.stop(k + 0.24);
+    burst(k, 900, 1.5, 0.8, 0.06); burst(k + 0.004, 3200, 4, 0.35, 0.04); burst(k + 0.03, 600, 2, 0.3, 0.08);
+    const o = c.createOscillator(); o.type = 'sine'; o.frequency.setValueAtTime(120, k); o.frequency.exponentialRampToValueAtTime(45, k + 0.12);
+    const og = c.createGain(); og.gain.setValueAtTime(0.9 * g0, k); og.gain.exponentialRampToValueAtTime(0.0001, k + 0.16);
+    o.connect(og); og.connect(this.master); o.start(k); o.stop(k + 0.18);
   }
   // the handbrake lever, yanked up: it's in the cabin, by your hip. Heard from inside (first person) at
   // a sensible level, not blaring; from the chase camera outside a closed car, through the body, dull
