@@ -1317,7 +1317,7 @@ export class Audio {
     }
     if (TRIM[name]) v *= Math.pow(10, TRIM[name] / 20);
     v *= this.mixGain(CAT_OF[name] || 'gore');
-    if (CAT_OF[name] === 'handling' && name !== 'aim' && name !== 'unaim') v *= 0.5;   // (weapon handling: half what it was)
+    if (CAT_OF[name] === 'handling' && name !== 'aim' && name !== 'unaim') v *= 0.9;   // (weapon handling: was halved, but with the softer mic chain that left reloads too quiet)
     // a sound out in the world (somebody else's shot, a body hitting the floor over there): heard
     // from where it happened, its distance applied after the punch and the squash, so a far-off
     // shot really is quiet (before them, the compressor pulled it straight back up)
