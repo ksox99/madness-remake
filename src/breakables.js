@@ -94,7 +94,17 @@ export class Breakables {
   update(dt) {
     if (!this.bits.length || dt <= 0) return;
     const env = this.env;
+    const cars = this.game.vehicles || [];
     for (const b of this.bits) {
+      // (a car into a lying piece: knocked on ahead, not driven through)
+      for (const v of cars) {
+        const p = b.mesh.position; if (Math.abs(v.pos.x - p.x) > v.radius + 1 || Math.abs(v.pos.z - p.z) > v.radius + 1) continue;
+        const l = _p.subVectors(p, v.pos).applyQuaternion(_q.copy(v.q).invert()).sub(v.boxC), H = v.boxH, r = b.r + 0.1;
+        if (Math.abs(l.x) < H.x + r && Math.abs(l.z) < H.z + r && Math.abs(l.y) < H.y + r + 0.2 && v.vel.lengthSq() > 1) {
+          b.v.copy(v.vel).multiplyScalar(1.1).add(_s.set((Math.random() - 0.5) * 2, 1 + Math.random() * 1.5, (Math.random() - 0.5) * 2));
+          b.w.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(8); b.rest = false; b.t = 0;
+        }
+      }
       if (b.rest) continue;
       b.t += dt;
       b.v.y -= 9.8 * dt;

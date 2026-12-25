@@ -22,7 +22,7 @@ import { PDA } from './pda.js';
 import { gunItem, SLUGGED } from './career.js';
 import { GPS } from './gps.js';
 import { SmokeRibbons } from './smokeribbons.js';
-import { StreetLamps } from './lamps.js';
+import { StreetLamps, TrafficLights } from './lamps.js';
 import { talkTo } from './voice.js';
 import { Weather } from './weather.js';
 import { Career, SAVE_SLOTS, ITEMS, Grid, slotOf, SLOT_CAP, SLOT_ORDER, ammoClass, AMMO_ITEM, rollLoot, BOX_KINDS, BOX_N, ARMOR_MAX, CARRY_MAX, itemWeight } from './career.js';
@@ -1692,6 +1692,7 @@ class Game {
     this.weather?.dispose(); this.weather = env.open && env.themeT && !env.themeT.town?.hub ? new Weather(this.scene, env) : null;   // (home stays fair: the weather's out on the jobs)
     this.lamps?.dispose(); this.lamps = (env.streetLamps || env.town?.lamps)?.length ? new StreetLamps(this, env) : null;
     this.breakables?.dispose(); this.breakables = env.breakables?.length ? new Breakables(this, env) : null;
+    this.tlights?.dispose(); this.tlights = env.trafficLights?.length ? new TrafficLights(this, env) : null;
     this.nightLights?.dispose(); this.nightLights = env.open && env.nightLights?.length ? new NightLights(this.scene, env.nightLights, (x, z, y) => Math.max(env.groundAt(x, z, y), env.surfaceAt ? Math.min(env.surfaceAt(x, z), y) : -1e9)) : null;
     // the weapon light: always in the scene (a light coming and going would rebuild every shader),
     // dark until it's switched on
@@ -3978,7 +3979,7 @@ class Game {
     this.blood.update(dt, this.camera);
     this.perfAcc.physics += tB - tP; this.perfAcc.blood += performance.now() - tB;
     this.gunfire.update(dt);
-    this.fixtures?.update(dt); this.lamps?.update(dt); this.breakables?.update(dt); this.lootMarks(); this.debris.update(dt); this.glass.update(dt);
+    this.fixtures?.update(dt); this.lamps?.update(dt); this.breakables?.update(dt); this.tlights?.update(dt); this.lootMarks(); this.debris.update(dt); this.glass.update(dt);
     this.fx.update(dt);
     this.updateTriggers(dt);
     this.updateLoose(dt); this.updateCasings(dt); this.updateBloodSounds(dt);

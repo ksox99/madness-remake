@@ -559,6 +559,7 @@ export class Vehicle {
         if (p.x < b.min.x || p.x > b.max.x || p.y < b.min.y || p.y > b.max.y || p.z < b.min.z || p.z > b.max.z) continue;
         // (a street lamp met at speed: snapped off, not a wall)
         if (b.lamp && env.breakLamp && this.kind !== 'heli' && this.vel.length() > 3.5) { env.breakLamp(b, this, p); continue; }
+        if (b.tl && env.breakTL && this.kind !== 'heli' && this.vel.length() > 3.5) { env.breakTL(b, this, p); continue; }
         if (b.brk && env.breakThing && this.kind !== 'heli' && this.vel.length() > 2.5) { env.breakThing(b, this, p); continue; }   // (a fence, a bale, a bench: through it)
         const d = [p.x - b.min.x, b.max.x - p.x, p.y - b.min.y, b.max.y - p.y, p.z - b.min.z, b.max.z - p.z];
         let mi = 0; for (let i = 1; i < 6; i++) if (d[i] < d[mi]) mi = i;

@@ -1623,6 +1623,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   env.nightLights = B.lights; env.winLitMat = mats.winLit.m;   // (the lit windows up the towers: on at dusk, see main)
   env.streetLamps = [...(townInfo?.lamps || []), ...roadLamps];
   env.breakables = B.breakables || [];
+  env.trafficLights = townInfo?.tlights || [];
   // the surface underfoot outdoors: the ground, or what's laid over it (see LIFT)
   // how far off the road a spot is, for a wheel: 0 on a road or in a settlement, 1 out in the
   // wilds (the dunes' soft sand, the forest's roots and stumps, the jungle's swamp)

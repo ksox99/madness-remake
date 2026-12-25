@@ -65,11 +65,11 @@ export class NightLights {
     // fades in at its new lamp: nothing snaps on
     const ever = on > 0.01 || (this.hasAlways ??= this.list.some(L => L.always));
     if (ever && (this.t > (this.sortT || 0) || !this.near.length)) {
-      this.sortT = this.t + 0.4;
+      this.sortT = this.t + 0.25;
       const p = cam.position;
       // (ranked by how far off they are for how big a light they throw: a street lamp down the road comes
       // before the porch lamp of the house beside you; a porch lamp's only lit up close)
-      this.near = this.lit.filter(L => on > 0.01 || L.always).map(L => { const d2 = (L.x - p.x) ** 2 + (L.y - p.y) ** 2 * 2 + (L.z - p.z) ** 2, big = (L.r || 10) >= 13 || L.always; return [L, d2, d2 / ((L.r || 10) / 10) ** 3, big]; })
+      this.near = this.lit.filter(L => on > 0.01 || L.always).map(L => { const d2 = (L.x - p.x) ** 2 + (L.y - p.y) ** 2 * 2 + (L.z - p.z) ** 2, big = (L.r || 10) >= 13 || L.always; return [L, d2, d2 / ((L.r || 10) / 10) ** 1.2 * (this.pool.some(l => l.lamp === L && l.goal) ? 0.8 : 1), big]; })
         .filter(a => a[1] < (a[3] ? REACH * REACH : 160 * 160)).sort((a, b) => a[2] - b[2]).slice(0, POOL).map(a => a[0]);
     }
     const want = ever ? this.near : [];
@@ -83,7 +83,7 @@ export class NightLights {
     for (const l of this.pool) {
       const L = l.lamp;
       if (!L) { l.intensity = 0; continue; }
-      l.f = (l.f || 0) + ((l.goal || 0) - (l.f || 0)) * k;
+      l.f = (l.f || 0) + ((l.goal || 0) - (l.f || 0)) * (l.goal ? k : Math.min(1, k * 4));   // (let go of quickly, so it's free for the lamp that wants it)
       if (l.goal === 0 && l.f < 0.02) { l.lamp = null; l.intensity = 0; continue; }
       const big = (L.r || 10) >= 13 || L.always, R0 = big ? REACH : 160, R1 = big ? FULL : 20, d = Math.hypot(L.x - p.x, L.z - p.z), fd = Math.min(1, Math.max(0, (R0 - d) / (R0 - R1)));
       l.intensity = (L.always ? 1 : on) * (L.k ?? 1) * (L.r || 10) * (L.candle ? 5 : L.inside ? 7 : 9) * l.f * fd * fd * (3 - 2 * fd);

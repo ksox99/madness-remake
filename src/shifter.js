@@ -35,13 +35,16 @@ export class Shifter {
     const ol = Math.hypot(this.ox, this.oy); if (ol > SL) { this.ox *= SL / ol; this.oy *= SL / ol; }
     // (neutral's a wide, springy spot: near the rail the knob's pulled onto it, and a push sideways
     // from anywhere near it takes it straight onto the rail)
-    if (Math.abs(this.ky) < 0.4 && Math.abs(dx) > Math.abs(dy)) this.ky = 0;
-    else if (Math.abs(this.ky) < 0.3 && Math.abs(dy) < 3) this.ky *= 0.55;
-    if (Math.abs(this.ky) < 0.2) { this.kx = Math.max(-1, Math.min(1, this.kx + dx * s)); }
+    // (the neutral lane, side to side, is the easy way: on it a push that's at all sideways slides the
+    // knob along the lane, a wobble of up or down in it ignored; it only drops into a column's slot
+    // when the push is clearly up or down)
+    const onRail = Math.abs(this.ky) < 0.3, side = Math.abs(dx) > Math.abs(dy) * 0.6;
+    if (Math.abs(this.ky) < 0.45 && side) this.ky = 0;
+    if (onRail && side) this.kx = Math.max(-1, Math.min(1, this.kx + dx * s));
     // (up or down only in a column: it snaps into the nearest one if it's close)
     const col = COLS.reduce((a, b) => Math.abs(b - this.kx) < Math.abs(a - this.kx) ? b : a);
-    if (Math.abs(col - this.kx) < 0.22) {
-      if (dy && Math.abs(this.ky) < 0.2) this.kx = col;
+    if ((!side || !onRail) && Math.abs(col - this.kx) < 0.3) {
+      if (dy && onRail) this.kx = col;
       if (this.kx === col) this.ky = Math.max(-1, Math.min(1, this.ky + dy * s));
     }
     if (Math.abs(this.ky) < 0.14 && Math.abs(dy) < Math.abs(dx)) this.ky *= 0.7;   // (settling onto the rail as you slide across)
