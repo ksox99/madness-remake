@@ -1859,13 +1859,11 @@ class Game {
     // the moment the cigarette leaves your lips (see SmokeRibbons)
     // (the smoke rides along with you: walking forward you don't leave it behind; it lets go as it ages)
     {
-      const pv = this._cigPrev || (this._cigPrev = cam.position.clone()), dl = _v3c.copy(cam.position).sub(pv);
-      if (dl.lengthSq() < 4) {
-        // (backing away it trails off a little in front of you; forward and sideways it keeps up)
-        const fw = _v4c.set(0, 0, -1).applyQuaternion(cam.quaternion).setY(0).normalize(), along = dl.dot(fw);
-        if (along < 0) dl.addScaledVector(fw, -along * 0.45);
-        for (const it of this.fx.cig.items) if (it.carry) it.p.add(dl);   // (the breath only: the plume off the tip drifts free)
-      }
+      // (how fast you're going, smoothed (the head bob taken out): each puff is born with it, and the air
+      // takes it off: the breath rolls on ahead, then you walk through it and it drifts behind; the thread
+      // off the tip stands straight over it at first and bends back as it ages)
+      const pv = this._cigPrev || (this._cigPrev = cam.position.clone()), dl = _v3c.copy(cam.position).sub(pv), cv = this._cigVel || (this._cigVel = new THREE.Vector3());
+      if (dt > 0 && dl.lengthSq() < 4) cv.lerp(dl.multiplyScalar(1 / dt).setY(0), Math.min(1, dt * 6)); else if (dl.lengthSq() >= 4) cv.set(0, 0, 0);
       pv.copy(cam.position);
     }
     // (soft little puffs off the tip, left where they're made in the world: they only float up and
@@ -1878,7 +1876,7 @@ class Game {
         const p = _v.set(0, C.paper.scale.y + 0.007, 0).applyQuaternion(C.g.quaternion).add(C.g.position);
         const vel = _v2.set((Math.random() - 0.5) * 0.03, 0.09 + Math.random() * 0.06 + (S.glow || 0) * 0.08, (Math.random() - 0.5) * 0.03);
         const col = this.dayNight?.night > 0.5 ? 0x8a929e : 0xc4ccd6;   // (a blue-grey haze: shows against bright walls and dark ones)
-        this.fx.cigPuff(p, vel, 2.2 + Math.random(), 0.012 + Math.random() * 0.006 + (S.glow || 0) * 0.008, col, 0.45);
+        this.fx.cigPuff(p, vel, 2.2 + Math.random(), 0.012 + Math.random() * 0.006 + (S.glow || 0) * 0.008, col, 0.45, this._cigVel, this.player?.seat ? 0.25 : 1.4);
       }
     }
     // the breath: soft puffs blown out in front of your face, rolling forward and spreading
@@ -1886,16 +1884,16 @@ class Game {
       S.puff -= dt; S.puffAcc = (S.puffAcc || 0) + dt;
       while (S.puffAcc > 0.035) {
         S.puffAcc -= 0.035;
-        const k = S.puffK, p = _v.set((Math.random() - 0.5) * 0.03, -0.06, -0.14).applyMatrix4(cam.matrixWorld);
-        const vel = _v2.set((Math.random() - 0.5) * 0.12, -0.02 + Math.random() * 0.06, -(0.25 + k * 0.3)).applyQuaternion(cam.quaternion); vel.y += 0.12 + Math.random() * 0.06;   // (out of the mouth, slowly, and drifting up)
+        const k = S.puffK, Q = S.puffQ || cam.quaternion, p = _v.set((Math.random() - 0.5) * 0.03, -0.06, -0.14).applyQuaternion(Q).add(cam.getWorldPosition(_v4c));   // (blown the way you faced when you breathed out: turning your head doesn't swing it)
+        const vel = _v2.set((Math.random() - 0.5) * 0.12, -0.02 + Math.random() * 0.06, -(0.25 + k * 0.3)).applyQuaternion(Q); vel.y += 0.12 + Math.random() * 0.06;   // (out of the mouth, slowly, and drifting up)
         const tone = Math.round(0xd8 * (1 - 0.55 * (this.dayNight?.night ?? 0))), col = (tone << 16) | (tone << 8) | (tone + 4 > 255 ? 255 : tone + 4);
-        this.fx.cigPuff(p, vel, 2.2 + k * 1.6, 0.025 + k * 0.015 + Math.random() * 0.01, col, 0.35 + k * 0.2);
+        this.fx.cigPuff(p, vel, 2.2 + k * 1.6, 0.025 + k * 0.015 + Math.random() * 0.01, col, 0.35 + k * 0.2, this._cigVel, this.player?.seat ? 0.25 : 1.1);
       }
     }
     if (S.ph === 'out' && !S.blown) {
       S.blown = true;
       const k = Math.min(1, 0.25 + S.held / 3), dur = 0.5 + k * 1.6;
-      S.puff = dur; S.puffK = k;
+      S.puff = dur; S.puffK = k; S.puffQ = (S.puffQ || new THREE.Quaternion()).copy(cam.getWorldQuaternion(_q2c));
     }
     if (S.ph !== 'out' && S.ph !== 'away') S.blown = false;
   }

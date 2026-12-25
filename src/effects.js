@@ -93,7 +93,9 @@ export class Effects {
     this.fire.items = []; this.smoke.items = []; this.cig.items = [];
   }
   resize(h) { this.fire.mat.uniforms.scale.value = h * 0.9; this.smoke.mat.uniforms.scale.value = h * 0.9; this.cig.mat.uniforms.scale.value = h * 0.9; }
-  cigPuff(p, v, life, size, col, alpha) { const c = [(col >> 16 & 255) / 255, (col >> 8 & 255) / 255, (col & 255) / 255]; return this.cig.add({ p: p.clone(), v: v.clone(), t: 0, T: life, s: size, rgb: c, a: alpha }); }
+  // (iv: the speed it had from you, walking or driving, which the air takes off it at kd per second: it
+  // keeps up at first, then falls behind)
+  cigPuff(p, v, life, size, col, alpha, iv = null, kd = 1.5) { const c = [(col >> 16 & 255) / 255, (col >> 8 & 255) / 255, (col & 255) / 255]; return this.cig.add({ p: p.clone(), v: v.clone(), t: 0, T: life, s: size, rgb: c, a: alpha, iv: iv ? iv.clone() : null, kd }); }
 
   light(pos, I, T, color = 0xffa040) {
     const L = this.lights[this.lightIdx++ % this.lights.length];
@@ -466,7 +468,7 @@ export class Effects {
       }
       const [r, g, b] = flameCol(f); return [r, g, b, (1 - f) * 0.9, it.s * (0.6 + f * 1.8)];
     });
-    for (const it of this.cig.items) { it.t += dt; it.v.multiplyScalar(Math.exp(-dt * 1.2)); it.v.y += 0.08 * dt; it.v.x += (Math.random() - 0.5) * dt * 0.08; it.v.z += (Math.random() - 0.5) * dt * 0.08; it.p.addScaledVector(it.v, dt); }
+    for (const it of this.cig.items) { it.t += dt; it.v.multiplyScalar(Math.exp(-dt * 1.2)); it.v.y += 0.08 * dt; it.v.x += (Math.random() - 0.5) * dt * 0.08; it.v.z += (Math.random() - 0.5) * dt * 0.08; it.p.addScaledVector(it.v, dt); if (it.iv) { it.p.addScaledVector(it.iv, dt); it.iv.multiplyScalar(Math.exp(-dt * it.kd)); } }
     this.cig.items = this.cig.items.filter(it => it.t < it.T);
     this.cig.upload((it) => { const f = it.t / it.T; return [it.rgb[0], it.rgb[1], it.rgb[2], Math.min(1, f * 8) * (1 - f) * (1 - f) * it.a, it.s * (0.35 + Math.sqrt(f) * 2.4)]; });
     this.smoke.upload((it) => {
