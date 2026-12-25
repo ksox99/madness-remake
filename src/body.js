@@ -9,6 +9,9 @@ import { fleshHoleTexture } from './blood.js';
 import { CAMO } from './factions.js';
 
 export const P = { HEAD: 0, NECK: 1, LSH: 2, LEL: 3, LHA: 4, RSH: 5, REL: 6, RHA: 7, PELV: 8, LHIP: 9, LKN: 10, LFT: 11, RHIP: 12, RKN: 13, RFT: 14 };
+const _jU = new THREE.Vector3(), _jL = new THREE.Vector3(), _jF = new THREE.Vector3(), _jT = new THREE.Vector3(), _jT2 = new THREE.Vector3();
+// (pairs of points a limp body keeps apart, and how far: knees, feet, knee and the other foot, head and knees, hands and hips)
+const SELF = [[10, 13, 0.17], [11, 14, 0.15], [10, 14, 0.13], [13, 11, 0.13], [0, 10, 0.22], [0, 13, 0.22], [4, 8, 0.1], [7, 8, 0.1], [3, 8, 0.12], [6, 8, 0.12]];
 // rest pose, character facing +z, its left is +x
 // lying prone, in the same frame as REST (left +x, up, forward +z), per particle; the arms are left to the aim
 const PRONE = [
@@ -1980,12 +1983,44 @@ export class Character {
     }
     integrate(p, 0.997);
     const cs = this.constraints;
+    const lim = this.state !== 'active';   // (limp bodies only: a walking body's legs are the animation's)
     for (let it = 0; it < 6; it++) {
       for (let i = 0; i < cs.length; i++) cs[i].solve();
+      if (lim) this.jointLimits();
       if (it % 2 === 1) for (let i = 0; i < p.length; i++) env.collideParticle(p[i]);
     }
     this.kneeHinge();
     if (this.embed) this.embedConstraint();
+  }
+
+  // a limp body's joints held to what a body can do, and its limbs kept out of each other: the thighs
+  // swing forward a long way, out to the side only so far and barely across; a knee bends only straight
+  // ahead (never out sideways, the frog-legged sprawl); knees, feet and the head keep apart. Each push is
+  // shared between the two points by their weight, so it never shoves the body as a whole
+  jointLimits() {
+    const p = this.particles, sc = this.sc || 1, up = _jU.subVectors(p[P.NECK].p, p[P.PELV].p).normalize();
+    const left = _jL.subVectors(p[P.LHIP].p, p[P.RHIP].p); left.addScaledVector(up, -left.dot(up)); if (left.lengthSq() < 1e-6) return; left.normalize();
+    const fwd = _jF.crossVectors(left, up);
+    const push = (a, b, dir, amt) => { const A = p[a], B = p[b], m = A.mass + B.mass; A.p.addScaledVector(dir, amt * B.mass / m); B.p.addScaledVector(dir, -amt * A.mass / m); };
+    for (const [h, k, ft, s, name] of [[P.LHIP, P.LKN, P.LFT, 1, 'l'], [P.RHIP, P.RKN, P.RFT, -1, 'r']]) {
+      if (this.severed.has(name + 'Thigh')) continue;
+      const t = _jT.subVectors(p[k].p, p[h].p), L = t.length() || 1, out = t.dot(left) * s;
+      // (out to the side: up to about 45 degrees; across the other leg: about 12)
+      if (out > 0.7 * L) push(k, h, left, -(out - 0.7 * L) * s);
+      else if (out < -0.2 * L) push(k, h, left, (-0.2 * L - out) * s);
+      // (back behind the body: only a little)
+      const bk = -t.dot(fwd); if (bk > 0.45 * L) push(k, h, fwd, bk - 0.45 * L);
+      if (this.severed.has(name + 'Shin')) continue;
+      // (the knee out of line with hip and foot, sideways: put back in line)
+      _jT.copy(p[h].p).add(p[ft].p).multiplyScalar(0.5);
+      const side = _jT2.subVectors(p[k].p, _jT).dot(left);
+      if (Math.abs(side) > 0.05 * sc) { const c = side - Math.sign(side) * 0.05 * sc; p[k].p.addScaledVector(left, -c * 0.6); p[h].p.addScaledVector(left, c * 0.2); p[ft].p.addScaledVector(left, c * 0.2); }
+    }
+    // (limbs through each other)
+    for (const [a, b, r] of SELF) {
+      const A = p[a], B = p[b], d = _jT.subVectors(A.p, B.p), l = d.length(), rr = r * sc;
+      if (l < rr && l > 1e-5) push(a, b, d.multiplyScalar(1 / l), rr - l);
+    }
   }
 
   // keep knees bending the right way (a cheap hinge limit)
