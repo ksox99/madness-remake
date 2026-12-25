@@ -2001,7 +2001,10 @@ export class Character {
     const p = this.particles, sc = this.sc || 1, up = _jU.subVectors(p[P.NECK].p, p[P.PELV].p).normalize();
     const left = _jL.subVectors(p[P.LHIP].p, p[P.RHIP].p); left.addScaledVector(up, -left.dot(up)); if (left.lengthSq() < 1e-6) return; left.normalize();
     const fwd = _jF.crossVectors(left, up);
-    const push = (a, b, dir, amt) => { const A = p[a], B = p[b], m = A.mass + B.mass; A.p.addScaledVector(dir, amt * B.mass / m); B.p.addScaledVector(dir, -amt * A.mass / m); };
+    // (a correction moves the old position with the new, so it puts a limb back without giving it speed:
+    // a big overlap when they died, legs crossed mid-stride, fixed in one go otherwise kicked the body
+    // up into the air; and a little at a time)
+    const push = (a, b, dir, amt) => { amt = Math.max(-0.03, Math.min(0.03, amt)); const A = p[a], B = p[b], m = A.mass + B.mass, ka = amt * B.mass / m, kb = -amt * A.mass / m; A.p.addScaledVector(dir, ka); A.o.addScaledVector(dir, ka); B.p.addScaledVector(dir, kb); B.o.addScaledVector(dir, kb); };
     for (const [h, k, ft, s, name] of [[P.LHIP, P.LKN, P.LFT, 1, 'l'], [P.RHIP, P.RKN, P.RFT, -1, 'r']]) {
       if (this.severed.has(name + 'Thigh')) continue;
       const t = _jT.subVectors(p[k].p, p[h].p), L = t.length() || 1, out = t.dot(left) * s;

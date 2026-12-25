@@ -386,9 +386,10 @@ export class BloodSystem {
     // (nothing streams from a wound hung up in the air: a piece caught on something unseen, high over the
     // ground with nothing under it, otherwise left a red cloud hanging in the sky. On a roof or a deck the
     // ground found is that, so those still bleed)
-    const E = this.env; if (E.terrain && y - E.groundAt(x, z, y + 0.2) > 3) return;
+    const E = this.env; if (E.terrain && y - E.groundAt(x, z, y + 0.2) > 3) return null;
     if (s.nodes.length >= 90) s.nodes.shift();
-    s.nodes.push({ x, y, z, vx, vy, vz, w, age: 0, t: this.clock, live: true });
+    const n = { x, y, z, vx, vy, vz, w, age: 0, t: this.clock, live: true };
+    s.nodes.push(n); return n;
   }
 
   // Cone spray, e.g. exit wound mist. dir must be normalised.
@@ -507,6 +508,9 @@ export class BloodSystem {
   }
 
   splatDeck(b, x, z, size, vx, vz) {
+    // (never on top of something not drawn: a hidden collider, or a bare one up in the air with nothing
+    // shown there, left a patch of blood hanging over the ground)
+    if (!(b.vis || (b.mesh && b.mesh.visible))) return;   // (the same rule as a box's sides: see splatBox)
     const u = x - b.min.x, v = z - b.min.z, r = size * 1.05;
     const stretch = 1 + Math.min(3, Math.hypot(vx, vz) * 0.35), ang = Math.atan2(vz, vx);
     this.deckLayer(b).paint(u, v, r * stretch * 2 + 0.1, (ctx) => {
@@ -689,7 +693,7 @@ export class BloodSystem {
     if (!env.open || y == null) return null;
     const g = env.groundAt(x, z, y + 0.25);
     if (g < env.floorAt(x, z) + 0.03) return null;
-    for (const b of env.near(x, z, 0)) if (b.deck && Math.abs(b.max.y - g) < 0.01 && x >= b.min.x && x <= b.max.x && z >= b.min.z && z <= b.max.z) return b;
+    for (const b of env.near(x, z, 0)) if (b.deck && (b.vis || (b.mesh && b.mesh.visible)) && Math.abs(b.max.y - g) < 0.01 && x >= b.min.x && x <= b.max.x && z >= b.min.z && z <= b.max.z) return b;
     return null;
   }
   // the layer and (u, v) to paint at (x, z): the ground's, or the deck's
@@ -826,9 +830,8 @@ export class BloodSystem {
           const vx = e.dir.x + wv * e.wx, vy = e.dir.y + wv * 0.6, vz = e.dir.z + wv * e.wz;
           const l = Math.hypot(vx, vy, vz) || 1;
           const ux = vx / l * sp, uy = vy / l * sp, uz = vz / l * sp;
-          this.node(s, e.p.x + ux * lag, e.p.y + uy * lag - 4.9 * lag * lag, e.p.z + uz * lag, ux, uy - 9.81 * lag, uz, e.w * (1 - 0.45 * f));
-          s.nodes[s.nodes.length - 1].t = this.clock - lag;
-          s.nodes[s.nodes.length - 1].fresh = true;
+          const nn = this.node(s, e.p.x + ux * lag, e.p.y + uy * lag - 4.9 * lag * lag, e.p.z + uz * lag, ux, uy - 9.81 * lag, uz, e.w * (1 - 0.45 * f));
+          if (nn) { nn.t = this.clock - lag; nn.fresh = true; }
         }
       }
       let live = 0;
