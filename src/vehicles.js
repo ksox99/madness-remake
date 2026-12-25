@@ -730,8 +730,9 @@ export class Vehicle {
       for (let i = 0; i < a.length; i += 3) {
         const dx = a[i] - L.x, dy = a[i + 1] - L.y, dz = a[i + 2] - L.z, d2 = dx * dx + dy * dy + dz * dz;
         if (d2 > R2) continue;
-        // (crumpled, not a smooth bowl: each point pushed in by its own share)
-        const hn = Math.sin(p0[i] * 91.7 + p0[i + 1] * 47.3 + p0[i + 2] * 63.1) * 43758.5; const k = (1 - Math.sqrt(d2) / R) ** 2 * depth * (0.6 + 0.8 * (hn - Math.floor(hn)));
+        // (crumpled, not a smooth bowl)
+        // (smooth ripples ~10 cm across, so the layers of one panel move together and fold as one sheet, not poke through each other)
+        const hn = 0.5 + 0.25 * (Math.sin(p0[i] * 13 + p0[i + 2] * 7) + Math.sin(p0[i + 1] * 17 - p0[i + 2] * 9)); const k = (1 - Math.sqrt(d2) / R) ** 2 * depth * (0.7 + 0.6 * hn);
         let x = a[i] + Ld.x * k, y = a[i + 1] + Ld.y * k, z = a[i + 2] + Ld.z * k;
         const ox = x - p0[i], oy = y - p0[i + 1], oz = z - p0[i + 2], ol = Math.hypot(ox, oy, oz);
         if (ol > mx) { const f = mx / ol; x = p0[i] + ox * f; y = p0[i + 1] + oy * f; z = p0[i + 2] + oz * f; }

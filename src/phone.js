@@ -168,9 +168,9 @@ export class Phone {
   }
 
   // ---- the screen
-  show() { if (this.open) return; if (!this.P) return; this.open = true; this.view = null; this.sel = 0; this.el.classList.add('on'); this.game.audio.play('switch', 0.4); this.render(); this.updateBadge(); }
+  show() { if (this.open) return; if (!this.P) return; this.open = true; this.view = null; this.sel = 0; this.el.classList.add('on'); this.tone('wake'); this.render(); this.updateBadge(); }
   close() {
-    if (!this.open) return; this.open = false; this.el.classList.remove('on');
+    if (!this.open) return; this.open = false; this.el.classList.remove('on'); this.tone('sleep');
     const g = this.game; g.mouseDown = false; if (g.running && !g.paused) g.regainMouse(); this.updateBadge();
   }
   // the keys (the phone's run off the arrows, not the mouse): in the list ↑↓ pick a thread, → or
@@ -180,20 +180,21 @@ export class Phone {
     const P = this.P; if (!P) return false;
     if (!this.view) {
       const n = new Set(P.msgs.map(m => m.from)).size;
-      if (k === 'arrowup') { this.sel = Math.max(0, (this.sel || 0) - 1); this.tick(); }
-      else if (k === 'arrowdown') { this.sel = Math.min(n - 1, (this.sel || 0) + 1); this.tick(); }
-      else if (k === 'arrowright' || k === 'enter') { const t = this.el.querySelector('.th.sel'); if (t) { this.view = t.dataset.from; this.tick(); } }
+      if (k === 'arrowup') { this.tone(this.sel > 0 ? 'nav' : 'deny'); this.sel = Math.max(0, (this.sel || 0) - 1); this.tick(); }
+      else if (k === 'arrowdown') { this.tone((this.sel || 0) < n - 1 ? 'nav' : 'deny'); this.sel = Math.min(n - 1, (this.sel || 0) + 1); this.tick(); }
+      else if (k === 'arrowright' || k === 'enter') { const t = this.el.querySelector('.th.sel'); if (t) { this.tone('open'); this.view = t.dataset.from; this.tick(); } else this.tone('deny'); }
       else if (k === 'arrowleft' || k === 'escape') return false;
       return true;
     }
     const body = this.el.querySelector('.body');
-    if (k === 'arrowup' && body) body.scrollTop -= 60;
-    else if (k === 'arrowdown' && body) body.scrollTop += 60;
-    else if (k === 'arrowright' || k === 'enter') { const b = this.el.querySelector('[data-job].sel'); if (b) b.click(); }
-    else if (k === 'arrowleft' || k === 'escape') { this.view = null; this.tick(); }
+    if (k === 'arrowup' && body) { body.scrollTop -= 60; this.tone('nav'); }
+    else if (k === 'arrowdown' && body) { body.scrollTop += 60; this.tone('nav'); }
+    else if (k === 'arrowright' || k === 'enter') { const b = this.el.querySelector('[data-job].sel'); if (b) { this.tone('pick'); b.click(); } else this.tone('deny'); }
+    else if (k === 'arrowleft' || k === 'escape') { this.tone('back'); this.view = null; this.tick(); }
     return true;
   }
-  tick() { this.game.audio.play('ui', 0.25); this.render(); }
+  tick() { this.render(); }
+  tone(k) { this.game.audio.phoneTone?.(k); }
   render() {
     const P = this.P, g = this.game, C = this.C; if (!P) return;
     const d = new Date(), clock = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;   // (the same clock as the bodycam's stamp)

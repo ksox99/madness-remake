@@ -1222,6 +1222,24 @@ export class Audio {
   // the radio's switch: a sharp plastic tick (two clicks, the detent) and a little thunk in the dash
   // the gear stick: a rattle of the linkage coming out of the gate, then (into a gear) the heavy
   // kerchunk of the synchros catching: a thud low in the floor, a clack of metal on top
+  // the phone's own little noises: a key click, a beep opening something, a lower one backing out,
+  // a two-note chirp taking a job, and the screen waking / going dark
+  phoneTone(kind) {
+    const c = this.ctx; if (!c) return; const t = c.currentTime, G = this.mixGain('ui') || 1;
+    const note = (f, at, len, v, type = 'square') => {
+      const o = c.createOscillator(), g = c.createGain(), lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3800;
+      o.type = type; o.frequency.setValueAtTime(f, t + at);
+      g.gain.setValueAtTime(0, t + at); g.gain.linearRampToValueAtTime(v * G, t + at + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + at + len);
+      o.connect(lp); lp.connect(g); g.connect(this.master); o.start(t + at); o.stop(t + at + len + 0.02);
+    };
+    if (kind === 'nav') { note(2600, 0, 0.018, 0.05); note(1300, 0.004, 0.02, 0.03, 'triangle'); }
+    else if (kind === 'open') { note(1320, 0, 0.06, 0.05); note(1760, 0.065, 0.08, 0.05); }
+    else if (kind === 'back') { note(1500, 0, 0.05, 0.045); note(1050, 0.055, 0.07, 0.045); }
+    else if (kind === 'pick') { note(1568, 0, 0.07, 0.055); note(2093, 0.08, 0.07, 0.055); note(2637, 0.16, 0.12, 0.05); }
+    else if (kind === 'wake') { note(880, 0, 0.05, 0.035, 'sine'); note(1760, 0.05, 0.09, 0.04, 'sine'); }
+    else if (kind === 'sleep') { note(1500, 0, 0.05, 0.035, 'sine'); note(700, 0.05, 0.08, 0.03, 'sine'); }
+    else if (kind === 'deny') { note(330, 0, 0.12, 0.05); }
+  }
   shiftClunk(into, fast = 0, radio = false) {   // (radio on: louder all round, to be heard over the music)   // (fast 0..1: louder the faster you're going, to be heard over the road)
     const c = this.ctx; if (!c || !this.noise) return; const t = c.currentTime, g0 = 2 * (0.9 + 1.8 * Math.min(1, fast)) * (radio ? 1.8 : 1) * this.mixGain('foley');
     const burst = (at, f, q, v, len) => {
