@@ -32,12 +32,12 @@ const _v = new THREE.Vector3();
 
 // ---- guns for sale, and what they cost
 // what the gun counter will sell you at each level (a level for every five jobs)
-export const GUN_LEVEL = { pistol: 1, glock: 1, m1911: 1, mosin: 1, shotgun: 1, revolver: 2, kar98k: 2, sks: 2, ithaca: 2, mini14: 2, uzi: 3, ar15: 3, fiveseven: 3, m14: 3, ak47: 4, akm: 4, ump: 4, deagle: 4, saiga: 4, m4: 5, mk18: 5, svd: 5, hk416: 6, scarl: 6, rpk: 6, m249: 8, makarov: 1, m9: 1, m870: 1, cz75: 2, mossberg: 2, python: 3, microuzi: 3, r700: 3, commando: 4, mp5sd: 4, ump9: 4, amd65: 4, vepr: 4, fal: 5, ak105: 5, sig516: 5, spas12: 5, g3: 6, acr: 6, mk12: 6, m24: 6, ak15: 7, vepr12: 7, tommy: 7 };
+export const GUN_LEVEL = { glock: 1, m1911: 1, mosin: 1, revolver: 2, kar98k: 2, sks: 2, ithaca: 2, mini14: 2, uzi: 3, ar15: 3, fiveseven: 3, m14: 3, ak47: 4, akm: 4, ump: 4, deagle: 4, saiga: 4, m4: 5, mk18: 5, svd: 5, hk416: 6, scarl: 6, rpk: 6, m249: 8, makarov: 1, m9: 1, m870: 1, cz75: 2, mossberg: 2, python: 3, microuzi: 3, r700: 3, commando: 4, mp5sd: 4, ump9: 4, amd65: 4, vepr: 4, fal: 5, ak105: 5, sig516: 5, spas12: 5, g3: 6, acr: 6, mk12: 6, m24: 6, ak15: 7, vepr12: 7, tommy: 7 };
 // and the shelf behind it
 const SHELF_LEVEL = [['ammo_slug', 2, 3], ['fl_light', 2, 2], ['opt_dot', 3, 2], ['opt_holo', 3, 1], ['opt_scope15', 3, 1], ['opt_scope3', 4, 1], ['opt_scope6', 5, 1], ['opt_scope12', 7, 1], ['opt_scope2', 3, 1], ['opt_scope', 4, 1], ['opt_scope8', 6, 1], ['ammo_grenade', 4, 4], ['nvg', 5, 1], ['opt_nvdot', 6, 1], ['opt_nvscope', 7, 1]];
 export const GUN_PRICES = {
-  glock: 450, m1911: 500, pistol: 380, revolver: 650, fiveseven: 900, deagle: 1200,
-  shotgun: 600, ithaca: 700, saiga: 1800, uzi: 1100, ump: 1600, ar15: 1400, mini14: 1200, sks: 900,
+  glock: 450, m1911: 500, revolver: 650, fiveseven: 900, deagle: 1200,
+  ithaca: 700, saiga: 1800, uzi: 1100, ump: 1600, ar15: 1400, mini14: 1200, sks: 900,
   m4: 2600, hk416: 3200, mk18: 2900, scarl: 3400, ak47: 1800, akm: 1900, m14: 2400, mosin: 700,
   kar98k: 900, svd: 3800, rpk: 4200, m249: 6500,
   makarov: 300, m9: 480, cz75: 550, python: 1500, microuzi: 1000, mp5sd: 1700, ump9: 1500, tommy: 3600, acr: 3300, commando: 2400, mk12: 3900, sig516: 3000,
@@ -468,7 +468,7 @@ export class DriverBrain {
     const g = this.game, v = this.v;
     this.shootT = (this.shootT ?? 1.5) - dt;
     if (this.shootT > 0 || d > (v.gunKey ? 120 : 65)) return;
-    const w = this.wpn || (this.wpn = v.gunKey ? { ...WEAPONS[v.gunKey], spread: WEAPONS[v.gunKey].spread * 0.6 } : WEAPONS[this.o.gang ? pick(['uzi', 'glock', 'm1911', 'uzi']) : pick(['glock', 'm1911', 'revolver', 'pistol'])] || WEAPONS.pistol);
+    const w = this.wpn || (this.wpn = v.gunKey ? { ...WEAPONS[v.gunKey], spread: WEAPONS[v.gunKey].spread * 0.6 } : WEAPONS[this.o.gang ? pick(['uzi', 'glock', 'm1911', 'uzi']) : pick(['glock', 'm1911', 'revolver', 'm9'])] || WEAPONS.pistol);
     const P = this.proxy || (this.proxy = { isPlayer: false, seat: v, root: v.pos, alive: true, focus: 0 });
     const tgt = new THREE.Vector3(Y.pos.x + (Math.random() - 0.5) * 2.4, Y.pos.y + 0.5 + Math.random() * 0.8, Y.pos.z + (Math.random() - 0.5) * 3.2);
     let pos;
@@ -693,7 +693,7 @@ export class Hub {
   }
   spawnHostile(kind, at, gang) {
     const g = this.game, pl = g.player;
-    g.spawnArena(kind, gang ? WEAPONS[Math.random() < 0.05 ? pick(['uzi', 'ak47']) : pick(['glock', 'm1911', 'revolver', 'pistol', 'shotgun', 'obrez'])] : null, at);
+    g.spawnArena(kind, gang ? WEAPONS[Math.random() < 0.05 ? pick(['uzi', 'ak47']) : pick(['glock', 'm1911', 'revolver', 'm9', 'm870', 'obrez'])] : null, at);
     const c = g.characters[g.characters.length - 1];
     if (gang) c.gangName = typeof gang === 'string' ? gang.toUpperCase() : 'SOUTHSIDE CREW';
     c.heading = c.wantHeading = Math.atan2(pl.root.x - at.x, pl.root.z - at.z);

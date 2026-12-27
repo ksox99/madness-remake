@@ -59,7 +59,7 @@ const clampN = (v, a, b) => Math.max(a, Math.min(b, v));
 // either way, and past EDGE_Z (of the half-width) the view turns, faster the deeper in
 const EDGE_X = 0.42, EDGE_Y = 0.26, EDGE_Z = 0.8, EDGE_YAW = 3.4, EDGE_PITCH = 1.9;
 const FP_SENS = 0.0021, FP_DZ_X = 0.08, FP_DZ_Y = 0.05, FP_FOV = 74, FP_FOV_ADS = 52;
-const ARENA_ARSENAL = ['pistol', 'shotgun', 'm16'];
+const ARENA_ARSENAL = ['m9', 'm870', 'm16'];
 const CENSOR_MAX = 24;   // most bodies (and severed pieces) the censor will cover at once
 const _v3c = new THREE.Vector3(), _v4c = new THREE.Vector3(); const _q2c = new THREE.Quaternion();
 const _m4c = new THREE.Matrix4();

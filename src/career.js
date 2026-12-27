@@ -2,7 +2,7 @@
 // backpack of stacks (rounds, injectors, plates, food, things picked up for a job), an armour bar
 // that plates fill, and a wallet. Kept in the browser's storage under one save, with the seed of
 // your home town.
-import { WEAPONS } from './weapons.js';
+import { WEAPONS, RETIRED } from './weapons.js';
 
 export const BAG_N = 48;        // backpack cells (the big pack, bought at the warehouse)
 export const BAG_SMALL = 24;    // the pack you start with
@@ -276,7 +276,7 @@ export function rollLoot(kind, extra = []) {
 
 // a fallback kit in the stash: a worn, cheap gun (loaded), a few mags' worth of rounds for it, and
 // something to patch up with and something to eat
-const KIT_GUNS = ['glock', 'm1911', 'revolver', 'mosin', 'kar98k', 'shotgun', 'sks', 'mini14'];
+const KIT_GUNS = ['glock', 'm1911', 'revolver', 'mosin', 'kar98k', 'm870', 'sks', 'mini14'];
 export function stockKits(grid, n) {
   for (let k = 0; k < n; k++) {
     const key = pick(KIT_GUNS.filter(g => WEAPONS[g] && ITEMS['gun_' + g])); if (!key) return;
@@ -343,7 +343,7 @@ export class Career {
   get toNext() { return 5 - this.done.length % 5; }
   // three save slots: the one picked on the title screen is the one loaded and saved to
   static slot = 1;
-  static load() { try { const s = localStorage.getItem(slotKey(Career.slot)); return s ? new Career(JSON.parse(s)) : null; } catch { return null; } }
+  static load() { try { let s = localStorage.getItem(slotKey(Career.slot)); if (s) for (const [k, v] of Object.entries(RETIRED)) s = s.split(`"gun_${k}"`).join(`"gun_${v}"`); return s ? new Career(JSON.parse(s)) : null; } catch { return null; } }
   static wipe(n = Career.slot) { try { localStorage.removeItem(slotKey(n)); } catch {} }
   // what's in a slot, for the title screen (null: empty)
   static peek(n) { try { const s = localStorage.getItem(slotKey(n)); if (!s) return null; const d = JSON.parse(s); const done = (d.done || []).length; return { level: 1 + Math.floor(done / 5), done, cash: d.cash ?? 0, day: d.day ?? 1 }; } catch { return null; } }

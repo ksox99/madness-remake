@@ -22,7 +22,7 @@ export const FACTIONS = {
     {
       id: 'westmark', name: 'WESTMARK', blurb: 'mixed-tan camo, plate carriers, AR platforms',
       start: ['glock', 'm4', 'mk18'],
-      arms: { drone: ['m4', 'glock', 'mk18', 'ump', 'fiveseven', 'hk416'], enforcer: ['hk416', 'scarl', 'm4', 'mk18', 'm14'], brute: ['m249', 'm60', 'saiga', 'cqb'] },
+      arms: { drone: ['m4', 'glock', 'mk18', 'ump', 'fiveseven', 'hk416'], enforcer: ['hk416', 'scarl', 'm4', 'mk18', 'm14'], brute: ['m249', 'm60', 'saiga', 'mk18'] },
       dress(o, kind, player) {
         o.camo = CAMO.multi; o.shirt = 'camo'; o.pants = 'camo'; o.gloves = 0x6a5a40; o.vest = 0x8a7656;
         if (player) return;
@@ -33,8 +33,8 @@ export const FACTIONS = {
     },
     {
       id: 'vostra', name: 'VOSTRA', blurb: 'digital green, Kalashnikovs and a Dragunov',
-      start: ['pistol', 'ak12', 'svd'],
-      arms: { drone: ['ak74', 'aks74u', 'ak12', 'pistol', 'pistol'], enforcer: ['ak12', 'ak74', 'svd', 'rpk', 'ak103'], brute: ['rpk', 'saiga', 'm60'] },
+      start: ['m9', 'ak12', 'svd'],
+      arms: { drone: ['ak74', 'aks74u', 'ak12', 'm9', 'm9'], enforcer: ['ak12', 'ak74', 'svd', 'rpk', 'ak103'], brute: ['rpk', 'saiga', 'm60'] },
       dress(o, kind, player) {
         o.camo = CAMO.digital; o.shirt = 'camo'; o.pants = 'camo'; o.gloves = 0x2a2e22; o.vest = 0x3e4630;
         if (player) return;
@@ -60,8 +60,8 @@ export const FACTIONS = {
     },
     {
       id: 'peoplesfront', name: "PEOPLE'S FRONT", blurb: 'black pyjamas and khaki, AKs and SKSs',
-      start: ['pistol', 'type56', 'sks'],
-      arms: { drone: ['type56', 'ak47', 'sks', 'sks', 'ppsh', 'mosin', 'pistol'], enforcer: ['ak47', 'type56', 'rpk', 'sks', 'ppsh'], brute: ['rpk', 'rpg', 'ppsh'] },
+      start: ['m9', 'type56', 'sks'],
+      arms: { drone: ['type56', 'ak47', 'sks', 'sks', 'ppsh', 'mosin', 'm9'], enforcer: ['ak47', 'type56', 'rpk', 'sks', 'ppsh'], brute: ['rpk', 'rpg', 'ppsh'] },
       dress(o, kind, player) {
         const black = Math.random() < 0.55;
         o.shirt = black ? 0x1c1c1e : pick([0x7c6e48, 0x5e6236]); o.pants = black ? 0x1c1c1e : pick([0x6a5e40, 0x4e5232]);
@@ -78,7 +78,7 @@ export const FACTIONS = {
     {
       id: 'coalition', name: 'COALITION', blurb: 'desert camo, helmets and goggles, M4s', vs: 'insurgents',
       start: ['m1911', 'm4', 'm14'],
-      arms: { drone: ['m4', 'm16', 'm1911', 'm4', 'mk18'], enforcer: ['m4', 'm14', 'hk416', 'm16', 'shotgun'], brute: ['m249', 'm60', 'shotgun', 'saiga'] },
+      arms: { drone: ['m4', 'm16', 'm1911', 'm4', 'mk18'], enforcer: ['m4', 'm14', 'hk416', 'm16', 'm870'], brute: ['m249', 'm60', 'm870', 'saiga'] },
       dress(o, kind, player) {
         o.camo = CAMO.desert; o.shirt = 'camo'; o.pants = 'camo'; o.gloves = 0x8a7656; o.vest = 0xa08a62;
         if (player) return;
@@ -90,8 +90,8 @@ export const FACTIONS = {
     {
       // the first months: still in green woodland, before the desert kit arrived
       id: 'coalition-early', name: 'COALITION (EARLY)', blurb: 'woodland camo in the sand, M16s, an M60', vs: 'insurgents',
-      start: ['pistol', 'm16', 'shotgun'],
-      arms: { drone: ['m16', 'm16', 'pistol', 'm4', 'm1911'], enforcer: ['m16', 'm14', 'shotgun', 'm4', 'm16'], brute: ['m249', 'm60', 'shotgun'] },
+      start: ['m9', 'm16', 'm870'],
+      arms: { drone: ['m16', 'm16', 'm9', 'm4', 'm1911'], enforcer: ['m16', 'm14', 'm870', 'm4', 'm16'], brute: ['m249', 'm60', 'm870'] },
       // (and, with a gas attack expected any day, about two in five of them buttoned up in MOPP gear:
       // a charcoal-lined woodland oversuit, rubber gloves and overboots, the mask and its hood)
       dress(o, kind, player) {
@@ -112,8 +112,8 @@ export const FACTIONS = {
     },
     {
       id: 'insurgents', name: 'INSURGENTS', vs: ['coalition', 'coalition-early'], blurb: 'whatever they had on, shemaghs, Kalashnikovs',
-      start: ['pistol', 'akm', 'svd'],
-      arms: { drone: ['akm', 'ak47', 'aks74u', 'sks', 'pistol', 'obrez'], enforcer: ['akm', 'rpk', 'svd', 'ak47', 'm70'], brute: ['rpk', 'rpg', 'saiga'] },
+      start: ['m9', 'akm', 'svd'],
+      arms: { drone: ['akm', 'ak47', 'aks74u', 'sks', 'm9', 'obrez'], enforcer: ['akm', 'rpk', 'svd', 'ak47', 'm70'], brute: ['rpk', 'rpg', 'saiga'] },
       dress(o, kind, player) {
         o.shirt = pick([0x5a4a38, 0x8a8a80, 0x3a3a38, 0x6a5a40, 0xd6cfbf, 0x4a5a6a]); o.pants = pick([0x2a2a2c, 0x4a3e30, 0x6a604c, 0xb8ab90]);
         o.sleeve = o.shirt; delete o.gloves; o.vest = Math.random() < 0.4 ? 0x3a3a30 : undefined;

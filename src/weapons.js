@@ -288,25 +288,27 @@ for (const [k, w] of Object.entries(WEAPONS)) {
 }
 
 export const CATEGORIES = [
-  { id: 'pistols', label: 'PISTOLS', keys: ['pistol', 'glock', 'm1911', 'fiveseven', 'silenced', 'deagle', 'revolver', 'automag', 'luger', 'p38', 'webley', 'c96', 'cz75', 'm9', 'makarov', 'python'] },
-  { id: 'smgs', label: 'SMGS', keys: ['uzi', 'smg', 'ump', 'cqb', 'thompson', 'mp40', 'ppsh', 'm3grease', 'sten', 'mp5sd', 'ump9', 'microuzi', 'tommy'] },
+  { id: 'pistols', label: 'PISTOLS', keys: ['m9', 'glock', 'm1911', 'fiveseven', 'cz75', 'deagle', 'revolver', 'automag', 'luger', 'p38', 'webley', 'c96', 'makarov', 'python'] },
+  { id: 'smgs', label: 'SMGS', keys: ['uzi', 'mp5sd', 'ump', 'thompson', 'mp40', 'ppsh', 'm3grease', 'sten', 'ump9', 'microuzi', 'tommy'] },
   { id: 'rifles', label: 'RIFLES', keys: ['m16', 'aug', 'l85', 'stg44', 'g3'] },
   { id: 'semi', label: 'SEMI-AUTO RIFLES', keys: ['sks', 'm14', 'mini14', 'svd', 'garand', 'm1carbine', 'svt40', 'g43', 'fal'] },
   { id: 'bolt', label: 'BOLT ACTIONS', keys: ['mosin', 'kar98k', 'smle', 'm1903', 'arisaka', 'obrez', 'm24', 'r700'] },
   { id: 'ars', label: 'ARS', keys: ['ar15', 'm4', 'hk416', 'mk18', 'scarl', 'acr', 'commando', 'mk12', 'sig516'] },
   { id: 'aks', label: 'KALASHNIKOVS', keys: ['ak47', 'akm', 'ak74', 'aks74u', 'ak12', 'ak103', 'type56', 'm70', 'rpk', 'ak105', 'amd65', 'ak15', 'vepr'] },
-  { id: 'shotguns', label: 'SHOTGUNS', keys: ['shotgun', 'saiga', 'ithaca', 'trench97', 'm870', 'mossberg', 'spas12', 'vepr12'] },
+  { id: 'shotguns', label: 'SHOTGUNS', keys: ['m870', 'saiga', 'ithaca', 'trench97', 'mossberg', 'spas12', 'vepr12'] },
   { id: 'heavy', label: 'HEAVY', keys: ['m249', 'm60', 'minigun', 'flamegun', 'bar', 'lewis', 'mg42'] },
-  { id: 'explosives', label: 'EXPLOSIVES', keys: ['rpg', 'gl', 'm79', 'bomb'] },
-  { id: 'melee', label: 'MELEE', keys: ['fists', 'bat', 'knife', 'baton', 'axe', 'urinal', 'urinal2', 'urinal3'] },
-  { id: 'special', label: 'SPECIAL', keys: ['railgun', 'jetpack'] },
+  { id: 'explosives', label: 'EXPLOSIVES', keys: ['rpg', 'm79'] },
+  { id: 'melee', label: 'MELEE', keys: ['fists'] },
 ];
 // melee weapons are out for now (to be redone): none in the menus, nobody carries one, none lying about
 export const MELEE_OFF = true;
+// the old generic and fantasy guns are retired: still defined (old saves, broken urinals), never handed out;
+// one in an old save turns into the real gun nearest it
+export const RETIRED = {'pistol': 'm9', 'silenced': 'cz75', 'smg': 'mp5sd', 'cqb': 'mk18', 'shotgun': 'm870', 'gl': 'm79', 'railgun': 'm24'};
 const noMelee = (k) => !(MELEE_OFF && WEAPONS[k]?.melee);
 // everything in experimental mode (the cracked urinal stages only exist by breaking one)
 export const ALL_WEAPONS = CATEGORIES.flatMap(c => c.keys).filter(k => k !== 'urinal2' && k !== 'urinal3' && noMelee(k));
-export const PLAYER_ARSENAL = ['pistol', 'shotgun', 'm16', 'knife', 'bat'].filter(noMelee);
+export const PLAYER_ARSENAL = ['m9', 'm870', 'm16'].filter(noMelee);
 export function pickupKey(def) { return def.key; }
 export function weaponTag(w) {
   if (w.stun) return 'STUN · CONTACT, RECHARGES';
@@ -318,11 +320,11 @@ export function weaponTag(w) {
 // enemy loadouts by kind, growing with the wave number
 // what's to hand on each map: half the time an enemy carries something from the local armoury
 const THEME_ARMS = {
-  forest: { drone: ['luger', 'p38', 'c96', 'mp40', 'sten', 'knife', 'axe'], enforcer: ['kar98k', 'mosin', 'smle', 'garand', 'stg44', 'g43', 'svt40', 'mp40', 'thompson', 'ppsh', 'm1903'] },
-  jungle: { drone: ['m1911', 'm3grease', 'thompson', 'knife', 'axe', 'sks', 'm1carbine'], enforcer: ['m16', 'ak47', 'type56', 'sks', 'm1carbine', 'ithaca', 'm14', 'arisaka', 'bar'] },
-  desert: { drone: ['pistol', 'aks74u', 'akm', 'sks', 'knife', 'obrez'], enforcer: ['akm', 'ak47', 'ak74', 'm70', 'type56', 'ak103', 'rpk', 'svd', 'm4', 'm16'] },
-  street: { drone: ['glock', 'pistol', 'revolver', 'deagle', 'uzi', 'bat', 'baton', 'silenced', 'fiveseven'], enforcer: ['m4', 'mk18', 'hk416', 'ar15', 'smg', 'ump', 'shotgun', 'cqb', 'scarl'] },
-  backrooms: { drone: ['pistol', 'glock', 'knife', 'bat', 'urinal', 'm1911'], enforcer: ['shotgun', 'smg', 'ump', 'mini14', 'm4', 'saiga'] },
+  forest: { drone: ['luger', 'p38', 'c96', 'mp40', 'sten'], enforcer: ['kar98k', 'mosin', 'smle', 'garand', 'stg44', 'g43', 'svt40', 'mp40', 'thompson', 'ppsh', 'm1903'] },
+  jungle: { drone: ['m1911', 'm3grease', 'thompson', 'sks', 'm1carbine'], enforcer: ['m16', 'ak47', 'type56', 'sks', 'm1carbine', 'ithaca', 'm14', 'arisaka', 'bar'] },
+  desert: { drone: ['m9', 'aks74u', 'akm', 'sks', 'obrez'], enforcer: ['akm', 'ak47', 'ak74', 'm70', 'type56', 'ak103', 'rpk', 'svd', 'm4', 'm16'] },
+  street: { drone: ['glock', 'm9', 'revolver', 'deagle', 'uzi', 'cz75', 'fiveseven'], enforcer: ['m4', 'mk18', 'hk416', 'ar15', 'mp5sd', 'ump', 'm870', 'mk18', 'scarl'] },
+  backrooms: { drone: ['m9', 'glock', 'm1911'], enforcer: ['m870', 'mp5sd', 'ump', 'mini14', 'm4', 'saiga'] },
 };
 export function enemyLoadout(kind, wave, theme, faction) {
   const pick = (a) => { a = a.filter(noMelee); return a[Math.floor(Math.random() * a.length)]; };
@@ -331,35 +333,35 @@ export function enemyLoadout(kind, wave, theme, faction) {
   if (fa?.length && Math.random() < 0.85) return pick(fa);
   const local = !fa?.length && THEME_ARMS[theme]?.[kind];
   if (local && Math.random() < 0.5) { const k = pick(local); if (WEAPONS[k]) return k; }
-  if (kind === 'drone') return pick(['pistol', 'glock', 'm1911', 'fiveseven', 'silenced', 'knife', 'knife', 'bat', 'baton', 'uzi', 'luger', 'p38', 'c96', 'sten', 'm3grease', ...(wave >= 3 ? ['deagle', 'revolver', 'webley', 'automag', 'axe', 'urinal', 'sks', 'aks74u', 'obrez', 'm1carbine', 'mp40', 'thompson', 'ppsh'] : [])]);
-  if (kind === 'enforcer') return pick(['smg', 'ump', 'm16', 'ak47', 'akm', 'ak74', 'type56', 'm70', 'aks74u', 'ar15', 'm4', 'mini14', 'sks', 'cqb', 'shotgun',
+  if (kind === 'drone') return pick(['m9', 'glock', 'm1911', 'fiveseven', 'cz75', 'uzi', 'luger', 'p38', 'c96', 'sten', 'm3grease', ...(wave >= 3 ? ['deagle', 'revolver', 'webley', 'automag', 'sks', 'aks74u', 'obrez', 'm1carbine', 'mp40', 'thompson', 'ppsh'] : [])]);
+  if (kind === 'enforcer') return pick(['mp5sd', 'ump', 'm16', 'ak47', 'akm', 'ak74', 'type56', 'm70', 'aks74u', 'ar15', 'm4', 'mini14', 'sks', 'mk18', 'm870',
     'thompson', 'mp40', 'ppsh', 'm1carbine', 'ithaca', 'trench97', 'mosin', 'kar98k', 'smle',
     ...(wave >= 4 ? ['aug', 'l85', 'saiga', 'hk416', 'mk18', 'scarl', 'ak12', 'ak103', 'm14', 'garand', 'svd', 'rpk', 'stg44', 'svt40', 'g43', 'm1903', 'arisaka', 'bar'] : [])]);
-  return pick(['axe', 'bat', 'baton', 'urinal', 'shotgun', 'trench97', ...(wave >= 4 ? ['m60', 'm249', 'flamegun', 'gl', 'm79', 'bar', 'lewis', 'mg42'] : []), ...(wave >= 6 ? ['minigun', 'rpg', 'railgun'] : [])]);
+  return pick(['m870', 'trench97', ...(wave >= 4 ? ['m60', 'm249', 'flamegun', 'm79', 'm79', 'bar', 'lewis', 'mg42'] : []), ...(wave >= 6 ? ['minigun', 'rpg', 'm24'] : [])]);
 }
 // out in the open world nobody's well armed: junk pistols, blades, old bolt guns and pumps. A full auto
 // longarm is a rare find; a belt-fed, a launcher or a flamethrower almost never turns up
 export function scroungeLoadout(kind) {
   const r = Math.random(), one = (a) => { a = a.filter(k => WEAPONS[k]); return a[Math.floor(Math.random() * a.length)]; };
-  const junkSide = ['pistol', 'luger', 'p38', 'm1911', 'c96', 'webley', 'revolver', 'glock', 'makarov', 'm9', 'cz75'];
-  const junkLong = ['mosin', 'kar98k', 'smle', 'arisaka', 'm1903', 'obrez', 'ithaca', 'trench97', 'shotgun', 'm870', 'mossberg'];
+  const junkSide = ['m9', 'luger', 'p38', 'm1911', 'c96', 'webley', 'revolver', 'glock', 'makarov', 'm9', 'cz75'];
+  const junkLong = ['mosin', 'kar98k', 'smle', 'arisaka', 'm1903', 'obrez', 'ithaca', 'trench97', 'm870', 'm870', 'mossberg'];
   const semi = ['sks', 'm1carbine', 'mini14', 'garand', 'svt40', 'g43', 'fal', 'vepr'];
   const auto = ['ak47', 'akm', 'type56', 'm70', 'm16', 'ar15', 'ppsh', 'thompson', 'mp40', 'stg44', 'amd65', 'ak105', 'g3'];
-  const smg = ['uzi', 'sten', 'm3grease', 'smg', 'microuzi', 'mp5sd'];
-  const heavy = ['m60', 'm249', 'rpk', 'bar', 'mg42', 'lewis'], exotic = ['minigun', 'flamegun', 'gl', 'm79', 'rpg'];
+  const smg = ['uzi', 'sten', 'm3grease', 'mp5sd', 'microuzi', 'mp5sd'];
+  const heavy = ['m60', 'm249', 'rpk', 'bar', 'mg42', 'lewis'], exotic = ['minigun', 'flamegun', 'm79', 'm79', 'rpg'];
   if (kind === 'drone') return r < 0.03 ? one(smg) : one(junkSide);
   if (kind === 'enforcer') return r < 0.03 ? one(auto) : r < 0.07 ? one(smg) : r < 0.2 ? one(semi) : r < 0.75 ? one(junkLong) : one(junkSide);
-  return r < 0.004 ? one(exotic) : r < 0.02 ? one(heavy) : r < 0.05 ? one(auto) : r < 0.6 ? one(['shotgun', 'ithaca', 'trench97', 'obrez']) : one(junkLong);
+  return r < 0.004 ? one(exotic) : r < 0.02 ? one(heavy) : r < 0.05 ? one(auto) : r < 0.6 ? one(['m870', 'ithaca', 'trench97', 'obrez']) : one(junkLong);
 }
 // weapons lying around a wave-mode map: better stuff turns up in later waves
 export function pickupLoadout(wave) {
   const pick = (a) => { a = a.filter(k => typeof k !== 'string' || noMelee(k)); return a[Math.floor(Math.random() * a.length)]; };
   const pools = [
-    [0, ['pistol', 'glock', 'm1911', 'fiveseven', 'silenced', 'knife', 'bat', 'baton', 'uzi', 'urinal', 'luger', 'p38', 'c96', 'sten', 'm3grease', 'makarov', 'm9', 'cz75', 'microuzi']],
-    [2, ['deagle', 'revolver', 'webley', 'automag', 'smg', 'ump', 'shotgun', 'ithaca', 'trench97', 'axe', 'sks', 'mini14', 'ar15', 'aks74u', 'm1carbine', 'mp40', 'thompson', 'ppsh', 'obrez', 'mosin', 'kar98k', 'smle', 'python', 'mp5sd', 'ump9', 'm870', 'mossberg', 'commando', 'amd65']],
-    [3, ['m16', 'm4', 'ak47', 'akm', 'ak74', 'type56', 'm70', 'cqb', 'saiga', 'm14', 'garand', 'stg44', 'svt40', 'g43', 'm1903', 'arisaka', 'tommy', 'ak105', 'vepr', 'fal', 'g3', 'sig516', 'r700']],
-    [4, ['aug', 'l85', 'hk416', 'mk18', 'scarl', 'ak12', 'ak103', 'rpk', 'svd', 'm60', 'm249', 'flamegun', 'gl', 'm79', 'bar', 'lewis', 'mg42', 'acr', 'mk12', 'ak15', 'm24', 'spas12', 'vepr12']],
-    [6, ['minigun', 'rpg', 'railgun']],
+    [0, ['m9', 'glock', 'm1911', 'fiveseven', 'cz75', 'uzi', 'luger', 'p38', 'c96', 'sten', 'm3grease', 'makarov', 'm9', 'cz75', 'microuzi']],
+    [2, ['deagle', 'revolver', 'webley', 'automag', 'mp5sd', 'ump', 'm870', 'ithaca', 'trench97', 'sks', 'mini14', 'ar15', 'aks74u', 'm1carbine', 'mp40', 'thompson', 'ppsh', 'obrez', 'mosin', 'kar98k', 'smle', 'python', 'mp5sd', 'ump9', 'm870', 'mossberg', 'commando', 'amd65']],
+    [3, ['m16', 'm4', 'ak47', 'akm', 'ak74', 'type56', 'm70', 'mk18', 'saiga', 'm14', 'garand', 'stg44', 'svt40', 'g43', 'm1903', 'arisaka', 'tommy', 'ak105', 'vepr', 'fal', 'g3', 'sig516', 'r700']],
+    [4, ['aug', 'l85', 'hk416', 'mk18', 'scarl', 'ak12', 'ak103', 'rpk', 'svd', 'm60', 'm249', 'flamegun', 'm79', 'm79', 'bar', 'lewis', 'mg42', 'acr', 'mk12', 'ak15', 'm24', 'spas12', 'vepr12']],
+    [6, ['minigun', 'rpg', 'm24']],
   ].filter(([w]) => wave >= w);
   // bias toward the newest unlocked tier
   const tier = Math.random() < 0.45 ? pools[pools.length - 1] : pick(pools);
