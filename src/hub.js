@@ -44,16 +44,19 @@ export const GUN_PRICES = {
 
 // ---- who gives work, and what sort
 export const GIVERS = {
-  contact: { name: 'THE CONTACT', title: 'Government', hello: ['You\'re late. Sit down.', 'Got something that needs doing quietly.', 'Wheels up when you\'re ready.'], air: 1 },
-  mayor: { name: 'MAYOR HALE', title: 'City Hall', hello: ['This conversation never happened.', 'I have a problem only a private citizen can solve.', 'Discretion is the whole point.'], air: 0.6 },
-  sheriff: { name: 'SHERIFF DUNN', title: 'Police', hello: ['Can\'t do this one with a badge on.', 'County\'s going to hell. Help me out.', 'Off the books. You understand.'], air: 0 },
-  boss: { name: 'BIG RAY', title: 'East Side', hello: ['You looking for work or trouble?', 'The block don\'t run itself.', 'Talk quick.'], air: 0 },
-  dealer: { name: 'TWITCH', title: 'Supplier', hello: ['Man, keep it down. What you need?', 'I got a thing, if you\'re cool.', 'Yo. Business.'], air: 0 },
+  contact: { name: 'THE CONTACT', title: 'Government', hello: ['You\'re late. Sit down.', 'Got something that needs doing quietly.', 'Wheels up when you\'re ready.', 'Close the door.', 'We have a situation.', 'You didn\'t see me.'], air: 1 },
+  mayor: { name: 'MAYOR HALE', title: 'City Hall', hello: ['This conversation never happened.', 'I have a problem only a private citizen can solve.', 'Discretion is the whole point.', 'Election\'s coming. I need things tidy.', 'My office doesn\'t know you\'re here.', 'Make it go away.'], air: 0.6 },
+  sheriff: { name: 'SHERIFF DUNN', title: 'Police', hello: ['Can\'t do this one with a badge on.', 'County\'s going to hell. Help me out.', 'Off the books. You understand.', 'Paperwork\'s killing me. You\'re faster.', 'The DA can\'t touch these guys. You can.', 'Keep your head down.'], air: 0 },
+  boss: { name: 'BIG RAY', title: 'East Side', hello: ['You looking for work or trouble?', 'The block don\'t run itself.', 'Talk quick.', 'Respect is earned, kid.', 'Somebody owes me.', 'You strapped? Good.'], air: 0 },
+  dealer: { name: 'TWITCH', title: 'Supplier', hello: ['Man, keep it down. What you need?', 'I got a thing, if you\'re cool.', 'Yo. Business.', 'You ain\'t a cop, right?', 'Quick, quick, I got places.', 'This one\'s sweet, trust.'], air: 0 },
 };
 const FETCH = [
   ['drugs', 'BRICK OF PRODUCT', 'PRD', '#e8e8e0'], ['ledger', 'LEDGER', 'LDG', '#6a3a22'], ['drive', 'HARD DRIVE', 'HDD', '#3a3a44'],
   ['necklace', 'DIAMOND NECKLACE', 'NCK', '#c8e0f0'], ['idol', 'JADE IDOL', 'IDL', '#3a8a5a'], ['pistolg', 'GOLD-PLATED PISTOL', 'GLD', '#d4a017'],
   ['gnome', 'GARDEN GNOME', 'GNM', '#c83a2a'], ['tape', 'VHS TAPE', 'VHS', '#1a1a1a'], ['bowling', 'BOWLING TROPHY', 'TRP', '#c8a83a'], ['urn', 'GRANDMA\'S URN', 'URN', '#5a6a7a'],
+  ['briefcase', 'LOCKED BRIEFCASE', 'BRF', '#2a2a2a'], ['codebook', 'CODE BOOK', 'CDE', '#4a1a1a'], ['vial', 'SAMPLE VIAL', 'VIAL', '#4ac8a8'], ['painting', 'STOLEN PAINTING', 'ART', '#a87a3a'],
+  ['ring2', 'SIGNET RING', 'SIG', '#d8b84a'], ['keycard', 'KEYCARD', 'KEY', '#3a6ac8'], ['film', 'ROLL OF FILM', 'FLM', '#2a2a2a'], ['bonds', 'BEARER BONDS', 'BND', '#c8d8a8'],
+  ['parrot', 'STUFFED PARROT', 'PRT', '#3ac85a'], ['guitar', 'SIGNED GUITAR', 'GTR', '#a83a2a'],
 ];
 // the bosses: who leads them (a name, how they dress, what they carry, what they shout)
 const BOSSES = [
@@ -66,13 +69,13 @@ const BOSSES = [
   { name: 'SERGEANT KRUG', title: 'WARLORD', guns: ['m249', 'rpk', 'm60'], lines: ['Fresh meat!', 'Burn it all!', 'You will not take this ground!', 'Kill him and you eat tonight!'] },
   { name: 'THE DOCTOR', title: 'BLACK-MARKET SURGEON', guns: ['svd', 'm14', 'mosin'], shirt: 0xd8d8d0, helmet: false, lines: ['I\'ll take your kidneys for that.', 'Hold still. This will hurt.', 'Such waste.', 'I need you in one piece. Mostly.'] },
 ];
-const TARGETS = ['a cartel accountant', 'a defector', 'an arms broker', 'a militia captain', 'a rival enforcer', 'a crooked judge\'s fixer', 'a smuggler', 'a warlord\'s nephew'];
+const TARGETS = ['a cartel accountant', 'a defector', 'an arms broker', 'a militia captain', 'a rival enforcer', 'a crooked judge\'s fixer', 'a smuggler', 'a warlord\'s nephew', 'a mercenary colonel', 'a bent customs officer', 'a cult leader', 'a bomb maker', 'a loan shark', 'a human trafficker', 'a rogue chemist', 'a gunrunner'];
 
 // a job offer: who, what, where, how you get there, what it pays
 export function makeOffer(giver, career) {
   const G = GIVERS[giver], rnd = Math.random;
   let travel = rnd() < G.air ? 'air' : 'road';
-  let type = pick(giver === 'boss' ? ['kill', 'kill', 'fetch'] : giver === 'dealer' ? ['fetch', 'fetch', 'kill'] : giver === 'sheriff' ? ['raid', 'kill', 'clear'] : ['kill', 'fetch', 'clear', 'raid']);
+  let type = pick(giver === 'boss' ? ['kill', 'kill', 'fetch', 'hit'] : giver === 'dealer' ? ['fetch', 'fetch', 'kill'] : giver === 'sheriff' ? ['raid', 'kill', 'clear'] : ['kill', 'fetch', 'clear', 'raid', 'hit']);
   if (type === 'war') travel = 'local';
   const theme = travel === 'air' ? pick(['desert', 'forest', 'jungle', 'newyork']) : travel === 'road' ? pick(['forest', 'smalltown', 'newyork']) : 'hub';
   const o = { id: Math.random().toString(36).slice(2, 9), giver, type, travel, theme, seed: Math.floor(rnd() * 2 ** 31), ride: travel === 'air' ? (rnd() < 0.5 ? 'jet' : 'heli') : null };
@@ -80,6 +83,7 @@ export function makeOffer(giver, career) {
   const lvl = 1 + (career?.done?.length || 0) * 0.08;
   if (type === 'kill') { o.who = pick(TARGETS); o.title = 'ASSASSINATION'; o.text = `Take out ${o.who}, holed up ${where}. Guarded.`; o.pay = 1600; }
   if (type === 'fetch') { const f = pick(FETCH); o.item = { id: 'job_' + o.id, base: f[0], name: f[1], tag: f[2], col: f[3] }; o.title = 'RETRIEVAL'; o.text = `Bring back the ${f[1].toLowerCase()}. It's ${where}, in a case they're sitting on.`; o.pay = 1200; }
+  if (type === 'hit') { o.title = 'DOUBLE HIT'; o.text = `Two lieutenants, two hideouts ${where}. Both of them, tonight.`; o.pay = 3200; }
   if (type === 'raid') { o.title = 'RAID'; o.text = `There's a crew holed up in a settlement ${where}. Clear every last one out.`; o.pay = 2000; }
   if (type === 'clear') { o.n = 3; o.title = 'CLEAR OUTPOSTS'; o.text = `Three armed posts ${where}. Wipe out the force at each.`; o.pay = 2800; }
   if (type === 'war') { o.war = pick(['take', 'hold']); o.title = o.war === 'take' ? 'GANG WAR · TAKE THE BLOCK' : 'GANG WAR · HOLD THE BLOCK'; o.text = o.war === 'take' ? 'The Southside crew moved onto our block. Put them in the ground.' : 'They\'re coming for the block tonight. Three carloads. Hold it.'; o.pay = 1400; }
@@ -1051,6 +1055,11 @@ export class Hub {
       this.obj.box = g.addContainer('stash', s.x, s.y, s.z, Math.random() * 6.28, grid, Math.floor(rand(40, 160)));
       this.obj.box.name = 'LOCKED CASE';
     }
+    if (job.type === 'hit') {
+      const list = pois.filter(p => ['compound', 'village', 'farm', 'camp', 'cabins', 'outpost'].includes(p.kind)).sort(() => Math.random() - 0.5);
+      while (list.length < 2 && pois.length) { const q = pick(pois); if (!list.includes(q)) list.push(q); }
+      this.obj.pois = list.slice(0, 2); this.obj.Gs = this.obj.pois.map(p => guard(p, 5)); this.obj.hits = [];
+    }
     if (job.type === 'raid') { const p = pickP(['village', 'cabins', 'farm', 'compound']); this.obj.pois = [p]; this.obj.Gs = [guard(p, 9)]; }
     if (job.type === 'clear') {
       const list = pois.filter(p => ['outpost', 'camp', 'checkpoint', 'compound', 'crash'].includes(p.kind)).sort(() => Math.random() - 0.5);
@@ -1154,6 +1163,7 @@ export class Hub {
     }
     if (o?.done) return job.travel === 'air' ? 'DONE · GET TO THE LZ' : 'DONE · HEAD FOR THE ROAD HOME';
     if (job.type === 'kill') return `KILL ${job.who?.toUpperCase() || 'THE TARGET'}`;
+    if (job.type === 'hit') return `KILL BOTH LIEUTENANTS (${(o?.hits || []).filter(c => c.boss.looted).length}/2)`;
     if (job.type === 'fetch') return `FIND THE ${job.item.name}`;
     if (job.type === 'raid') { const n = o?.Gs?.[0]?.made ? o.Gs[0].chars.filter(c => c.alive && c.conscious).length : 0; return `CLEAR THE SETTLEMENT${n ? ` · ${n} LEFT` : ''}`; }
     if (job.type === 'clear') return `CLEAR THE OUTPOSTS · ${o?.Gs ? o.Gs.filter(G => this.cleared(G)).length : 0}/${o?.pois.length || 3}`;
@@ -1449,6 +1459,10 @@ export class Hub {
           if (o.target && o.target.boss?.looted) this.complete('TARGET DOWN');
         }
         if ((job.type === 'raid' || job.type === 'clear') && o.Gs?.length) { const G = o.Gs[o.Gs.length - 1]; if (G.made && !G.bossMade) { G.bossMade = true; const s = G.at[0] || G.poi; this.spawnBoss({ x: s.x + 1.2, y: s.y ?? g.env.groundAt(s.x, s.z, 1e4), z: s.z + 1.2 }, G, job.type === 'raid' ? 'CREW LEADER' : 'POST COMMANDER'); } }
+        if (job.type === 'hit' && o.Gs) {
+          for (const G of o.Gs) if (G.made && !G.bossMade) { G.bossMade = true; const s = G.at[0] || G.poi; o.hits.push(this.spawnBoss({ x: s.x + 1, y: s.y ?? g.env.groundAt(s.x, s.z, 1e4), z: s.z + 1 }, G, 'LIEUTENANT')); }
+          if (o.hits.length === o.Gs.length && o.hits.every(c => c.boss.looted)) this.complete('BOTH LIEUTENANTS DOWN');
+        }
         if (job.type === 'fetch' && C.bag.count(job.item.id) > 0) this.complete(`GOT THE ${job.item.name}`);
         if ((job.type === 'raid' || job.type === 'clear') && o.Gs.every(G => this.cleared(G))) this.complete(job.type === 'raid' ? 'SETTLEMENT CLEARED' : 'ALL POSTS CLEARED');
         // a carload of them now and then

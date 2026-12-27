@@ -44,6 +44,14 @@ export const ITEMS = {
   jerky: { name: 'BEEF JERKY', tag: 'JRK', kind: 'food', heal: 0.12, food: 0.2, stack: 6, price: 8, col: '#6a3a22', desc: 'Restores a little health.' },
   bar: { name: 'ENERGY BAR', tag: 'BAR', kind: 'food', heal: 0.08, food: 0.12, stamina: 1, stack: 8, price: 5, col: '#b08a2a', desc: 'A little health, and your wind back.' },
   water: { name: 'BOTTLED WATER', tag: 'H2O', kind: 'food', heal: 0.06, drink: 0.45, stamina: 1, stack: 6, price: 3, col: '#5a8aa8', desc: 'A little health, and your wind back.' },
+  chips: { name: 'BAG OF CHIPS', tag: 'CHP', kind: 'food', heal: 0.06, food: 0.12, stack: 6, price: 3, col: '#c8a02a', desc: 'Salt and grease. A little health.' },
+  peaches: { name: 'CANNED PEACHES', tag: 'PCH', kind: 'food', heal: 0.15, food: 0.25, drink: 0.15, stack: 4, price: 9, col: '#e0904a', desc: 'Sweet syrup and fruit. Restores some health.' },
+  tuna: { name: 'CAN OF TUNA', tag: 'TUN', kind: 'food', heal: 0.14, food: 0.3, stack: 5, price: 7, col: '#4a6a8a', desc: 'Protein in a tin. Restores some health.' },
+  ramen: { name: 'INSTANT NOODLES', tag: 'RMN', kind: 'food', heal: 0.1, food: 0.28, stack: 6, price: 4, col: '#d8c060', desc: 'Dry, crunchy. Restores a little health.' },
+  sandwich: { name: 'GAS STATION SANDWICH', tag: 'SND', kind: 'food', heal: 0.22, food: 0.4, stack: 2, price: 14, col: '#c8b088', desc: 'Questionable. Restores a fifth of your health.' },
+  energy: { name: 'ENERGY DRINK', tag: 'NRG', kind: 'food', heal: 0.05, drink: 0.3, stamina: 1, stack: 6, price: 4, col: '#3ac84a', desc: 'Your wind back, and your heart going.' },
+  pills: { name: 'PAINKILLERS', tag: 'PIL', kind: 'food', heal: 0.3, stack: 4, price: 90, col: '#e8e8f0', desc: 'Takes the edge off. Restores almost a third of your health.' },
+  firstaid: { name: 'FIRST AID KIT', tag: 'AID', kind: 'food', heal: 0.6, stack: 2, price: 160, col: '#c82a2a', desc: 'Gauze, tape and antiseptic. Restores most of your health.' },
   cola: { name: 'COLA', tag: 'COL', kind: 'food', heal: 0.05, drink: 0.25, food: 0.04, stamina: 1, stack: 6, price: 2, col: '#8a1a1a', desc: 'Sugar. Your wind back.' },
   ammo_pistol: { name: '9MM ROUNDS', tag: '9MM', kind: 'ammo', cls: 'pistol', stack: 150, price: 0.6, box: 50, col: '#a8883a' },
   ammo_magnum: { name: 'MAGNUM ROUNDS', tag: '.357', kind: 'ammo', cls: 'magnum', stack: 60, price: 1.4, box: 24, col: '#b8783a' },
@@ -90,6 +98,20 @@ export const ITEMS = {
   dogtags: { name: 'DOG TAGS', tag: 'TAGS', kind: 'valuable', value: 18, stack: 6, col: '#a8acb0' },
   fuses: { name: 'BOX OF FUSES', tag: 'FUSE', kind: 'valuable', value: 28, stack: 3, col: '#8a2a1a' },
   repkit: { name: 'WEAPON REPAIR KIT', tag: 'FIX', kind: 'repair', icon: 'tools', stack: 2, price: 450, col: '#5a6a4a', desc: 'Oils, springs and a brush. Drag it onto a gun in your loadout (or use it) to put it back in good order.' },
+  goldbar: { name: 'GOLD BAR', tag: 'AU', kind: 'valuable', value: 650, stack: 2, col: '#e8c040' },
+  silver: { name: 'SILVER CUTLERY', tag: 'AG', kind: 'valuable', value: 75, stack: 2, col: '#c8ccd0' },
+  camera: { name: 'FILM CAMERA', tag: 'CAM', kind: 'valuable', value: 95, stack: 1, col: '#2a2a2a' },
+  cigar: { name: 'BOX OF CIGARS', tag: 'CGR', kind: 'valuable', value: 65, stack: 2, col: '#7a4a2a' },
+  perfume: { name: 'PERFUME', tag: 'PRF', kind: 'valuable', value: 50, stack: 3, col: '#c88ab8' },
+  vinyl: { name: 'RECORD ALBUMS', tag: 'LP', kind: 'valuable', value: 30, stack: 4, col: '#1a1a1a' },
+  medals: { name: 'WAR MEDALS', tag: 'MDL', kind: 'valuable', value: 120, stack: 3, col: '#b89a4a' },
+  gpsunit: { name: 'GPS UNIT', tag: 'GPS', kind: 'valuable', value: 90, stack: 1, col: '#2a3a2a' },
+  pipe: { name: 'COPPER PIPE', tag: 'PIPE', kind: 'valuable', value: 22, stack: 4, col: '#b8683a' },
+  bolts: { name: 'BOX OF BOLTS', tag: 'BLT', kind: 'valuable', value: 12, stack: 6, col: '#6a6a6a' },
+  sparkplugs: { name: 'SPARK PLUGS', tag: 'SPK', kind: 'valuable', value: 16, stack: 6, col: '#c8c8c0' },
+  keys: { name: 'RING OF KEYS', tag: 'KEY', kind: 'valuable', value: 5, stack: 6, col: '#a89a6a' },
+  photo: { name: 'FAMILY PHOTO', tag: 'PHO', kind: 'valuable', value: 2, stack: 6, col: '#c8b898' },
+  wallet: { name: 'LEATHER WALLET', tag: 'WLT', kind: 'valuable', value: 35, stack: 4, col: '#5a3a22' },
   lighter: { name: 'ZIPPO', tag: 'ZIP', kind: 'valuable', value: 25, stack: 3, col: '#9a9aa0' },
 };
 for (const [id, it] of Object.entries(ITEMS)) it.id = id;
@@ -125,9 +147,9 @@ const RI = (a, b) => Math.floor(R(a, b + 1));
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 // a piece of junk worth selling, for a kind of place
 const JUNK = {
-  home: ['radio', 'coffee', 'whiskey', 'tapes', 'coins', 'ring', 'fuses', 'laptop', 'binos'],
-  work: ['scrap', 'wire', 'battery', 'tools', 'fuses', 'scrap', 'wire'],
-  body: ['tooth', 'dogtags', 'coins', 'ring', 'tapes', 'whiskey'],
+  home: ['radio', 'coffee', 'whiskey', 'tapes', 'coins', 'ring', 'fuses', 'laptop', 'binos', 'silver', 'camera', 'cigar', 'perfume', 'vinyl', 'medals', 'photo', 'keys'],
+  work: ['scrap', 'wire', 'battery', 'tools', 'fuses', 'scrap', 'wire', 'pipe', 'bolts', 'sparkplugs', 'gpsunit', 'bolts'],
+  body: ['tooth', 'dogtags', 'coins', 'ring', 'tapes', 'whiskey', 'wallet', 'keys', 'photo', 'medals', 'lighter'],
 };
 const junk = (k) => pick(JUNK[k]);
 // junk turns up far less than it did, and fetches three times what it did
@@ -222,9 +244,9 @@ export class Grid {
 export const BOX_KINDS = {
   crate: { name: 'SUPPLY CRATE', loot: () => [[pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell', 'ammo_belt', 'ammo_magnum']), 1], [pick(['ammo_rifle', 'ammo_pistol', 'ammo_shell', 'ammo_slug']), 0.6], ['plate', 0.25], ['injector', 0.2], ['mre', 0.4], ['ammo_grenade', 0.12], ['cash', 0.3], ['gascan', 0.203], ['repkit', 0.06], [junk('work'), 0.6], [junk('work'), 0.3]] },
   locker: { name: 'FOOTLOCKER', loot: () => [['cash', 0.8], [pick(['ammo_rifle', 'ammo_pistol', 'ammo_magnum']), 0.8], ['plate', 0.3], ['watch', 0.15], ['chain', 0.2], ['cigs', 0.5], ['lighter', 0.25], ['jerky', 0.4], [junk('home'), 0.7], [junk('body'), 0.4]] },
-  medbox: { name: 'MEDICAL CABINET', loot: () => [['injector', 0.9], ['injector', 0.35], ['water', 0.6], ['bar', 0.5]] },
-  cooler: { name: 'COOLER', loot: () => [['water', 0.9], ['cola', 0.7], ['beans', 0.6], ['jerky', 0.5], ['mre', 0.3], ['bar', 0.5], ['whiskey', 0.2]] },
-  cabinet: { name: 'CABINET', loot: () => [['beans', 0.6], ['cigs', 0.4], ['phone', 0.25], ['cash', 0.5], ['lighter', 0.2], ['ammo_pistol', 0.3], ['bar', 0.4], ['gascan', 0.162], [junk('home'), 0.8], [junk('home'), 0.45], [junk('work'), 0.3]] },
+  medbox: { name: 'MEDICAL CABINET', loot: () => [['injector', 0.9], ['injector', 0.35], ['firstaid', 0.45], ['pills', 0.6], ['water', 0.6], ['bar', 0.5]] },
+  cooler: { name: 'COOLER', loot: () => [['water', 0.9], ['cola', 0.7], ['beans', 0.6], ['jerky', 0.5], ['mre', 0.3], ['bar', 0.5], ['whiskey', 0.2], [pick(['energy', 'sandwich', 'peaches', 'tuna']), 0.5]] },
+  cabinet: { name: 'CABINET', loot: () => [['beans', 0.6], [pick(['chips', 'ramen', 'tuna', 'peaches', 'pills']), 0.5], ['goldbar', 0.01], ['cigs', 0.4], ['phone', 0.25], ['cash', 0.5], ['lighter', 0.2], ['ammo_pistol', 0.3], ['bar', 0.4], ['gascan', 0.162], [junk('home'), 0.8], [junk('home'), 0.45], [junk('work'), 0.3]] },
   body: { name: 'BODY', loot: () => [['cash', 0.6], ['cigs', 0.35], ['phone', 0.15], ['jerky', 0.2], ['water', 0.2], ['injector', 0.06], ['plate', 0.05], ['chain', 0.06], [junk('body'), 0.55], [junk('body'), 0.2]] },
   stash: { name: 'DROPPED', loot: () => [] },
   // a car's trunk: a gas can (anywhere from fumes to full) now and then (about a third of them), and whatever the owner
