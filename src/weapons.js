@@ -12,6 +12,7 @@ const C = {
 // (r2 = radius at the far end, for tapers; tag true = glowing, or a name), ['s', r, x,y,z, col, glow] spheres,
 // ['spin', parts, x,y,z] a rotating sub-group. Units: metres; hand at the origin, +z is the muzzle/tip
 // direction and +y is the top of the weapon.
+const tint = (parts, map) => parts.map(function t(x) { return Array.isArray(x) ? x.map(t) : (typeof x === 'string' && map[x]) ? map[x] : x; });
 export const WEAPONS = {
   // ---------------------------------------------------------------- pistols
   pistol: { name: 'PISTOL', cat: 'pistols', dmg: 34, cd: 0.18, spread: 0.012, impulse: 5, sever: 0.12, range: 60, sound: 'pistol', shake: 0.12, len: 0.17,
@@ -118,6 +119,56 @@ export const WEAPONS = {
   scarl: { name: 'SCAR-L', cat: 'ars', dmg: 32, cd: 0.085, auto: true, spread: 0.017, impulse: 5.3, pen: 1, sever: 0.2, range: 85, sound: 'rifle', shake: 0.11, twoHanded: true, len: 0.58, burst: 5, bash: 22,
     model: M.ar({ col: 'A', hg: 0.22, barrel: 0.16, hgW: 0.056, magCol: 'K', rail: true, dot: true }) },
 
+  // ---------------------------------------------------------------- the second shipment
+  cz75: { name: 'CZ 75', cat: 'pistols', dmg: 32, cd: 0.16, spread: 0.011, impulse: 4.8, sever: 0.12, range: 62, sound: 'pistol', shake: 0.11, len: 0.19,
+    model: M.pistol({ len: 0.2, h: 0.033, slide: 'S', frame: 'K', grip: 'H', hammer: true }) },
+  m9: { name: 'BERETTA M9', cat: 'pistols', dmg: 31, cd: 0.16, spread: 0.012, impulse: 4.7, sever: 0.12, range: 60, sound: 'pistol', shake: 0.11, len: 0.21,
+    model: M.pistol({ len: 0.215, h: 0.033, slide: 'K', frame: 'K', grip: 'K', hammer: true, thick: 0.03 }) },
+  makarov: { name: 'MAKAROV PM', cat: 'pistols', dmg: 25, cd: 0.15, spread: 0.016, impulse: 4, sever: 0.08, range: 45, sound: 'pistol', shake: 0.1, len: 0.16,
+    model: M.pistol({ len: 0.165, h: 0.031, slide: 'G', frame: 'G', grip: 'N', hammer: true }) },
+  python: { name: 'COLT PYTHON', cat: 'pistols', dmg: 76, cd: 0.5, spread: 0.007, impulse: 10.5, pen: 1, sever: 0.42, range: 75, sound: 'magnum', shake: 0.34, len: 0.28, bash: 16,
+    model: M.revolver({ col: 'G', barrel: 0.2 }) },
+  mp5sd: { name: 'MP5 (TAN)', cat: 'smgs', dmg: 17, cd: 0.08, auto: true, spread: 0.04, impulse: 2.8, range: 48, sound: 'smg', shake: 0.05, twoHanded: true, len: 0.27, burst: 5, bash: 16,
+    model: tint(M.mp5(), { K: 'A' }) },
+  ump9: { name: 'UMP-9', cat: 'smgs', dmg: 17, cd: 0.075, auto: true, spread: 0.035, impulse: 2.8, range: 48, sound: 'smg', shake: 0.05, twoHanded: true, len: 0.29, burst: 6, bash: 17,
+    model: tint(M.ump(), { K: 'Q' }) },
+  microuzi: { name: 'MICRO UZI', cat: 'smgs', dmg: 12, cd: 0.05, auto: true, spread: 0.07, impulse: 2.4, range: 35, sound: 'smg', shake: 0.05, len: 0.18, burst: 7, bash: 14,
+    model: tint(M.uzi(), { G: 'K', M: 'G' }) },
+  tommy: { name: 'CHICAGO TYPEWRITER', cat: 'smgs', dmg: 22, cd: 0.075, auto: true, spread: 0.045, impulse: 3.6, range: 45, sound: 'smg', shake: 0.07, twoHanded: true, len: 0.42, burst: 7, bash: 20,
+    model: tint(M.thompson(), { W: 'H' }) },
+  acr: { name: 'ACR', cat: 'ars', dmg: 31, cd: 0.085, auto: true, spread: 0.018, impulse: 5.2, pen: 1, sever: 0.2, range: 85, sound: 'rifle', shake: 0.11, twoHanded: true, len: 0.6, burst: 5, bash: 22,
+    model: M.ar({ col: 'A', hg: 0.24, barrel: 0.18, hgW: 0.06, magCol: 'K', rail: true, dot: true }) },
+  commando: { name: 'COLT COMMANDO', cat: 'ars', dmg: 27, cd: 0.075, auto: true, spread: 0.03, impulse: 4.5, pen: 1, sever: 0.18, range: 60, sound: 'rifle', shake: 0.1, twoHanded: true, len: 0.42, burst: 6, bash: 20,
+    model: M.ar({ hg: 0.15, barrel: 0.1, handle: true }) },
+  mk12: { name: 'MK12 SPR', cat: 'ars', dmg: 48, cd: 0.18, spread: 0.006, impulse: 6.5, pen: 2, sever: 0.3, range: 110, sound: 'rifle', shake: 0.13, twoHanded: true, len: 0.82, bash: 22,
+    model: M.ar({ hg: 0.28, barrel: 0.36, hgW: 0.054, rail: true, dot: true, col: 'G' }) },
+  sig516: { name: 'SIG 516', cat: 'ars', dmg: 32, cd: 0.09, auto: true, spread: 0.02, impulse: 5.3, pen: 1, sever: 0.2, range: 85, sound: 'rifle', shake: 0.11, twoHanded: true, len: 0.62, burst: 5, bash: 22,
+    model: M.ar({ col: 'Q', hg: 0.22, barrel: 0.2, hgW: 0.058, magCol: 'K', rail: true, dot: true }) },
+  ak105: { name: 'AK-105', cat: 'aks', dmg: 31, cd: 0.09, auto: true, spread: 0.025, impulse: 5.2, pen: 1, sever: 0.2, range: 70, sound: 'rifle', shake: 0.12, twoHanded: true, len: 0.55, burst: 5, bash: 22,
+    model: M.ak({ rec: 'K', wood: 'K', gas: 'K', grip: 'K', mag: 'N', brake: true, barrel: 0.2, stock: 'fold' }) },
+  amd65: { name: 'AMD-65', cat: 'aks', dmg: 34, cd: 0.1, auto: true, spread: 0.036, impulse: 5.8, pen: 1, sever: 0.24, range: 55, sound: 'rifle', shake: 0.14, twoHanded: true, len: 0.45, burst: 4, bash: 20,
+    model: M.ak({ wood: 'K', grip: 'H', short: true, barrel: 0.1, brake: true, mag: 'G', stock: 'fold' }) },
+  ak15: { name: 'AK-15', cat: 'aks', dmg: 36, cd: 0.095, auto: true, spread: 0.019, impulse: 6, pen: 1, sever: 0.25, range: 85, sound: 'rifle', shake: 0.14, twoHanded: true, len: 0.67, burst: 4, bash: 24,
+    model: M.ak({ rec: 'K', wood: 'A', gas: 'K', grip: 'A', mag: 'A', brake: true, rail: true, dot: true, barrel: 0.32, stock: 'tube' }) },
+  vepr: { name: 'VEPR', cat: 'aks', dmg: 44, cd: 0.16, spread: 0.012, impulse: 6.8, pen: 1, sever: 0.3, range: 95, sound: 'rifle', shake: 0.15, twoHanded: true, len: 0.72, bash: 24,
+    model: M.ak({ rec: 'K', wood: 'W', gas: 'K', grip: 'K', mag: 'K', barrel: 0.38, stock: 'tube' }) },
+  fal: { name: 'FN FAL', cat: 'semi', dmg: 62, cd: 0.2, spread: 0.009, impulse: 8.4, pen: 2, sever: 0.4, range: 95, sound: 'rifle', shake: 0.19, twoHanded: true, len: 0.8, bash: 26,
+    model: M.rifle({ wood: 'K', rec: 'G', barrel: 0.38, fore: 0.42, mag: 0.1, magCol: 'K', brake: true }) },
+  g3: { name: 'HK G3', cat: 'rifles', dmg: 50, cd: 0.11, auto: true, spread: 0.022, impulse: 7.5, pen: 2, sever: 0.35, range: 90, sound: 'rifle', shake: 0.18, twoHanded: true, len: 0.78, burst: 3, bash: 26,
+    model: M.rifle({ wood: 'K', rec: 'K', barrel: 0.36, fore: 0.42, mag: 0.1, magCol: 'K', brake: true }) },
+  m24: { name: 'M24 SWS', cat: 'bolt', bolt: true, dmg: 125, cd: 1.1, spread: 0.003, impulse: 12.5, pen: 2, sever: 0.65, range: 150, sound: 'magnum', shake: 0.34, twoHanded: true, len: 0.98, bash: 26, weight: 1.3, ai: [9, 18],
+    model: M.rifle({ bolt: true, wood: 'K', rec: 'K', barrel: 0.55, fore: 0.48, scope: true }) },
+  r700: { name: 'REMINGTON 700', cat: 'bolt', bolt: true, dmg: 110, cd: 1.05, spread: 0.004, impulse: 11.5, pen: 2, sever: 0.6, range: 135, sound: 'magnum', shake: 0.32, twoHanded: true, len: 0.92, bash: 26, weight: 1.2, ai: [8, 16],
+    model: M.rifle({ bolt: true, wood: 'W', barrel: 0.48, fore: 0.46, scope: true }) },
+  m870: { adsTilt: 0.045, adsFz: 0.71, name: 'REMINGTON 870', cat: 'shotguns', dmg: 15, pellets: 9, cd: 0.7, spread: 0.07, impulse: 3.3, sever: 0.55, range: 32, sound: 'shotgun', shake: 0.35, twoHanded: true, len: 0.7, bash: 24, ai: [3, 6],
+    model: M.pump({ len: 0.7, wood: 'K' }) },
+  mossberg: { adsTilt: 0.045, adsFz: 0.7, name: 'MOSSBERG 500', cat: 'shotguns', dmg: 14, pellets: 9, cd: 0.7, spread: 0.075, impulse: 3.2, sever: 0.55, range: 30, sound: 'shotgun', shake: 0.35, twoHanded: true, len: 0.68, bash: 24, ai: [3, 6],
+    model: M.pump({ len: 0.68, wood: 'A', rec: 'G' }) },
+  spas12: { adsTilt: 0.045, adsFz: 0.65, name: 'SPAS-12', cat: 'shotguns', dmg: 13, pellets: 9, cd: 0.32, spread: 0.08, impulse: 3.1, sever: 0.5, range: 28, sound: 'shotgun', shake: 0.33, twoHanded: true, len: 0.64, burst: 2, bash: 24, ai: [3, 6],
+    model: M.pump({ len: 0.64, wood: 'K', rec: 'K' }) },
+  vepr12: { adsTilt: 0.05, adsFz: 0.49, name: 'VEPR-12', cat: 'shotguns', dmg: 12, pellets: 8, cd: 0.2, spread: 0.08, impulse: 3, sever: 0.45, range: 28, sound: 'shotgun', shake: 0.3, twoHanded: true, len: 0.62, burst: 3, bash: 22, ai: [3, 6],
+    model: M.ak({ rec: 'K', wood: 'K', gas: 'K', grip: 'K', mag: 'K', barrel: 0.24, stock: 'fold', box: true, bore: 0.012 }) },
+
   // ---------------------------------------------------------------- the Kalashnikov family
   akm: { name: 'AKM', cat: 'aks', dmg: 36, cd: 0.105, auto: true, spread: 0.026, impulse: 6.2, pen: 1, sever: 0.25, range: 75, sound: 'rifle', shake: 0.15, twoHanded: true, len: 0.64, burst: 4, bash: 24,
     model: M.ak({ wood: 'H', brake: true, mag: 'N' }) },
@@ -203,6 +254,8 @@ export const WEAPONS = {
 // swapped at once ('mag') or rounds pushed in one at a time ('single': tube shotguns, bolt actions,
 // single-shot launchers), which a pull of the trigger interrupts
 const MAGS = {
+  cz75: 16, m9: 15, makarov: 8, python: 6, mp5sd: 30, ump9: 30, microuzi: 20, tommy: 50, acr: 30, commando: 30, mk12: 20, sig516: 30,
+  ak105: 30, amd65: 30, ak15: 30, vepr: 10, fal: 20, g3: 20, m24: 5, r700: 5, m870: 6, mossberg: 6, spas12: 8, vepr12: 8,
   pistol: 15, glock: 17, m1911: 7, fiveseven: 20, silenced: 12, deagle: 7, revolver: 6, automag: 10, luger: 8, p38: 8, webley: 6, c96: 10,
   uzi: 32, smg: 30, ump: 25, cqb: 30, thompson: 50, mp40: 32, ppsh: 71, m3grease: 30, sten: 32,
   m16: 30, aug: 30, l85: 30, stg44: 30, ar15: 30, m4: 30, hk416: 30, mk18: 30, scarl: 30,
@@ -213,7 +266,7 @@ const MAGS = {
   m60: 100, m249: 200, minigun: 300, flamegun: 500, bar: 20, lewis: 47, mg42: 50,
   rpg: 1, gl: 6, m79: 1, railgun: 4,
 };
-const SINGLE = new Set(['shotgun', 'ithaca', 'trench97', 'mosin', 'kar98k', 'm1903', 'arisaka', 'obrez', 'm79', 'sks']);
+const SINGLE = new Set(['m24', 'r700', 'm870', 'mossberg', 'spas12', 'shotgun', 'ithaca', 'trench97', 'mosin', 'kar98k', 'm1903', 'arisaka', 'obrez', 'm79', 'sks']);
 const RELOAD_T = { pistols: 1.5, smgs: 2.0, rifles: 2.3, ars: 2.3, aks: 2.4, semi: 2.4, shotguns: 2.4, heavy: 4.6, explosives: 2.8, special: 2.6, bolt: 2.4 };
 
 // fill in defaults so every def has the full set of fields the game reads
@@ -221,8 +274,8 @@ for (const [k, w] of Object.entries(WEAPONS)) {
   if (MAGS[k] && !w.melee) {
     w.magSize = MAGS[k];
     w.reloadKind = SINGLE.has(k) ? 'single' : 'mag';
-    w.revolver = k === 'revolver' || k === 'webley';   // (speedloaders: no magazine to drop)
-    w.reloadT = k === 'minigun' || k === 'm60' || k === 'mg42' || k === 'm249' ? 5.2 : k === 'revolver' || k === 'webley' ? 2.2 : k === 'ppsh' || k === 'thompson' ? 2.8 : RELOAD_T[w.cat] || 2.2;
+    w.revolver = k === 'revolver' || k === 'webley' || k === 'python';   // (speedloaders: no magazine to drop)
+    w.reloadT = k === 'minigun' || k === 'm60' || k === 'mg42' || k === 'm249' ? 5.2 : k === 'revolver' || k === 'webley' || k === 'python' ? 2.2 : k === 'ppsh' || k === 'thompson' || k === 'tommy' ? 2.8 : RELOAD_T[w.cat] || 2.2;
     w.singleT = w.cat === 'bolt' || k === 'sks' ? 0.42 : k === 'm79' ? 1.4 : 0.5;   // a round in (single loaders)
   }
   if (k === 'flamegun') w.noReload = true;   // (one fuel tank: it burns until it's dry, nothing to reload; fuel you find tops it up)
@@ -235,14 +288,14 @@ for (const [k, w] of Object.entries(WEAPONS)) {
 }
 
 export const CATEGORIES = [
-  { id: 'pistols', label: 'PISTOLS', keys: ['pistol', 'glock', 'm1911', 'fiveseven', 'silenced', 'deagle', 'revolver', 'automag', 'luger', 'p38', 'webley', 'c96'] },
-  { id: 'smgs', label: 'SMGS', keys: ['uzi', 'smg', 'ump', 'cqb', 'thompson', 'mp40', 'ppsh', 'm3grease', 'sten'] },
-  { id: 'rifles', label: 'RIFLES', keys: ['m16', 'aug', 'l85', 'stg44'] },
-  { id: 'semi', label: 'SEMI-AUTO RIFLES', keys: ['sks', 'm14', 'mini14', 'svd', 'garand', 'm1carbine', 'svt40', 'g43'] },
-  { id: 'bolt', label: 'BOLT ACTIONS', keys: ['mosin', 'kar98k', 'smle', 'm1903', 'arisaka', 'obrez'] },
-  { id: 'ars', label: 'ARS', keys: ['ar15', 'm4', 'hk416', 'mk18', 'scarl'] },
-  { id: 'aks', label: 'KALASHNIKOVS', keys: ['ak47', 'akm', 'ak74', 'aks74u', 'ak12', 'ak103', 'type56', 'm70', 'rpk'] },
-  { id: 'shotguns', label: 'SHOTGUNS', keys: ['shotgun', 'saiga', 'ithaca', 'trench97'] },
+  { id: 'pistols', label: 'PISTOLS', keys: ['pistol', 'glock', 'm1911', 'fiveseven', 'silenced', 'deagle', 'revolver', 'automag', 'luger', 'p38', 'webley', 'c96', 'cz75', 'm9', 'makarov', 'python'] },
+  { id: 'smgs', label: 'SMGS', keys: ['uzi', 'smg', 'ump', 'cqb', 'thompson', 'mp40', 'ppsh', 'm3grease', 'sten', 'mp5sd', 'ump9', 'microuzi', 'tommy'] },
+  { id: 'rifles', label: 'RIFLES', keys: ['m16', 'aug', 'l85', 'stg44', 'g3'] },
+  { id: 'semi', label: 'SEMI-AUTO RIFLES', keys: ['sks', 'm14', 'mini14', 'svd', 'garand', 'm1carbine', 'svt40', 'g43', 'fal'] },
+  { id: 'bolt', label: 'BOLT ACTIONS', keys: ['mosin', 'kar98k', 'smle', 'm1903', 'arisaka', 'obrez', 'm24', 'r700'] },
+  { id: 'ars', label: 'ARS', keys: ['ar15', 'm4', 'hk416', 'mk18', 'scarl', 'acr', 'commando', 'mk12', 'sig516'] },
+  { id: 'aks', label: 'KALASHNIKOVS', keys: ['ak47', 'akm', 'ak74', 'aks74u', 'ak12', 'ak103', 'type56', 'm70', 'rpk', 'ak105', 'amd65', 'ak15', 'vepr'] },
+  { id: 'shotguns', label: 'SHOTGUNS', keys: ['shotgun', 'saiga', 'ithaca', 'trench97', 'm870', 'mossberg', 'spas12', 'vepr12'] },
   { id: 'heavy', label: 'HEAVY', keys: ['m249', 'm60', 'minigun', 'flamegun', 'bar', 'lewis', 'mg42'] },
   { id: 'explosives', label: 'EXPLOSIVES', keys: ['rpg', 'gl', 'm79', 'bomb'] },
   { id: 'melee', label: 'MELEE', keys: ['fists', 'bat', 'knife', 'baton', 'axe', 'urinal', 'urinal2', 'urinal3'] },
@@ -288,11 +341,11 @@ export function enemyLoadout(kind, wave, theme, faction) {
 // longarm is a rare find; a belt-fed, a launcher or a flamethrower almost never turns up
 export function scroungeLoadout(kind) {
   const r = Math.random(), one = (a) => { a = a.filter(k => WEAPONS[k]); return a[Math.floor(Math.random() * a.length)]; };
-  const junkSide = ['pistol', 'luger', 'p38', 'm1911', 'c96', 'webley', 'revolver', 'glock'];
-  const junkLong = ['mosin', 'kar98k', 'smle', 'arisaka', 'm1903', 'obrez', 'ithaca', 'trench97', 'shotgun'];
-  const semi = ['sks', 'm1carbine', 'mini14', 'garand', 'svt40', 'g43'];
-  const auto = ['ak47', 'akm', 'type56', 'm70', 'm16', 'ar15', 'ppsh', 'thompson', 'mp40', 'stg44'];
-  const smg = ['uzi', 'sten', 'm3grease', 'smg'];
+  const junkSide = ['pistol', 'luger', 'p38', 'm1911', 'c96', 'webley', 'revolver', 'glock', 'makarov', 'm9', 'cz75'];
+  const junkLong = ['mosin', 'kar98k', 'smle', 'arisaka', 'm1903', 'obrez', 'ithaca', 'trench97', 'shotgun', 'm870', 'mossberg'];
+  const semi = ['sks', 'm1carbine', 'mini14', 'garand', 'svt40', 'g43', 'fal', 'vepr'];
+  const auto = ['ak47', 'akm', 'type56', 'm70', 'm16', 'ar15', 'ppsh', 'thompson', 'mp40', 'stg44', 'amd65', 'ak105', 'g3'];
+  const smg = ['uzi', 'sten', 'm3grease', 'smg', 'microuzi', 'mp5sd'];
   const heavy = ['m60', 'm249', 'rpk', 'bar', 'mg42', 'lewis'], exotic = ['minigun', 'flamegun', 'gl', 'm79', 'rpg'];
   if (kind === 'drone') return r < 0.03 ? one(smg) : one(junkSide);
   if (kind === 'enforcer') return r < 0.03 ? one(auto) : r < 0.07 ? one(smg) : r < 0.2 ? one(semi) : r < 0.75 ? one(junkLong) : one(junkSide);
@@ -302,10 +355,10 @@ export function scroungeLoadout(kind) {
 export function pickupLoadout(wave) {
   const pick = (a) => { a = a.filter(k => typeof k !== 'string' || noMelee(k)); return a[Math.floor(Math.random() * a.length)]; };
   const pools = [
-    [0, ['pistol', 'glock', 'm1911', 'fiveseven', 'silenced', 'knife', 'bat', 'baton', 'uzi', 'urinal', 'luger', 'p38', 'c96', 'sten', 'm3grease']],
-    [2, ['deagle', 'revolver', 'webley', 'automag', 'smg', 'ump', 'shotgun', 'ithaca', 'trench97', 'axe', 'sks', 'mini14', 'ar15', 'aks74u', 'm1carbine', 'mp40', 'thompson', 'ppsh', 'obrez', 'mosin', 'kar98k', 'smle']],
-    [3, ['m16', 'm4', 'ak47', 'akm', 'ak74', 'type56', 'm70', 'cqb', 'saiga', 'm14', 'garand', 'stg44', 'svt40', 'g43', 'm1903', 'arisaka']],
-    [4, ['aug', 'l85', 'hk416', 'mk18', 'scarl', 'ak12', 'ak103', 'rpk', 'svd', 'm60', 'm249', 'flamegun', 'gl', 'm79', 'bar', 'lewis', 'mg42']],
+    [0, ['pistol', 'glock', 'm1911', 'fiveseven', 'silenced', 'knife', 'bat', 'baton', 'uzi', 'urinal', 'luger', 'p38', 'c96', 'sten', 'm3grease', 'makarov', 'm9', 'cz75', 'microuzi']],
+    [2, ['deagle', 'revolver', 'webley', 'automag', 'smg', 'ump', 'shotgun', 'ithaca', 'trench97', 'axe', 'sks', 'mini14', 'ar15', 'aks74u', 'm1carbine', 'mp40', 'thompson', 'ppsh', 'obrez', 'mosin', 'kar98k', 'smle', 'python', 'mp5sd', 'ump9', 'm870', 'mossberg', 'commando', 'amd65']],
+    [3, ['m16', 'm4', 'ak47', 'akm', 'ak74', 'type56', 'm70', 'cqb', 'saiga', 'm14', 'garand', 'stg44', 'svt40', 'g43', 'm1903', 'arisaka', 'tommy', 'ak105', 'vepr', 'fal', 'g3', 'sig516', 'r700']],
+    [4, ['aug', 'l85', 'hk416', 'mk18', 'scarl', 'ak12', 'ak103', 'rpk', 'svd', 'm60', 'm249', 'flamegun', 'gl', 'm79', 'bar', 'lewis', 'mg42', 'acr', 'mk12', 'ak15', 'm24', 'spas12', 'vepr12']],
     [6, ['minigun', 'rpg', 'railgun']],
   ].filter(([w]) => wave >= w);
   // bias toward the newest unlocked tier
@@ -484,6 +537,8 @@ export const OPTICS = {
   scarl: { type: 'dot', y: 0.117, z: 0.045, w: 0.024, h: 0.026 },
   ak12: { type: 'dot', y: 0.117, z: 0.045, w: 0.024, h: 0.026 },
 };
+for (const k of ['acr', 'mk12', 'sig516', 'ak15']) OPTICS[k] = OPTICS.ar15;
+for (const k of ['m24', 'r700']) OPTICS[k] = OPTICS.svd;
 for (const k in OPTICS) if (WEAPONS[k]) WEAPONS[k].optic = OPTICS[k];
 // shared by every scope: the magnified picture, and how wide the eyepiece looks from the eye
 export const SCOPE = { tex: { value: null }, tanRho: { value: 0.3 }, time: { value: 0 } };

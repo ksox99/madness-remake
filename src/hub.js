@@ -32,7 +32,7 @@ const _v = new THREE.Vector3();
 
 // ---- guns for sale, and what they cost
 // what the gun counter will sell you at each level (a level for every five jobs)
-export const GUN_LEVEL = { pistol: 1, glock: 1, m1911: 1, mosin: 1, shotgun: 1, revolver: 2, kar98k: 2, sks: 2, ithaca: 2, mini14: 2, uzi: 3, ar15: 3, fiveseven: 3, m14: 3, ak47: 4, akm: 4, ump: 4, deagle: 4, saiga: 4, m4: 5, mk18: 5, svd: 5, hk416: 6, scarl: 6, rpk: 6, m249: 8 };
+export const GUN_LEVEL = { pistol: 1, glock: 1, m1911: 1, mosin: 1, shotgun: 1, revolver: 2, kar98k: 2, sks: 2, ithaca: 2, mini14: 2, uzi: 3, ar15: 3, fiveseven: 3, m14: 3, ak47: 4, akm: 4, ump: 4, deagle: 4, saiga: 4, m4: 5, mk18: 5, svd: 5, hk416: 6, scarl: 6, rpk: 6, m249: 8, makarov: 1, m9: 1, m870: 1, cz75: 2, mossberg: 2, python: 3, microuzi: 3, r700: 3, commando: 4, mp5sd: 4, ump9: 4, amd65: 4, vepr: 4, fal: 5, ak105: 5, sig516: 5, spas12: 5, g3: 6, acr: 6, mk12: 6, m24: 6, ak15: 7, vepr12: 7, tommy: 7 };
 // and the shelf behind it
 const SHELF_LEVEL = [['ammo_slug', 2, 3], ['fl_light', 2, 2], ['opt_dot', 3, 2], ['opt_scope2', 3, 1], ['opt_scope', 4, 1], ['opt_scope8', 6, 1], ['ammo_grenade', 4, 4], ['nvg', 5, 1], ['opt_nvdot', 6, 1], ['opt_nvscope', 7, 1]];
 export const GUN_PRICES = {
@@ -40,6 +40,8 @@ export const GUN_PRICES = {
   shotgun: 600, ithaca: 700, saiga: 1800, uzi: 1100, ump: 1600, ar15: 1400, mini14: 1200, sks: 900,
   m4: 2600, hk416: 3200, mk18: 2900, scarl: 3400, ak47: 1800, akm: 1900, m14: 2400, mosin: 700,
   kar98k: 900, svd: 3800, rpk: 4200, m249: 6500,
+  makarov: 300, m9: 480, cz75: 550, python: 1500, microuzi: 1000, mp5sd: 1700, ump9: 1500, tommy: 3600, acr: 3300, commando: 2400, mk12: 3900, sig516: 3000,
+  ak105: 2300, amd65: 1700, ak15: 3500, vepr: 2000, fal: 2700, g3: 3100, m24: 4400, r700: 2600, m870: 650, mossberg: 620, spas12: 2100, vepr12: 2500,
 };
 
 // ---- who gives work, and what sort
@@ -61,13 +63,13 @@ const FETCH = [
 // the bosses: who leads them (a name, how they dress, what they carry, what they shout)
 const BOSSES = [
   { name: 'EL CARNICERO', title: 'CARTEL BUTCHER', guns: ['saiga', 'm249'], shirt: 0x5a1a1a, chain: true, helmet: false, shades: true, lines: ['You came all this way to die?', 'Cut him to pieces!', 'Nobody leaves!', 'I will hang you from the bridge!'] },
-  { name: 'MAJOR VOSK', title: 'DESERTER', guns: ['rpk', 'pkm', 'm60'], beret: 0x4a1418, lines: ['Hold the line!', 'Flank him, you dogs!', 'I\'ve killed better men than you!', 'Suppressing fire!'] },
-  { name: 'BIG TINY', title: 'ENFORCER', guns: ['m60', 'm249', 'saiga'], helmet: false, chain: true, lines: ['Come here, little man!', 'I\'m gonna fold you in half!', 'That tickles!', 'You\'re done!'] },
-  { name: 'THE DEACON', title: 'MILITIA PREACHER', guns: ['m14', 'svd', 'saiga'], shirt: 0x1a1a1a, pants: 0x1a1a1a, helmet: false, lines: ['Judgment day, sinner!', 'Repent!', 'The Lord guides my aim!', 'Ashes to ashes!'] },
-  { name: 'GHOST', title: 'CONTRACTOR', guns: ['hk416', 'scarl', 'mk18'], shades: true, lines: ['Contact. Engaging.', 'You\'re outclassed, friend.', 'Nothing personal.', 'Target acquired.'] },
-  { name: 'MAMA ROSE', title: 'SMUGGLER QUEEN', guns: ['saiga', 'ak47', 'rpk'], shirt: 0x6a2a4a, helmet: false, shades: true, lines: ['You touch my product, you die!', 'Get him, boys!', 'Honey, you picked the wrong house!', 'Nobody steals from Mama!'] },
+  { name: 'MAJOR VOSK', title: 'DESERTER', guns: ['rpk', 'pkm', 'm60', 'ak15'], beret: 0x4a1418, lines: ['Hold the line!', 'Flank him, you dogs!', 'I\'ve killed better men than you!', 'Suppressing fire!'] },
+  { name: 'BIG TINY', title: 'ENFORCER', guns: ['m60', 'm249', 'saiga', 'vepr12'], helmet: false, chain: true, lines: ['Come here, little man!', 'I\'m gonna fold you in half!', 'That tickles!', 'You\'re done!'] },
+  { name: 'THE DEACON', title: 'MILITIA PREACHER', guns: ['m14', 'svd', 'saiga', 'spas12'], shirt: 0x1a1a1a, pants: 0x1a1a1a, helmet: false, lines: ['Judgment day, sinner!', 'Repent!', 'The Lord guides my aim!', 'Ashes to ashes!'] },
+  { name: 'GHOST', title: 'CONTRACTOR', guns: ['hk416', 'scarl', 'mk18', 'acr'], shades: true, lines: ['Contact. Engaging.', 'You\'re outclassed, friend.', 'Nothing personal.', 'Target acquired.'] },
+  { name: 'MAMA ROSE', title: 'SMUGGLER QUEEN', guns: ['saiga', 'ak47', 'rpk', 'tommy'], shirt: 0x6a2a4a, helmet: false, shades: true, lines: ['You touch my product, you die!', 'Get him, boys!', 'Honey, you picked the wrong house!', 'Nobody steals from Mama!'] },
   { name: 'SERGEANT KRUG', title: 'WARLORD', guns: ['m249', 'rpk', 'm60'], lines: ['Fresh meat!', 'Burn it all!', 'You will not take this ground!', 'Kill him and you eat tonight!'] },
-  { name: 'THE DOCTOR', title: 'BLACK-MARKET SURGEON', guns: ['svd', 'm14', 'mosin'], shirt: 0xd8d8d0, helmet: false, lines: ['I\'ll take your kidneys for that.', 'Hold still. This will hurt.', 'Such waste.', 'I need you in one piece. Mostly.'] },
+  { name: 'THE DOCTOR', title: 'BLACK-MARKET SURGEON', guns: ['svd', 'm14', 'mosin', 'm24'], shirt: 0xd8d8d0, helmet: false, lines: ['I\'ll take your kidneys for that.', 'Hold still. This will hurt.', 'Such waste.', 'I need you in one piece. Mostly.'] },
 ];
 const TARGETS = ['a cartel accountant', 'a defector', 'an arms broker', 'a militia captain', 'a rival enforcer', 'a crooked judge\'s fixer', 'a smuggler', 'a warlord\'s nephew', 'a mercenary colonel', 'a bent customs officer', 'a cult leader', 'a bomb maker', 'a loan shark', 'a human trafficker', 'a rogue chemist', 'a gunrunner'];
 
@@ -652,7 +654,7 @@ export class Hub {
       if (down) {
         if (!B.looted) {
           B.looted = true;
-          const grid = new Grid(BOX_N), gk = pick(['m249', 'rpk', 'svd', 'scarl', 'hk416', 'm14', 'saiga', 'mk18'].filter(k => WEAPONS[k] && ITEMS['gun_' + k]));
+          const grid = new Grid(BOX_N), gk = pick(['m249', 'rpk', 'svd', 'scarl', 'hk416', 'm14', 'saiga', 'mk18', 'm24', 'ak15', 'acr', 'mk12', 'vepr12', 'g3', 'tommy', 'python'].filter(k => WEAPONS[k] && ITEMS['gun_' + k]));
           if (gk) { const w = WEAPONS[gk], id = 'gun_' + gk, i = grid.spot(id); if (i >= 0) grid.place(i, { id, n: 1, c: Math.round(rand(0.75, 1) * 100) / 100, a: w.magSize || 0 }); const cls = ammoClass(w); if (cls && !w.noReload) grid.add(AMMO_ITEM[cls], (w.magSize || 10) * 3); }
           for (const id of ['plate', 'plate', 'injector', 'injector']) if (ITEMS[id]) grid.add(id, 1);
           const y = g.env.groundAt(c.pelvis.x, c.pelvis.z, c.pelvis.y + 1);
@@ -1225,7 +1227,7 @@ export class Hub {
     if (kind === 'warband') { this.spawnBoss(near(4), G, 'WARBAND LEADER'); for (let i = 0; i < 4; i++) guard(this.spawnHostile(pick(['drone', 'enforcer', 'enforcer']), near(9), false)); G.leash = false; return; }
     if (kind === 'bounty') { this.spawnBoss(near(3), G, 'WANTED MAN'); for (let i = 0; i < 2; i++) guard(this.spawnHostile('enforcer', near(7), false)); box('crate', 5); g.msg('A NAME ON THE RADIO · SOMEONE WANTED IS CAMPED NEARBY', 4); return; }
     if (kind === 'ambush') { for (let i = 0; i < 6; i++) { const c = guard(this.spawnHostile(pick(['drone', 'drone', 'enforcer']), near(14), false)); c.crouch = true; } return; }
-    if (kind === 'mercs') { for (const wk of [pick(['hk416', 'scarl', 'mk18']), pick(['svd', 'm14', 'rpk'])]) guard(armed('enforcer', wk, near(6))); box('guncase', 4); return; }
+    if (kind === 'mercs') { for (const wk of [pick(['hk416', 'scarl', 'mk18', 'acr', 'sig516', 'ak15']), pick(['svd', 'm14', 'rpk', 'm24', 'mk12', 'fal'])]) guard(armed('enforcer', wk, near(6))); box('guncase', 4); return; }
     if (kind === 'deserter') { const c = guard(this.spawnHostile('drone', near(2), false)); c.blood = c.bloodMax * 0.25; const grid = new Grid(BOX_N); for (const id of ['injector', 'plate', 'goldbar', 'watch']) if (ITEMS[id] && Math.random() < 0.6) grid.add(id, 1); box('stash', 3, grid, Math.floor(rand(40, 120)) * 5); return; }
     if (kind === 'patrol') { const n = 2 + Math.floor(Math.random() * 3); for (let i = 0; i < n; i++) guard(this.spawnHostile(pick(['drone', 'drone', 'enforcer']), near(8), false)); G.leash = false; }
     else if (kind === 'wreck') {
