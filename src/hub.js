@@ -632,11 +632,13 @@ export class Hub {
   spawnBoss(at, G, title) {
     const g = this.game, pl = g.player, B = pick(BOSSES), th = g.env.theme;
     const camo = { forest: 0x3f4630, jungle: 0x4a5030, desert: 0x9a8462 }[th] ?? 0x15181c;
-    g.dressNext = { shirt: B.shirt ?? camo, pants: B.pants ?? 0x1e2024, vest: B.vest ?? 0x15181c, helmet: B.helmet === false ? undefined : (B.helmet ?? camo), gloves: 0x1e2024, shades: !!B.shades, chain: !!B.chain, beret: B.beret };
+    g.dressNext = { shirt: B.shirt ?? camo, pants: B.pants ?? 0x1e2024, vest: B.vest ?? 0x15181c, helmet: B.helmet === false ? undefined : 0x5a1418, headband: B.helmet === false ? 0xb0141a : undefined, strap: 0xb0141a, gloves: 0x1e2024, shades: !!B.shades, chain: !!B.chain };   // (a boss wears red: a blood-red sash, a red helmet or headband)
     g.spawnArena('brute', WEAPONS[pick(B.guns.filter(k => WEAPONS[k]))] || WEAPONS.m249, at);
     g.dressNext = null;
     const c = g.characters[g.characters.length - 1], br = g.brains[g.brains.length - 1];
-    // (just a man: no extra health, only his armour, his gun and his crew)
+    // (tougher than his men: twice the punishment, twice the blood to lose)
+    for (const k in c.health) c.health[k] *= 2;
+    c.bloodMax *= 2; c.blood = c.bloodMax;
     c.boss = { name: B.name, title: title || B.title, hp0: Object.values(c.health).reduce((a, b) => a + b, 0), lines: B.lines, said: 0, sayT: 0, looted: false };
     c.heading = c.wantHeading = Math.atan2(pl.root.x - at.x, pl.root.z - at.z);
     if (G && br) { br.guard = G; G.chars.push(c); }
@@ -1057,13 +1059,13 @@ export class Hub {
       this.obj.box.name = 'LOCKED CASE';
     }
     if (job.type === 'hit') {
-      const list = pois.filter(p => ['compound', 'village', 'farm', 'camp', 'cabins', 'outpost'].includes(p.kind)).sort(() => Math.random() - 0.5);
+      const list = pois.filter(p => ['compound', 'village', 'farm', 'camp', 'cabins', 'outpost', 'trailerpark', 'sawmill', 'base'].includes(p.kind)).sort(() => Math.random() - 0.5);
       while (list.length < 2 && pois.length) { const q = pick(pois); if (!list.includes(q)) list.push(q); }
       this.obj.pois = list.slice(0, 2); this.obj.Gs = this.obj.pois.map(p => guard(p, 5)); this.obj.hits = [];
     }
     if (job.type === 'raid') { const p = pickP(['village', 'cabins', 'farm', 'compound']); this.obj.pois = [p]; this.obj.Gs = [guard(p, 9)]; }
     if (job.type === 'clear') {
-      const list = pois.filter(p => ['outpost', 'camp', 'checkpoint', 'compound', 'crash'].includes(p.kind)).sort(() => Math.random() - 0.5);
+      const list = pois.filter(p => ['outpost', 'camp', 'checkpoint', 'compound', 'crash', 'base', 'warehouse', 'quarry'].includes(p.kind)).sort(() => Math.random() - 0.5);
       while (list.length < 3 && pois.length) { const q = pick(pois); if (!list.includes(q)) list.push(q); }
       this.obj.pois = list.slice(0, job.n || 3); this.obj.Gs = this.obj.pois.map(p => guard(p, 5));
     }

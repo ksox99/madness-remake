@@ -253,6 +253,7 @@ class Builder {
 // of 3 m; doorways on the ground floor, windows all round; a dividing wall with a doorway in bigger
 // ones; stairs up the west wall to the second floor (two storeys) or, outside, up to the roof.
 // Returns the spots inside where someone could stand (for guards) and loot.
+const houseFn = (...a) => house(...a);
 function house(B, cx, cz, rot, w, d, y, o = {}) {
   B.frame(cx, cz, rot);
   const wall = o.wall || 'plaster', floors = o.floors || 1, H = 3, y0 = y + 0.2, trim = o.trim || 'darkwood';
@@ -500,21 +501,21 @@ const RESIST = { plaster: 75, plasterT: 75, plasterB: 75, adobe: 180, concrete: 
 // the mile-wide maps, one per theme: the lie of the land, what grows on it, what's built on it, the sky
 export const WORLD_THEMES = {
   desert: { townChance: 0.5, name: 'DESERT', relief: 1, dunes: true, mesas: true, rocky: 1, wadi: true, rocks: 1, veg: 'desert', tex: 'sand', soft: 1,
-    kinds: ['village', 'village', 'compound', 'oasis', 'gas', 'outpost', 'crash', 'ruins', 'camp', 'checkpoint', 'junkyard', 'bunker', 'tower', 'graveyard', 'motel', 'bunker'], walls: ['plaster', 'plasterT', 'plasterB', 'adobe'],
+    kinds: ['village', 'village', 'compound', 'oasis', 'gas', 'outpost', 'crash', 'ruins', 'camp', 'checkpoint', 'junkyard', 'bunker', 'tower', 'graveyard', 'motel', 'bunker', 'market', 'base', 'quarry', 'warehouse'], walls: ['plaster', 'plasterT', 'plasterB', 'adobe'],
     sky: ['#e6dac6', '#5a8ec4'], fog: [0xdcd0bb, 90, 680], hemi: [0xe6eef6, 0x9a7a52, 1.45], sun: [0xfff0d0, 3.3], rockCol: [0.7, 0.6, 0.52], roadCol: [0.8, 0.72, 0.64], poiCol: [0.84, 0.78, 0.7] },
   forest: { townChance: 0.5, name: 'FOREST', relief: 1.3, dunes: false, rocky: 1.3, wadi: true, river: true, rocks: 0.6, veg: 'forest', tex: 'grass', soft: 0,
-    kinds: ['farm', 'farm', 'cabins', 'cabins', 'compound', 'outpost', 'camp', 'checkpoint', 'crash', 'oasis', 'tower', 'graveyard', 'watertower', 'junkyard', 'bunker', 'motel'], walls: ['wood', 'sidingW', 'woodR'],
+    kinds: ['farm', 'farm', 'cabins', 'cabins', 'compound', 'outpost', 'camp', 'checkpoint', 'crash', 'oasis', 'tower', 'graveyard', 'watertower', 'junkyard', 'bunker', 'motel', 'sawmill', 'sawmill', 'trailerpark', 'quarry', 'base'], walls: ['wood', 'sidingW', 'woodR'],
     sky: ['#c2cbc6', '#6f8eaa'], fog: [0xb4beb9, 70, 600], hemi: [0xc4d4e2, 0x3a3a20, 1.35], sun: [0xfff0d8, 2.6], rockCol: [0.62, 0.62, 0.6], roadCol: [0.72, 0.62, 0.5], poiCol: [0.7, 0.62, 0.5] },
   jungle: { townChance: 0.5, name: 'JUNGLE', relief: 1.1, dunes: false, rocky: 0.9, wadi: true, river: true, rocks: 0.4, veg: 'jungle', tex: 'litter', soft: 0,
-    kinds: ['village', 'village', 'camp', 'camp', 'compound', 'ruins', 'outpost', 'crash', 'checkpoint', 'oasis', 'bunker', 'graveyard', 'tower', 'junkyard', 'bunker', 'watertower'], walls: ['wood', 'adobe', 'plasterT'],
+    kinds: ['village', 'village', 'camp', 'camp', 'compound', 'ruins', 'outpost', 'crash', 'checkpoint', 'oasis', 'bunker', 'graveyard', 'tower', 'junkyard', 'bunker', 'watertower', 'market', 'market', 'sawmill', 'base'], walls: ['wood', 'adobe', 'plasterT'],
     sky: ['#a6b49c', '#86a090'], fog: [0x8c9a80, 40, 420], hemi: [0xbcd6ac, 0x28301a, 1.15], sun: [0xfff2c8, 2.1], rockCol: [0.55, 0.56, 0.5], roadCol: [0.62, 0.5, 0.38], poiCol: [0.6, 0.5, 0.38] },
   smalltown: { name: 'SMALL TOWN', relief: 0.35, dunes: false, rocky: 0, wadi: false, rocks: 0.15, veg: 'farm', tex: 'grass', soft: 0, town: { R: 230 },
-    kinds: ['farm', 'farm', 'farm', 'gas', 'camp', 'checkpoint', 'compound', 'cabins', 'junkyard', 'graveyard', 'watertower', 'motel', 'tower'], walls: ['sidingW', 'sidingY', 'sidingB', 'brick'],
+    kinds: ['farm', 'farm', 'farm', 'gas', 'camp', 'checkpoint', 'compound', 'cabins', 'junkyard', 'graveyard', 'watertower', 'motel', 'tower', 'trailerpark', 'warehouse', 'warehouse', 'quarry'], walls: ['sidingW', 'sidingY', 'sidingB', 'brick'],
     sky: ['#d8dcd8', '#6a96c8'], fog: [0xc8d0d0, 100, 700], hemi: [0xdde8f0, 0x4a5030, 1.4], sun: [0xfff0d8, 3.0], rockCol: [0.62, 0.62, 0.6], roadCol: [0.7, 0.62, 0.52], poiCol: [0.72, 0.64, 0.52] },
   // upstate, and the city: towers and brick rows in the middle, the suburbs round them, then farms and
   // woods out to the edge, a river through the country
   newyork: { name: 'THE BIG SHITTY', relief: 0.8, dunes: false, rocky: 0.6, wadi: true, river: true, rocks: 0.3, veg: 'forest', tex: 'grass', soft: 0, town: { R: 380, city: true },
-    kinds: ['farm', 'farm', 'cabins', 'cabins', 'gas', 'compound', 'camp', 'checkpoint', 'outpost', 'crash', 'junkyard', 'tower', 'graveyard', 'motel', 'watertower'], walls: ['sidingW', 'sidingB', 'brick', 'wood'],
+    kinds: ['farm', 'farm', 'cabins', 'cabins', 'gas', 'compound', 'camp', 'checkpoint', 'outpost', 'crash', 'junkyard', 'tower', 'graveyard', 'motel', 'watertower', 'sawmill', 'trailerpark', 'warehouse', 'base'], walls: ['sidingW', 'sidingB', 'brick', 'wood'],
     sky: ['#c8ccd0', '#6c88a8'], fog: [0xb8c0c6, 80, 640], hemi: [0xd0dae4, 0x40442e, 1.3], sun: [0xfff2e0, 2.7], rockCol: [0.6, 0.6, 0.6], roadCol: [0.66, 0.6, 0.54], poiCol: [0.62, 0.6, 0.56] },
   hub: { name: 'HOME', relief: 1.0, hills: 14, dunes: false, rocky: 0, wadi: false, rocks: 0.1, veg: 'farm', tex: 'grass', soft: 0, town: { R: 300, hub: true },
     kinds: ['farm', 'farm', 'farm', 'gas', 'cabins'], walls: ['sidingW', 'sidingY', 'sidingB', 'brick'],
@@ -663,7 +664,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     }
     if (best) pois.push({ kind, x: best.x, z: best.z });
   }
-  const PAD = { junkyard: 36, tower: 20, bunker: 26, graveyard: 30, watertower: 18, motel: 34, village: 60, compound: 42, oasis: 40, gas: 28, outpost: 22, crash: 26, ruins: 40, camp: 22, checkpoint: 18, farm: 46, cabins: 36 };
+  const PAD = { quarry: 40, sawmill: 38, trailerpark: 38, market: 32, warehouse: 38, base: 36, junkyard: 36, tower: 20, bunker: 26, graveyard: 30, watertower: 18, motel: 34, village: 60, compound: 42, oasis: 40, gas: 28, outpost: 22, crash: 26, ruins: 40, camp: 22, checkpoint: 18, farm: 46, cabins: 36 };
   for (const p of pois) { p.r = p.r || PAD[p.kind]; p.y = terrain.heightAt(p.x, p.z); }
   if (theme !== 'desert') for (const p of pois) if (p.kind === 'oasis') p.name = 'POND';
   // the places people live (the main locations: villages, farms, hamlets), named for the land; the
@@ -704,13 +705,15 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   const roads = [];
   for (const [a, b] of edges) {
     const L = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(L / 2), px = -(b.z - a.z) / L, pz = (b.x - a.x) / L, ph = rng() * 50;
-    const pts = [];
+    const segs = [[]];
     for (let i = 0; i <= n; i++) {
       const s = i / n, bend = Math.sin(s * Math.PI) * 60 * noise(s * L / 300 + ph, ph, 2);
       const q = { x: a.x + (b.x - a.x) * s + px * bend, z: a.z + (b.z - a.z) * s + pz * bend };
       // (the dirt road stops at the edge of a town or an airfield: their own streets take over)
-      if (!pois.some(o => (o.kind === 'town' || o.kind === 'airport') && Math.hypot(q.x - o.x, q.z - o.z) < o.r - 6)) pts.push(q);
+      if (pois.some(o => (o.kind === 'town' || o.kind === 'airport') && Math.hypot(q.x - o.x, q.z - o.z) < o.r - 6)) { if (segs[segs.length - 1].length) segs.push([]); }
+      else segs[segs.length - 1].push(q);
     }
+    for (const pts of segs) {
     if (pts.length < 3) continue;
     const hs = pts.map(p => terrain.heightAt(p.x, p.z));
     let sm = hs;
@@ -718,6 +721,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     pts.forEach((p, i) => { p.y = sm[i]; });
     roads.push(pts);
     stamp(pts, 10, (dd) => 1 - sstep(3.2, 10, dd), (x, z, p) => p.y, roadM);
+    }
   }
   // the places themselves: flattened (the oasis sinks into a hollow round its pool)
   for (const p of pois) {
@@ -802,6 +806,9 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   B.candles = theme === 'desert' || T.veg === 'jungle'; B.theme = theme;   // (no wiring out there: candles indoors)
   B.nav = []; B.panes = []; B.doors = []; B.clear = []; B.solid = []; B.tents = []; B.props = []; B.trees = []; B.wtrunks = [];
   // somewhere outdoor clutter can go: not in front of a door or a window (see house())
+  // is a spot on (or within m of) a dirt road? the yards keep the road through them clear: it runs in through
+  // a gap in the fence and across the open middle, the buildings and the clutter set either side of it
+  const onRoad = (x, z, m = 6) => roads.some(rd => rd.some(q => Math.abs(q.x - x) < m && Math.abs(q.z - z) < m && Math.hypot(q.x - x, q.z - z) < m));
   const clearAt = (x0, z0, x1, z1) => !B.clear.some(r => x0 < r[2] && x1 > r[0] && z0 < r[3] && z1 > r[1]);
   const treeAt = (x0, z0, x1, z1) => clearAt(x0, z0, x1, z1) && !B.solid.some(r => x0 < r[2] && x1 > r[0] && z0 < r[3] && z1 > r[1]);   // (a tree: nor in a house)
   const posts = [];   // {x, y, z, poi}
@@ -871,11 +878,11 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
   // a car that's going nowhere: up on blocks, rusted out, or burnt (wrecks.js)
   const car = (x, z, y, along, burnt) => {
     const [bw, bd] = along ? [4.5, 1.9] : [1.9, 4.5];
-    if (!clearAt(x - bw / 2, z - bd / 2, x + bw / 2, z + bd / 2)) return;
+    if (!clearAt(x - bw / 2, z - bd / 2, x + bw / 2, z + bd / 2) || onRoad(x, z, 5)) return;
     wreckCar(group, B, x, y, z, (along ? Math.PI / 2 : 0) + (rng() < 0.5 ? Math.PI : 0), burnt ? 'burnt' : rng() < 0.5 ? 'blocks' : 'rust', rng, Math.abs(terrain.heightAt(x, z) - y) < 0.6 ? (a, b) => terrain.heightAt(a, b) : null);
   };
   const sandbags = (x0, z0, x1, z1, y, h = 1.0) => clearAt(Math.min(x0, x1), Math.min(z0, z1), Math.max(x0, x1), Math.max(z0, z1)) && B.boxW(Math.min(x0, x1), y - 0.3, Math.min(z0, z1), Math.max(x0, x1), y + h, Math.max(z0, z1), 'sandbag', { deck: true }, 1);
-  const crates = (x, z, y) => { for (let i = 0, n = 1 + Math.floor(rng() * 3); i < n; i++) { const s = R(0.7, 1.1), ox = x + R(-0.8, 0.8), oz = z + R(-0.8, 0.8); if (clearAt(ox - s / 2, oz - s / 2, ox + s / 2, oz + s / 2)) B.boxW(ox - s / 2, y, oz - s / 2, ox + s / 2, y + s, oz + s / 2, 'wood', { deck: true }); } };
+  const crates = (x, z, y) => { if (onRoad(x, z, 3)) return; for (let i = 0, n = 1 + Math.floor(rng() * 3); i < n; i++) { const s = R(0.7, 1.1), ox = x + R(-0.8, 0.8), oz = z + R(-0.8, 0.8); if (clearAt(ox - s / 2, oz - s / 2, ox + s / 2, oz + s / 2)) B.boxW(ox - s / 2, y, oz - s / 2, ox + s / 2, y + s, oz + s / 2, 'wood', { deck: true }); } };
   // a guard tower: legs, a deck with a sandbag rim, a flight up to it
   const tower = (x, z, y, hgt = 4.5) => {
     for (const [a, b] of [[-1.4, -1.4], [1.3, -1.4], [-1.4, 1.3], [1.3, 1.3]]) B.boxW(x + a, y - 0.3, z + b, x + a + 0.12, y + hgt, z + b + 0.12, 'darkwood');
@@ -897,6 +904,19 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     const post = (o) => { here.push(o); };
     const rot = Math.floor(rng() * 4);
     B.frame(px, pz, rot);
+    // every building in a place keeps off the dirt road through it: one that lands on the road shifts to the
+    // nearest clear spot (clear of the others too), so the road runs in between the buildings
+    const placed = [], dodges = p.kind !== 'gas' && p.kind !== 'checkpoint';
+    const house = (B_, x, z, r, w, d, y, o) => {
+      const m = Math.max(w, d) / 2 + 2.5, ok = (qx, qz) => !onRoad(qx, qz, m) && !placed.some(q => Math.hypot(q[0] - qx, q[1] - qz) < q[2] + m - 3);
+      let at = [x, z];
+      if (dodges && !ok(x, z)) { at = null; for (const k of [6, -6, 10, -10, 15, -15, 20, -20, 26, -26]) { for (const [ox, oz] of [[k, 0], [0, k], [k, k], [k, -k]]) if (!at && ok(x + ox, z + oz) && Math.hypot(x + ox - px, z + oz - pz) < (p.r || 40) + 10) at = [x + ox, z + oz]; if (at) break; } at = at || [x, z]; }
+      placed.push([at[0], at[1], m]);
+      return houseFn(B_, at[0], at[1], r, w, d, y, o);
+    };
+      const free = (lx, lz, m) => { const [x, z] = B.tx(lx, lz); return !onRoad(x, z, m); };
+    const fence = (a0, b0, a1, b1, h, mat, hesco) => { const L = Math.max(a1 - a0, b1 - b0), n = Math.max(1, Math.round(L / 4)); for (let k = 0; k < n; k++) { const t0 = k / n, t1 = (k + 1) / n, la = a0 + (a1 - a0) * (b1 - b0 > a1 - a0 ? 0 : t0), lb = b0 + (b1 - b0) * (b1 - b0 > a1 - a0 ? t0 : 0), lc = b1 - b0 > a1 - a0 ? a1 : a0 + (a1 - a0) * t1, ld = b1 - b0 > a1 - a0 ? b0 + (b1 - b0) * t1 : b1; if (!free((la + lc) / 2, (lb + ld) / 2, 5)) continue; if (hesco) { const [x0, z0, x1, z1] = B.world(la, lb, lc, ld); B.boxW(x0, py - 0.3, z0, x1, py + h, z1, mat, { deck: true }, 1); } else B.box(la, py - 0.3, lb, lc, py + h, ld, mat, {}); } };
+    const H = (lx, lz, r, w, d, o) => { const [hx, hz] = B.tx(lx, lz); house(B, hx, hz, r, w, d, py, o).posts.forEach(post); B.frame(px, pz, rot); };
     if (p.kind === 'village') {
       // houses round a square with a well, market stalls, palms, a car or two
       const rects = [[-11, -11, 11, 11]];
@@ -1078,7 +1098,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
       loot.push({ x: px + 2, y: py, z: pz });
     } else if (p.kind === 'junkyard') {
       // a tin fence round a yard of dead cars, stacks of tyres, a shack with the owner's stash
-      for (const [a0, b0, a1, b1] of [[-26, -18, 26, -17.8], [-26, 17.8, 26, 18], [-26, -18, -25.8, 18], [25.8, -18, 26, -4], [25.8, 4, 26, 18]]) B.box(a0, py - 0.3, b0, a1, py + 2.4, b1, rng() < 0.5 ? 'rust' : 'metal', {});
+      for (const [a0, b0, a1, b1] of [[-26, -18, 26, -17.8], [-26, 17.8, 26, 18], [-26, -18, -25.8, 18], [25.8, -18, 26, -4], [25.8, 4, 26, 18]]) fence(a0, b0, a1, b1, 2.4, rng() < 0.5 ? 'rust' : 'metal');
       for (let i = 0; i < 9; i++) { const [x, z] = B.tx(R(-21, 21), R(-13, 13)); if (clearAt(x - 3, z - 3, x + 3, z + 3)) car(x, z, py, rng() < 0.5, true); }
       for (let i = 0; i < 5; i++) { const [x, z] = B.tx(R(-22, 22), R(-14, 14)), n = 2 + Math.floor(rng() * 4); for (let k = 0; k < n; k++) B.addGeo(new THREE.TorusGeometry(0.42, 0.17, 6, 12), 'dark', x + R(-0.05, 0.05), py + 0.17 + k * 0.32, z + R(-0.05, 0.05), 0, 1, 1, 1, Math.PI / 2); }
       const [hx, hz] = B.tx(-19, -11); house(B, hx, hz, rot, 6, 5, py, { wall: 'rust', floorMat: 'concrete' }).posts.forEach(post); B.frame(px, pz, rot);
@@ -1104,7 +1124,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
       loot.push({ ...xyz(B, 2, 0), y: py - 1.2 }); loot.push({ ...xyz(B, -3, 1), y: py - 1.2 });
     } else if (p.kind === 'graveyard') {
       // rows of headstones inside a low stone wall, a few trees, a little chapel at the end
-      for (const [a0, b0, a1, b1] of [[-22, -16, 22, -15.4], [-22, 15.4, 22, 16], [-22, -16, -21.4, 16], [21.4, -16, 22, -3], [21.4, 3, 22, 16]]) B.box(a0, py - 0.3, b0, a1, py + 0.9, b1, 'stone', { deck: true });
+      for (const [a0, b0, a1, b1] of [[-22, -16, 22, -15.4], [-22, 15.4, 22, 16], [-22, -16, -21.4, 16], [21.4, -16, 22, -3], [21.4, 3, 22, 16]]) fence(a0, b0, a1, b1, 0.9, 'stone');
       for (let a = -17; a <= 8; a += 2.6) for (let b = -12; b <= 12; b += 3) { if (rng() < 0.15) continue; const tall = rng() < 0.2; B.vbox(a - 0.35, py - 0.1, b - 0.08, a + 0.35, py + (tall ? 1.4 : 0.85), b + 0.08, rng() < 0.7 ? 'stone' : 'concrete', 0); if (tall) B.vbox(a - 0.3, py + 0.95, b - 0.09, a + 0.3, py + 1.08, b + 0.09, 'stone', 0); }
       const [hx, hz] = B.tx(16, 0); house(B, hx, hz, (rot + 1) % 4, 6, 9, py, { wall: theme === 'desert' ? 'plaster' : 'stone', gable: theme !== 'desert', floorMat: 'wood' }).posts.forEach(post); B.frame(px, pz, rot);
       for (let i = 0; i < 5; i++) { const [x, z] = B.tx(R(-20, 10), rng() < 0.5 ? -14 : 14); palm(x, z, py, R(0.9, 1.3)); }
@@ -1117,6 +1137,59 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
       for (let y = 0.4; y < H; y += 0.35) B.vbox(2.15, py + y, -0.25, 2.2, py + y + 0.04, 0.25, 'steel', 0);
       const [hx, hz] = B.tx(-7, 4); house(B, hx, hz, rot, 5, 4, py, { wall: 'concrete', floorMat: 'concrete' }).posts.forEach(post); B.frame(px, pz, rot);
       loot.push({ ...xyz(B, -7, 4), y: py });
+    } else if (p.kind === 'quarry') {
+      // a stone quarry: heaps of rubble, cut blocks stacked in rows, the site office, a dump truck left by the heaps
+      for (let i = 0; i < 7; i++) { const [x, z] = B.tx(R(-26, 10), R(-20, 20)), s = R(2.5, 5); if (onRoad(x, z, s + 4)) continue; B.addGeo(rockGeo(s, s * 0.55, s * 1.2), 'stone', x, py + s * 0.2, z, R(0, 6)); B.ghostW(x - s * 0.7, py, z - s * 0.7, x + s * 0.7, py + s * 0.45, z + s * 0.7, { mat: 'stone' }); }
+      for (let r = 0; r < 3; r++) for (let k = 0; k < 4; k++) { const [x, z] = B.tx(12 + k * 2.4, -10 + r * 3.2), h = 1.2 * (1 + Math.floor(rng() * 2)); if (onRoad(x, z, 4)) continue; B.boxW(x - 1, py - 0.2, z - 0.6, x + 1, py + h, z + 0.6, 'stone', { deck: true }, 1); }
+      H(18, 12, rot, 7, 4.5, { wall: 'metal', floorMat: 'concrete' });
+      { const [x, z] = B.tx(-4, 14); if (clearAt(x - 3, z - 3, x + 3, z + 3) && !onRoad(x, z, 5)) car(x, z, py, true, rng() < 0.4); }
+      for (let i = 0; i < 2; i++) { const [x, z] = B.tx(R(14, 22), R(4, 8)); if (!onRoad(x, z, 3)) crates(x, z, py); }
+      loot.push({ ...xyz(B, 18, 12), y: py });
+    } else if (p.kind === 'sawmill') {
+      // a sawmill: the long open mill shed, log piles, stacked planks, the foreman's cabin
+      H(0, -6, rot, 16, 9, { wall: 'woodR', gable: true, floorMat: 'wood' });
+      for (let i = 0; i < 4; i++) { const [x, z] = B.tx(-20 + i * 5, 10); if (onRoad(x, z, 5)) continue; for (let k = 0; k < 6; k++) { const row = k < 3 ? 0 : k < 5 ? 1 : 2, col = k < 3 ? k : k < 5 ? k - 3 : 0; B.addGeo(new THREE.CylinderGeometry(0.4, 0.42, 6, 9), 'bark' in mats ? 'bark' : 'wood', x + (col - (row === 0 ? 1 : row === 1 ? 0.5 : 0)) * 0.84, py + 0.42 + row * 0.72, z, 0, 1, 1, 1, Math.PI / 2); } B.ghostW(x - 1.3, py, z - 3, x + 1.3, py + 2.1, z + 3, { mat: 'wood' }); }
+      for (let i = 0; i < 3; i++) { const [x, z] = B.tx(14 + i * 3, 8); if (onRoad(x, z, 4)) continue; B.boxW(x - 1.1, py - 0.2, z - 2.2, x + 1.1, py + R(0.8, 1.8), z + 2.2, 'wood', { deck: true }, 1); }
+      H(18, -10, rot, 6, 5, { wall: 'wood', gable: true });
+      { const [x, z] = B.tx(-14, 18); if (clearAt(x - 3, z - 3, x + 3, z + 3) && !onRoad(x, z, 5)) car(x, z, py, true, false); }
+      loot.push({ ...xyz(B, 18, -10), y: py }); loot.push({ ...xyz(B, 0, -6), y: py });
+    } else if (p.kind === 'trailerpark') {
+      // a trailer park: tin trailers in two rows, cars nosed in, junk between
+      const walls = ['metal', 'white', 'sidingW', 'sidingY', 'rust'].filter(k => k in mats);
+      for (let i = 0; i < 8; i++) H(-21 + (i % 4) * 12, i < 4 ? -9 : 9, (rot + 1) % 4, 4, 9, { wall: walls[Math.floor(rng() * walls.length)] || 'metal', floorMat: 'wood' });
+      for (let i = 0; i < 4; i++) { const [x, z] = B.tx(R(-22, 22), R(-2, 2)); if (clearAt(x - 3, z - 3, x + 3, z + 3) && !onRoad(x, z, 5)) car(x, z, py, rng() < 0.5, rng() < 0.3); }
+      for (let i = 0; i < 3; i++) { const [x, z] = B.tx(R(-20, 20), R(-3, 3)); if (!onRoad(x, z, 3)) crates(x, z, py); }
+      loot.push({ ...xyz(B, -21, -9), y: py }); loot.push({ ...xyz(B, 15, 9), y: py });
+    } else if (p.kind === 'market') {
+      // an open-air market: rows of stalls under cloth, crates and sacks, a well in the middle
+      const cloth = ['clothR', 'cloth', 'clothB', 'clothG'].filter(k => k in mats);
+      for (let r = -1; r <= 1; r += 2) for (let i = 0; i < 5; i++) {
+        const lx = -16 + i * 8, lz = r * 8, [x, z] = B.tx(lx, lz);
+        if (onRoad(x, z, 5)) continue;
+        for (const [a, b] of [[-1.6, -1.4], [1.6, -1.4], [1.6, 1.4], [-1.6, 1.4]]) { const [qx, qz] = B.tx(lx + a, lz + b); B.vboxW(qx - 0.06, py, qz - 0.06, qx + 0.06, py + 2.3, qz + 0.06, 'wood', 0); }
+        { const [x0, z0, x1, z1] = B.world(lx - 1.8, lz - 1.6, lx + 1.8, lz + 1.6); B.vboxW(x0, py + 2.3, z0, x1, py + 2.36, z1, cloth[Math.floor(rng() * cloth.length)] || 'wood', 0); }
+        { const [x0, z0, x1, z1] = B.world(lx - 1.4, lz - 0.5, lx + 1.4, lz + 0.5); B.boxW(x0, py - 0.2, z0, x1, py + 0.9, z1, 'wood', { deck: true }, 1); }
+        if (rng() < 0.5 && !onRoad(x, z, 4)) crates(x + R(-1, 1), z + R(-1, 1), py);
+      }
+      { const [x, z] = B.tx(0, 0); if (!onRoad(x, z, 4)) B.addGeo(new THREE.CylinderGeometry(1.2, 1.2, 0.9, 14), 'stone', x, py + 0.45, z); if (!onRoad(x, z, 4)) B.ghostW(x - 1.2, py, z - 1.2, x + 1.2, py + 0.9, z + 1.2, { mat: 'stone' }); }
+      loot.push({ ...xyz(B, -8, 8), y: py }); loot.push({ ...xyz(B, 8, -8), y: py });
+    } else if (p.kind === 'warehouse') {
+      // a pair of big tin warehouses behind a fence, a loading yard of crates and a truck at the dock
+      H(-10, -4, rot, 16, 12, { wall: 'metal', floorMat: 'concrete' });
+      H(12, -4, rot, 12, 12, { wall: 'rust', floorMat: 'concrete' });
+      for (const [a0, b0, a1, b1] of [[-26, 14, 26, 14.2], [-26, -16, 26, -15.8], [-26, -16, -25.8, 14], [25.8, -16, 26, 14]]) fence(a0, b0, a1, b1, 2.4, 'metal');
+      for (let i = 0; i < 6; i++) { const [x, z] = B.tx(R(-18, 18), R(5, 11)); if (!onRoad(x, z, 3)) crates(x, z, py); }
+      { const [x, z] = B.tx(2, 9); if (clearAt(x - 3, z - 3, x + 3, z + 3) && !onRoad(x, z, 5)) car(x, z, py, true, false); }
+      loot.push({ ...xyz(B, -10, -4), y: py }); loot.push({ ...xyz(B, 12, -4), y: py }); loot.push({ ...xyz(B, -8, 8), y: py });
+    } else if (p.kind === 'base') {
+      // a militia base: a hesco ring, a gap for the gate, tents, a sandbagged gun pit, the command hut
+      for (const [a, b, c, e] of [[-24, -20, 24, -18.6], [-24, 18.6, 24, 20], [-24, -20, -22.6, 20], [22.6, -20, 24, 20]]) fence(a, b, c, e, 2.2, 'hesco', true);
+      for (let i = 0; i < 4; i++) { const [x, z] = B.tx(-14 + i * 9, -11); if (onRoad(x, z, 5)) continue; tent(B, x, z, py, rot * Math.PI / 2); }
+      if (free(0, 1, 6)) { const [x0, z0, x1, z1] = B.world(-4, -2, 4, 4); sandbags(x0, z0, x1, z0 + 0.4, py, 1.1); sandbags(x0, z0, x0 + 0.4, z1, py, 1.1); sandbags(x1 - 0.4, z0, x1, z1, py, 1.1); }
+      H(14, 10, rot, 8, 6, { wall: 'concrete', floorMat: 'concrete' });
+      for (let i = 0; i < 4; i++) { const [x, z] = B.tx(R(-18, 6), R(6, 14)); if (!onRoad(x, z, 3)) crates(x, z, py); }
+      { const [x, z] = B.tx(-14, 10); if (clearAt(x - 3, z - 3, x + 3, z + 3) && !onRoad(x, z, 5)) car(x, z, py, true, false); }
+      loot.push({ ...xyz(B, 14, 10), y: py }); loot.push({ ...xyz(B, 0, 1), y: py });
     } else if (p.kind === 'motel') {
       // a roadside motel: a row of rooms under one roof, the office at the end, a sign on a pole, the lot
       const wall = theme === 'desert' ? 'adobe' : theme === 'jungle' ? 'plasterT' : ['sidingY', 'sidingW', 'brick', 'plasterB'][Math.floor(rng() * 4)];
@@ -1194,6 +1267,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     B.flush();
   }
   function tent(B, x, z, y, a) {
+    if (onRoad(x, z, 4)) return;
     // a ridge tent of dark cloth on poles, open at the front: walk in under it
     const L = 4.5, W = 3.6, h = 2.3, ca = Math.cos(a), sa = Math.sin(a);
     if (B.clear?.some(r => x - 2.6 < r[2] && x + 2.6 > r[0] && z - 2.6 < r[3] && z + 2.6 > r[1])) return;

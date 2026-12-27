@@ -346,7 +346,7 @@ export class Character {
       band.userData.parts = [bone.a, bone.b];
     }
     if (st.strap || this.outfit.strap) {   // (a webbing strap across the chest, for a faction's kit)
-      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.07 * sc, 0.6 * sc, 0.29 * sc), mat(st.strap || 0x3a3424));
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.07 * sc, 0.6 * sc, 0.29 * sc), mat(st.strap || (typeof this.outfit.strap === 'number' ? this.outfit.strap : 0x3a3424)));
       add(strap, null, (m, f) => {
         setBasis(m, f.left, f.up, f.fwd); m.rotateZ(0.6);
         m.position.copy(this.particles[P.PELV].p).lerp(this.particles[P.NECK].p, 0.55);

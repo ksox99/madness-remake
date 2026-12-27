@@ -192,8 +192,9 @@ export class ArenaBrain {
       }
       // aim: error shrinks while tracking, grows when the target moves fast
       const tv = target.rootVel.length();
-      this.aimErr.multiplyScalar(Math.exp(-dt * 0.45));
-      if (tv > 2) this.aimErr.add(_e.set(rand(-1, 1), rand(-0.5, 0.5), rand(-1, 1)).multiplyScalar(dt * 0.8));
+      const sharp = c.boss ? 1.4 : 1;   // (a boss settles his aim quicker and is thrown off it less)
+      this.aimErr.multiplyScalar(Math.exp(-dt * 0.45 * sharp));
+      if (tv > 2) this.aimErr.add(_e.set(rand(-1, 1), rand(-0.5, 0.5), rand(-1, 1)).multiplyScalar(dt * 0.8 / sharp));
       c.aimPoint.copy(target.chest).add(this.aimErr).addScaledVector(target.rootVel, 0.08);
       if (los && this.seen) this.reaction -= dt; else this.reaction = Math.min(this.reaction + dt, 1.4);
       const inRange = dist < (w.maxFire || 22) * 1.3 && dist > (w.minFire || 0);
