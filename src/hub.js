@@ -34,7 +34,7 @@ const _v = new THREE.Vector3();
 // what the gun counter will sell you at each level (a level for every five jobs)
 export const GUN_LEVEL = { pistol: 1, glock: 1, m1911: 1, mosin: 1, shotgun: 1, revolver: 2, kar98k: 2, sks: 2, ithaca: 2, mini14: 2, uzi: 3, ar15: 3, fiveseven: 3, m14: 3, ak47: 4, akm: 4, ump: 4, deagle: 4, saiga: 4, m4: 5, mk18: 5, svd: 5, hk416: 6, scarl: 6, rpk: 6, m249: 8, makarov: 1, m9: 1, m870: 1, cz75: 2, mossberg: 2, python: 3, microuzi: 3, r700: 3, commando: 4, mp5sd: 4, ump9: 4, amd65: 4, vepr: 4, fal: 5, ak105: 5, sig516: 5, spas12: 5, g3: 6, acr: 6, mk12: 6, m24: 6, ak15: 7, vepr12: 7, tommy: 7 };
 // and the shelf behind it
-const SHELF_LEVEL = [['ammo_slug', 2, 3], ['fl_light', 2, 2], ['opt_dot', 3, 2], ['opt_scope2', 3, 1], ['opt_scope', 4, 1], ['opt_scope8', 6, 1], ['ammo_grenade', 4, 4], ['nvg', 5, 1], ['opt_nvdot', 6, 1], ['opt_nvscope', 7, 1]];
+const SHELF_LEVEL = [['ammo_slug', 2, 3], ['fl_light', 2, 2], ['opt_dot', 3, 2], ['opt_holo', 3, 1], ['opt_scope15', 3, 1], ['opt_scope3', 4, 1], ['opt_scope6', 5, 1], ['opt_scope12', 7, 1], ['opt_scope2', 3, 1], ['opt_scope', 4, 1], ['opt_scope8', 6, 1], ['ammo_grenade', 4, 4], ['nvg', 5, 1], ['opt_nvdot', 6, 1], ['opt_nvscope', 7, 1]];
 export const GUN_PRICES = {
   glock: 450, m1911: 500, pistol: 380, revolver: 650, fiveseven: 900, deagle: 1200,
   shotgun: 600, ithaca: 700, saiga: 1800, uzi: 1100, ump: 1600, ar15: 1400, mini14: 1200, sks: 900,

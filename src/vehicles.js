@@ -1352,6 +1352,15 @@ export const CAR_STYLES = {
   minibus: { zF: 2.0, zR: -3.2, belt: 0.6, roofY: 1.6, r0: 1.4, r1: -3.1, back: 'hatch', ws: 1.75, nose: 'tall', ZF: 1.15, ZR: -2.25, w: 1.08, wr: 0.36, rack: 'bags', long: true, tone: 0xe8e6e0, rust: true },
   ranger: { zF: 2.15, zR: -2.2, belt: 0.5, roofY: 1.28, r0: 0.5, r1: -2.1, back: 'spare', clad: true, rails: true, nose: 'tall', w: 1.05, wr: 0.37, paint: 0x2e4a2a, doors: 0xd8d4c4, bar: 'amber' },
   hauler: { zF: 2.3, zR: -4.2, belt: 0.6, roofY: 1.5, r0: 1.1, r1: -0.5, back: 'logs', ws: 1.6, nose: 'tall', ZR: -3.0, w: 1.12, wr: 0.42, cargo: 1.25, chromeB: true },
+  sports: { zF: 2.25, zR: -2.1, belt: 0.38, roofY: 0.97, r0: 0.0, r1: -0.85, back: 'boot', nose: 'wedge', ws: 0.7, w: 1.06, wr: 0.34, scoop: true, paint: 0xb81a14, tone: 0x14161a },
+  ambulance: { zF: 2.2, zR: -3.4, belt: 0.55, roofY: 1.45, r0: 1.0, r1: -0.55, back: 'box', ws: 1.55, nose: 'tall', cargo: 2.4, ZR: -2.4, w: 1.1, wr: 0.38, paint: 0xe8e8e4, paint2: 0xe8e8e4, bar: true },
+  hearse: { zF: 2.35, zR: -3.2, belt: 0.44, roofY: 1.14, r0: 0.3, r1: -3.1, back: 'hatch', ZR: -2.25, long: true, chromeB: true, paint: 0x0c0d0f, w: 1.03 },
+  rally: { zF: 1.95, zR: -1.8, belt: 0.44, roofY: 1.1, r0: 0.45, r1: -1.66, back: 'hatch', ZF: 1.2, ZR: -1.15, ws: 1.1, nose: 'round', w: 0.98, wr: 0.32, scoop: true, rack: 'cans', paint: 0x1e4ab8 },
+  lowrider: { zF: 2.4, zR: -2.4, belt: 0.4, roofY: 1.0, r0: 0.25, r1: -1.0, back: 'boot', chromeB: true, nose: 'tall', paint: 0x5a1a6a, w: 1.04 },
+  icecream: { zF: 2.0, zR: -3.0, belt: 0.58, roofY: 1.55, r0: 1.2, r1: -0.5, back: 'box', ws: 1.6, nose: 'round', cargo: 2.0, ZR: -2.1, w: 1.06, wr: 0.36, paint: 0xf0d8e0, paint2: 0xf4f0e8 },
+  swat: { zF: 2.3, zR: -3.2, belt: 0.62, roofY: 1.5, r0: 0.9, r1: -3.1, back: 'hatch', ws: 1.2, nose: 'tall', ZF: 1.3, ZR: -2.3, w: 1.14, wr: 0.42, clad: true, bar: true, paint: 0x14161a, tone: 0x14161a },
+  safari: { zF: 2.2, zR: -2.3, belt: 0.52, roofY: 1.32, r0: 0.55, r1: -2.2, back: 'spare', clad: true, rack: 'bags', nose: 'tall', ws: 0.95, w: 1.06, wr: 0.38, paint: 0xa8946a, tone: 0x3a3226, rust: true },
+  keivan: { zF: 1.45, zR: -1.55, belt: 0.5, roofY: 1.32, r0: 0.95, r1: -1.45, back: 'hatch', ws: 1.3, nose: 'round', ZF: 0.95, ZR: -1.0, w: 0.88, wr: 0.27, small: true, paint: 0xd8d4c8 },
   limo: { zF: 2.35, zR: -3.7, belt: 0.42, roofY: 1.08, r0: 0.3, r1: -2.3, back: 'boot', ZR: -2.65, paint: 0x0c0d0f, chromeB: true, long: true, w: 1.02 },
 };
 function buildCar(color, style) {
@@ -1552,6 +1561,15 @@ const CAR_DEFS = {
   minibus: carDef(CAR, CAR_STYLES.minibus, { name: 'MINIBUS', mass: 2400, inertia: [4400, 5200, 1500], power: 82000, maxForce: 11000, vmax: 30, steer: 0.5, hp: 520 }),
   ranger: carDef(CAR, CAR_STYLES.ranger, { name: 'RANGER 4X4', mass: 1800, inertia: [2900, 3300, 950], power: 92000, maxForce: 12000, vmax: 38, hp: 500 }),
   hauler: carDef(CAR, CAR_STYLES.hauler, { name: 'LOG TRUCK', mass: 5200, inertia: [11000, 13000, 3800], power: 160000, maxForce: 22000, vmax: 26, steer: 0.46, hp: 900 }),
+  sports: carDef(SEDAN, CAR_STYLES.sports, { name: 'SPORTS CAR', mass: 1300, power: 140000, maxForce: 12000, vmax: 58, steer: 0.6, hp: 300 }),
+  ambulance: carDef(CAR, CAR_STYLES.ambulance, { name: 'AMBULANCE', mass: 3400, inertia: [6600, 7600, 2400], power: 125000, maxForce: 15000, vmax: 34, steer: 0.5, hp: 700 }),
+  hearse: carDef(SEDAN, CAR_STYLES.hearse, { name: 'HEARSE', mass: 2200, inertia: [4200, 4800, 1050], power: 95000, maxForce: 11000, vmax: 40, steer: 0.5, hp: 440 }),
+  rally: carDef(SEDAN, CAR_STYLES.rally, { name: 'RALLY CAR', mass: 1150, inertia: [1800, 2000, 600], power: 105000, maxForce: 11000, vmax: 46, steer: 0.66, hp: 340 }),
+  lowrider: carDef(SEDAN, CAR_STYLES.lowrider, { name: 'LOWRIDER', mass: 1700, power: 80000, vmax: 38, hp: 380 }),
+  icecream: carDef(CAR, CAR_STYLES.icecream, { name: 'ICE CREAM VAN', mass: 2800, inertia: [5200, 6000, 1900], power: 80000, maxForce: 11000, vmax: 28, steer: 0.52, hp: 560 }),
+  swat: carDef(CAR, CAR_STYLES.swat, { name: 'ARMORED VAN', mass: 4200, inertia: [8200, 9400, 3000], power: 150000, maxForce: 18000, vmax: 34, steer: 0.48, hp: 1500 }),
+  safari: carDef(CAR, CAR_STYLES.safari, { name: 'SAFARI 4X4', mass: 1950, inertia: [3000, 3400, 950], power: 88000, maxForce: 12000, vmax: 35, hp: 520 }),
+  keivan: carDef(SEDAN, CAR_STYLES.keivan, { name: 'KEI VAN', mass: 800, inertia: [1100, 1200, 380], power: 34000, maxForce: 6000, vmax: 29, steer: 0.64, hp: 230 }),
   limo: carDef(SEDAN, CAR_STYLES.limo, { name: 'LIMOUSINE', mass: 2300, inertia: [4600, 5200, 1100], power: 110000, maxForce: 12000, vmax: 40, steer: 0.48, hp: 480 }),
 };
 // what's on the road: the town's mix (the city's has its cabs)
@@ -1559,10 +1577,10 @@ const CAR_DEFS = {
 // the manual box: each gear's top speed (a share of the vehicle's top speed) and how hard it pulls
 const GEAR_TOP = [0.28, 0.47, 0.66, 0.84, 1.0], GEAR_PULL = [1, 0.8, 0.62, 0.5, 0.42];
 export const trunkName = (v) => v.kind === 'quad' ? 'RACK' : v.kind === 'scooter' ? 'SADDLEBAGS' : v.kind === 'tuktuk' ? 'LUGGAGE' : v.truck && !v.car ? 'TRUCK BED' : 'TRUNK';
-export const TOWN_CARS = ['sedan', 'sedan', 'sedan', 'suv', 'suv', 'hatch', 'hatch', 'wagon', 'wagon', 'coupe', 'muscle', 'van', 'van', 'convert', 'jeep', 'jeep', 'box', 'micro', 'police'];
+export const TOWN_CARS = ['sedan', 'sedan', 'sedan', 'suv', 'suv', 'hatch', 'hatch', 'wagon', 'wagon', 'coupe', 'muscle', 'van', 'van', 'convert', 'jeep', 'jeep', 'box', 'micro', 'police', 'sports', 'ambulance', 'hearse', 'rally', 'lowrider', 'icecream', 'keivan'];
 // and what each part of the world drives besides (the city's cabs, the desert's off-roaders, the jungle's
 // minibuses, the woods' rangers and log trucks)
-export const THEME_CARS = { newyork: ['taxi', 'taxi', 'taxi', 'taxi', 'limo'], desert: ['cruiser', 'cruiser', 'oldsedan', 'oldsedan', 'jeep'], jungle: ['minibus', 'minibus', 'oldsedan', 'jeep', 'jeep'], forest: ['ranger', 'ranger', 'hauler', 'hauler', 'wagon', 'jeep'] };
+export const THEME_CARS = { newyork: ['taxi', 'taxi', 'taxi', 'taxi', 'limo', 'swat', 'hearse', 'sports'], desert: ['cruiser', 'cruiser', 'oldsedan', 'oldsedan', 'jeep', 'safari', 'safari', 'rally'], jungle: ['minibus', 'minibus', 'oldsedan', 'jeep', 'jeep', 'safari', 'keivan'], forest: ['ranger', 'ranger', 'hauler', 'hauler', 'wagon', 'jeep', 'rally'] };
 export const randomCar = (theme) => { const L = THEME_CARS[theme === true ? 'newyork' : theme]; return L && Math.random() < 0.35 ? L[Math.floor(Math.random() * L.length)] : TOWN_CARS[Math.floor(Math.random() * TOWN_CARS.length)]; };
 // the road cars (pickup, SUV, sedan) tuned the GTA IV way: soft, barely damped springs with a long
 // stroke (ridden a bit higher, so the sag on them doesn't sit them on the bump stops), a weak anti-roll

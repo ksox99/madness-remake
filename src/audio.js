@@ -20,7 +20,8 @@ const VOICES = {
   muscle: [0.72, 0.8, 1.55, 'car', 1.1], van: [0.88, 0.85, 1.05, 'car', 1.1], jeep: [0.84, 0.9, 1.15, 'car', 1.15],
   oldsedan: [0.9, 0.7, 1.1], limo: [0.84, 0.85, 0.85, 'car', 1.1], cruiser: [0.8, 0.85, 1.2, 'car', 1.2],
   ranger: [0.86, 0.9, 1.15, 'car', 1.15], box: [0.95, 0.9, 1.2, 'truck', 1.35], minibus: [0.98, 0.8, 1.15, 'truck', 1.25],
-  hauler: [0.8, 0.75, 1.55, 'truck', 1.5], truck: [1, 1, 1, 'truck', 1.3], technical: [0.97, 1, 1.05, 'truck', 1.3],
+  hauler: [0.8, 0.75, 1.55, 'truck', 1.5], sports: [1.2, 1.4, 1.3, 'car', 1.0], ambulance: [0.92, 0.88, 1.2, 'truck', 1.3], hearse: [0.8, 0.8, 1.0, 'car', 1.1], rally: [1.25, 1.35, 1.2, 'car', 0.95],
+  lowrider: [0.78, 0.7, 1.3, 'car', 1.1], icecream: [1.0, 0.85, 1.0, 'truck', 1.2], swat: [0.74, 0.8, 1.45, 'truck', 1.45], safari: [0.82, 0.85, 1.2, 'car', 1.2], keivan: [1.38, 1.25, 0.7, 'car', 0.8], truck: [1, 1, 1, 'truck', 1.3], technical: [0.97, 1, 1.05, 'truck', 1.3],
   quad: [1, 1, 1, 'atv', 0.8], tuktuk: [1.22, 1.15, 0.85, 'atv', 0.7], scooter: [1.45, 1.35, 0.7, 'atv', 0.6],
 };
 const _vo = {};

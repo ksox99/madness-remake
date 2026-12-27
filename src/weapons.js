@@ -609,6 +609,11 @@ function scopeMat(o) {
           red = ch;
         } else if (reticle < 2.5) { // AUG: a ring with a dot
           float rr = length(a); ret = line(rr - 0.18, 0.012); red = smoothstep(0.03, 0.018, rr);
+        } else if (reticle > 4.5) { // prism: a lit horseshoe round a dot
+          float rr = length(a); red = max(line(rr - 0.14, 0.014) * step(-0.07, a.y), smoothstep(0.022, 0.012, rr));
+        } else if (reticle > 3.5) { // duplex: thick outer posts, a fine cross in the middle
+          float th = mix(0.004, 0.02, step(0.25, max(abs(a.x), abs(a.y))));
+          ret = max(line(a.x, th), line(a.y, th));
         } else {                    // SUSAT: a post from below, its tip lit
           ret = line(a.x * (1.0 + 4.0 * max(0.0, -a.y)), 0.02 + 0.03 * max(0.0, -a.y)) * step(a.y, 0.0);
           red = smoothstep(0.04, 0.02, length(a - vec2(0.0, -0.01)));
