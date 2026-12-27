@@ -1218,8 +1218,15 @@ export class Hub {
     const box = (k, r = 5, grid = null, cash = 0) => { const q = near(r); return g.addContainer(k, q.x, q.y, q.z, undefined, grid, cash); };
     const civDead = (r = 4) => { const c = this.spawnCiv(near(r)); c?.kill?.('encounter'); return c; };
     const kind = force || pick(['patrol', 'patrol', 'wreck', 'stranded', 'drop', 'traveller', 'execution', 'camp', 'roadblock', 'sniper', 'grave', 'helicrash',
-      'abandoned', 'survivor', 'cache', 'aftermath', 'convoy', 'squad', 'looters', 'fuel', 'brokedown']);
+      'abandoned', 'survivor', 'cache', 'aftermath', 'convoy', 'squad', 'looters', 'fuel', 'brokedown', 'warband', 'bounty', 'ambush', 'mercs', 'deserter']);
     g.logEvent?.(`encounter: ${kind}`);
+    // (the new ones: a boss on the move with his crew; a boss camped up with a price on his head; men lying in
+    // wait; two hired guns with good kit; a deserter bleeding out with what he ran off with)
+    if (kind === 'warband') { this.spawnBoss(near(4), G, 'WARBAND LEADER'); for (let i = 0; i < 4; i++) guard(this.spawnHostile(pick(['drone', 'enforcer', 'enforcer']), near(9), false)); G.leash = false; return; }
+    if (kind === 'bounty') { this.spawnBoss(near(3), G, 'WANTED MAN'); for (let i = 0; i < 2; i++) guard(this.spawnHostile('enforcer', near(7), false)); box('crate', 5); g.msg('A NAME ON THE RADIO · SOMEONE WANTED IS CAMPED NEARBY', 4); return; }
+    if (kind === 'ambush') { for (let i = 0; i < 6; i++) { const c = guard(this.spawnHostile(pick(['drone', 'drone', 'enforcer']), near(14), false)); c.crouch = true; } return; }
+    if (kind === 'mercs') { for (const wk of [pick(['hk416', 'scarl', 'mk18']), pick(['svd', 'm14', 'rpk'])]) guard(armed('enforcer', wk, near(6))); box('guncase', 4); return; }
+    if (kind === 'deserter') { const c = guard(this.spawnHostile('drone', near(2), false)); c.blood = c.bloodMax * 0.25; const grid = new Grid(BOX_N); for (const id of ['injector', 'plate', 'goldbar', 'watch']) if (ITEMS[id] && Math.random() < 0.6) grid.add(id, 1); box('stash', 3, grid, Math.floor(rand(40, 120)) * 5); return; }
     if (kind === 'patrol') { const n = 2 + Math.floor(Math.random() * 3); for (let i = 0; i < n; i++) guard(this.spawnHostile(pick(['drone', 'drone', 'enforcer']), near(8), false)); G.leash = false; }
     else if (kind === 'wreck') {
       const v = g.placeVehicle(pick(['truck', randomCar(g.env.theme), randomCar(g.env.theme), 'technical']), s, 0); if (v) { v.hp = v.def.hp * 0.12; v.fuel = Math.random() * 0.2; }
