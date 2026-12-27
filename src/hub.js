@@ -55,6 +55,17 @@ const FETCH = [
   ['necklace', 'DIAMOND NECKLACE', 'NCK', '#c8e0f0'], ['idol', 'JADE IDOL', 'IDL', '#3a8a5a'], ['pistolg', 'GOLD-PLATED PISTOL', 'GLD', '#d4a017'],
   ['gnome', 'GARDEN GNOME', 'GNM', '#c83a2a'], ['tape', 'VHS TAPE', 'VHS', '#1a1a1a'], ['bowling', 'BOWLING TROPHY', 'TRP', '#c8a83a'], ['urn', 'GRANDMA\'S URN', 'URN', '#5a6a7a'],
 ];
+// the bosses: who leads them (a name, how they dress, what they carry, what they shout)
+const BOSSES = [
+  { name: 'EL CARNICERO', title: 'CARTEL BUTCHER', guns: ['saiga', 'm249'], shirt: 0x5a1a1a, chain: true, helmet: false, shades: true, lines: ['You came all this way to die?', 'Cut him to pieces!', 'Nobody leaves!', 'I will hang you from the bridge!'] },
+  { name: 'MAJOR VOSK', title: 'DESERTER', guns: ['rpk', 'pkm', 'm60'], beret: 0x4a1418, lines: ['Hold the line!', 'Flank him, you dogs!', 'I\'ve killed better men than you!', 'Suppressing fire!'] },
+  { name: 'BIG TINY', title: 'ENFORCER', guns: ['m60', 'm249', 'saiga'], helmet: false, chain: true, lines: ['Come here, little man!', 'I\'m gonna fold you in half!', 'That tickles!', 'You\'re done!'] },
+  { name: 'THE DEACON', title: 'MILITIA PREACHER', guns: ['m14', 'svd', 'saiga'], shirt: 0x1a1a1a, pants: 0x1a1a1a, helmet: false, lines: ['Judgment day, sinner!', 'Repent!', 'The Lord guides my aim!', 'Ashes to ashes!'] },
+  { name: 'GHOST', title: 'CONTRACTOR', guns: ['hk416', 'scarl', 'mk18'], shades: true, lines: ['Contact. Engaging.', 'You\'re outclassed, friend.', 'Nothing personal.', 'Target acquired.'] },
+  { name: 'MAMA ROSE', title: 'SMUGGLER QUEEN', guns: ['saiga', 'ak47', 'rpk'], shirt: 0x6a2a4a, helmet: false, shades: true, lines: ['You touch my product, you die!', 'Get him, boys!', 'Honey, you picked the wrong house!', 'Nobody steals from Mama!'] },
+  { name: 'SERGEANT KRUG', title: 'WARLORD', guns: ['m249', 'rpk', 'm60'], lines: ['Fresh meat!', 'Burn it all!', 'You will not take this ground!', 'Kill him and you eat tonight!'] },
+  { name: 'THE DOCTOR', title: 'BLACK-MARKET SURGEON', guns: ['svd', 'm14', 'mosin'], shirt: 0xd8d8d0, helmet: false, lines: ['I\'ll take your kidneys for that.', 'Hold still. This will hurt.', 'Such waste.', 'I need you in one piece. Mostly.'] },
+];
 const TARGETS = ['a cartel accountant', 'a defector', 'an arms broker', 'a militia captain', 'a rival enforcer', 'a crooked judge\'s fixer', 'a smuggler', 'a warlord\'s nephew'];
 
 // a job offer: who, what, where, how you get there, what it pays
@@ -609,6 +620,70 @@ export class Hub {
     g.brains.push(new CivBrain(c, g, { mode: o.mode || 'walk', nav: g.env.town?.nav, home: o.home }));
     return c;
   }
+  // ---- bosses: a named, armoured, heavily armed leader with a crew round him, four times as hard to put
+  // down (twice through the head), who calls out as you come; his bar shows on screen while he's near, and
+  // he drops a crate of the good stuff
+  spawnBoss(at, G, title) {
+    const g = this.game, pl = g.player, B = pick(BOSSES), th = g.env.theme;
+    const camo = { forest: 0x3f4630, jungle: 0x4a5030, desert: 0x9a8462 }[th] ?? 0x15181c;
+    g.dressNext = { shirt: B.shirt ?? camo, pants: B.pants ?? 0x1e2024, vest: B.vest ?? 0x15181c, helmet: B.helmet === false ? undefined : (B.helmet ?? camo), gloves: 0x1e2024, shades: !!B.shades, chain: !!B.chain, beret: B.beret };
+    g.spawnArena('brute', WEAPONS[pick(B.guns.filter(k => WEAPONS[k]))] || WEAPONS.m249, at);
+    g.dressNext = null;
+    const c = g.characters[g.characters.length - 1], br = g.brains[g.brains.length - 1];
+    for (const k in c.health) c.health[k] *= k === 'head' || k === 'neck' ? 2 : 4;
+    c.bloodMax *= 3; c.blood = c.bloodMax;
+    c.boss = { name: B.name, title: title || B.title, hp0: Object.values(c.health).reduce((a, b) => a + b, 0), lines: B.lines, said: 0, sayT: 0, looted: false };
+    c.heading = c.wantHeading = Math.atan2(pl.root.x - at.x, pl.root.z - at.z);
+    if (G && br) { br.guard = G; G.chars.push(c); }
+    (this.bosses || (this.bosses = [])).push(c);
+    return c;
+  }
+  bossTick(dt) {
+    const g = this.game, pl = g.player; if (!this.bosses?.length || !pl) { this.bossBar(null); return; }
+    let near = null, nd = 1e9;
+    for (const c of this.bosses) {
+      if (c.removed) continue;
+      const B = c.boss, d = Math.hypot(c.root.x - pl.root.x, c.root.z - pl.root.z);
+      const down = !c.alive || (!c.conscious && c.hp <= 0) || c.health.torso <= 0 || c.health.head <= 0;
+      if (down) {
+        if (!B.looted) {
+          B.looted = true;
+          const grid = new Grid(BOX_N), gk = pick(['m249', 'rpk', 'svd', 'scarl', 'hk416', 'm14', 'saiga', 'mk18'].filter(k => WEAPONS[k] && ITEMS['gun_' + k]));
+          if (gk) { const w = WEAPONS[gk], id = 'gun_' + gk, i = grid.spot(id); if (i >= 0) grid.place(i, { id, n: 1, c: Math.round(rand(0.75, 1) * 100) / 100, a: w.magSize || 0 }); const cls = ammoClass(w); if (cls && !w.noReload) grid.add(AMMO_ITEM[cls], (w.magSize || 10) * 3); }
+          for (const id of ['plate', 'plate', 'injector', 'injector']) if (ITEMS[id]) grid.add(id, 1);
+          const y = g.env.groundAt(c.pelvis.x, c.pelvis.z, c.pelvis.y + 1);
+          const box = g.addContainer('stash', c.pelvis.x + 0.8, y, c.pelvis.z, Math.random() * 6.28, grid, Math.floor(rand(150, 400)) * 5);
+          if (box) box.name = `${B.name}'S STASH`;
+          if (g.mission) g.mission.bonus = (g.mission.bonus || 0) + 750;
+          g.announce(`${B.name} IS DOWN · +$750 BONUS · HIS STASH IS BY THE BODY`);
+          g.marks = (g.marks || []).filter(m => m.boss !== c);
+        }
+        continue;
+      }
+      // (he calls out: once when you're close, then now and then when hit or closing)
+      B.sayT -= dt;
+      if (d < 40 && B.sayT <= 0 && c.conscious) {
+        B.sayT = rand(9, 16);
+        import('./voice.js').then(V => V.say(c, pick(B.lines), 1, g.audio)).catch(() => {});
+        if (!B.said++) g.announce(`${B.name} · ${B.title}`);
+      }
+      if (d < nd) { nd = d; near = c; }
+    }
+    this.bossBar(near && nd < 70 ? near : null);
+  }
+  bossBar(c) {
+    let el = this._bossEl;
+    if (!c) { if (el) el.style.display = 'none'; return; }
+    if (!el) {
+      el = this._bossEl = document.createElement('div');
+      el.style.cssText = 'position:fixed;top:54px;left:50%;transform:translateX(-50%);width:420px;max-width:60vw;z-index:30;pointer-events:none;font:12px "Courier New",monospace;letter-spacing:3px;color:#e8d8b0;text-align:center;text-shadow:0 0 6px #000';
+      el.innerHTML = '<div class="n"></div><div style="height:7px;margin-top:4px;background:rgba(0,0,0,.55);border:1px solid rgba(232,216,176,.45)"><div class="f" style="height:100%;background:linear-gradient(90deg,#8a1010,#d4381e)"></div></div>';
+      document.body.appendChild(el);
+    }
+    const B = c.boss, hp = Object.values(c.health).reduce((a, b) => a + Math.max(0, b), 0);
+    el.style.display = 'block'; el.querySelector('.n').textContent = `${B.name} · ${B.title}`;
+    el.querySelector('.f').style.width = `${Math.max(0, Math.min(100, Math.min(hp / B.hp0, c.blood / c.bloodMax, c.health.torso / (B.hp0 * 0.25)) * 100))}%`;
+  }
   spawnHostile(kind, at, gang) {
     const g = this.game, pl = g.player;
     g.spawnArena(kind, gang ? WEAPONS[Math.random() < 0.05 ? pick(['uzi', 'ak47']) : pick(['glock', 'm1911', 'revolver', 'pistol', 'shotgun', 'obrez'])] : null, at);
@@ -899,7 +974,7 @@ export class Hub {
   goHome(paid) {
     const g = this.game, C = this.C, job = C.job;
     if (paid && job) {
-      C.cash += job.pay; C.done.push(job.id); C.rep[job.giver] = (C.rep[job.giver] || 0) + 1;
+      C.cash += job.pay + (job.bonus || 0); C.done.push(job.id); C.rep[job.giver] = (C.rep[job.giver] || 0) + 1;
       if (job.item) C.bag.take(job.item.id, 1);
       this.trustBack(job); this.game.phone?.paid(job);
     }
@@ -954,7 +1029,7 @@ export class Hub {
   // ---- on the job's ground
   setupMission() {
     const g = this.game, env = g.env, job = g.mission, pl = g.player;
-    this.npcs = []; this.cars = []; this.obj = { done: false, pois: [], t: 0 }; this.trader = null;
+    this.npcs = []; this.cars = []; this.obj = { done: false, pois: [], t: 0 }; this.trader = null; this.bosses = []; this.bossBar(null);
     const st = { x: pl.root.x, z: pl.root.z };
     const far = (p) => Math.hypot(p.x - st.x, p.z - st.z);
     const pois = env.pois.filter(p => p.kind !== 'town' && p.kind !== 'airport' && far(p) > 220);
@@ -1367,11 +1442,13 @@ export class Hub {
     // on the job: is it done, is the ride here, are they coming for you
     if (g.mission && this.obj) {
       const o = this.obj, job = g.mission;
+      this.bossTick(dt);
       if (!o.done) {
         if (job.type === 'kill') {
-          if (!o.target && o.G?.made) { const s = o.G.at[0] || o.pois[0]; o.target = this.spawnHostile('brute', { x: s.x + 1, y: s.y, z: s.z + 1 }, false); const br = g.brains[g.brains.length - 1]; br.guard = o.G; o.G.chars.push(o.target); }
-          if (o.target && (!o.target.alive || !o.target.conscious && o.target.hp <= 0)) this.complete('TARGET DOWN');
+          if (!o.target && o.G?.made) { const s = o.G.at[0] || o.pois[0]; o.target = this.spawnBoss({ x: s.x + 1, y: s.y, z: s.z + 1 }, o.G, job.who?.toUpperCase()); }
+          if (o.target && o.target.boss?.looted) this.complete('TARGET DOWN');
         }
+        if ((job.type === 'raid' || job.type === 'clear') && o.Gs?.length) { const G = o.Gs[o.Gs.length - 1]; if (G.made && !G.bossMade) { G.bossMade = true; const s = G.at[0] || G.poi; this.spawnBoss({ x: s.x + 1.2, y: s.y ?? g.env.groundAt(s.x, s.z, 1e4), z: s.z + 1.2 }, G, job.type === 'raid' ? 'CREW LEADER' : 'POST COMMANDER'); } }
         if (job.type === 'fetch' && C.bag.count(job.item.id) > 0) this.complete(`GOT THE ${job.item.name}`);
         if ((job.type === 'raid' || job.type === 'clear') && o.Gs.every(G => this.cleared(G))) this.complete(job.type === 'raid' ? 'SETTLEMENT CLEARED' : 'ALL POSTS CLEARED');
         // a carload of them now and then
