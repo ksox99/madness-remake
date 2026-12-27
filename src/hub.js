@@ -636,8 +636,7 @@ export class Hub {
     g.spawnArena('brute', WEAPONS[pick(B.guns.filter(k => WEAPONS[k]))] || WEAPONS.m249, at);
     g.dressNext = null;
     const c = g.characters[g.characters.length - 1], br = g.brains[g.brains.length - 1];
-    for (const k in c.health) c.health[k] *= k === 'head' || k === 'neck' ? 2 : 4;
-    c.bloodMax *= 3; c.blood = c.bloodMax;
+    // (just a man: no extra health, only his armour, his gun and his crew)
     c.boss = { name: B.name, title: title || B.title, hp0: Object.values(c.health).reduce((a, b) => a + b, 0), lines: B.lines, said: 0, sayT: 0, looted: false };
     c.heading = c.wantHeading = Math.atan2(pl.root.x - at.x, pl.root.z - at.z);
     if (G && br) { br.guard = G; G.chars.push(c); }
