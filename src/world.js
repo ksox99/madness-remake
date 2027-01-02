@@ -906,7 +906,7 @@ export function generateWorld(scene, seed = Math.floor(Math.random() * 1e9), opt
     B.frame(px, pz, rot);
     // every building in a place keeps off the dirt road through it: one that lands on the road shifts to the
     // nearest clear spot (clear of the others too), so the road runs in between the buildings
-    const placed = [], dodges = p.kind !== 'gas' && p.kind !== 'checkpoint';
+    const placed = [], dodges = p.kind !== 'gas' && p.kind !== 'checkpoint' && p.kind !== 'town' && p.kind !== 'airport';   // (a town or an airfield lays out its own streets: its buildings stay on their lots)
     const house = (B_, x, z, r, w, d, y, o) => {
       const m = Math.max(w, d) / 2 + 2.5, ok = (qx, qz) => !onRoad(qx, qz, m) && !placed.some(q => Math.hypot(q[0] - qx, q[1] - qz) < q[2] + m - 3);
       let at = [x, z];
