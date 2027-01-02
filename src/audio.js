@@ -118,9 +118,9 @@ const SFX_SEGS = {
 // the mix: each sound's level trim (dB), set by measuring its loudest tenth of a second through the
 // whole chain and bringing it to its kind's level: guns about -9 dB, hits -13, a ricochet beside you
 // -20, handling -22, casings and gear quieter still, running steps -24
-const TRIM = { pistol: -0.8, silenced: 7.5, magnum: -2.2, smg: 0.7, minigun: 2.1, shotgun: -2.5, gl: 2.5, flame: 6.7, ignite: -0.5, zap: 2.8, bolt: 17.4, magout: 10.2, magin: 8.3, rack: 11.4, dry: 14.7, switch: 8.5, spin: 19.3, aim: 3.4, unaim: 9.7, gear: 6.3, chip: -5.0, swing: 0.8, slash: 3.0, stab: -0.9, thud: -8.4, smack: -6.7, bone: -7.0, flesh: -0.7, gib: -4.9, grind: -6.3, ric: -11.3, footrun: 7.6, jet: 2.2, slam: -7.2, explode: -0.5, shatter: -0.7, beep: 10.0, heart: -2.8, shell: 11.8, shellfirst: 17.8, shellnext: 21.5, ping: 7.4, splat: 15.1, squirt: 26.6, gush: 21.0, drip: 9.9, footwalk: 4.6, splash: 13.8, spurt: 13.3, pool: 9.3, groan: 7.4 };
+const TRIM = { pistol: -0.8, silenced: 7.5, supp_p: 2, supp_r: 0.5, magnum: -2.2, smg: 0.7, minigun: 2.1, shotgun: -2.5, gl: 2.5, flame: 6.7, ignite: -0.5, zap: 2.8, bolt: 17.4, magout: 10.2, magin: 8.3, rack: 11.4, dry: 14.7, switch: 8.5, spin: 19.3, aim: 3.4, unaim: 9.7, gear: 6.3, chip: -5.0, swing: 0.8, slash: 3.0, stab: -0.9, thud: -8.4, smack: -6.7, bone: -7.0, flesh: -0.7, gib: -4.9, grind: -6.3, ric: -11.3, footrun: 7.6, jet: 2.2, slam: -7.2, explode: -0.5, shatter: -0.7, beep: 10.0, heart: -2.8, shell: 11.8, shellfirst: 17.8, shellnext: 21.5, ping: 7.4, splat: 15.1, squirt: 26.6, gush: 21.0, drip: 9.9, footwalk: 4.6, splash: 13.8, spurt: 13.3, pool: 9.3, groan: 7.4 };
 const SOFT = new Set(['bodyfall', 'groan', 'splash', 'drip', 'spurt', 'pool', 'footrun', 'footwalk', 'gear', 'aim', 'unaim', 'magout', 'magin', 'rack', 'shell', 'dry', 'switch', 'spin', 'bolt', 'heart', 'beep', 'shellfirst', 'shellnext', 'ping']);
-const GUN_SET = new Set(['pistol', 'silenced', 'magnum', 'heavy', 'rifle', 'smg', 'minigun', 'shotgun', 'rail', 'rocket', 'gl', 'zap']);   // (gunfire: never re-pitched)
+const GUN_SET = new Set(['pistol', 'silenced', 'supp_p', 'supp_r', 'magnum', 'heavy', 'rifle', 'smg', 'minigun', 'shotgun', 'rail', 'rocket', 'gl', 'zap']);   // (gunfire: never re-pitched)
 // the mixer's channels (the options menu's volume sliders): which one each sound belongs to
 const CAT_OF = {};
 for (const [cat, names] of Object.entries({
@@ -146,7 +146,7 @@ const STEP_GAIN = { water: 0.7, concrete: 0.51, grass: 0.51, wood: 1.57, snow: 0
 const RIC_COUNT = 14;
 const GROAN_COUNT = 21;   // assets/sfx/groan1.ogg .. groan21.ogg   // assets/sfx/ric01.ogg .. ric14.ogg
 export const SOUND_LIST = {
-  'GUNS': ['pistol', 'silenced', 'magnum', 'heavy', 'rifle', 'smg', 'minigun', 'shotgun', 'rail', 'rocket', 'gl', 'flame', 'ignite', 'zap'],
+  'GUNS': ['pistol', 'silenced', 'supp_p', 'supp_r', 'magnum', 'heavy', 'rifle', 'smg', 'minigun', 'shotgun', 'rail', 'rocket', 'gl', 'flame', 'ignite', 'zap'],
   'HANDLING': ['magout', 'magin', 'rack', 'bolt', 'ping', 'shell', 'shellfirst', 'shellnext', 'dry', 'switch', 'spin', 'aim', 'unaim', 'gear'],
   'MELEE & HITS': ['chip', 'swing', 'slash', 'stab', 'thud', 'bodyfall', 'impact', 'smack', 'bone', 'flesh', 'gib', 'grind', 'plate'],
   'VOICES': ['groan'],
@@ -1482,6 +1482,25 @@ export class Audio {
       case 'switch':
         if (!this.seg('handling_holster', t, 0.3 * k)) break;
         this.cloth(t + 0.02, 0.18 * k, 0.3); break;
+      // suppressed: no pew. A dull heavy cough out of the can (low, lowpassed), the action cycling
+      // loud and metallic over it, a short muffled tail; a rifle keeps a dry supersonic snap
+      case 'supp_p': {
+        const bark = this.gv ? this.gv.bark : 1;
+        this.burst(t, 0.07, 520 * bark, 0.9, 0.75 * k, 'lowpass', this.master, 220);
+        this.thump(t, 0.07, 150, 65, 0.55 * k);
+        this.burst(t + 0.004, 0.018, 2600, 2.5, 0.28 * k, 'bandpass');   // (the slide going back)
+        this.burst(t + 0.05, 0.02, 3400, 3, 0.24 * k, 'bandpass');       // (and home)
+        this.burst(t + 0.02, 0.28, 380, 0.7, 0.12 * k, 'lowpass', this.master, 160, 0.02); break;
+      }
+      case 'supp_r': {
+        const bark = this.gv ? this.gv.bark : 1;
+        this.crack(t, 0.32 * k, 3800);
+        this.burst(t, 0.1, 700 * bark, 0.8, 0.85 * k, 'lowpass', this.master, 260);
+        this.thump(t, 0.09, 120, 50, 0.7 * k);
+        this.burst(t + 0.006, 0.022, 2200, 2.2, 0.3 * k, 'bandpass');
+        this.burst(t + 0.045, 0.024, 3000, 2.5, 0.26 * k, 'bandpass');
+        this.burst(t + 0.025, 0.4, 450, 0.7, 0.16 * k, 'lowpass', this.master, 170, 0.02); break;
+      }
       case 'silenced': if (this.gv) this.burst(t, 0.05, this.gv.bark * 1.4, 4, 0.2 * k, 'bandpass'); this.crack(t, 0.25 * k, 2500); this.burst(t, 0.07, 1400, 1.5, 0.4 * k, 'bandpass'); this.thump(t, 0.05, 220, 100, 0.25 * k); break;
       case 'magnum': this.shot(t, k, { snap: 1.4, body: 1.5, lo: 100, bright: 2200, len: 0.28, tail: 0.8 }); break;
       case 'heavy': this.shot(t, k, { snap: 1.1, body: 1.15, lo: 125, bright: 2400, len: 0.18, tail: 0.55 }); break;

@@ -2152,7 +2152,7 @@ class Game {
     if (pl.weapon?.key === key) { pl.setWeapon(this.gunDef(key)); this.startReload(pl); }
     this.msg(to === 'slug' ? `${w.name} · LOADING SLUGS` : `${w.name} · LOADING BUCKSHOT`); C.save(this);
   }
-  gunDef0(key) { const m = this.env?.open && this.career?.mods?.[key]; return m && (m.optic || m.light) ? moddedWeapon(WEAPONS[key], m, ITEMS) : WEAPONS[key]; }
+  gunDef0(key) { const m = this.env?.open && this.career?.mods?.[key]; return m && (m.optic || m.light || m.muzzle) ? moddedWeapon(WEAPONS[key], m, ITEMS) : WEAPONS[key]; }
   refitHeld(key) { const pl = this.player; if (pl?.alive && pl.weapon?.key === key) pl.setWeapon(this.gunDef(key)); }
   fitMod(key, id) {
     const C = this.career, it = ITEMS[id], w = WEAPONS[key]; if (!C || !it || it.kind !== 'mod') return false;
@@ -2167,13 +2167,13 @@ class Game {
     const C = this.career, m = C?.mods?.[key]; if (!m?.[slot]) return;
     const id = m[slot]; m[slot] = null;
     if (into) into.add(id, 1); else if (!C.bag.add(id, 1)) this.dropStack(id, 1);
-    if (!m.optic && !m.light) delete C.mods[key];
+    if (!m.optic && !m.light && !m.muzzle) delete C.mods[key];
     this.refitHeld(key); this.audio.play('gear', 0.4); C.save(this);
   }
   dropSlotWeapon(key, into) {
     const i = this.inventory.indexOf(key), pl = this.player; if (i < 0 || !pl?.alive) return;
     // (what's fitted to it comes off with it: into the bag, or the same place it goes)
-    for (const sl of ['optic', 'light']) this.unfitMod(key, sl, null);
+    for (const sl of ['optic', 'light', 'muzzle']) this.unfitMod(key, sl, null);
     const w = WEAPONS[key], A = this.ammo[key];
     // (what was in it goes back with the spares)
     const cls = ammoClass(w); if (A && cls && !w.noReload && A.mag > 0 && this.rules) this.career.bag.add(AMMO_ITEM[cls], A.mag);
@@ -2835,7 +2835,9 @@ class Game {
       if (w.key === 'garand' && A.mag === 0) this.audio.play('ping', c.isPlayer ? 1 : 0.7, c.root);
     }
     this.onCombat();
-    if (c.isPlayer && !w.silent) this.shotAt = { x: c.root.x, z: c.root.z, t: performance.now() };   // (posted guards hear it: see ArenaBrain)
+    // (posted guards hear it: see ArenaBrain. Suppressed, only close by, and it takes a few)
+    if (c.isPlayer && w.suppressed) { const q = this.quietShots || (this.quietShots = []), now = performance.now(); q.push({ x: c.root.x, z: c.root.z, t: now, r: w.modCan?.L > 0.15 ? 30 : 22 }); while (q.length && now - q[0].t > 1500) q.shift(); }
+    else if (c.isPlayer && !w.silent) this.shotAt = { x: c.root.x, z: c.root.z, t: performance.now() };
     c.cooldown = w.cd * (c.isPlayer ? 1 : (w.auto ? 1.25 : 1.6));
     // a bolt action: worked by itself a moment after the shot, or (manual bolt) by your next click
     if (w.bolt) { if (c.isPlayer && this.view.manualBolt) { c.boltNeeded = true; c.cooldown = 0.3; } else c.boltT = 0.32; }

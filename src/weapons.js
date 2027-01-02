@@ -716,23 +716,34 @@ export function sightPic(w) {
 }
 // ---- attachments: a sight or a light fitted to a gun. modOk: can this gun take one there? (a gun
 // with a sight built in takes no other; scopes go on long guns only)
+export const canFits = (w) => (w.cat === 'pistols' || w.cat === 'smgs') ? 'pistol' : ['ars', 'aks', 'rifles', 'semi', 'bolt'].includes(w.cat) ? 'rifle' : null;
 export function modOk(w, slot, item) {
   if (!w || w.melee || w.invisible || !w.model || !w.magSize || NO_SIGHTS.has(w.key) || HIP_GUNS.has(w.key) || w.cat === 'explosives' || w.kind === 'flame' || w.kind === 'beam') return false;
   if (slot === 'optic') { if (OPTICS[w.key]) return false; if (item?.long && !w.twoHanded) return false; }
+  // a suppressor: a pistol can for handguns and SMGs, a rifle can for the rest; not on shotguns, belt-feds or revolvers
+  if (slot === 'muzzle') { const fits = canFits(w); if (!fits || w.revolver || w.suppressedBuiltIn) return false; if (item?.fits && item.fits !== fits) return false; }
   return true;
 }
 // the gun as you carry it with what's fitted to it: the same gun underneath, with the sight's own
 // optic (where it sits worked out from the top of the gun) and the parts to draw
 const _modCache = new Map();
 export function moddedWeapon(base, mods, ITEMS) {
-  const o = mods?.optic && ITEMS[mods.optic], l = mods?.light && ITEMS[mods.light];
-  if (!o && !l) return base;
-  const sig = base.key + '|' + (o?.id || '') + '|' + (l?.id || '');
+  const o = mods?.optic && ITEMS[mods.optic], l = mods?.light && ITEMS[mods.light], sp = mods?.muzzle && ITEMS[mods.muzzle];
+  if (!o && !l && !sp) return base;
+  const sig = base.key + '|' + (o?.id || '') + '|' + (l?.id || '') + '|' + (sp?.id || '');
   if (_modCache.has(sig)) return _modCache.get(sig);
   if (base.sightAuto == null) makeWeaponMesh(base);   // (the gun's top, for where a sight sits)
   const w = Object.create(base), top = (base.twoHanded ? base.sightAuto : Math.min(base.sightAuto ?? 0.045, 0.06)) ?? 0.09;
   const zc = base.twoHanded ? 0.05 : -0.005;
-  w.mods = { optic: o?.id || null, light: l?.id || null };
+  w.mods = { optic: o?.id || null, light: l?.id || null, muzzle: sp?.id || null };
+  if (sp) {
+    // suppressed: a quieter report (heard only close by: see ArenaBrain), next to no flash, a can on the
+    // muzzle that adds to the reach, and a tighter spread from the hip (not through the sights)
+    const L = sp.fits === 'pistol' ? 0.13 : 0.17;
+    w.suppressed = true; w.silenced = true; w.sound = sp.fits === 'pistol' ? 'supp_p' : 'supp_r';
+    w.hipTight = 0.7; w.modCan = { L, r: sp.fits === 'pistol' ? 0.0165 : 0.021 };
+    w.mesh = [base.mesh[0], base.mesh[1], base.mesh[2] + L * 0.9];
+  }
   if (o) {
     const d = o.optic;
     w.optic = d.type === 'scope' ? { ...d, y: top + 0.038, z: zc - 0.085 } : { ...d, y: top + 0.026, z: zc - 0.012 };
@@ -764,6 +775,16 @@ function modParts(g, w) {
       add(new THREE.BoxGeometry(0.032, 0.004, 0.03), 0, hy + 0.014, hz + 0.01);
     }
   }
+  const C = w.modCan;
+  if (C) {
+    // the can: screwed on the end of the barrel (the frontmost part of the gun, at its height)
+    const bb = new THREE.Box3(), mb = new THREE.Box3(); let z1 = -1e9; const ends = [];
+    g.traverse(m => { if (!m.isMesh || m === g) return; mb.setFromObject(m); if (mb.max.z > z1 - 0.025) ends.push([mb.max.z, (mb.min.y + mb.max.y) / 2]); z1 = Math.max(z1, mb.max.z); });
+    const ys = ends.filter(e => e[0] > z1 - 0.025).map(e => e[1]), y = ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : 0.05;
+    const can = new THREE.MeshStandardMaterial({ color: 0x18191b, roughness: 0.6, metalness: 0.35 });
+    add(new THREE.CylinderGeometry(C.r, C.r, C.L, 16).rotateX(Math.PI / 2), 0, y, z1 + C.L / 2 - 0.008, can);
+    add(new THREE.CylinderGeometry(C.r * 0.45, C.r * 0.45, 0.004, 10).rotateX(Math.PI / 2), 0, y, z1 + C.L - 0.006, new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 1 }));
+  }
   const L = w.modLight;
   if (L) {
     add(new THREE.CylinderGeometry(0.011, 0.011, 0.07, 12).rotateX(Math.PI / 2), 0.022, L.y, L.z);
@@ -775,7 +796,7 @@ export function makeWeaponMesh(w) {
   const g = new THREE.Group();
   if (w.invisible || !w.model) return g;
   buildParts(g, w.model);
-  if (w.modOptic || w.modLight) modParts(g, w);
+  if (w.modOptic || w.modLight || w.modCan) modParts(g, w);
   if (w.optic) {
     const o = w.optic, geo = o.type === 'scope' ? new THREE.CircleGeometry(o.r, 32) : new THREE.PlaneGeometry(o.w, o.h);
     geo.rotateY(Math.PI); geo.translate(0, o.y, o.z);   // (facing back, toward the eye; the mesh keeps the gun's frame)
@@ -943,7 +964,7 @@ export class Gunfire {
     if (own && fk >= 0.3) this.fpFlash(fk);
     // focusing (held right click) tightens the spread
     // (in first person your own spread also blooms with movement and sustained fire)
-    const spread = ((wpn.spread + (shooter.isPlayer ? 0 : 0.02)) * (1 - 0.55 * (shooter.focus || 0)) + (own ? shooter.extraSpread || 0 : 0)) * (own ? 1 - 0.6 * (game.bipod || 0) : 1);   // (rested on a bipod: tight)
+    const spread = ((wpn.spread + (shooter.isPlayer ? 0 : 0.02)) * (1 - 0.55 * (shooter.focus || 0)) + (own ? shooter.extraSpread || 0 : 0)) * (own ? 1 - 0.6 * (game.bipod || 0) : 1) * (wpn.hipTight && shooter.isPlayer && (game.ads || 0) < 0.5 ? wpn.hipTight : 1);   // (rested on a bipod: tight)
     const arena = game.env.arena;
     for (let k = 0; k < wpn.pellets; k++) {
       if (arena) {

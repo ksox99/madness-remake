@@ -376,15 +376,15 @@ export class InvUI {
         const A = w.magSize ? g.ammoOf(k) : null, ic = g.weaponIcon(w);
         d.innerHTML = `<span class="lab">${lab} ${n + 1}</span>${ic ? `<img src="${ic}" alt="">` : ''}<div class="nm">${w.name}${A ? `<small>${w.noReload ? Math.ceil(A.mag / w.magSize * 100) + '% FUEL' : `${A.mag} / ${A.res} · ${(ammoClass(w) || '').toUpperCase()}`}</small>` : ''}</div>`;
         d.draggable = true;
-        if (g.env?.open) d.style.paddingRight = '88px';
+        if (g.env?.open) d.style.paddingRight = '128px';
         d.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); this.slotMenu(k, e.clientX, e.clientY); });
         // the attachment sockets: a sight and a light (drag one on; click to take it off)
-        if (g.env?.open) for (const sl of ['optic', 'light']) {
+        if (g.env?.open) for (const sl of ['optic', 'light', 'muzzle']) {
           if (!modOk(w, sl)) continue;
           const id = C.mods?.[k]?.[sl], it = id && ITEMS[id], so = document.createElement('div');
-          so.className = 'sock' + (it ? ' fit' : ''); so.style.cssText = `position:absolute;top:4px;${sl === 'optic' ? 'right:44px' : 'right:4px'};width:36px;height:36px;border:1px dashed #4a4d55;background:#0b0c0e;display:flex;align-items:center;justify-content:center;font-size:7px;color:#6a6d75;letter-spacing:1px;cursor:pointer`;
-          so.innerHTML = it ? `<img src="${itemIcon(it)}" style="width:34px;height:34px;pointer-events:none" alt="">` : (sl === 'optic' ? 'OPTIC' : 'LIGHT');
-          so.addEventListener('mouseenter', (e) => { e.stopPropagation(); this.info(it ? `<b>${it.name}</b> on the ${w.name}. Click or drag it off.` : `Drag a ${sl === 'optic' ? 'sight' : 'weapon light'} here to fit it to the ${w.name}.`); });
+          so.className = 'sock' + (it ? ' fit' : ''); so.style.cssText = `position:absolute;top:4px;${sl === 'muzzle' ? 'right:84px' : sl === 'optic' ? 'right:44px' : 'right:4px'};width:36px;height:36px;border:1px dashed #4a4d55;background:#0b0c0e;display:flex;align-items:center;justify-content:center;font-size:7px;color:#6a6d75;letter-spacing:1px;cursor:pointer`;
+          so.innerHTML = it ? `<img src="${itemIcon(it)}" style="width:34px;height:34px;pointer-events:none" alt="">` : (sl === 'optic' ? 'OPTIC' : sl === 'muzzle' ? 'CAN' : 'LIGHT');
+          so.addEventListener('mouseenter', (e) => { e.stopPropagation(); this.info(it ? `<b>${it.name}</b> on the ${w.name}. Click or drag it off.` : `Drag a ${sl === 'optic' ? 'sight' : sl === 'muzzle' ? 'suppressor' : 'weapon light'} here to fit it to the ${w.name}.`); });
           so.addEventListener('click', (e) => { e.stopPropagation(); if (it) { g.unfitMod(k, sl); this.render(); } });
           if (it) { so.draggable = true; so.style.cursor = 'grab'; so.addEventListener('dragstart', (e) => { e.stopPropagation(); this.closeMenu(); this.drag = { where: 'mod', key: k, sl }; }); }
           so.addEventListener('dragover', (e) => { const st = this.drag && this.drag.where !== 'slot' && this.stackAt(this.drag), mi = st && ITEMS[st.id]; if (mi?.kind === 'mod' && mi.slot === sl) { e.preventDefault(); e.stopPropagation(); so.style.borderColor = '#d4a017'; } });

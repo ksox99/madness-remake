@@ -34,7 +34,7 @@ const _f = new THREE.Vector3(), _s = new THREE.Vector3(), _e = new THREE.Vector3
 const _g = new THREE.Vector3(), _w = new THREE.Vector3();
 export class ArenaBrain {
   constructor(char, game) {
-    this.c = char; this.game = game;
+    this.c = char; this.game = game; char.brain = this;
     this.aimErr = new THREE.Vector3(rand(-0.7, 0.7), rand(-0.4, 0.6), rand(-0.7, 0.7));
     this.reaction = rand(0.8, 1.6);
     this.burstLeft = 0;
@@ -68,6 +68,82 @@ export class ArenaBrain {
     }
     out.set(-want.x, 0, -want.z);
   }
+  // posted and not yet stirred up: stand about and look round. What they see fills a meter (faster
+  // the closer you are, the more of you there is and the more you move; far slower in the dark,
+  // crouched or prone, out at the edge of their view; your weapon light gives you away); a quiet shot
+  // heard close by, your running steps or a body found fill it too. Past half full they're
+  // suspicious: they turn and go to look. Full, or a loud shot in earshot, or hit: the post is up.
+  // Returns true while they're still unaware (the rest of update is for a fight)
+  perceive(dt, G) {
+    const c = this.c, game = this.game, pl = game.player, now = performance.now();
+    c.aiming = false;
+    this.lookT = (this.lookT || 0) - dt;
+    if (this.lookT <= 0) {
+      const iv = 0.25; this.lookT = iv;
+      const dx = pl.root.x - c.root.x, dz = pl.root.z - c.root.z, d = Math.hypot(dx, dz);
+      const S = game.shotAt, loud = S && now - S.t < 700 && Math.hypot(S.x - c.root.x, S.z - c.root.z) < 75;
+      let gain = 0, where = null;
+      // quiet shots: each one heard adds to it, so a burst gives you away sooner than one careful round
+      for (const q of game.quietShots || []) if (q.t > (this.qT || 0)) { const qd = Math.hypot(q.x - c.root.x, q.z - c.root.z); if (qd < q.r) { gain += 0.36 * (1 - 0.5 * qd / q.r); where = q; } }
+      this.qT = now;
+      // steps: running's heard a way off, walking close by, crouched or prone hardly at all; an engine from further
+      const sp = pl.seat ? 0 : Math.hypot(pl.rootVel.x, pl.rootVel.z), low = !pl.seat && (pl.prone || pl.crouchAmt > 0.3);
+      const stepR = pl.seat ? 32 : low ? (sp > 1 ? 1.8 : 0) : sp > 4.5 ? 12 : sp > 0.8 ? 4.5 : 0;
+      if (pl.alive && d < stepR) { gain += (pl.seat ? 0.12 : 0.09) * (1 - d / stepR); where = pl.root; }
+      // sight
+      let vis = 0;
+      if (pl.alive && d < 120) {
+        const cosA = Math.cos(Math.atan2(dx, dz) - c.heading);
+        const cone = cosA > 0.6 ? 1 : cosA > 0.15 ? 0.45 : cosA > -0.3 && d < 7 ? 0.3 : d < 2 ? 0.6 : 0;
+        if (cone > 0 && this.hasLOS(_v.copy(c.particles[1].p), pl.chest)) {
+          const stance = pl.seat ? 1.6 : pl.prone ? 0.3 : low ? 0.55 : 1;
+          const moving = pl.seat ? 1 : sp < 0.3 ? 0.7 : sp > 4.5 ? 1.4 : 1;
+          const night = game.dayNight?.night || 0, lit = game.lightOn && pl.weapon?.modLight && !pl.seat;
+          const dark = lit ? 1.4 : Math.max(1 - 0.6 * night, d < 6 ? 0.85 : 0);   // (close up, the dark hides you far less)
+          vis = cone * stance * moving * dark * Math.min(1.7, 14 / Math.max(5, d)) * (G.wary ? 1.5 : 1);
+        }
+      }
+      // a body: somebody of theirs lying in sight (looked for now and then)
+      this.bodyT = (this.bodyT || 0) - iv;
+      if (this.bodyT <= 0) {
+        this.bodyT = 1;
+        for (const o of G.chars) if (o !== c && !o.alive && !o.removed && !o.bodyFound) {
+          const bd = Math.hypot(o.pelvis.x - c.root.x, o.pelvis.z - c.root.z); if (bd > 28) continue;
+          if (Math.cos(Math.atan2(o.pelvis.x - c.root.x, o.pelvis.z - c.root.z) - c.heading) < 0.2 && bd > 4) continue;
+          if (!this.hasLOS(_v.copy(c.particles[1].p), o.pelvis)) continue;
+          if (bd < 3) { o.bodyFound = true; gain += 1; } else { gain += 0.25; where = o.pelvis; this.body = o; }
+          break;
+        }
+      }
+      if (vis > 0) where = pl.root;
+      const before = this.spot || 0;
+      this.spot = Math.min(1.2, before + vis * 0.22 + gain);
+      if (vis <= 0 && gain <= 0) this.spot = Math.max(0, this.spot - (this.spot > 0.5 ? 0.012 : 0.03));
+      if (where) { (this.heardAt || (this.heardAt = new THREE.Vector3())).set(where.x, where.y ?? c.rootY, where.z); this.lookAt = now; }
+      const hurt = c.wounds.length > (this.wp || 0); this.wp = c.wounds.length;
+      if (loud || hurt || this.spot >= 1) {
+        G.alert = true; G.wary = false; this.reaction = rand(0.4, 1.0);
+        (G.known || (G.known = new THREE.Vector3())).copy(this.spot >= 1 && vis > 0 ? pl.root : loud ? new THREE.Vector3(S.x, pl.rootY, S.z) : (this.heardAt || pl.root));
+        G.seenT = now; this.spot = 0; c.moveIntent.set(0, 0, 0);
+        return false;
+      }
+    }
+    // suspicious: face it, then walk over (carefully) to see; otherwise stand about and look round
+    const H = this.heardAt, sus = (this.spot || 0) > 0.5 && H && now - (this.lookAt || 0) < 20000;
+    if (sus) {
+      const hx = H.x - c.root.x, hz = H.z - c.root.z, hd = Math.hypot(hx, hz);
+      c.wantHeading = Math.atan2(hx, hz);
+      this.susT = (this.susT || 0) + dt;
+      if (this.susT > 1.2 && hd > 2.5) { c.speed = 1.3; this.steer(_s.set(hx / hd, 0, hz / hd), c.moveIntent); c.aiming = true; }
+      else c.moveIntent.set(0, 0, 0);
+      if (hd <= 2.5 && this.body) { this.body.bodyFound = true; this.body = null; this.spot = 1.2; }
+    } else {
+      this.susT = 0; c.moveIntent.set(0, 0, 0);
+      this.idleT = (this.idleT ?? rand(1, 4)) - dt;
+      if (this.idleT <= 0) { this.idleT = G.wary ? rand(2, 4) : rand(3, 7); c.wantHeading = c.heading + rand(-1.6, 1.6); }
+    }
+    return true;
+  }
   update(dt) {
     const c = this.c, game = this.game, pl = game.player;
     if (!c.alive || !c.conscious || !pl || c.shockT > 0) { c.moveIntent.set(0, 0, 0); return; }
@@ -90,20 +166,7 @@ export class ArenaBrain {
     // shot close by; then the whole post is stirred up
     const G = this.guard;
     if (G && !G.alert) {
-      c.moveIntent.set(0, 0, 0); c.aiming = false;
-      this.idleT = (this.idleT ?? rand(1, 4)) - dt;
-      if (this.idleT <= 0) { this.idleT = rand(3, 7); c.wantHeading = c.heading + rand(-1.6, 1.6); }
-      this.lookT = (this.lookT || 0) - dt;
-      if (this.lookT <= 0) {
-        this.lookT = 0.25;
-        const dx = pl.root.x - c.root.x, dz = pl.root.z - c.root.z, d = Math.hypot(dx, dz);
-        const S = game.shotAt, heard = S && performance.now() - S.t < 700 && Math.hypot(S.x - c.root.x, S.z - c.root.z) < 75;
-        let saw = false;
-        if (pl.alive && d < 110 && (Math.cos(Math.atan2(dx, dz) - c.heading) > 0.25 || d < 14)) saw = this.hasLOS(_v.copy(c.particles[1].p), pl.chest);
-        this.spot = saw ? (this.spot || 0) + (d < 35 ? 0.5 : 0.25) : Math.max(0, (this.spot || 0) - 0.05);
-        if (heard || c.wounds.length || this.spot >= 0.75) { G.alert = true; this.reaction = rand(0.4, 1.0); }
-      }
-      if (!G.alert) return;
+      if (this.perceive(dt, G)) return;
     }
     const move = c.moveIntent.set(0, 0, 0);
     if (!target) { c.aiming = false; return; }
@@ -116,6 +179,28 @@ export class ArenaBrain {
     if (los) { this.lastSeen = (this.lastSeen || new THREE.Vector3()).copy(target.root).setY(target.rootY); this.noLos = 0; } else this.noLos += dt;
     // where to go: at the player if they're in sight, else where they were last seen, else straight at them
     let goal = !los && this.lastSeen && this.noLos < 6 ? this.lastSeen : target.root;
+    if (G) {
+      // a post that's been stirred up shares what it knows: where you were last seen or heard. Out of
+      // sight they go there and search round it, not straight at you through the walls; a good while
+      // with no sign of you and they settle back to their posts, on edge
+      const now = performance.now();
+      if (los) { (G.known || (G.known = new THREE.Vector3())).copy(target.root); G.seenT = now; }
+      else if (c.wounds.length > (this.wn || 0)) { (G.known || (G.known = new THREE.Vector3())).copy(target.root); G.seenT = Math.max(G.seenT || 0, now - 20000); }
+      this.wn = c.wounds.length;
+      if (!los) {
+        if (!G.known) { G.known = new THREE.Vector3().copy(this.heardAt || c.root); G.seenT = now; }
+        const K = G.known;
+        if (!(this.lastSeen && this.noLos < 4)) {
+          this.searchT = (this.searchT || 0) - dt;
+          if (!this.search || this.searchT <= 0 || Math.hypot(this.search.x - c.root.x, this.search.z - c.root.z) < 1.5) {
+            this.searchT = rand(4, 8); const a = rand(0, 6.28), r = Math.hypot(K.x - c.root.x, K.z - c.root.z) > 6 ? rand(0, 3) : rand(4, 12);
+            (this.search || (this.search = new THREE.Vector3())).set(K.x + Math.sin(a) * r, K.y, K.z + Math.cos(a) * r);
+          }
+          goal = this.search;
+        }
+        if (now - (G.seenT || now) > 45000 && !G.chars.some(o => o.alive && o.brain?.seen && o.brain.noLos < 1)) { G.alert = false; G.wary = true; G.known = null; }
+      }
+    }
     // on a leash (a gang holding its block): they fight you there, but don't go chasing you across
     // the town; with you off out of reach they drift back to it and wait
     const HP = G?.leash ? G.poi : null;
